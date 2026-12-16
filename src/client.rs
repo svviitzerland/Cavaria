@@ -1,0 +1,747 @@
+//! Everything between the player and the simulation: input, pausing, saving, sound and drawing.
+//! Independent of the window, so it can also be driven by tests and the screenshot tool.
+use crate::audio::{Audio, LINE, Mood};
+use crate::gfx::atlas::Atlas;
+use crate::gfx::fx::Effects;
+use crate::gfx::renderer::{Batch, Gpu};
+use crate::gfx::scene::{Camera, Frame, Overlay};
+use crate::sim::body::DT;
+use crate::sim::db::{Ai, ItemKind, item_def, tile_def};
+use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
+use crate::sim::inv::HOTBAR;
+use crate::sim::player::{Input, REACH};
+use crate::sim::save;
+use crate::sim::songs::Song;
+use crate::ui::hud::{Feed, HudView, hud};
+use crate::ui::menu::{self, Act, Menu, MenuState, SLOTS, Settings, SlotInfo};
+use crate::ui::pen::{Pen, Pointer, Rgb};
+use crate::ui::screens::{Panels, Screen};
+use glam::{Vec2, vec2};
+use std::collections::HashSet;
+use winit::keyboard::KeyCode;
+
+/// Raw input gathered since the last frame.
+#[derive(Default)]
+pub struct Keys {
+    pub held: HashSet<KeyCode>,
+    pub hit: Vec<KeyCode>,
+    pub text: String,
+    pub mouse: Vec2,
+    pub left: bool,
+    pub right: bool,
+    pub left_hit: bool,
+    pub right_hit: bool,
+    pub wheel: f32,
+}
+impl Keys {
+    fn any(&self, k: &[KeyCode]) -> bool {
+        k.iter().any(|k| self.held.contains(k))
+    }
+    fn took(&self, k: KeyCode) -> bool {
+        self.hit.contains(&k)
+    }
+    pub fn end_frame(&mut self) {
+        self.hit.clear();
+        self.text.clear();
+        (self.left_hit, self.right_hit, self.wheel) = (false, false, 0.0);
+    }
+}
+
+/// A song being sung, line by line.
+struct Performance {
+    song: Song,
+    /// Text, verse line number and whether it is the chorus.
+    lines: Vec<(String, usize, bool)>,
+    at: usize,
+    t: f32,
+    looped: bool,
+}
+impl Performance {
+    fn new(song: Song, looped: bool) -> Self {
+        let mut lines = vec![];
+        let verses = if looped { song.verses.len() } else { 1 };
+        for (i, v) in song.verses.iter().take(verses).enumerate() {
+            lines.extend(v.iter().enumerate().map(|(j, l)| (l.clone(), i * 2 + j, false)));
+            lines.extend(song.chorus.iter().enumerate().map(|(j, l)| (l.clone(), j, true)));
+        }
+        Performance { song, lines, at: 0, t: LINE, looped }
+    }
+}
+
+pub struct Client {
+    pub game: Game,
+    pub atlas: Atlas,
+    pub fx: Effects,
+    pub cam: Camera,
+    pub frame: Frame,
+    pub hud: Batch,
+    pub panels: Panels,
+    /// Open menus, innermost last. Empty while playing.
+    pub menus: Vec<Menu>,
+    pub state: MenuState,
+    pub settings: Settings,
+    pub feed: Feed,
+    pub audio: Audio,
+    pub quit: bool,
+    slot: Option<usize>,
+    acc: f32,
+    prev: Vec2,
+    plan: Option<MarkKind>,
+    drag: Option<((i32, i32), MarkKind)>,
+    tap: (f32, i8),
+    perf: Option<Performance>,
+    last_layer: Option<usize>,
+    space: f32,
+    saved: f32,
+    ending: f32,
+    fps: f32,
+    /// The pointer was over the interface last frame.
+    over: bool,
+    time: f32,
+    wheel: f32,
+    pub save_enabled: bool,
+}
+
+fn title_world() -> Game {
+    let mut g = Game::new(clock_seed(), None);
+    g.time = 0.60;
+    g.next_tide = u32::MAX;
+    g
+}
+fn clock_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64 >> 10)
+}
+/// Numbers are used as they are; anything else is hashed, so words work as seeds.
+pub fn parse_seed(s: &str) -> u64 {
+    let s = s.trim();
+    if s.is_empty() {
+        return clock_seed() % 1_000_000_000;
+    }
+    s.parse().unwrap_or_else(|_| {
+        s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+    })
+}
+
+impl Client {
+    pub fn new(audio: Audio, settings: Settings) -> Self {
+        let game = title_world();
+        let cam = Camera::new(game.player.body.center() - vec2(0.0, 4.0));
+        let mut c = Client {
+            prev: game.player.body.pos,
+            game,
+            atlas: Atlas::build(),
+            fx: Effects::default(),
+            cam,
+            frame: Frame::default(),
+            hud: Batch::default(),
+            panels: Panels::default(),
+            menus: vec![Menu::Title],
+            state: MenuState::default(),
+            settings,
+            feed: Feed::default(),
+            audio,
+            quit: false,
+            slot: None,
+            acc: 0.0,
+            plan: None,
+            drag: None,
+            tap: (0.0, 0),
+            perf: None,
+            last_layer: None,
+            space: 0.2,
+            saved: 0.0,
+            ending: 0.0,
+            fps: 60.0,
+            over: false,
+            time: 0.0,
+            wheel: 0.0,
+            save_enabled: true,
+        };
+        c.apply_settings();
+        c.refresh_slots();
+        c
+    }
+    fn apply_settings(&mut self) {
+        let s = &self.settings;
+        self.audio.volumes(s.master, s.sfx, s.music);
+        self.fx.shake_scale = s.shake;
+    }
+    fn refresh_slots(&mut self) {
+        self.state.slots = (0..SLOTS)
+            .map(|i| {
+                let p = save::slot(i);
+                if !p.exists() {
+                    return None;
+                }
+                Some(match save::load(&p) {
+                    Ok(g) => SlotInfo {
+                        name: g.world.name.clone(),
+                        detail: format!(
+                            "Day {} · {} Kin · {} of 5 bells · {} songs",
+                            g.day,
+                            g.kin.len(),
+                            g.rung.iter().filter(|r| **r).count(),
+                            g.songs.len()
+                        ),
+                        broken: false,
+                    },
+                    Err(e) => SlotInfo { name: "Unreadable save".into(), detail: e, broken: true },
+                })
+            })
+            .collect();
+    }
+    /// Starts playing a game in a save slot.
+    pub fn enter(&mut self, g: Game, slot: Option<usize>) {
+        self.audio.stop_music();
+        self.prev = g.player.body.pos;
+        self.cam = Camera::new(g.player.body.center());
+        self.game = g;
+        self.slot = slot;
+        self.fx = Effects::default();
+        self.feed = Feed::default();
+        self.panels = Panels::default();
+        self.menus.clear();
+        self.plan = None;
+        self.perf = None;
+        self.last_layer = None;
+        self.ending = 0.0;
+        self.saved = 0.0;
+        self.apply_settings();
+        if self.game.day == 1 && self.game.stats.play_secs < 1.0 {
+            let w = &self.game.world;
+            let (o, t) = w.omen.text();
+            self.feed.banner = Some((w.name.clone(), format!("{o}. {t}"), [255, 214, 130], 0.0));
+        }
+    }
+    pub fn save(&mut self) {
+        let Some(i) = self.slot.filter(|_| self.save_enabled) else { return };
+        self.saved = 0.0;
+        if let Err(e) = save::write_atomic(&save::slot(i), &save::encode(&self.game)) {
+            self.feed.toast("Could not save".into(), e.to_string(), [240, 112, 100]);
+        }
+    }
+    fn playing(&self) -> bool {
+        self.menus.is_empty() && self.panels.open.is_none()
+    }
+
+    fn pen_scale(win: Vec2) -> f32 {
+        Pen::scale_for(win)
+    }
+    fn zoom(&self, win: Vec2) -> f32 {
+        let rows = 270.0 + self.settings.zoom * 180.0;
+        (win.y / rows).round().max(1.0)
+    }
+
+    /// Advances one displayed frame and prepares sprites. `win` is the output size in pixels.
+    pub fn update(&mut self, dt: f32, keys: &Keys, win: Vec2) {
+        let dt = dt.min(0.1);
+        self.time += dt;
+        self.fps += (1.0 / dt.max(0.001) - self.fps) * 0.05;
+        self.cam.zoom = self.zoom(win);
+        let title = self.menus.first() == Some(&Menu::Title);
+        self.hotkeys(keys, title);
+
+        let aim = self.cam.to_world(keys.mouse, win);
+        let free = !self.over && self.playing();
+        let mut input = Input::default();
+        if self.playing() {
+            input = self.input(keys, aim, free);
+            self.planning(keys, aim, free);
+        }
+        // Panels pause the world: there is time to read and choose.
+        if self.playing() || title {
+            self.fx.stop -= dt;
+            if self.fx.stop <= 0.0 {
+                self.acc += dt;
+            }
+            while self.acc >= DT {
+                self.acc -= DT;
+                self.prev = self.game.player.body.pos;
+                self.game.step(&input);
+                (input.jump_hit, input.call_hit, input.use_hit) = (false, false, false);
+                (input.main_hit, input.alt_hit, input.dash) = (false, false, 0);
+                self.drain_fx();
+                self.fx.tick(&self.game.world);
+            }
+            self.feed.tick(dt);
+            self.saved += dt;
+            if self.saved > 180.0 {
+                self.save();
+            }
+        }
+        let k = (self.acc / DT).clamp(0.0, 1.0);
+        let now = self.game.player.body.pos;
+        let pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
+        if title {
+            let (hx, hy) = self.game.world.hearth;
+            let drift = (self.time * 0.05).sin() * 5.0;
+            self.cam.pos = vec2(hx as f32 - 11.0 + drift, hy as f32 - 2.0);
+        } else {
+            let mid = pos - vec2(0.0, self.game.player.body.h * 0.5);
+            self.cam.follow(mid, if self.playing() { aim } else { mid }, dt);
+        }
+        self.music(dt);
+        if self.ending > 0.0 {
+            self.ending -= dt;
+            if self.ending <= 0.0 {
+                self.save();
+                self.menus.push(Menu::Ending);
+            }
+        }
+        self.draw(keys, win, aim, pos, dt, title);
+    }
+
+    fn hotkeys(&mut self, keys: &Keys, title: bool) {
+        if self.menus.last() == Some(&Menu::NewWorld) {
+            for c in keys.text.chars().filter(|c| !c.is_control()) {
+                if self.state.seed.chars().count() < 24 {
+                    self.state.seed.push(c);
+                }
+            }
+            if keys.took(KeyCode::Backspace) {
+                self.state.seed.pop();
+            }
+        }
+        if keys.took(KeyCode::Escape) {
+            if self.plan.take().is_some() {
+                self.drag = None;
+            } else if self.panels.open.take().is_some() {
+                self.audio.click(false);
+            } else if self.menus.len() > 1 || !title && !self.menus.is_empty() {
+                self.menus.pop();
+                self.settings.save();
+            } else if !title {
+                self.state.note.clear();
+                self.menus.push(Menu::Pause);
+                self.save();
+            }
+        }
+        if !self.menus.is_empty() {
+            return;
+        }
+        let screens = [
+            (KeyCode::KeyC, Screen::Pack),
+            (KeyCode::Tab, Screen::Pack),
+            (KeyCode::KeyT, Screen::Songs),
+            (KeyCode::KeyK, Screen::Kin),
+            (KeyCode::KeyM, Screen::Map),
+            (KeyCode::KeyJ, Screen::Saga),
+        ];
+        for (k, s) in screens {
+            if keys.took(k) {
+                self.panels.toggle(s);
+                self.plan = None;
+                self.audio.click(self.panels.open.is_some());
+            }
+        }
+        if self.panels.open.is_some() {
+            if keys.took(KeyCode::KeyE) {
+                self.panels.open = None;
+            }
+            return;
+        }
+        if keys.took(KeyCode::KeyB) {
+            self.plan = if self.plan.is_some() { None } else { Some(MarkKind::Dig) };
+            self.drag = None;
+            self.audio.click(self.plan.is_some());
+        }
+        const DIGITS: [KeyCode; 10] = [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+            KeyCode::Digit0,
+        ];
+        for (i, k) in DIGITS.into_iter().enumerate() {
+            if keys.took(k) {
+                match (&mut self.plan, i) {
+                    (Some(p), 0) => *p = MarkKind::Dig,
+                    (Some(p), 1) => *p = MarkKind::Build,
+                    (Some(p), 2) => *p = MarkKind::Clear,
+                    _ => self.game.player.sel = i,
+                }
+            }
+        }
+        // Trackpads send many tiny steps; collect them into whole notches.
+        self.wheel += keys.wheel;
+        if self.wheel.abs() >= 1.0 {
+            let n = HOTBAR as i32;
+            let d = -self.wheel.signum() as i32;
+            self.wheel = 0.0;
+            self.game.player.sel = (self.game.player.sel as i32 + d).rem_euclid(n) as usize;
+        }
+    }
+
+    fn input(&mut self, k: &Keys, aim: Vec2, free: bool) -> Input {
+        use KeyCode::*;
+        let left = k.any(&[KeyA, ArrowLeft]);
+        let right = k.any(&[KeyD, ArrowRight]);
+        let x = right as i32 as f32 - left as i32 as f32;
+        let mut dash = 0;
+        for (hit, d) in [(k.took(KeyA) || k.took(ArrowLeft), -1), (k.took(KeyD) || k.took(ArrowRight), 1)] {
+            if hit {
+                if self.tap.1 == d && self.time - self.tap.0 < 0.26 {
+                    dash = d;
+                }
+                self.tap = (self.time, d);
+            }
+        }
+        if k.took(ShiftLeft) {
+            dash = if x != 0.0 { x as i8 } else { self.game.player.facing };
+        }
+        let act = free && self.plan.is_none();
+        Input {
+            x,
+            up: k.any(&[KeyW, ArrowUp]),
+            down: k.any(&[KeyS, ArrowDown]),
+            jump: k.any(&[Space]),
+            jump_hit: k.took(Space),
+            dash,
+            main: act && k.left,
+            main_hit: act && k.left_hit,
+            alt: act && k.right,
+            alt_hit: act && k.right_hit,
+            use_hit: k.took(KeyE),
+            call_hit: k.took(KeyQ),
+            hymn: k.any(&[KeyH]),
+            aim,
+        }
+    }
+
+    fn planning(&mut self, k: &Keys, aim: Vec2, free: bool) {
+        let Some(kind) = self.plan else { return };
+        let t = (aim.x.floor() as i32, aim.y.floor() as i32);
+        if free && self.drag.is_none() {
+            if k.left_hit {
+                self.drag = Some((t, kind));
+            } else if k.right_hit {
+                self.drag = Some((t, MarkKind::Clear));
+            }
+        }
+        if let Some((a, kind)) = self.drag
+            && !k.left
+            && !k.right
+        {
+            self.game.command(Cmd::Mark(kind, a, t));
+            self.drag = None;
+        }
+    }
+
+    fn drain_fx(&mut self) {
+        let ear = self.game.player.body.center();
+        self.audio.ear = ear;
+        for f in std::mem::take(&mut self.game.fx) {
+            if self.menus.is_empty() {
+                self.audio.handle(&f);
+            }
+            self.fx.handle(&f);
+            match f {
+                Fx::Toast { title, body, color } => {
+                    if title.starts_with("Deed") || title.starts_with("Goal") {
+                        self.audio.fanfare();
+                    }
+                    self.feed.toast(title, body, color);
+                }
+                Fx::Got { id, n } => self.feed.got(id, n),
+                Fx::Open(p) => {
+                    self.panels.show(match p {
+                        Panel::Craft => Screen::Pack,
+                        Panel::Songs => Screen::Songs,
+                        Panel::Kin => Screen::Kin,
+                        Panel::Bell => Screen::Bell,
+                        Panel::Travel => Screen::Travel,
+                    });
+                    self.audio.click(true);
+                }
+                Fx::SongStart(i) => {
+                    if let Some(s) = self.game.songs.get(i) {
+                        self.audio.stop_music();
+                        self.perf = Some(Performance::new(s.clone(), self.game.siege.is_some()));
+                    }
+                }
+                Fx::SongStop => self.end_song(),
+                Fx::Morning => self.save(),
+                Fx::Ending => self.ending = 7.0,
+                Fx::Sound(Sfx::Hurt, at) if at.distance(ear) < 1.5 => self.fx.hurt = 0.8,
+                Fx::Ring { at, r, ping: true, .. } => {
+                    if r >= 60.0 && self.settings.flashes {
+                        self.fx.flash = 0.6;
+                    }
+                    self.ore_answers(at, r);
+                }
+                _ => {}
+            }
+        }
+    }
+    fn end_song(&mut self) {
+        if self.perf.take().is_some() {
+            self.audio.stop_music();
+        }
+    }
+    /// Veins inside a ring sing back, nearest first, as the ring reaches them.
+    fn ore_answers(&mut self, at: Vec2, r: f32) {
+        let mut veins: Vec<(f32, Vec2, i32)> = vec![];
+        let (cx, cy, n) = (at.x as i32, at.y as i32, r.min(24.0) as i32);
+        for y in cy - n..=cy + n {
+            for x in cx - n..=cx + n {
+                let d = tile_def(self.game.world.get(x, y));
+                let p = vec2(x as f32 + 0.5, y as f32 + 0.5);
+                let dist = p.distance(at);
+                if d.ore && dist < r && !veins.iter().any(|v| v.1.distance(p) < 4.0) {
+                    veins.push((dist, p, d.note));
+                }
+            }
+        }
+        veins.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let life = 0.35 + r * 0.075;
+        for (dist, p, note) in veins.into_iter().take(12) {
+            let delay = life * (1.0 - (1.0 - dist / r).powf(1.0 / 1.7));
+            self.audio.answer(p, note, delay);
+        }
+    }
+
+    fn music(&mut self, dt: f32) {
+        if self.menus.last().is_some_and(|m| *m != Menu::Title) || self.panels.open.is_some() {
+            return;
+        }
+        let g = &self.game;
+        let c = g.player.body.center();
+        let (tx, ty) = (c.x as i32, c.y as i32);
+        // How open the surroundings are decides the echo.
+        let i = (self.time * 60.0) as i32 % 16;
+        let a = i as f32 / 16.0 * std::f32::consts::TAU;
+        let dir = vec2(a.cos(), a.sin());
+        let mut d = 1.0;
+        while d < 22.0 && !g.world.solid((c.x + dir.x * d) as i32, (c.y + dir.y * d) as i32) {
+            d += 1.0;
+        }
+        let under = ty > g.world.surface_at(tx) + 3;
+        let open = if under { d / 22.0 } else { 0.12 };
+        self.space += (open - self.space) * 0.04;
+        if let Some(l) = under.then(|| g.world.layer_index(ty))
+            && self.last_layer != Some(l)
+        {
+            let b = g.world.biome_def_at(tx, ty);
+            if self.last_layer.is_some() || l > 0 || g.day == 1 {
+                let h = b.hue.map(|v| (150.0 + v * 130.0).min(255.0) as u8);
+                let sub = format!("{} fathoms down", g.world.depth_m(c.y).max(1));
+                self.feed.banner = Some((b.label.clone(), sub, h, 0.0));
+            }
+            self.last_layer = Some(l);
+        }
+        let hunted = g.mobs.iter().any(|m| m.def().boss || m.def().ai == Ai::Listener);
+        let mood = Mood {
+            biome: g.world.biome_def_at(tx, ty),
+            stir: g.stir,
+            danger: g.tide.is_some() || hunted,
+            night: g.is_night(),
+            space: self.space,
+            hush: if g.tide.is_some() { 0.5 } else { 0.0 },
+        };
+        self.audio.tick(dt, &mood, self.perf.is_some());
+        let choir = g.kin.iter().filter(|k| k.downed <= 0.0 && (k.follow || g.siege.is_none())).count();
+        let in_siege = g.siege.is_some();
+        if let Some(p) = &mut self.perf {
+            p.t += dt;
+            if p.looped && !in_siege {
+                self.end_song();
+                return;
+            }
+            if p.t >= LINE {
+                p.t -= LINE;
+                let i = p.at;
+                p.at += 1;
+                if i >= p.lines.len() {
+                    if !p.looped {
+                        self.perf = None;
+                        return;
+                    }
+                    p.at = 1;
+                }
+                let (_, line, chorus) = p.lines[p.at - 1].clone();
+                let song = p.song.clone();
+                self.audio.sing(&song, line, chorus, choir);
+            }
+        }
+    }
+    fn lyric(&self) -> Option<(String, Rgb)> {
+        let p = self.perf.as_ref()?;
+        let l = p.lines.get(p.at.checked_sub(1)?)?;
+        Some((l.0.clone(), if l.2 { [255, 214, 130] } else { p.song.theme.color() }))
+    }
+
+    fn overlay(&self, aim: Vec2, title: bool) -> Overlay {
+        let mut ov = Overlay { hide_player: title, drain: self.settings.drain, ..Default::default() };
+        if !self.playing() || self.over {
+            return ov;
+        }
+        let g = &self.game;
+        let t = (aim.x.floor() as i32, aim.y.floor() as i32);
+        let held = g.player.held();
+        if let Some(kind) = self.plan {
+            let (a, k) = self.drag.unwrap_or((t, kind));
+            ov.drag = Some((a, t));
+            if k == MarkKind::Build
+                && let Some(id) = held.and_then(|s| item_def(s.id).tile)
+            {
+                ov.ghost = Some((t.0, t.1, id, true));
+            }
+            return ov;
+        }
+        if let Some(s) = held {
+            let d = item_def(s.id);
+            let near =
+                (vec2(t.0 as f32 + 0.5, t.1 as f32 + 0.5) - g.player.body.center()).length() < REACH + 2.0;
+            if matches!(d.kind, ItemKind::Pick { .. }) {
+                ov.target = g.dig_target(aim);
+            } else if let Some(id) = d.tile
+                && near
+            {
+                ov.ghost = Some((t.0, t.1, id, g.can_place(s.id, t.0, t.1, false)));
+            }
+        }
+        ov
+    }
+
+    fn draw(&mut self, keys: &Keys, win: Vec2, aim: Vec2, pos: Vec2, dt: f32, title: bool) {
+        let s = Self::pen_scale(win);
+        let pointer = Pointer {
+            at: keys.mouse / s,
+            click: keys.left_hit,
+            rclick: keys.right_hit,
+            down: keys.left,
+            wheel: keys.wheel,
+            shift: keys.any(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]),
+        };
+        let lyric = self.lyric();
+        self.hud.0.clear();
+        let mut pen = Pen::new(&self.atlas, &mut self.hud, win, s, pointer, self.time);
+        let mut cmds = vec![];
+        let mut act = None;
+        // Panels cover the HUD; the pause menu leaves it visible behind.
+        let veiled = self.menus.last().is_some_and(|m| *m != Menu::Pause);
+        if !title && self.panels.open.is_none() && !veiled {
+            let v = HudView {
+                g: &self.game,
+                feed: &self.feed,
+                cam: &self.cam,
+                win,
+                aim,
+                plan: self.plan,
+                lyric,
+                words: &self.fx.words,
+                fps: self.settings.fps.then_some(self.fps),
+            };
+            if !self.menus.is_empty() {
+                pen.p = Pointer { at: vec2(-99.0, -99.0), ..Default::default() };
+            }
+            if let Some(i) = hud(&mut pen, &v) {
+                self.game.player.sel = i;
+            }
+            pen.p = pointer;
+        }
+        if self.menus.is_empty() {
+            cmds = self.panels.draw(&mut pen, &self.game);
+        } else if let Some(m) = self.menus.last() {
+            act = menu::draw(&mut pen, *m, &mut self.state, &mut self.settings, &self.game);
+        }
+        pen.finish();
+        self.over = pen.over;
+        let clicked = pen.clicked;
+        if let Some(up) = clicked {
+            self.audio.click(up);
+        }
+        for c in cmds {
+            self.game.command(c);
+        }
+        if !title && self.panels.open.is_some() {
+            self.drain_fx();
+        }
+        if let Some(a) = act {
+            self.act(a);
+        }
+        if title && self.state.slots.is_empty() {
+            self.refresh_slots();
+        }
+        let _ = (dt, pos);
+    }
+
+    /// Builds the world sprites and renders everything to `out`.
+    pub fn render(&mut self, gpu: &mut Gpu, out: &wgpu::TextureView, win: Vec2, mouse: Vec2, dt: f32) {
+        let title = self.menus.first() == Some(&Menu::Title);
+        let k = (self.acc / DT).clamp(0.0, 1.0);
+        let now = self.game.player.body.pos;
+        let pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
+        let aim = self.cam.to_world(mouse, win);
+        let ov = self.overlay(aim, title);
+        let (g, map) =
+            self.frame.build(&mut self.game, &self.atlas, &mut self.cam, &self.fx, &ov, win, pos, dt);
+        gpu.frame(&g, &map, [&self.frame.world, &self.frame.glow, &self.hud], out);
+        self.ambient();
+    }
+    fn ambient(&mut self) {
+        let l = &self.frame.light;
+        let m = crate::gfx::light::MARGIN;
+        let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
+        if self.menus.is_empty() && self.panels.open.is_none() || self.menus.first() == Some(&Menu::Title) {
+            self.fx.ambient(&self.game.world, view, self.game.world.climate == 2);
+        }
+    }
+
+    fn act(&mut self, a: Act) {
+        match a {
+            Act::Go(m) => {
+                if m == Menu::Worlds {
+                    self.refresh_slots();
+                }
+                self.menus.push(m);
+            }
+            Act::Back => {
+                self.menus.pop();
+                self.settings.save();
+            }
+            Act::Resume => self.menus.clear(),
+            Act::Load(i) => match save::load(&save::slot(i)) {
+                Ok(g) => self.enter(g, Some(i)),
+                Err(e) => eprintln!("load: {e}"),
+            },
+            Act::Create { slot, seed } => {
+                let g = Game::new(parse_seed(&seed), self.state.carried.take());
+                self.state.seed.clear();
+                self.enter(g, Some(slot));
+                self.save();
+            }
+            Act::Delete(i) => {
+                if let Err(e) = std::fs::remove_file(save::slot(i)) {
+                    eprintln!("delete: {e}");
+                }
+                self.refresh_slots();
+            }
+            Act::Settings => self.apply_settings(),
+            Act::ExportSaga => {
+                let p = save::dir().join(format!("{}.txt", self.game.world.name.replace(' ', "_")));
+                self.state.note = match save::write_atomic(&p, self.game.saga().as_bytes()) {
+                    Ok(()) => format!("Saga written to {}", p.display()),
+                    Err(e) => format!("Could not write the saga: {e}"),
+                };
+            }
+            Act::Carry(i) => self.state.carried = self.game.songs.get(i).cloned(),
+            Act::ToTitle => {
+                self.save();
+                self.slot = None;
+                self.enter(title_world(), None);
+                self.feed = Feed::default();
+                self.menus = vec![Menu::Title];
+                self.refresh_slots();
+            }
+            Act::Quit => self.quit = true,
+        }
+    }
+}

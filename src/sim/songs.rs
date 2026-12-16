@@ -458,7 +458,8 @@ pub fn weave(deeds: &[&Deed], singer: &str, skill: u32, day: u32, rng: &mut Rng)
 
 /// "Bram Ashfoot" -> "Bram".
 pub fn short(name: &str) -> &str {
-    name.split(' ').next().unwrap_or(name)
+    // Titles such as "The Cantor" only make sense whole.
+    if name.starts_with("The ") { name } else { name.split(' ').next().unwrap_or(name) }
 }
 fn capital(s: &str) -> String {
     let mut c = s.chars();

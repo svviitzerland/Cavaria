@@ -80,7 +80,11 @@ fn kin_dig_marks_build_plans_and_bring_everything_home() {
     assert_eq!(g.marks.len(), 16);
     run(&mut g, 120.0, &Input::default());
     let left = g.marks.len();
-    assert!(left == 0, "{left} marks left; thoughts: {:?}", g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>());
+    assert!(
+        left == 0,
+        "{left} marks left; thoughts: {:?}",
+        g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>()
+    );
     run(&mut g, 40.0, &Input::default());
     assert!(g.stores.get(item::DIRT) > before, "dirt never reached the Stores");
 
@@ -146,7 +150,7 @@ fn songs_empower_and_a_bell_opens_the_next_layer() {
     for _ in 0..60 * 240 {
         // An invulnerable stand-in for a competent player.
         g.player.hp = 100.0;
-        if g.tick % 30 == 0 {
+        if g.tick.is_multiple_of(30) {
             let at = g.player.body.center();
             for i in 0..g.mobs.len() {
                 g.hurt_mob(i, 12.0, at, 3.0, true);

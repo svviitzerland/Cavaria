@@ -1,0 +1,780 @@
+//! Turns the simulation into sprites, light and globals for one frame.
+use super::atlas::{Atlas, Spr};
+use super::canvas::mix;
+use super::fx::Effects;
+use super::light::{Lamp, Light};
+use super::renderer::{Batch, Globals, LightMap, Look, MAX_RINGS};
+use crate::sim::db::{Ai, BiomeId, ItemKind, TileId, item_def, tile, tile_def};
+use crate::sim::game::Game;
+use crate::sim::kin::{Kin, Mark, Task};
+use crate::sim::mobs::ShotKind;
+use crate::sim::rng::hash2;
+use crate::sim::world::World;
+use glam::{Vec2, vec2};
+
+pub const PX: f32 = 16.0;
+
+pub struct Camera {
+    pub pos: Vec2,
+    look: Vec2,
+    pub zoom: f32,
+    hue: [f32; 4],
+    hush: f32,
+}
+impl Camera {
+    pub fn new(pos: Vec2) -> Self {
+        Camera { pos, look: Vec2::ZERO, zoom: 3.0, hue: [0.3, 0.3, 0.4, 0.0], hush: 0.0 }
+    }
+    /// Follows the player with a little look-ahead towards the cursor.
+    pub fn follow(&mut self, target: Vec2, aim: Vec2, dt: f32) {
+        if target.distance(self.pos) > 40.0 {
+            self.pos = target;
+        }
+        let want = ((aim - target) * 0.16).clamp_length_max(3.2);
+        self.look += (want - self.look) * (1.0 - (-dt * 4.0).exp());
+        self.pos += (target + self.look - self.pos) * (1.0 - (-dt * 9.0).exp());
+    }
+    pub fn view_tiles(&self, win: Vec2) -> Vec2 {
+        win / (self.zoom * PX)
+    }
+    pub fn to_world(&self, screen: Vec2, win: Vec2) -> Vec2 {
+        self.pos + (screen - win * 0.5) / (self.zoom * PX)
+    }
+    pub fn to_screen(&self, world: Vec2, win: Vec2) -> Vec2 {
+        (world - self.pos) * self.zoom * PX + win * 0.5
+    }
+}
+
+#[derive(Default)]
+pub struct Frame {
+    pub world: Batch,
+    pub glow: Batch,
+    pub light: Light,
+}
+/// Overlays chosen by the interface.
+#[derive(Clone)]
+pub struct Overlay {
+    pub target: Option<(i32, i32)>,
+    pub ghost: Option<(i32, i32, TileId, bool)>,
+    pub drag: Option<((i32, i32), (i32, i32))>,
+    pub hide_player: bool,
+    /// 0..=1: how strongly the Hush may drain colour.
+    pub drain: f32,
+}
+
+impl Default for Overlay {
+    fn default() -> Self {
+        Overlay { target: None, ghost: None, drag: None, hide_player: false, drain: 1.0 }
+    }
+}
+
+const HAIR: [[u8; 3]; 7] = [
+    [214, 120, 62],
+    [92, 62, 56],
+    [232, 196, 120],
+    [196, 190, 200],
+    [66, 58, 86],
+    [172, 74, 66],
+    [128, 92, 60],
+];
+const CLOTH: [[u8; 3]; 8] = [
+    [196, 84, 78],
+    [88, 136, 186],
+    [126, 160, 92],
+    [214, 162, 82],
+    [152, 108, 176],
+    [92, 162, 152],
+    [204, 122, 150],
+    [140, 120, 104],
+];
+
+/// A posed figure: places parts relative to the feet, with flip and whole-body rotation.
+struct Rig<'a> {
+    out: &'a mut Batch,
+    feet: Vec2,
+    dir: f32,
+    tilt: f32,
+    white: f32,
+    glow: f32,
+    squash: f32,
+}
+impl Rig<'_> {
+    fn part(&mut self, s: Spr, off: Vec2, rot: f32, tint: [u8; 3]) {
+        let off = vec2(off.x * self.dir, off.y * self.squash);
+        let p = self.feet + Vec2::from_angle(self.tilt).rotate(off);
+        self.out.at(
+            s,
+            p.round(),
+            Look {
+                rot: rot * self.dir + self.tilt,
+                flip: self.dir < 0.0,
+                white: self.white,
+                glow: self.glow,
+                ..Look::tint(tint)
+            },
+        );
+    }
+    /// A limb that hangs `drop` pixels below its joint at `joint`.
+    fn limb(&mut self, s: Spr, joint: Vec2, drop: f32, rot: f32, tint: [u8; 3]) {
+        self.part(s, joint + Vec2::from_angle(rot).rotate(vec2(0.0, drop)), rot, tint);
+    }
+    fn tool(&mut self, s: Spr, hand: Vec2, angle: f32, reach: f32) {
+        let d = Vec2::from_angle(angle);
+        self.part(s, hand + d * reach, angle + std::f32::consts::FRAC_PI_4, [255; 3]);
+    }
+}
+
+impl Frame {
+    /// Builds everything for the camera's view. `win` is the output size in pixels.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build(
+        &mut self,
+        g: &mut Game,
+        at: &Atlas,
+        cam: &mut Camera,
+        fx: &Effects,
+        ov: &Overlay,
+        win: Vec2,
+        player: Vec2,
+        dt: f32,
+    ) -> (Globals, LightMap) {
+        self.world.0.clear();
+        self.glow.0.clear();
+        let z = cam.zoom;
+        let res = (win / z).ceil() + 2.0;
+        let shaken = cam.pos * PX + fx.shake() / z.max(1.0) * 1.5;
+        let tl = shaken - win / z * 0.5;
+        let origin = tl.floor();
+        let sub = tl - origin;
+        let (x0, y0) = ((origin.x / PX).floor() as i32 - 1, (origin.y / PX).floor() as i32 - 1);
+        let (nx, ny) = ((res.x / PX) as i32 + 3, (res.y / PX) as i32 + 3);
+
+        self.tiles(&g.world, at, x0, y0, nx, ny, fx.time);
+        self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
+        self.things(g, at, fx.time, player, ov);
+        fx.draw(at.white, &mut self.world, &mut self.glow);
+        if let Some((x, y)) = ov.target {
+            self.frame(at.white, x, y, 1, 1, [255, 236, 190, 110]);
+        }
+
+        let day = g.daylight();
+        let t = g.time;
+        let n = g.night_start();
+        let bump = |c: f32, w: f32| (1.0 - ((t - c) / w).abs()).clamp(0.0, 1.0);
+        let dusk = bump(n - 0.03, 0.10).max(bump(0.0, 0.05)).max(bump(1.0, 0.04));
+        let warm = [1.0 + dusk * 0.15, 0.96 - dusk * 0.26, 0.90 - dusk * 0.42];
+        let sky: [f32; 3] =
+            std::array::from_fn(|i| (warm[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90);
+        let lamps = self.lamps(g, player, fx);
+        let map = self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
+        // What has been lit has been seen.
+        for y in y0..y0 + ny {
+            for x in x0..x0 + nx {
+                if World::inside(x, y) && self.light.seen(x, y) > 0.16 {
+                    g.world.explored[(y * crate::sim::world::W + x) as usize] = 1;
+                }
+            }
+        }
+
+        let c = cam.pos;
+        let b = g.world.biome_def_at(c.x as i32, c.y as i32);
+        let under = ((c.y - g.world.surface_at(c.x as i32) as f32) / 20.0).clamp(0.0, 1.0);
+        let k = 1.0 - (-dt * 1.5).exp();
+        for i in 0..3 {
+            cam.hue[i] += (b.hue[i] - cam.hue[i]) * k;
+        }
+        cam.hue[3] = under;
+        let hushed = if b.id == BiomeId::Hush && !g.ended { 0.8 } else { 0.0 };
+        let near = g
+            .mobs
+            .iter()
+            .filter(|m| matches!(m.def().ai, Ai::Hush | Ai::Listener) || m.def().name == "silence")
+            .map(|m| 1.0 - (m.body.pos.distance(player) / 12.0).min(1.0))
+            .fold(0.0f32, f32::max);
+        let tide = if g.tide.is_some() { 0.25 } else { 0.0 };
+        let want = (hushed + near * 0.5 + tide).min(0.92f32);
+        cam.hush += (want - cam.hush) * k;
+
+        let mut rings = [[0.0; 4]; MAX_RINGS];
+        let mut ring_c = [[0.0; 4]; MAX_RINGS];
+        for (i, r) in fx.rings.iter().take(MAX_RINGS).enumerate() {
+            let (rad, s) = Effects::ring_state(r);
+            rings[i] = [r.at.x * PX, r.at.y * PX, rad * PX, s];
+            ring_c[i] = [r.color[0], r.color[1], r.color[2], r.ping as u8 as f32];
+        }
+        let dead = if g.player.dead > 0.0 { ((4.0 - g.player.dead) / 3.0).clamp(0.0, 0.85) } else { 0.0 };
+        let low = (1.0 - g.player.hp / (g.max_hp() * 0.35)).clamp(0.0, 1.0) * 0.35;
+        let globals = Globals {
+            cam: origin.into(),
+            res: res.into(),
+            win: win.into(),
+            sub: sub.into(),
+            light_at: [self.light.x as f32, self.light.y as f32],
+            light_n: [self.light.w as f32, self.light.h as f32],
+            time: fx.time,
+            zoom: z,
+            day,
+            dusk,
+            hue: cam.hue,
+            hush: cam.hush * ov.drain,
+            hurt: (fx.hurt + low).min(1.0),
+            fade: dead,
+            climate: g.world.climate as f32,
+            surface: g.world.surface_at(c.x as i32) as f32,
+            clock: t,
+            ring_n: fx.rings.len().min(MAX_RINGS) as f32,
+            flash: fx.flash,
+            rings,
+            ring_c,
+        };
+        (globals, map)
+    }
+
+    fn lamps(&self, g: &Game, player: Vec2, fx: &Effects) -> Vec<Lamp> {
+        let mut v = vec![];
+        if g.player.dead <= 0.0 {
+            let c = player - vec2(0.0, 1.1);
+            v.push(Lamp { x: c.x, y: c.y, color: g.player_light() });
+        }
+        for k in &g.kin {
+            let c = k.body.center();
+            v.push(Lamp {
+                x: c.x,
+                y: c.y,
+                color: if k.asleep { [0.10, 0.08, 0.06] } else { [0.52, 0.40, 0.26] },
+            });
+        }
+        for m in &g.mobs {
+            let l = m.def().light;
+            if l != [0.0; 3] {
+                let c = m.body.center();
+                v.push(Lamp { x: c.x, y: c.y, color: l });
+            }
+        }
+        for s in &g.shots {
+            let color = match s.kind {
+                ShotKind::Arrow { burn: true } => [0.7, 0.35, 0.1],
+                ShotKind::Pot(_) => [0.5, 0.35, 0.2],
+                ShotKind::Spit => [0.45, 0.28, 0.2],
+                ShotKind::Note => [0.35, 0.45, 0.6],
+                ShotKind::Chatter => [0.5, 0.4, 0.2],
+                _ => continue,
+            };
+            v.push(Lamp { x: s.pos.x, y: s.pos.y, color });
+        }
+        if let Some(s) = &g.siege {
+            let p = 0.9 + 0.2 * (fx.time * 2.0).sin();
+            let c = if s.muffled { [0.4, 0.4, 0.5] } else { [1.3 * p, 1.0 * p, 0.55 * p] };
+            v.push(Lamp { x: s.bell.0 as f32 + 0.5, y: s.bell.1 as f32 - 1.5, color: c });
+        }
+        v
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tiles(&mut self, w: &World, at: &Atlas, x0: i32, y0: i32, nx: i32, ny: i32, time: f32) {
+        // Background walls.
+        let filled = |x: i32, y: i32| w.wall(x, y) != 0 || w.solid(x, y);
+        for y in y0..y0 + ny {
+            for x in x0..x0 + nx {
+                let b = w.wall(x, y);
+                if b == 0 || w.opaque(x, y) && self.buried(w, x, y) {
+                    continue;
+                }
+                let look = Look { color: [178, 172, 206, 128], ..Default::default() };
+                self.blocky(at.sheets[b as usize], x, y, x + 2, y + 1, look, &filled);
+            }
+        }
+        // Hearth, beds and friends sit behind terrain so hills can overlap them.
+        for y in y0 - 1..y0 + ny + 2 {
+            for x in x0 - 2..x0 + nx + 2 {
+                let t = w.get(x, y);
+                if t != tile::AIR {
+                    self.object(w, at, x, y, t, time);
+                }
+            }
+        }
+        let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR;
+        for y in y0..y0 + ny {
+            for x in x0..x0 + nx {
+                let t = w.get(x, y);
+                let d = tile_def(t);
+                if !d.solid || t == tile::DOOR {
+                    continue;
+                }
+                let host = if d.ore { w.biome_def_at(x, y).stone_id } else { t };
+                self.blocky(at.sheet_of(t, host), x, y, x, y, Look::default(), &solid);
+                let (px, py) = (x as f32 * PX, y as f32 * PX);
+                if d.ore {
+                    let v = (hash2(x, y) % 4) as usize;
+                    let flip = hash2(y, x) & 1 == 1;
+                    self.world.rect(
+                        at.ores[t as usize][v],
+                        px,
+                        py,
+                        PX,
+                        PX,
+                        Look { flip, ..Default::default() },
+                    );
+                }
+                if t == tile::GRASS && !w.solid(x, y - 1) {
+                    let deep = y > w.surface_at(x) + 14;
+                    let set = if deep { 3 } else { w.climate as usize };
+                    let s = at.fringe[set][(hash2(x, 3) % 4) as usize];
+                    self.world.rect(s, px, py - 5.0, 16.0, 12.0, Look::default());
+                }
+                if let Some(dm) = w.damage.get(&(x, y)) {
+                    let k = ((dm / d.hard.max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
+                    self.world.rect(at.cracks[k], px, py, PX, PX, Look::default());
+                }
+            }
+        }
+    }
+    fn buried(&self, w: &World, x: i32, y: i32) -> bool {
+        (-1..=1).all(|dy| (-1..=1).all(|dx| w.opaque(x + dx, y + dy)))
+    }
+    /// Draws a tile as four quadrants, each picking its border shape from the neighbours.
+    #[allow(clippy::too_many_arguments)]
+    fn blocky(
+        &mut self,
+        sheet: Spr,
+        x: i32,
+        y: i32,
+        tx: i32,
+        ty: i32,
+        look: Look,
+        full: &dyn Fn(i32, i32) -> bool,
+    ) {
+        let (u, v) = (tx.rem_euclid(4) as u16 * 16, ty.rem_euclid(4) as u16 * 16);
+        let (px, py) = (x as f32 * PX, y as f32 * PX);
+        let mut shapes = [0u16; 4];
+        for (i, s) in shapes.iter_mut().enumerate() {
+            let sx = if i & 1 == 0 { -1 } else { 1 };
+            let sy = if i & 2 == 0 { -1 } else { 1 };
+            let (h, vv) = (full(x + sx, y), full(x, y + sy));
+            *s = match (h, vv) {
+                (true, true) => {
+                    if full(x + sx, y + sy) {
+                        0
+                    } else {
+                        4
+                    }
+                }
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            };
+        }
+        if shapes == [0; 4] {
+            self.world.rect(sheet.sub(u, v, 16, 16), px, py, PX, PX, look);
+            return;
+        }
+        for (i, s) in shapes.iter().enumerate() {
+            let (qx, qy) = ((i as u16 & 1) * 8, (i as u16 >> 1) * 8);
+            let spr = sheet.sub(s * 64 + u + qx, v + qy, 8, 8);
+            self.world.rect(spr, px + qx as f32, py + qy as f32, 8.0, 8.0, look);
+        }
+    }
+
+    fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
+        let set = &at.objects[t as usize];
+        if set.is_empty() {
+            return;
+        }
+        let h = hash2(x, y) as usize;
+        let m = w.meta(x, y) as usize;
+        let beat = (time * 8.0) as usize + h % 7;
+        let v = match t {
+            tile::TORCH | tile::HEARTH => beat % 4,
+            tile::BARLEY => m.min(3),
+            tile::BERRYBUSH | tile::ECHOSTONE => (h % 4) + if m > 0 { 4 } else { 0 },
+            _ => h % set.len(),
+        };
+        let s = if t == tile::LEAVES {
+            at.leaves[w.climate as usize % 3][h % 4]
+        } else {
+            set[v.min(set.len() - 1)]
+        };
+        let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
+        let sway = match t {
+            tile::TALLGRASS | tile::FLOWER | tile::BARLEY => (time * 1.6 + x as f32 * 0.7).sin() * 0.07,
+            tile::ROOTS | tile::CHIME | tile::CAGE | tile::BANNER => (time * 1.1 + x as f32).sin() * 0.04,
+            _ => 0.0,
+        };
+        let hangs = matches!(t, tile::BANNER | tile::ROOTS | tile::SPIKE | tile::CHIME);
+        let cy = match t {
+            tile::LEAVES => floor - 8.0,
+            _ if hangs => y as f32 * PX + s.h as f32 * 0.5,
+            _ => floor - s.h as f32 * 0.5,
+        };
+        let mut look = Look { flip: h & 8 == 8 && !tile_def(t).wide, rot: sway, ..Default::default() };
+        // A torch on a wall leans out from it.
+        if t == tile::TORCH && !w.solid(x, y + 1) {
+            if w.solid(x - 1, y) {
+                look.rot = 0.35;
+            } else if w.solid(x + 1, y) {
+                look.rot = -0.35;
+            }
+        }
+        self.world.at(s, vec2(cx, cy), look);
+        let l = tile_def(t).light;
+        if l != [0.0; 3] && l[0].max(l[2]) > 0.3 {
+            let c = l.map(|v| (v * 255.0).min(255.0) as u8);
+            let r = if t == tile::HEARTH { 90.0 } else { 44.0 } + (time * 7.0 + h as f32).sin() * 1.5;
+            let p = vec2(cx, cy - if t == tile::HEARTH { 0.0 } else { 3.0 });
+            self.halo(at.soft, p, r, [c[0], c[1], c[2], 26]);
+        }
+    }
+    fn halo(&mut self, soft: Spr, c: Vec2, size: f32, color: [u8; 4]) {
+        self.glow.rect(
+            soft,
+            c.x - size * 0.5,
+            c.y - size * 0.5,
+            size,
+            size,
+            Look { color, ..Default::default() },
+        );
+    }
+    fn frame(&mut self, white: Spr, x: i32, y: i32, w: i32, h: i32, c: [u8; 4]) {
+        let (px, py) = (x as f32 * PX, y as f32 * PX);
+        let (pw, ph) = (w as f32 * PX, h as f32 * PX);
+        let l = Look { color: c, ..Default::default() };
+        self.glow.rect(white, px, py, pw, 1.0, l);
+        self.glow.rect(white, px, py + ph - 1.0, pw, 1.0, l);
+        self.glow.rect(white, px, py + 1.0, 1.0, ph - 2.0, l);
+        self.glow.rect(white, px + pw - 1.0, py + 1.0, 1.0, ph - 2.0, l);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn marks(&mut self, g: &Game, at: &Atlas, x0: i32, y0: i32, nx: i32, ny: i32, ov: &Overlay, time: f32) {
+        let pulse = (90.0 + 50.0 * (time * 4.0).sin()) as u8;
+        for ((x, y), m) in &g.marks {
+            if *x < x0 || *y < y0 || *x > x0 + nx || *y > y0 + ny {
+                continue;
+            }
+            match m.mark {
+                Mark::Dig => self.frame(at.white, *x, *y, 1, 1, [255, 190, 90, pulse]),
+                Mark::Build(i) => {
+                    self.ghost(at, *x, *y, item_def(i).tile.unwrap_or(0), [120, 200, 255, pulse])
+                }
+            }
+        }
+        if let Some((x, y, t, ok)) = ov.ghost {
+            self.ghost(at, x, y, t, if ok { [190, 255, 190, 150] } else { [255, 90, 80, 110] });
+        }
+        if let Some((a, b)) = ov.drag {
+            let (x, y) = (a.0.min(b.0), a.1.min(b.1));
+            self.frame(at.white, x, y, (a.0 - b.0).abs() + 1, (a.1 - b.1).abs() + 1, [255, 240, 200, 220]);
+        }
+    }
+    fn ghost(&mut self, at: &Atlas, x: i32, y: i32, t: TileId, color: [u8; 4]) {
+        let l = Look { color, ..Default::default() };
+        if let Some(s) = at.objects[t as usize].first() {
+            let h = s.h as f32;
+            let top = if tile_def(t).needs == crate::sim::db::Needs::Above {
+                y as f32 * PX
+            } else {
+                (y + 1) as f32 * PX - h
+            };
+            self.glow.rect(*s, x as f32 * PX + 8.0 - s.w as f32 * 0.5, top, s.w as f32, h, l);
+        } else {
+            self.glow.rect(at.sheets[t as usize].sub(0, 0, 16, 16), x as f32 * PX, y as f32 * PX, PX, PX, l);
+            self.frame(at.white, x, y, 1, 1, color);
+        }
+    }
+
+    fn things(&mut self, g: &Game, at: &Atlas, time: f32, player: Vec2, ov: &Overlay) {
+        for d in &g.drops {
+            let s = at.items[d.id as usize];
+            let bob = if d.body.ground { (time * 3.0 + d.body.pos.x * 2.0).sin() * 1.2 - 1.5 } else { 0.0 };
+            let c = d.body.center() * PX + vec2(0.0, bob);
+            self.world.rect(
+                s,
+                (c.x - 5.0).round(),
+                (c.y - 5.0).round(),
+                10.0,
+                10.0,
+                Look { glow: 0.06, ..Default::default() },
+            );
+            if matches!(item_def(d.id).kind, ItemKind::Charm(_)) {
+                self.halo(at.soft, c, 30.0 + (time * 4.0).sin() * 4.0, [255, 220, 120, 70]);
+            }
+        }
+        for k in &g.kin {
+            self.kin(k, at, time, g);
+        }
+        if g.player.dead <= 0.0 && !ov.hide_player {
+            self.player(g, at, time, player);
+        }
+        for m in &g.mobs {
+            let d = m.def();
+            let rate = if d.boss { 5.0 } else { 7.0 };
+            let f = ((m.t * rate) as usize) % 4;
+            let s = at.mobs[m.kind as usize][f];
+            let feet = m.body.pos * PX;
+            let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };
+            let look = Look {
+                flip: m.facing < 0,
+                white: if m.hurt > 0.06 { 0.85 } else { 0.0 },
+                glow: if m.burn > 0.0 { 0.35 } else { 0.0 },
+                ..Default::default()
+            };
+            let p = vec2(feet.x + wind, feet.y - s.h as f32 * 0.5 + 1.0).round();
+            self.world.at(s, p, look);
+            if d.light != [0.0; 3] {
+                let c = d.light.map(|v| (v * 255.0).min(255.0) as u8);
+                self.halo(at.soft, p, 40.0 + d.w * 20.0, [c[0], c[1], c[2], 60]);
+            }
+            let max = d.hp;
+            if m.hp < max && !d.boss {
+                let w = (d.w * 14.0).max(12.0);
+                let y = p.y - s.h as f32 * 0.5 - 4.0;
+                self.world.rect(
+                    at.white,
+                    (p.x - w * 0.5).round(),
+                    y,
+                    w,
+                    2.0,
+                    Look { glow: 0.2, ..Look::tint([40, 24, 44]) },
+                );
+                let fill = (w * m.hp / max).ceil();
+                self.world.rect(
+                    at.white,
+                    (p.x - w * 0.5).round(),
+                    y,
+                    fill,
+                    2.0,
+                    Look { glow: 0.7, ..Look::tint([240, 96, 84]) },
+                );
+            }
+        }
+        for s in &g.shots {
+            let c = s.pos * PX;
+            match s.kind {
+                ShotKind::Arrow { burn } => {
+                    let rot = s.vel.to_angle() + std::f32::consts::FRAC_PI_4;
+                    let i = at.items[crate::sim::db::item::ARROW as usize];
+                    self.world.rect(
+                        i,
+                        c.x - 6.0,
+                        c.y - 6.0,
+                        12.0,
+                        12.0,
+                        Look { rot, glow: if burn { 0.8 } else { 0.1 }, ..Default::default() },
+                    );
+                }
+                ShotKind::Pot(p) => {
+                    let i = at.items[crate::sim::db::item::THUNDERPOT as usize + p as usize];
+                    self.world.rect(
+                        i,
+                        c.x - 5.0,
+                        c.y - 5.0,
+                        10.0,
+                        10.0,
+                        Look { rot: time * 12.0, ..Default::default() },
+                    );
+                }
+                ShotKind::Spit | ShotKind::Note => {
+                    let col = if s.kind == ShotKind::Spit { [255, 176, 110] } else { [170, 220, 255] };
+                    self.world.rect(
+                        at.white,
+                        c.x - 2.0,
+                        c.y - 2.0,
+                        4.0,
+                        4.0,
+                        Look { rot: time * 6.0, glow: 1.0, ..Look::tint(col) },
+                    );
+                    self.halo(at.soft, c, 22.0, [col[0], col[1], col[2], 120]);
+                }
+                ShotKind::Chatter => self.halo(at.soft, c, 26.0, [255, 210, 120, 130]),
+            }
+        }
+    }
+
+    fn player(&mut self, g: &Game, at: &Atlas, time: f32, pos: Vec2) {
+        let p = &g.player;
+        let b = &p.body;
+        let part = |n: &str| at.parts[n];
+        let run = (b.vel.x.abs() / 8.0).min(1.0);
+        let ph = p.walk * std::f32::consts::PI;
+        let bounce = if b.ground { (ph * 2.0).sin().abs() * run * 1.5 } else { 0.0 };
+        let idle = if run < 0.1 && b.ground { (time * 2.2).sin() * 0.6 } else { 0.0 };
+        let blink = p.invuln > 0.0 && (time * 24.0).sin() > 0.3;
+        let dir = p.facing as f32;
+        let mut r = Rig {
+            out: &mut self.world,
+            feet: pos * PX,
+            dir,
+            tilt: if p.dash_t > 0.0 { dir * 0.35 } else { 0.0 },
+            white: if blink { 0.7 } else { 0.0 },
+            glow: 0.10,
+            squash: 1.0,
+        };
+        let air = !b.ground && !p.climbing;
+        let (l1, l2) = if p.climbing {
+            (ph.sin() * 0.6 - 0.5, -ph.sin() * 0.6 - 0.5)
+        } else if air {
+            let k = (b.vel.y / 16.0).clamp(-0.6, 0.6);
+            (0.5 - k, -0.5 - k * 0.3)
+        } else {
+            (ph.sin() * run * 0.9, -ph.sin() * run * 0.9)
+        };
+        let up = bounce + idle;
+        // Aim in the rig's mirrored space.
+        let aim = p.aim - (pos - vec2(0.0, 0.95));
+        let ang = aim.y.atan2(aim.x * dir).clamp(-1.5, 1.5);
+        let swing = p.swing;
+        let strike = if swing > 0.0 { -1.5 + (1.0 - swing).powf(0.5) * 2.3 } else { 0.0 };
+        let held = p.held().map(|s| (s.id, &item_def(s.id).kind));
+        let aims = matches!(held, Some((_, ItemKind::Bow { .. } | ItemKind::Horn { .. })));
+        let arm = if p.climbing {
+            -2.4 + ph.sin() * 0.5
+        } else if swing > 0.0 || aims {
+            ang + strike - std::f32::consts::FRAC_PI_2
+        } else if air {
+            -0.9
+        } else if matches!(held, Some((_, ItemKind::Pick { .. } | ItemKind::Blade { .. }))) {
+            -0.75 - ph.sin() * run * 0.35
+        } else {
+            -ph.sin() * run * 0.8 - 0.25
+        };
+        let back = if p.climbing { -2.4 - ph.sin() * 0.5 } else { ph.sin() * run * 0.8 + 0.15 };
+        r.limb(part("p_arm"), vec2(1.0, -15.0 - up), 5.6, back, [150, 160, 176]);
+        r.limb(part("p_leg"), vec2(-1.8, -8.4), 7.0, l2, [170, 170, 186]);
+        r.limb(part("p_leg"), vec2(1.8, -8.4), 7.0, l1, [255; 3]);
+        let flap = ((time * 7.0) as i32 % 2 == 0) && (run > 0.3 || air);
+        r.part(part(if flap { "p_cloak2" } else { "p_cloak" }), vec2(-0.4, -9.4 - up), run * 0.08, [255; 3]);
+        let nod = (ang * 0.22).clamp(-0.3, 0.3);
+        r.part(part("p_head"), vec2(0.6, -20.6 - up * 1.3), nod + idle * 0.02, [255; 3]);
+        let shoulder = vec2(0.0, -15.0 - up);
+        let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 7.6));
+        if let Some((id, kind)) = held
+            && !p.climbing
+        {
+            let s = at.items[id as usize];
+            let a = arm + std::f32::consts::FRAC_PI_2;
+            match kind {
+                ItemKind::Pick { .. } | ItemKind::Blade { .. } => {
+                    let a = if swing > 0.0 { a } else { -0.95 - ph.sin() * run * 0.12 };
+                    r.tool(s, hand, a, 5.0);
+                }
+                ItemKind::Bow { .. } => r.part(s, hand, a + 0.2, [255; 3]),
+                ItemKind::Horn { .. } => r.tool(s, hand, a, 4.0),
+                _ => {
+                    let small = Spr { ..s };
+                    let off = vec2(hand.x * dir, hand.y);
+                    let c = (pos * PX + off).round();
+                    self.world.rect(
+                        small,
+                        c.x - 5.0,
+                        c.y - 7.0,
+                        10.0,
+                        10.0,
+                        Look { flip: dir < 0.0, ..Default::default() },
+                    );
+                }
+            }
+        }
+        let mut r =
+            Rig { out: &mut self.world, feet: pos * PX, dir, tilt: 0.0, white: 0.0, glow: 0.0, squash: 1.0 };
+        r.limb(part("p_arm"), shoulder, 5.6, arm, [255; 3]);
+        // The bell at the collar always carries a little light.
+        self.halo(at.soft, pos * PX - vec2(0.0, 14.0), 46.0, [255, 200, 120, 22]);
+        if p.hymn > 0.0 {
+            self.halo(
+                at.soft,
+                pos * PX - vec2(0.0, 14.0),
+                60.0 + p.hymn * 120.0,
+                [255, 214, 130, (p.hymn * 160.0) as u8],
+            );
+        }
+    }
+
+    fn kin(&mut self, k: &Kin, at: &Atlas, time: f32, g: &Game) {
+        let part = |n: &str| at.parts[n];
+        let h = k.look;
+        let hair = HAIR[(h % 7) as usize];
+        let hat = h >> 4 & 3;
+        let cloth = CLOTH[(h >> 8 & 7) as usize];
+        let cap = if hat == 0 || hat == 2 { CLOTH[(h >> 12 & 7) as usize] } else { hair };
+        let ph = k.walk * std::f32::consts::TAU * 0.5;
+        let moving = k.step < k.route.len();
+        let m = if moving { 1.0 } else { 0.0 };
+        let down = k.downed > 0.0;
+        let lying = down || k.asleep;
+        let dir = k.facing as f32;
+        let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
+        let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
+        let singing = k.task == Task::Fireside || g.siege.is_some() && k.follow;
+        let bob = if singing {
+            (time * 5.0 + k.id as f32).sin() * 1.2
+        } else {
+            (time * 2.0 + k.id as f32).sin() * 0.4
+        };
+        let up = bob + (ph * 2.0).sin().abs() * m * 1.2;
+        let mut r = Rig {
+            out: &mut self.world,
+            feet: k.body.pos * PX + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO },
+            dir,
+            tilt: if lying { dir * 1.45 } else { 0.0 },
+            white: if k.hurt > 0.1 { 0.7 } else { 0.0 },
+            glow: 0.0,
+            squash: 1.0,
+        };
+        let work = k.swing > 0.0;
+        let arm = if work {
+            -2.6 + (1.0 - k.swing) * 2.0
+        } else if k.climbing {
+            -2.5 + ph.sin() * 0.5
+        } else if singing {
+            -1.9 + (time * 5.0 + k.id as f32).sin() * 0.25
+        } else {
+            -ph.sin() * m * 0.8 - 0.15
+        };
+        let back = if k.climbing { -2.5 - ph.sin() * 0.5 } else { ph.sin() * m * 0.8 + 0.1 };
+        r.limb(part("arm"), vec2(0.8, -10.4 - up), 5.0, back, t(mix(cloth, [40, 30, 60], 0.35)));
+        r.limb(part("leg"), vec2(-1.6, -5.6), 6.0, -ph.sin() * m * 0.8, [190; 3]);
+        r.limb(part("leg"), vec2(1.6, -5.6), 6.0, ph.sin() * m * 0.8, [255; 3]);
+        r.part(part("torso"), vec2(0.0, -7.2 - up), 0.0, t(cloth));
+        let head = vec2(0.8, -15.2 - up * 1.3);
+        r.part(part("head"), head, 0.0, t([255; 3]));
+        let beard = ["beard0", "beard1", "beard2"][(h >> 16) as usize % 3];
+        if beard != "beard2" {
+            r.part(part(beard), head, 0.0, t(hair));
+        }
+        r.part(part(["hair0", "hair1", "hair2", "hair3"][hat as usize]), head, 0.0, t(cap));
+        if k.asleep {
+            let z = (time * 0.7 + k.id as f32).fract();
+            let p = k.body.pos * PX + vec2(4.0 + z * 6.0, -10.0 - z * 14.0);
+            self.world.rect(
+                at.white,
+                p.x.round(),
+                p.y.round(),
+                2.0,
+                2.0,
+                Look { glow: 1.0 - z, ..Look::tint([190, 200, 255]) },
+            );
+            return;
+        }
+        let shoulder = vec2(-0.2, -10.4 - up);
+        let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
+        if work {
+            use crate::sim::db::item::*;
+            let tool = match k.task {
+                Task::Dig(_) | Task::Chop(_) => {
+                    [PICK_FLINT, PICK_FLINT, PICK_COPPER, PICK_SILVER, PICK_STEEL, PICK_EMBER, PICK_HEART]
+                        [g.best_tier.min(6) as usize]
+                }
+                Task::Build(_) | Task::Cook(_) => CLUB,
+                _ => [CLUB, CLUB, BLADE_COPPER, BLADE_SILVER, BLADE_STEEL, BLADE_EMBER, BLADE_HEART]
+                    [g.best_tier.min(6) as usize],
+            };
+            r.tool(at.items[tool as usize], hand, arm + std::f32::consts::FRAC_PI_2, 4.6);
+        }
+        r.limb(part("arm"), shoulder, 5.0, arm, t(cloth));
+        if down {
+            let p = k.body.pos * PX - vec2(0.0, 14.0);
+            let a = (140.0 + 100.0 * (time * 6.0).sin()) as u8;
+            self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
+        }
+    }
+}

@@ -374,7 +374,7 @@ impl Game {
                 step.no_clip = true;
                 // In a siege the Hush wants the bell silent above all.
                 let target = match (bell, goal) {
-                    (Some(b), Some(g)) if (m.id % 3) != 0 && g.distance(c) > 3.0 => b,
+                    (Some(b), Some(g)) if !m.id.is_multiple_of(3) && g.distance(c) > 3.0 => b,
                     (Some(b), None) => b,
                     (_, Some(g)) => g,
                     _ => c + vec2((m.t * 0.5 + m.id as f32).sin(), (m.t * 0.8).cos()) * 3.0,
@@ -505,7 +505,7 @@ impl Game {
                                 summon = Some(("lanternjaw", 1));
                             }
                             for k in 0..8 {
-                                let a = k as f32 * 0.785 + m.t;
+                                let a = k as f32 * std::f32::consts::FRAC_PI_4 + m.t;
                                 shots.push((ShotKind::Note, Vec2::from_angle(a) * 7.0));
                             }
                             m.cd = 0.5;
@@ -517,7 +517,7 @@ impl Game {
                         _ => {
                             if m.t as i32 % 2 == 0 {
                                 for k in 0..12 {
-                                    let a = k as f32 * 0.5236 + m.t;
+                                    let a = k as f32 * std::f32::consts::FRAC_PI_6 + m.t;
                                     shots.push((ShotKind::Note, Vec2::from_angle(a) * 8.0));
                                 }
                             } else {

@@ -147,7 +147,7 @@ impl Game {
     /// Light the player carries: colour and reach.
     pub fn player_light(&self) -> [f32; 3] {
         let p = &self.player;
-        let mut l: f32 = 0.50 + self.powers.of(Theme::Wonder) * 0.35;
+        let mut l: f32 = 0.66 + self.powers.of(Theme::Wonder) * 0.35;
         if p.charm(Charm::Lamp) {
             l += 0.35;
         }
@@ -933,11 +933,11 @@ impl Game {
             spots.extend([(ax, ay), (ax, ay + 1), (ax - 1, ay), (ax + 1, ay)]);
         }
         if by_key {
-            if let Some(k) = self.kin.iter().find(|k| k.body.center().distance(aim) < 0.9) {
-                if k.body.center().distance(me) < 8.0 {
-                    self.fx.push(Fx::Open(Panel::Kin));
-                    return true;
-                }
+            if let Some(k) = self.kin.iter().find(|k| k.body.center().distance(aim) < 0.9)
+                && k.body.center().distance(me) < 8.0
+            {
+                self.fx.push(Fx::Open(Panel::Kin));
+                return true;
             }
             let (px, py) = self.player.body.tile();
             let mut near: Vec<(i32, i32)> =

@@ -1,0 +1,333 @@
+//! Windowless runs: play a scripted scenario and write PNG frames. Used to check the game's look
+//! and behaviour automatically: `cavaria shot <scenario> <out.png> [seed] [WxH]`.
+use crate::audio::Audio;
+use crate::client::{Client, Keys};
+use crate::gfx::atlas::Atlas;
+use crate::gfx::fx::Effects;
+use crate::gfx::renderer::{Batch, Gpu};
+use crate::gfx::scene::{Camera, Frame, Overlay};
+use crate::sim::body::DT;
+use crate::sim::db::{creature, item, tile};
+use crate::sim::game::{Cmd, Game};
+use crate::sim::player::Input;
+use crate::sim::songs::DeedKind;
+use crate::sim::world::PlaceKind;
+use crate::ui::menu::{Menu, Settings};
+use crate::ui::screens::Screen;
+use glam::{Vec2, vec2};
+use winit::keyboard::KeyCode;
+
+pub struct Studio {
+    pub gpu: Gpu,
+    pub atlas: Atlas,
+    pub frame: Frame,
+    pub fx: Effects,
+    pub cam: Camera,
+    pub size: (u32, u32),
+}
+
+impl Studio {
+    pub fn new(size: (u32, u32)) -> Self {
+        let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = pollster::block_on(inst.request_adapter(&Default::default())).expect("a GPU");
+        let atlas = Atlas::build();
+        let gpu = Gpu::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, &atlas);
+        let mut cam = Camera::new(Vec2::ZERO);
+        cam.zoom = (size.1 as f32 / 340.0).round().max(1.0);
+        Studio { gpu, atlas, frame: Frame::default(), fx: Effects::default(), cam, size }
+    }
+    /// Runs the game for a while with fixed input, feeding effects.
+    pub fn run(&mut self, g: &mut Game, secs: f32, input: &Input) {
+        for _ in 0..(secs / DT) as usize {
+            g.step(input);
+            for f in std::mem::take(&mut g.fx) {
+                self.fx.handle(&f);
+            }
+            self.fx.tick(&g.world);
+            self.cam.follow(g.player.body.center(), input.aim, DT);
+        }
+    }
+    pub fn snap(&mut self, g: &mut Game, ov: &Overlay, ui: &Batch, path: &str) {
+        let win = vec2(self.size.0 as f32, self.size.1 as f32);
+        let pos = g.player.body.pos;
+        // A first pass with a long step lets slow colour fades settle.
+        self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, 60.0);
+        let (mut globals, map) = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
+        globals.win = win.into();
+        let t = self.gpu.offscreen(self.size.0, self.size.1);
+        let v = t.create_view(&Default::default());
+        self.gpu.frame(&globals, &map, [&self.frame.world, &self.frame.glow, ui], &v);
+        let px = self.gpu.read(&t);
+        write_png(path, &px, self.size);
+    }
+}
+
+fn teleport(g: &mut Game, s: &mut Studio, x: i32, y: i32) {
+    g.command(Cmd::Travel(x, y));
+    s.cam.pos = g.player.body.center();
+}
+pub fn to_place(g: &mut Game, s: &mut Studio, kind: PlaceKind, layer: usize) {
+    let p = g
+        .world
+        .places
+        .iter()
+        .find(|p| p.kind == kind && g.world.layer_index(p.y) == layer)
+        .map(|p| (p.x, p.y));
+    if let Some((x, y)) = p {
+        teleport(g, s, x + 3, y);
+    }
+}
+
+/// Puts the game into a named situation worth looking at.
+pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
+    let aim = |g: &Game, d: Vec2| Input { aim: g.player.body.center() + d, ..Default::default() };
+    s.cam.pos = g.player.body.center();
+    g.next_tide = 99;
+    match name {
+        "noon" => {
+            g.time = 0.3;
+            s.run(g, 3.0, &aim(g, vec2(3.0, 0.0)));
+        }
+        "dusk" => {
+            g.time = g.night_start() - 0.05;
+            s.run(g, 8.0, &aim(g, vec2(3.0, 0.0)));
+        }
+        "night" => {
+            g.time = 0.8;
+            s.run(g, 3.0, &aim(g, vec2(3.0, 0.0)));
+        }
+        "dig" => {
+            g.time = 0.3;
+            let x = g.world.hearth.0 + 15;
+            teleport(g, s, x, g.world.surface_at(x) - 1);
+            for _ in 0..60 * 14 {
+                let i = Input { main: true, ..aim(g, vec2(0.35, 2.0)) };
+                s.run(g, DT * 1.01, &i);
+            }
+            for dy in [0, 6, 12] {
+                let (px, py) = g.player.body.tile();
+                if g.world.get(px, py - dy) == tile::AIR {
+                    g.world.set(px, py - dy, tile::TORCH);
+                }
+            }
+            for _ in 0..20 {
+                let i = Input { main: true, ..aim(g, vec2(2.0, 0.3)) };
+                s.run(g, DT * 1.01, &i);
+            }
+        }
+        "call" => {
+            to_place(g, s, PlaceKind::Gallery, 0);
+            s.run(g, 2.0, &aim(g, vec2(2.0, 0.0)));
+            s.run(g, DT * 1.5, &Input { call_hit: true, ..aim(g, vec2(2.0, 0.0)) });
+            s.run(g, 0.55, &aim(g, vec2(2.0, 0.0)));
+        }
+        "tide" => {
+            g.time = 0.72;
+            let h = vec2(g.world.hearth.0 as f32, g.world.hearth.1 as f32);
+            g.spawn_raid("hushling", 5, h, 11.0);
+            g.spawn_raid("muffler", 1, h, 10.0);
+            s.run(g, 1.6, &aim(g, vec2(4.0, -2.0)));
+        }
+        "siege" => {
+            g.record(DeedKind::Death, "Bo Wick", "Fell.", "", 0);
+            g.record(DeedKind::Rescue, "Al Wick", "Bo", "", 0);
+            let ids = g.deeds.iter().map(|d| d.id).collect();
+            g.command(Cmd::Weave(ids));
+            for i in 0..3 {
+                g.kin[i].follow = true;
+            }
+            to_place(g, s, PlaceKind::Bell, 0);
+            g.command(Cmd::Perform(0));
+            g.player.bag.add(item::BLADE_SILVER, 1);
+            for _ in 0..60 * 21 {
+                g.player.hp = 100.0;
+                s.run(g, DT * 1.01, &aim(g, vec2(4.0, -1.0)));
+            }
+        }
+        "village" => {
+            g.time = 0.45;
+            let (hx, hy) = g.world.hearth;
+            for (dx, t) in [(-9, tile::WORKBENCH), (-6, tile::FORGE), (6, tile::KITCHEN), (9, tile::BED)] {
+                g.world.set(hx + dx, hy, t);
+            }
+            s.run(g, 12.0, &aim(g, vec2(2.0, -1.0)));
+        }
+        "zoo" => {
+            // Every creature of a layer lined up for inspection.
+            g.time = 0.3;
+            let (hx, hy) = g.world.hearth;
+            for (i, n) in [
+                "woolback",
+                "gloamling",
+                "snapper",
+                "shardback",
+                "sporeling",
+                "emberhound",
+                "bonecaller",
+                "hushling",
+                "muffler",
+                "listener",
+            ]
+            .iter()
+            .enumerate()
+            {
+                g.spawn_mob(creature(n), vec2(hx as f32 - 15.0 + i as f32 * 3.2, hy as f32 + 1.0), true);
+            }
+            s.run(g, 0.05, &aim(g, vec2(2.0, -1.0)));
+        }
+        n => {
+            // "gallery2", "garden1", "lake3", "bones0", "bell4", "camp0", "vault1", "shrine1"
+            let (kind, layer) = n.split_at(n.len() - 1);
+            let layer: usize = layer.parse().unwrap_or(0);
+            let kind = match kind {
+                "garden" => PlaceKind::Garden,
+                "lake" => PlaceKind::Lake,
+                "bones" => PlaceKind::Bones,
+                "camp" => PlaceKind::Camp,
+                "vault" => PlaceKind::Vault,
+                "shrine" => PlaceKind::Shrine,
+                "bell" if layer == 4 => PlaceKind::Heartbell,
+                "bell" => PlaceKind::Bell,
+                _ => PlaceKind::Gallery,
+            };
+            to_place(g, s, kind, layer);
+            s.run(g, 4.0, &aim(g, vec2(2.0, 0.0)));
+        }
+    }
+}
+
+/// Scenarios that need the whole client: `ui:<screen>[:<stage>]`.
+fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
+    let mut it = spec.split(':');
+    let (screen, scene) = (it.next().unwrap_or(""), it.next().unwrap_or("village"));
+    let mut s = Studio::new(size);
+    let mut g = Game::new(seed, None);
+    stage(scene, &mut g, &mut s);
+    let win = vec2(size.0 as f32, size.1 as f32);
+    for (i, n) in [(item::DIRT, 180), (item::COPPER_ORE, 14), (item::WOOD, 60), (item::THUNDERPOT, 3)] {
+        g.player.bag.add(i, n);
+        g.stores.add(i, n);
+    }
+    for (k, w, t, p) in [
+        (DeedKind::Depth, "Bo Wick", "", ""),
+        (DeedKind::Rescue, "Al Wick", "Bo Wick", ""),
+        (DeedKind::Tumble, "Bo Wick", "", ""),
+        (DeedKind::Place, "The Cantor", "", "the Weeping Stair"),
+        (DeedKind::Death, "Old Marrow", "Crushed by falling rubble.", ""),
+    ] {
+        g.record(k, w, t, p, 100);
+    }
+    let ids: Vec<u32> = g.deeds.iter().take(3).map(|d| d.id).collect();
+    g.command(Cmd::Weave(ids));
+    let mut c = Client::new(Audio::recorder(), Settings::default());
+    c.save_enabled = false;
+    let mut keys = Keys { mouse: win * 0.35, ..Default::default() };
+    if screen != "title" && screen != "worlds" {
+        c.enter(g, None);
+    }
+    for _ in 0..90 {
+        c.update(DT, &keys, win);
+    }
+    let menu = |c: &mut Client, m| c.menus.push(m);
+    match screen {
+        "pack" => c.panels.show(Screen::Pack),
+        "songs" => c.panels.show(Screen::Songs),
+        "kin" => c.panels.show(Screen::Kin),
+        "map" => {
+            c.game.world.explored.fill(1);
+            c.game.world.places.iter_mut().for_each(|p| p.found = true);
+            c.panels.show(Screen::Map);
+        }
+        "saga" => c.panels.show(Screen::Saga),
+        "bell" => c.panels.show(Screen::Bell),
+        "travel" => c.panels.show(Screen::Travel),
+        "plan" => keys.hit.push(KeyCode::KeyB),
+        "pause" => menu(&mut c, Menu::Pause),
+        "settings" => menu(&mut c, Menu::Settings),
+        "help" => menu(&mut c, Menu::Help),
+        "worlds" => menu(&mut c, Menu::Worlds),
+        "new" => menu(&mut c, Menu::NewWorld),
+        "ending" => menu(&mut c, Menu::Ending),
+        _ => {}
+    }
+    if screen == "songs" {
+        c.panels.deeds = c.game.deeds.iter().take(2).map(|d| d.id).collect();
+    }
+    let t = s.gpu.offscreen(size.0, size.1);
+    let v = t.create_view(&Default::default());
+    for _ in 0..20 {
+        c.update(DT, &keys, win);
+        keys.end_frame();
+        c.render(&mut s.gpu, &v, win, keys.mouse, DT);
+    }
+    write_png(out, &s.gpu.read(&t), size);
+}
+
+fn write_png(path: &str, px: &[u8], size: (u32, u32)) {
+    if let Some(d) = std::path::Path::new(path).parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    image::save_buffer(path, px, size.0, size.1, image::ColorType::Rgba8).expect("write PNG");
+    println!("{path}");
+}
+
+/// Plays a busy scene headless and reports where each frame's time goes.
+fn bench(size: (u32, u32)) {
+    use std::time::Instant;
+    let mut s = Studio::new(size);
+    for scene in ["village", "call", "siege", "gallery2"] {
+        let mut g = Game::new(7, None);
+        stage(scene, &mut g, &mut s);
+        let mut c = Client::new(Audio::recorder(), Settings::default());
+        c.save_enabled = false;
+        c.enter(g, None);
+        let win = vec2(size.0 as f32, size.1 as f32);
+        let keys = Keys { mouse: win * 0.4, ..Default::default() };
+        let t = s.gpu.offscreen(size.0, size.1);
+        let v = t.create_view(&Default::default());
+        let mut rows = [vec![], vec![], vec![]];
+        for _ in 0..300 {
+            let a = Instant::now();
+            c.update(DT, &keys, win);
+            let b = Instant::now();
+            c.render(&mut s.gpu, &v, win, keys.mouse, DT);
+            let d = Instant::now();
+            s.gpu.finish();
+            let times = [b - a, d - b, d.elapsed()];
+            for (r, t) in rows.iter_mut().zip(times) {
+                r.push(t.as_secs_f32() * 1000.0);
+            }
+        }
+        rows.iter_mut().for_each(|r| r.sort_by(f32::total_cmp));
+        let f = |r: &[f32]| format!("{:5.2} / {:5.2}", r[150], r[297]);
+        println!(
+            "{scene:9} sim+ui {}   scene+light+submit {}   gpu {}   (median / p99 ms), {} sprites",
+            f(&rows[0]),
+            f(&rows[1]),
+            f(&rows[2]),
+            c.frame.world.0.len()
+        );
+    }
+}
+
+pub fn main(args: &[String]) {
+    if args.first().is_some_and(|a| a == "bench") {
+        bench((2560, 1440));
+        return;
+    }
+    let name = args.first().map_or("noon", |s| s.as_str());
+    let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{name}.png"));
+    let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
+    let size = args
+        .get(3)
+        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+        .unwrap_or((1280, 720));
+    if let Some(spec) = name.strip_prefix("ui:") {
+        client_shot(spec, &out, seed, size);
+        return;
+    }
+    let mut s = Studio::new(size);
+    let mut g = Game::new(seed, None);
+    stage(name, &mut g, &mut s);
+    s.snap(&mut g, &Overlay::default(), &Batch::default(), &out);
+}

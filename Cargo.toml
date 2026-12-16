@@ -36,3 +36,7 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+[lints.clippy]
+# Indexing several parallel channel arrays reads better than zipped iterators.
+needless_range_loop = "allow"
