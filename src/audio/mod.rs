@@ -880,4 +880,56 @@ mod tests {
             .collect();
         check("crowd", &bounce(&v, 3.0));
     }
+
+    /// Loudness of a piece of audio, ignoring silence at the ends.
+    fn rms(s: &[f32]) -> f32 {
+        (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt()
+    }
+    #[test]
+    fn mix_is_balanced() {
+        use crate::sim::songs::{Deed, DeedKind, weave};
+        let biome = &db().biomes[1];
+        let mood = Mood { biome, stir: 0.0, danger: false, night: false, space: 0.5, hush: 0.0 };
+        // Voices are logged without their start time, so stagger them by hand.
+        let mut score = vec![];
+        let mut a = Audio::recorder();
+        for f in 0..30 * 60 {
+            a.tick(1.0 / 60.0, &mood, false);
+            for mut v in a.log.as_mut().expect("recording").drain(..) {
+                v.delay += f as f32 / 60.0;
+                score.push(v);
+            }
+        }
+        let music = rms(&bounce(&score, 30.0)[480_000..]);
+        let deeds: Vec<Deed> = [DeedKind::Depth, DeedKind::Rescue]
+            .into_iter()
+            .map(|kind| Deed {
+                id: 1,
+                kind,
+                who: "Bo".into(),
+                what: "Al".into(),
+                place: "x".into(),
+                n: 5,
+                day: 1,
+                weight: 2,
+            })
+            .collect();
+        let refs: Vec<&Deed> = deeds.iter().collect();
+        let song = weave(&refs, "Bo", 2, 1, &mut Rng::new(3)).expect("a song");
+        let mut a = Audio::recorder();
+        a.sing(&song, 0, true, 3);
+        let singing = rms(&bounce(a.log.as_ref().expect("recording"), LINE));
+        let mut a = Audio::recorder();
+        for i in 0..20 {
+            let before = a.log.as_ref().map_or(0, |l| l.len());
+            a.struck(Vec2::ZERO, Timbre::Stone, melodic(i), 0.34, false);
+            for v in &mut a.log.as_mut().expect("recording")[before..] {
+                v.delay += i as f32 * 0.2;
+            }
+        }
+        let digging = rms(&bounce(a.log.as_ref().expect("recording"), 4.0));
+        println!("rms: score {music:.3}, singing {singing:.3}, digging {digging:.3}");
+        assert!(music > 0.01 && music < digging, "the score sits under the digging");
+        assert!(singing > music * 2.0 && singing < digging * 5.0, "singing stands out without shouting");
+    }
 }

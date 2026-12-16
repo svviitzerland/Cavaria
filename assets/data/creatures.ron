@@ -20,8 +20,8 @@
  (name:"shade", label:"Hush Shade", hp:80.0, dmg:26.0, speed:4.6, w:0.8, h:1.6, ai:Hush, hear:24.0, biomes:[Hush], weight:8, drops:[("hushsilk",2,0.8)], when:Any),
  (name:"listener", label:"The Listener", hp:900.0, dmg:45.0, speed:7.0, w:1.6, h:2.6, ai:Listener, hear:60.0, biomes:[], weight:0, drops:[("hushsilk",8,1.0), ("heartsong",2,1.0)], when:Any, armor:12.0),
  (name:"mother_root", label:"The Root Mother", hp:320.0, dmg:14.0, speed:3.2, w:2.6, h:2.2, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_leap",1,1.0), ("copper_bar",8,1.0)], when:Any, boss:true),
- (name:"chimeking", label:"King of Shards", hp:750.0, dmg:20.0, speed:2.8, w:2.6, h:2.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_cloud",1,1.0), ("silver_bar",8,1.0)], when:Any, armor:5.0, boss:true),
+ (name:"chimeking", label:"King of Shards", hp:950.0, dmg:23.0, speed:2.8, w:2.6, h:2.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_cloud",1,1.0), ("silver_bar",8,1.0)], when:Any, armor:5.0, boss:true),
  (name:"cantor_drowned", label:"The Drowned Cantor", hp:1300.0, dmg:26.0, speed:4.0, w:1.6, h:2.6, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_gale",1,1.0), ("deepsteel_bar",8,1.0)], when:Any, light:(0.3,0.6,0.8), boss:true),
- (name:"cinderstag", label:"The Cinder Stag", hp:2200.0, dmg:34.0, speed:8.0, w:2.6, h:2.8, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_heart",1,1.0), ("ember_bar",8,1.0)], when:Any, light:(1.0,0.4,0.1), lavaproof:true, boss:true),
+ (name:"cinderstag", label:"The Cinder Stag", hp:2100.0, dmg:30.0, speed:8.0, w:2.6, h:2.8, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_heart",1,1.0), ("ember_bar",8,1.0)], when:Any, light:(1.0,0.4,0.1), lavaproof:true, boss:true),
  (name:"silence", label:"Silence", hp:4200.0, dmg:40.0, speed:5.0, w:3.0, h:3.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("heartsong",10,1.0)], when:Any, armor:6.0, boss:true),
 ]

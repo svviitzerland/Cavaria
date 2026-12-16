@@ -220,7 +220,7 @@ fn a_fallen_kin_can_be_lost_and_is_mourned() {
 #[test]
 fn every_event_runs_safely() {
     let mut g = Game::new(8, None);
-    for e in 0..9 {
+    for e in 0..12 {
         g.run_event(e);
         run(&mut g, 1.0, &Input::default());
     }

@@ -502,7 +502,7 @@ impl Game {
                         }
                         "cantor_drowned" => {
                             if m.t as i32 % 3 == 0 {
-                                summon = Some(("lanternjaw", 1));
+                                summon = Some(("hushling", 1));
                             }
                             for k in 0..8 {
                                 let a = k as f32 * std::f32::consts::FRAC_PI_4 + m.t;
@@ -541,12 +541,16 @@ impl Game {
                 }
                 if m.cd <= 0.0 {
                     m.phase = 3;
-                    m.cd = 0.5;
+                    // The flying Wardens are winded after each attack and sink into reach.
+                    m.cd = if flies { 1.9 } else { 0.5 };
                 }
             }
             _ => {
                 m.body.vel.x *= 0.88;
-                if !flies {
+                if flies {
+                    let want = (to - vec2(m.facing as f32 * 1.5, 0.6)) * 2.5;
+                    m.body.vel += (want.clamp_length_max(7.0) - m.body.vel) * 0.08;
+                } else {
                     m.body.vel.y += GRAVITY * DT;
                 }
                 if m.cd <= 0.0 {

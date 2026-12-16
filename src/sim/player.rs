@@ -456,7 +456,6 @@ impl Game {
         let cause = std::mem::take(&mut self.player.last_cause);
         let who = self.player.name.clone();
         self.record(DeedKind::CantorFell, &who, &cause, "", 0);
-        self.fail_siege("The Cantor fell, and the song stopped.");
         for k in &mut self.kin {
             k.spirits = (k.spirits - 8.0).max(0.0);
         }

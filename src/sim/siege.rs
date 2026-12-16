@@ -55,7 +55,7 @@ impl Game {
     }
     /// What a bell wants to hear: accepted themes (empty means any) and least power.
     pub fn bell_wants(&self, index: usize) -> (Vec<Theme>, u32) {
-        let power = [3, 6, 9, 12, 14][index];
+        let power = [4, 8, 11, 14, 17][index];
         if index == 0 || index == 4 {
             return (vec![], power);
         }
@@ -111,6 +111,12 @@ impl Game {
         let Some(mut s) = self.siege.take() else { return };
         let at = tile_center(s.bell.0, s.bell.1);
         s.t += DT;
+        // Checked here, not at the moment of death, because creatures are mid-turn then.
+        if self.player.dead > 0.0 {
+            self.siege = Some(s);
+            self.fail_siege("The Cantor fell, and the song stopped.");
+            return;
+        }
         if self.player.body.center().distance(at) > 42.0 {
             self.siege = Some(s);
             self.fail_siege("You went too far from the bell.");

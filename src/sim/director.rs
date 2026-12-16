@@ -31,6 +31,10 @@ pub struct Director {
     pub shaken: f32,
     pub crushed: bool,
     pub caved_day: u32,
+    /// Someone the Kin have yet to say goodbye to, and the day they will.
+    pub mourned: Option<(String, u32)>,
+    /// The next day a star may fall.
+    pub star_day: u32,
 }
 impl Director {
     pub fn strain(&mut self, d: f32) {
@@ -122,6 +126,9 @@ impl Game {
     pub(super) fn director_tick(&mut self) {
         self.director.strain = (self.director.strain - DT / 240.0).max(0.0);
         self.director.shaken -= DT;
+        if self.tick.is_multiple_of(120) {
+            self.vigil();
+        }
         if std::mem::take(&mut self.director.crushed) && self.director.caved_day != self.day {
             self.director.caved_day = self.day;
             let who = self.player.name.clone();
@@ -243,6 +250,16 @@ impl Game {
         if !strained && !self.is_night() {
             pool.push((8, 2));
         }
+        if self.is_night() {
+            if self.day >= self.director.star_day {
+                pool.push((9, 2));
+            }
+        } else {
+            pool.push((10, 2));
+        }
+        if self.kin.iter().any(|k| !k.follow && k.downed <= 0.0 && k.spirits > 40.0) {
+            pool.push((11, 3));
+        }
         pool.retain(|(e, _)| !self.director.recent.contains(e));
         let total: u32 = pool.iter().map(|p| p.1).sum();
         if total == 0 {
@@ -309,10 +326,10 @@ impl Game {
                     }
                     2 if self.kin.len() > 1 => {
                         let j = (k + 1) % self.kin.len();
-                        let other = super::songs::short(&self.kin[j].name).to_string();
-                        let id = self.kin[j].id;
-                        self.kin[k].add_bond(id, -35);
-                        self.record(DeedKind::Quarrel, &name, &other, "", 0);
+                        let (a, b) = (self.kin[k].id, self.kin[j].id);
+                        self.kin[k].add_bond(b, -45);
+                        let bond = self.kin[j].add_bond(a, -45);
+                        self.tie(k, j, bond);
                     }
                     _ => {
                         self.kin[k].spirits = 100.0;
@@ -370,6 +387,9 @@ impl Game {
                     q.spirits = (q.spirits + 12.0).min(100.0);
                 }
             }
+            9 => self.star_falls(),
+            10 => self.pedlar(),
+            11 => self.lone_walk(k),
             _ => {
                 // A glint from below: a hint towards the nearest secret.
                 let near = self
@@ -389,6 +409,139 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// A star lands somewhere on the hill and leaves singing quartz.
+    fn star_falls(&mut self) {
+        use super::db::tile::*;
+        self.director.star_day = self.day + if self.world.omen == Omen::Starfall { 2 } else { 7 };
+        let (hx, _) = self.world.hearth;
+        let side = if self.rng.chance(0.5) { -1 } else { 1 };
+        let x = (hx + side * self.rng.int(35, 110)).clamp(12, super::world::W - 12);
+        let y = self.world.surface_at(x);
+        for dy in -3..=3i32 {
+            for dx in -4..=4i32 {
+                let d = dx * dx + dy * dy * 2;
+                let (tx, ty) = (x + dx, y + dy);
+                if d <= 9 {
+                    self.world.set(tx, ty, AIR);
+                } else if d <= 18 && self.world.solid(tx, ty) {
+                    self.world.set(tx, ty, if self.rng.chance(0.55) { QUARTZ } else { STONE });
+                }
+            }
+        }
+        let at = vec2(x as f32, y as f32);
+        self.fx.push(Fx::Ring { at, r: 40.0, color: [0.8, 0.85, 1.0], ping: true });
+        self.fx.push(Fx::Burst { at, color: [255, 240, 200], n: 60, up: 12.0 });
+        self.fx.push(Fx::Shake(0.7));
+        self.fx_at(Sfx::Boom, at);
+        let way = if side < 0 { "west" } else { "east" };
+        let line = format!("A star came down on the {way}ern slope, still humming.");
+        self.chronicle.push((self.day, line.clone(), Theme::Wonder));
+        self.toast("A falling star", line, [200, 220, 255]);
+    }
+
+    /// Trades a pile of whatever the Stores have most of for something rarer.
+    fn pedlar(&mut self) {
+        use super::db::item::*;
+        let goods = [DIRT, STONE, WOOD, CLAY, FIBER, SAND, COAL, HIDE, BONE];
+        let best =
+            goods.into_iter().max_by_key(|i| self.stores.get(*i)).filter(|i| self.stores.get(*i) >= 24);
+        let Some(give) = best else {
+            self.toast(
+                "A pedlar",
+                "looked over the Stores, sighed kindly, and left a loaf.",
+                [230, 200, 150],
+            );
+            self.stores.add(BREAD, 1);
+            return;
+        };
+        let (get, n) =
+            *self.rng.pick(&[(SILVER_BAR, 2), (AMBER, 2), (QUARTZ, 5), (SILK, 4), (PIE, 3), (THUNDERPOT, 4)]);
+        self.stores.take(give, 24);
+        self.stores.add(get, n);
+        let label = |i| super::db::item_def(i).label.to_lowercase();
+        let body = format!("took 24 {} and left {n} {}. Everyone thinks they won.", label(give), label(get));
+        self.toast("A pedlar", body, [230, 200, 150]);
+    }
+
+    /// A Kin goes off alone and comes back with news of a real place, or a bruise.
+    fn lone_walk(&mut self, start: usize) {
+        let n = self.kin.len();
+        let who = (0..n)
+            .map(|o| (start + o) % n)
+            .find(|i| !self.kin[*i].follow && self.kin[*i].downed <= 0.0 && self.kin[*i].spirits > 40.0);
+        let Some(k) = who else { return };
+        let name = self.kin[k].name.clone();
+        let h = self.world.hearth;
+        let reach = 60 + self.stats.max_depth / 2;
+        let lower = self.rung.iter().position(|r| !r).unwrap_or(4);
+        let spot = (0..self.world.places.len()).find(|i| {
+            let p = &self.world.places[*i];
+            !p.found
+                && self.world.layer_index(p.y) <= lower
+                && !matches!(p.kind, super::world::PlaceKind::Bell | super::world::PlaceKind::Heartbell)
+                && (p.x - h.0).abs() + (p.y - h.1).abs() < reach + 40
+        });
+        let day = self.day;
+        match spot {
+            Some(i) if self.rng.chance(0.7) => {
+                self.world.places[i].found = true;
+                let (place, x, y) = {
+                    let p = &self.world.places[i];
+                    (p.name.clone(), p.x, p.y)
+                };
+                // They describe it well enough to draw on the map.
+                for ty in y - 7..=y + 7 {
+                    for tx in x - 12..=x + 12 {
+                        if super::world::World::inside(tx, ty) && (tx - x).pow(2) / 3 + (ty - y).pow(2) < 46 {
+                            self.world.explored[(ty * super::world::W + tx) as usize] = 1;
+                        }
+                    }
+                }
+                self.kin[k].remember(day, format!("I found {place}, all by myself."));
+                self.kin[k].spirits = 100.0;
+                self.record(DeedKind::Place, &name, "", &place, 0);
+            }
+            _ => {
+                self.stores.add(super::db::item::COPPER_ORE, 6);
+                self.kin[k].remember(day, "I got lost and found some copper.");
+                self.toast(
+                    name,
+                    "went for a walk, got lost, and came home with copper in every pocket.",
+                    [226, 158, 92],
+                );
+            }
+        }
+    }
+
+    /// The morning after a death, the Kin plant a tree.
+    fn vigil(&mut self) {
+        use super::db::tile::*;
+        let Some((name, day)) = self.director.mourned.clone() else { return };
+        if self.day < day || self.is_night() || self.tide.is_some() {
+            return;
+        }
+        self.director.mourned = None;
+        let (hx, hy) = self.world.hearth;
+        let spot = (6..40).flat_map(|d| [hx - d, hx + d]).find(|x| {
+            let y = self.world.surface_at(*x);
+            (y - hy).abs() < 8
+                && self.world.get(*x, y) == GRASS
+                && super::db::tile_def(self.world.get(*x, y - 1)).frail
+                || self.world.get(*x, y) == GRASS && self.world.get(*x, y - 1) == AIR
+        });
+        if let Some(x) = spot {
+            self.world.set(x, self.world.surface_at(x) - 1, SAPLING);
+        }
+        for k in &mut self.kin {
+            k.spirits = (k.spirits + 14.0).min(100.0);
+            k.remember(day, format!("We planted a tree for {name}."));
+        }
+        let line = format!("The Kin planted a tree for {name}.");
+        self.chronicle.push((self.day, line.clone(), Theme::Sorrow));
+        self.toast("A quiet morning", line, Theme::Sorrow.color());
+        self.fx_at(Sfx::Hymn, vec2(hx as f32, hy as f32));
     }
 
     /// The whole story of this world as plain text, for sharing.

@@ -36,7 +36,7 @@ impl App {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
         let attr = Window::default_attributes()
             .with_title("Cavaria")
-            .with_min_inner_size(LogicalSize::new(800.0, 500.0))
+            .with_min_inner_size(LogicalSize::new(1180.0, 700.0))
             .with_inner_size(LogicalSize::new(1280.0, 720.0));
         let window = Arc::new(el.create_window(attr).map_err(|e| e.to_string())?);
         let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());

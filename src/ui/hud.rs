@@ -261,7 +261,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     }
     toasts(p, v.feed);
     if let Some((l, c)) = &v.lyric {
-        let y = y0 - 104.0;
+        let y = y0 - if v.plan.is_some() { 142.0 } else { 104.0 };
         let w = p.width(l, 40.0).min(p.w - 40.0);
         p.fill(rect((p.w - w) * 0.5 - 16.0, y - 2.0, w + 32.0, 46.0), [14, 10, 24, 120]);
         p.centered(p.w * 0.5, y, 40.0, l, [c[0], c[1], c[2], 255]);

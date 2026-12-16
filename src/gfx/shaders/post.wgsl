@@ -43,7 +43,7 @@ fn tone(x: vec3f) -> vec3f {
   // The Hush drains colour from the edges inwards.
   let grey = vec3f(lum(c)) * vec3f(0.92, 0.93, 1.06);
   c = mix(c, grey, clamp(g.hush * (0.75 + dot(mid, mid) * 1.6), 0.0, 1.0));
-  c = mix(c, vec3f(0.55, 0.02, 0.04), clamp(g.hurt * dot(mid, mid) * 2.4, 0.0, 0.8));
+  c = mix(c, vec3f(0.55, 0.02, 0.04), clamp(g.hurt * smoothstep(0.10, 0.55, dot(mid, mid)) * 0.75, 0.0, 0.6));
   c = mix(c, vec3f(1.0, 0.95, 0.82), clamp(g.flash, 0.0, 1.0));
   c = mix(c, vec3f(0.0), g.fade);
   c += (hash(f.pos.xy + g.time) - 0.5) * 0.006;

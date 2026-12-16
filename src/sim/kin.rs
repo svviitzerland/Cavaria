@@ -143,6 +143,8 @@ pub struct Kin {
     pub thought: String,
     pub memories: Vec<(u32, String)>,
     pub bonds: Vec<(u32, i32)>,
+    /// How things stand with others: who, friend (true) or feud, and since which day.
+    pub ties: Vec<(u32, bool, u32)>,
     /// Seconds without a voice after the Hush touched them.
     pub muted: f32,
     /// Seconds left to be rescued.
@@ -276,6 +278,7 @@ impl Game {
             thought: "New day, same mountain.".into(),
             memories: vec![],
             bonds: vec![],
+            ties: vec![],
             muted: 0.0,
             downed: 0.0,
             bed: None,
@@ -400,6 +403,7 @@ impl Game {
                 o.think(format!("{} should be here.", short(&k.name)));
             }
         }
+        self.director.mourned = Some((k.name.clone(), self.day + 1));
         self.record(DeedKind::Death, &k.name, &cause, "", 0);
     }
 
@@ -1014,16 +1018,7 @@ impl Game {
         }
         let h = self.world.hearth;
         let goal = (h.0 + self.rng.int(-11, 12), h.1);
-        let thoughts = [
-            "Quiet today. I do not trust it.",
-            "I could dig something, if something were marked.",
-            "Does that bell sound closer to you?",
-            "My knees say rain.",
-            "Nice stone, that. Good stone.",
-            "I have a song coming on.",
-            "If we had a kitchen...",
-        ];
-        let t = *self.rng.pick(&thoughts);
+        let t = self.muse(i);
         let r = path::find(&self.world, from, goal, 6000, |p| {
             (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::footing(&self.world, p.0, p.1)
         });
@@ -1381,18 +1376,125 @@ impl Game {
             self.rng.int(5, 14) + if kind { 5 } else { 0 }
         };
         let (a, b) = (self.kin[i].id, self.kin[j].id);
-        let before = self.kin[i].bond(b);
         let now = self.kin[i].add_bond(b, d);
         self.kin[j].add_bond(a, d);
-        let (na, nb) = (self.kin[i].name.clone(), short(&self.kin[j].name).to_string());
-        if before < 50 && now >= 50 {
-            self.record(DeedKind::Friends, &na, &nb, "", 0);
-        } else if before > -30 && now <= -30 || d <= -20 {
-            self.record(DeedKind::Quarrel, &na, &nb, "", 0);
-            self.kin[i].think(format!("I am not speaking to {nb}."));
-        }
+        self.tie(i, j, now);
         let m = self.kin[i].spirits + d as f32 * 0.4;
         self.kin[i].spirits = m.clamp(0.0, 100.0);
+    }
+
+    /// Turns strong feelings into friendships, feuds and reconciliations worth telling.
+    pub(super) fn tie(&mut self, i: usize, j: usize, bond: i32) {
+        let (a, b) = (self.kin[i].id, self.kin[j].id);
+        let old = self.kin[i].ties.iter().find(|t| t.0 == b).copied();
+        let friend = match bond {
+            50.. => true,
+            ..=-30 => false,
+            _ => return,
+        };
+        // Hearts do not turn twice in a few days.
+        if old.is_some_and(|t| t.1 == friend || self.day < t.2 + 3) {
+            return;
+        }
+        let day = self.day;
+        for (k, other) in [(i, b), (j, a)] {
+            self.kin[k].ties.retain(|t| t.0 != other);
+            self.kin[k].ties.push((other, friend, day));
+        }
+        let (na, nb) = (self.kin[i].name.clone(), short(&self.kin[j].name).to_string());
+        let why = match (friend, old.is_some()) {
+            (true, true) => *self.rng.pick(&[
+                "made peace, and nobody mentions the ladle",
+                "shook hands, finally",
+                "are speaking again, at length",
+            ]),
+            (true, false) => *self.rng.pick(&[
+                "became friends over a pot of stew",
+                "became friends on a long climb",
+                "found they hum the same tune",
+                "became friends, to everyone's surprise",
+                "discovered they both hate turnips",
+                "became thick as bricks",
+            ]),
+            (false, true) => *self.rng.pick(&[
+                "and this time it is serious",
+                "again, over something someone's aunt said",
+                "over who saved whom",
+            ]),
+            (false, false) => *self.rng.pick(&[
+                "over a ladle",
+                "over who was snoring",
+                "over the good pickaxe",
+                "over the last of the berries",
+                "over the correct name for a rock",
+                "over a verse that scanned badly",
+                "over a hat",
+            ]),
+        };
+        let kind = if friend { DeedKind::Friends } else { DeedKind::Quarrel };
+        self.record(kind, &na, &nb, why, 0);
+        let (ti, tj) = if friend {
+            (format!("{nb} is all right."), format!("{} and I get along.", short(&na)))
+        } else {
+            (format!("I am not speaking to {nb}."), format!("{} knows what they did.", short(&na)))
+        };
+        self.kin[i].remember(day, ti.clone());
+        self.kin[i].think(ti);
+        self.kin[j].remember(day, tj);
+    }
+
+    /// A passing thought that fits the moment.
+    fn muse(&mut self, i: usize) -> String {
+        let k = &self.kin[i];
+        let mut pool: Vec<String> = [
+            "Quiet today. I do not trust it.",
+            "Does that bell sound closer to you?",
+            "My knees say rain.",
+            "Nice stone, that. Good stone.",
+            "I have a song coming on.",
+            "Who keeps moving my other boot?",
+            "The moss has opinions today.",
+        ]
+        .map(String::from)
+        .to_vec();
+        let mut add = |on: bool, t: String| {
+            if on {
+                // Said twice so that what matters now is said more often.
+                pool.push(t.clone());
+                pool.push(t);
+            }
+        };
+        add(self.marks.is_empty(), "I could dig something, if something were marked.".into());
+        add(!self.stats.placed.contains(&super::db::tile::KITCHEN), "If we had a kitchen...".into());
+        add(k.bed.is_none(), "The ground is fine. I love the ground.".into());
+        add(k.food < 35.0, "I could eat a shardback. Shell and all.".into());
+        add(k.rest < 30.0, "Five minutes. Just five minutes.".into());
+        add(k.spirits > 85.0, "Life is good! Suspiciously good.".into());
+        add(k.spirits < 30.0, "What is the point of a hill, anyway?".into());
+        add(self.is_night(), "The dark is louder than it used to be.".into());
+        add(self.next_tide == self.day, "Can you feel that? It is coming tonight.".into());
+        add(k.has(Trait::Brave), "I could take a muffler. One-handed.".into());
+        add(k.has(Trait::Timid), "What was that? No, THAT.".into());
+        add(k.has(Trait::TallTales), "So there I was, upside down...".into());
+        add(k.has(Trait::ToneDeaf), "La la LAAA. Yes. Still got it.".into());
+        add(k.has(Trait::GreenThumb), "Grow, you lovely weed.".into());
+        for (id, friend, _) in &k.ties {
+            if let Some(o) = self.kin.iter().find(|o| o.id == *id) {
+                let n = short(&o.name);
+                add(
+                    true,
+                    if *friend {
+                        format!("I should save some for {n}.")
+                    } else {
+                        format!("{n} is looking at me. Why?")
+                    },
+                );
+            }
+        }
+        if let Some(s) = self.songs.last() {
+            add(true, format!("\"{}\" is stuck in my head.", s.title));
+        }
+        self.rng.pick(&pool).clone()
     }
 
     /// Used by tests and the demo bot.

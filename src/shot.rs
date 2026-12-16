@@ -271,10 +271,37 @@ fn write_png(path: &str, px: &[u8], size: (u32, u32)) {
     println!("{path}");
 }
 
+/// The application icon: the Cantor's bell and an echo, 32 art pixels scaled up.
+fn icon(out: &str) {
+    use crate::gfx::canvas::Canvas;
+    let mut c = Canvas::new(32, 32);
+    c.oval(16.0, 16.0, 15.5, 15.5, [34, 26, 58]);
+    c.oval(16.0, 16.0, 13.5, 13.5, [52, 74, 112]).oval(16.0, 16.0, 12.5, 12.5, [34, 26, 58]);
+    c.oval(16.0, 16.0, 10.5, 10.5, [86, 176, 170]).oval(16.0, 16.0, 9.5, 9.5, [44, 32, 66]);
+    c.oval(16.0, 11.0, 4.6, 4.6, [255, 206, 110]);
+    c.poly(&[(11.4, 11.0), (20.6, 11.0), (23.0, 20.0), (9.0, 20.0)], [250, 186, 92]);
+    c.rect(8, 20, 16, 2, [214, 138, 70]).oval(16.0, 23.4, 2.0, 1.8, [255, 236, 170]);
+    let c = c.finish(2.0, false);
+    let n = 1024usize;
+    let px: Vec<u8> = (0..n * n).flat_map(|i| c.rgba[(i / n / 32) * 32 + (i % n) / 32]).collect();
+    write_png(out, &px, (n as u32, n as u32));
+}
+
 /// Plays a busy scene headless and reports where each frame's time goes.
 fn bench(size: (u32, u32)) {
     use std::time::Instant;
+    let t = Instant::now();
+    let g = Game::new(7, None);
+    let made = t.elapsed();
+    let t = Instant::now();
+    let bytes = crate::sim::save::encode(&g);
+    let saved = t.elapsed();
+    let t = Instant::now();
+    let _ = crate::sim::save::decode(&bytes);
+    println!("new world {made:.1?}, save {saved:.1?} ({} KB), load {:.1?}", bytes.len() / 1024, t.elapsed());
+    let t = Instant::now();
     let mut s = Studio::new(size);
+    println!("atlas and GPU setup {:.1?}", t.elapsed());
     for scene in ["village", "call", "siege", "gallery2"] {
         let mut g = Game::new(7, None);
         stage(scene, &mut g, &mut s);
@@ -322,6 +349,10 @@ pub fn main(args: &[String]) {
         .get(3)
         .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
         .unwrap_or((1280, 720));
+    if name == "icon" {
+        icon(&out);
+        return;
+    }
     if let Some(spec) = name.strip_prefix("ui:") {
         client_shot(spec, &out, seed, size);
         return;

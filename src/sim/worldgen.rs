@@ -346,13 +346,21 @@ impl Gen {
             PlaceKind::Gallery => {
                 r = 14;
                 self.cavern(x, y, 14, 8);
+                // What grows here, and what shines in the ground beneath it.
+                let (grows, vein) = match biome {
+                    BiomeId::Glowmoss => (tile::GLOWCAP, tile::QUARTZ),
+                    BiomeId::Choir => (tile::GLOWCAP, tile::SILVER),
+                    BiomeId::Ember => (tile::EMBERBLOOM, tile::EMBERGLASS),
+                    BiomeId::Ossuary => (tile::BONES, tile::AMBER),
+                    _ => (tile::CRYSTAL, tile::QUARTZ),
+                };
                 for dx in -12..=12 {
                     if let Some(f) = self.floor_below(x + dx, y - 2, 12) {
                         if self.rng.chance(0.45) {
-                            self.w.put(x + dx, f - 1, tile::CRYSTAL);
+                            self.w.put(x + dx, f - 1, grows);
                         }
                         if self.rng.chance(0.3) {
-                            self.w.put(x + dx, f, tile::QUARTZ);
+                            self.w.put(x + dx, f, vein);
                         }
                     }
                 }
@@ -401,16 +409,38 @@ impl Gen {
             PlaceKind::Bones => {
                 r = 15;
                 self.cavern(x, y, 17, 7);
-                // Ribs of something that was never small.
-                for i in -3..=3i32 {
-                    let rx = x + i * 4;
-                    for dy in 0..7 {
-                        let lean = (dy * dy) / 12;
-                        self.w.put(rx + lean, y + 4 - dy, tile::AMBERROCK);
+                // Something that was never small: an arched spine, hanging ribs and a skull.
+                let arch = |dx: i32| y - 4 + dx * dx / 36;
+                for dx in -10..=13i32 {
+                    for k in arch(dx)..=arch(dx + 1).max(arch(dx)) {
+                        self.w.put(x + dx, k, tile::AMBERROCK);
+                    }
+                    if dx % 4 == 0 {
+                        for k in 1..9 {
+                            let bow = dx.signum() * (k * (9 - k) / 10);
+                            for w in 0..2 {
+                                self.w.put_wall(x + dx + bow + w, arch(dx) + k, tile::AMBERROCK);
+                            }
+                        }
                     }
                 }
-                self.w.put(x, y + 1, tile::CHEST);
-                self.w.put(x, y + 2, tile::AMBERROCK);
+                let (sx, sy) = (x - 13, arch(-11));
+                for dy in -3..=3i32 {
+                    for dx in -4..=3i32 {
+                        let jaw = dy == 3 && dx < 1 && dx % 2 == 0;
+                        let round = dx * dx * 10 / 16 + dy * dy * 10 / 9 <= 11 && dy < 3;
+                        let eye = (-2..=-1).contains(&dx) && (-1..=0).contains(&dy);
+                        if eye {
+                            self.w.put(sx + dx, sy + dy, tile::AIR);
+                            self.w.put_wall(sx + dx, sy + dy, tile::HUSHSTONE);
+                        } else if round || jaw {
+                            self.w.put(sx + dx, sy + dy, tile::AMBERROCK);
+                        }
+                    }
+                }
+                if let Some(f) = self.floor_below(x + 1, y, 12) {
+                    self.w.put(x + 1, f - 1, tile::CHEST);
+                }
             }
             _ => {}
         }

@@ -97,9 +97,9 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
         }
         MOSSLOAM => {
             let m = n(7, 3) + n(16, 4) * 0.35;
-            let spore = cells(8, 9).0 < 0.10;
+            let spore = cells(4, 9).0 < 0.07;
             if spore {
-                (4.0, 1.0, 190, Some([120, 255, 214]))
+                (4.0, 1.0, 90, Some([86, 190, 160]))
             } else if m > 0.78 {
                 (2.6 + grain * 0.8, 1.6, 0, None)
             } else {
@@ -128,7 +128,7 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             let crack = d2 - d1;
             let hot = n(4, 7) > 0.56;
             if crack < 0.07 && hot {
-                (4.0, 0.0, 230, Some([255, 128, 52]))
+                (4.0, 0.0, 120, Some([226, 96, 40]))
             } else if crack < 0.1 {
                 (0.4, 0.0, 0, None)
             } else {
