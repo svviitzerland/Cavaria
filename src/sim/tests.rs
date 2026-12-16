@@ -1,0 +1,235 @@
+//! Whole-simulation tests: play for minutes in milliseconds and check nothing breaks.
+use super::body::DT;
+use super::db::{item, tile};
+use super::game::{Cmd, Game, MarkKind};
+use super::kin::{Role, Task};
+use super::player::Input;
+use super::save;
+use super::songs::{DeedKind, Theme};
+use super::world::PlaceKind;
+use glam::vec2;
+
+fn run(g: &mut Game, secs: f32, input: &Input) {
+    for _ in 0..(secs / DT) as usize {
+        g.step(input);
+        g.fx.clear();
+    }
+}
+
+#[test]
+fn simulation_is_deterministic_and_saves_round_trip() {
+    let mut a = Game::new(42, None);
+    let i = Input { x: 1.0, jump: true, ..Default::default() };
+    run(&mut a, 20.0, &i);
+    let bytes = save::encode(&a);
+    assert!(bytes.len() < 1_000_000, "{}", bytes.len());
+    let mut b = save::decode(&bytes).unwrap();
+    assert_eq!(a.player.body.pos, b.player.body.pos);
+    assert_eq!(a.world.fg, b.world.fg);
+    let mut c = Game::new(42, None);
+    run(&mut c, 20.0, &i);
+    assert_eq!(a.player.body.pos, c.player.body.pos);
+    assert_eq!(a.kin[0].body.pos, c.kin[0].body.pos);
+    run(&mut b, 5.0, &i);
+    assert!(save::decode(b"nonsense").is_err());
+}
+
+#[test]
+fn digging_down_works_and_builds_flow() {
+    let mut g = Game::new(5, None);
+    g.player.body.pos.x += 14.0;
+    let start = g.player.body.pos.y;
+    let mut best = 0;
+    for _ in 0..60 * 25 {
+        let aim = g.player.body.pos + vec2(0.0, 1.5);
+        g.step(&Input { main: true, aim, ..Default::default() });
+        best = best.max(g.player.flow);
+        g.fx.clear();
+    }
+    assert!(g.player.body.pos.y > start + 12.0, "{} -> {}", start, g.player.body.pos.y);
+    assert!(best >= 10, "flow {best}");
+}
+
+#[test]
+fn digging_sideways_leaves_a_walkable_tunnel() {
+    let mut g = Game::new(5, None);
+    // Stand in a pocket inside solid ground.
+    let (x, y) = (g.world.hearth.0 + 16, g.world.hearth.1 + 10);
+    for dx in -4..40 {
+        for dy in -4..5 {
+            g.world.put(x + dx, y + dy, tile::DIRT);
+        }
+    }
+    g.world.put(x, y, tile::AIR);
+    g.world.put(x, y - 1, tile::AIR);
+    g.player.body.pos = vec2(x as f32 + 0.5, y as f32 + 1.0);
+    for _ in 0..60 * 12 {
+        let aim = g.player.body.center() + vec2(12.0, 0.0);
+        g.step(&Input { main: true, x: 1.0, aim, ..Default::default() });
+        g.fx.clear();
+    }
+    assert!(g.player.body.pos.x > x as f32 + 8.0, "moved {}", g.player.body.pos.x - x as f32);
+}
+
+#[test]
+fn kin_dig_marks_build_plans_and_bring_everything_home() {
+    let mut g = Game::new(11, None);
+    let (hx, hy) = g.world.hearth;
+    let before = g.stores.get(item::DIRT);
+    g.command(Cmd::Mark(MarkKind::Dig, (hx + 6, hy + 1), (hx + 9, hy + 4)));
+    assert_eq!(g.marks.len(), 16);
+    run(&mut g, 120.0, &Input::default());
+    let left = g.marks.len();
+    assert!(left == 0, "{left} marks left; thoughts: {:?}", g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>());
+    run(&mut g, 40.0, &Input::default());
+    assert!(g.stores.get(item::DIRT) > before, "dirt never reached the Stores");
+
+    g.stores.add(item::PLANKS, 20);
+    g.player.bag.add(item::PLANKS, 1);
+    g.player.sel = g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == item::PLANKS)).unwrap();
+    g.command(Cmd::Mark(MarkKind::Build, (hx - 8, hy - 2), (hx - 8, hy)));
+    run(&mut g, 90.0, &Input::default());
+    assert!((hy - 2..=hy).all(|y| g.world.get(hx - 8, y) == tile::PLANKS), "{:?}", g.marks);
+}
+
+#[test]
+fn a_colony_survives_alone_for_days_without_getting_stuck() {
+    for seed in [1, 2, 3] {
+        let mut g = Game::new(seed, None);
+        g.next_tide = 99;
+        g.stores.add(item::BERRY, 200);
+        run(&mut g, 600.0 * 2.0, &Input::default());
+        assert!(g.kin.len() >= 3, "seed {seed}: {} kin", g.kin.len());
+        for k in &g.kin {
+            assert!(k.food > 5.0, "{} starves: {:?} {}", k.name, k.task, k.thought);
+            assert!(!g.world.solid(k.tile().0, k.tile().1), "{} is inside rock", k.name);
+        }
+    }
+}
+
+#[test]
+fn followers_keep_up_and_come_along() {
+    let mut g = Game::new(9, None);
+    let id = g.kin[0].id;
+    g.command(Cmd::Follow(id));
+    run(&mut g, 6.0, &Input { x: 1.0, jump: true, ..Default::default() });
+    run(&mut g, 4.0, &Input::default());
+    let d = g.kin[0].body.pos.distance(g.player.body.pos);
+    assert!(d < 12.0, "{d} {:?} {}", g.kin[0].task, g.kin[0].thought);
+}
+
+fn armed(seed: u64) -> Game {
+    let mut g = Game::new(seed, None);
+    g.next_tide = 99;
+    g.record(DeedKind::Death, "Bo Wick", "Fell.", "", 0);
+    g.record(DeedKind::Rescue, "Al Wick", "Bo", "", 0);
+    g.record(DeedKind::Warden, "Al Wick", "thing", "", 0);
+    let ids = g.deeds.iter().map(|d| d.id).collect();
+    g.command(Cmd::Weave(ids));
+    g
+}
+
+#[test]
+fn songs_empower_and_a_bell_opens_the_next_layer() {
+    let mut g = armed(21);
+    assert_eq!(g.songs.len(), 1);
+    assert!(g.deeds.is_empty());
+    assert_eq!(g.songs[0].theme, Theme::Valor);
+    assert!(g.powers.of(Theme::Valor) > 0.3);
+    let bell = g.world.places.iter().find(|p| p.kind == PlaceKind::Bell).unwrap().clone();
+    g.command(Cmd::Travel(bell.x + 2, bell.y));
+    let seal = g.world.layers[0].bottom;
+    let count = |g: &Game| (0..super::world::W).filter(|x| g.world.get(*x, seal) == tile::STILLSTONE).count();
+    assert!(count(&g) > 350);
+    g.command(Cmd::Perform(0));
+    assert!(g.siege.is_some());
+    for _ in 0..60 * 240 {
+        // An invulnerable stand-in for a competent player.
+        g.player.hp = 100.0;
+        if g.tick % 30 == 0 {
+            let at = g.player.body.center();
+            for i in 0..g.mobs.len() {
+                g.hurt_mob(i, 12.0, at, 3.0, true);
+            }
+        }
+        g.step(&Input::default());
+        for f in g.fx.drain(..) {
+            if let super::game::Fx::Toast { title, body, .. } = f {
+                println!("{title}: {body}");
+            }
+        }
+        if g.rung[0] || g.siege.is_none() {
+            break;
+        }
+    }
+    assert!(g.rung[0], "siege: {:?}", g.siege);
+    run(&mut g, 10.0, &Input::default());
+    assert_eq!(count(&g), 0, "the seal should be gone");
+    assert!(g.deeds.iter().any(|d| d.kind == DeedKind::Bell));
+}
+
+#[test]
+fn noise_stirs_the_deep_and_silence_calms_it() {
+    let mut g = Game::new(3, None);
+    let l = g.world.layers[1];
+    let at = vec2(200.0, (l.top + 40) as f32);
+    for _ in 0..40 {
+        g.noise(at, 1.0, true);
+    }
+    let loud = g.stir;
+    assert!(loud > 10.0);
+    run(&mut g, 10.0, &Input::default());
+    assert!(g.stir < loud - 10.0);
+}
+
+#[test]
+fn tides_end_and_are_remembered() {
+    let mut g = Game::new(4, None);
+    for k in &mut g.kin {
+        k.role = Role::Guard;
+    }
+    g.day = g.next_tide;
+    g.time = 0.69;
+    run(&mut g, 100.0, &Input::default());
+    assert_eq!(g.stats.tides, 1);
+    assert!(g.tide.is_none());
+    assert!(g.next_tide > g.day);
+}
+
+#[test]
+fn a_fallen_kin_can_be_lost_and_is_mourned() {
+    let mut g = Game::new(6, None);
+    g.hurt_kin(0, 999.0, "Test.");
+    assert!(g.kin[0].downed > 0.0);
+    // Strand the others so nobody can help.
+    for k in &mut g.kin[1..] {
+        k.hp = 0.0;
+        k.downed = 999.0;
+    }
+    run(&mut g, 100.0, &Input::default());
+    assert_eq!(g.kin.len(), 2);
+    assert!(g.deeds.iter().any(|d| d.kind == DeedKind::Death));
+    assert!(g.world.fg.contains(&tile::GRAVE));
+    assert!(g.saga().contains("died."));
+}
+
+#[test]
+fn every_event_runs_safely() {
+    let mut g = Game::new(8, None);
+    for e in 0..9 {
+        g.run_event(e);
+        run(&mut g, 1.0, &Input::default());
+    }
+    assert!(g.kin.iter().all(|k| k.task != Task::Help(0)));
+}
+
+#[test]
+fn step_cost_stays_small() {
+    let mut g = Game::new(2, None);
+    run(&mut g, 5.0, &Input::default());
+    let t = std::time::Instant::now();
+    run(&mut g, 30.0, &Input::default());
+    let per = t.elapsed().as_secs_f32() * 1000.0 / 1800.0;
+    println!("{per:.3} ms per step");
+    assert!(per < 4.0, "{per} ms");
+}

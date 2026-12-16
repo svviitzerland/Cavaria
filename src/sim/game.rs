@@ -1,0 +1,882 @@
+//! Whole-game state and the fixed-step tick. Rules live in sibling modules as `impl Game` blocks.
+use super::body::DT;
+use super::db::{Charm, ItemId, ItemKind, Station, TileId, db, item, item_def, tile, tile_def};
+use super::director::{Director, Goals, Tide};
+use super::inv::Stores;
+use super::kin::{Kin, MarkEntry, Role};
+use super::mobs::{Mob, Shot};
+use super::player::{Input, Player};
+use super::rng::Rng;
+use super::siege::{Shatter, Siege};
+use super::songs::{Deed, DeedKind, Powers, Song, Theme, preview, weave};
+use super::world::{H, Omen, PlaceKind, W, World};
+use super::worldgen;
+use glam::{Vec2, vec2};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub const DAY_SECS: f32 = 600.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sfx {
+    Step,
+    Jump,
+    Land,
+    Swing,
+    Hurt,
+    MobHurt,
+    MobDie,
+    Pickup,
+    Eat,
+    Bow,
+    Horn,
+    Boom,
+    Splash,
+    Door,
+    Craft,
+    Deny,
+    Whisper,
+    Gong,
+    Crumble,
+    Chatter,
+    Hum,
+    Growl,
+    Chest,
+    Roar,
+    Hymn,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Craft,
+    Songs,
+    Kin,
+    Bell,
+    Travel,
+}
+/// Everything the simulation tells the outside world.
+#[derive(Clone, Debug)]
+pub enum Fx {
+    Strike { at: Vec2, tile: TileId, flow: u32, mine: bool },
+    Break { at: Vec2, tile: TileId, flow: u32, mine: bool },
+    Placed { at: Vec2, tile: TileId },
+    Ring { at: Vec2, r: f32, color: [f32; 3], ping: bool },
+    Burst { at: Vec2, color: [u8; 3], n: u32, up: f32 },
+    Number { at: Vec2, v: i32, color: [u8; 3] },
+    Say { at: Vec2, text: String, color: [u8; 3] },
+    Toast { title: String, body: String, color: [u8; 3] },
+    Got { id: ItemId, n: u32 },
+    Shake(f32),
+    Stop(f32),
+    Sound(Sfx, Vec2),
+    Open(Panel),
+    SongStart(usize),
+    SongStop,
+    Morning,
+    Ending,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Drop {
+    pub body: super::body::Body,
+    pub id: ItemId,
+    pub n: u32,
+    pub age: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct Stats {
+    pub broken: u32,
+    pub slain: u32,
+    pub rescued: u32,
+    pub tides: u32,
+    pub calls: u32,
+    pub deposits: u32,
+    pub marks: u32,
+    pub deaths: u32,
+    pub max_depth: i32,
+    pub crafted: Vec<ItemId>,
+    pub placed: Vec<TileId>,
+    pub slain_kinds: Vec<u16>,
+    pub seen_ores: Vec<TileId>,
+    pub play_secs: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkKind {
+    Dig,
+    Build,
+    Clear,
+}
+/// Requests from the interface.
+#[derive(Clone, Debug)]
+pub enum Cmd {
+    Craft(usize, u32),
+    Swap(usize, usize),
+    DropSlot(usize),
+    Equip(usize),
+    Unequip(usize),
+    Deposit,
+    Withdraw(ItemId, u32),
+    Mark(MarkKind, (i32, i32), (i32, i32)),
+    SetRole(u32, Role),
+    Follow(u32),
+    Weave(Vec<u32>),
+    ToggleSong(usize),
+    Perform(usize),
+    Travel(i32, i32),
+    Finish(bool),
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Game {
+    pub world: World,
+    pub rng: Rng,
+    pub tick: u64,
+    /// Fraction of the day; 0 is sunrise.
+    pub time: f32,
+    pub day: u32,
+    pub player: Player,
+    pub kin: Vec<Kin>,
+    pub mobs: Vec<Mob>,
+    pub drops: Vec<Drop>,
+    pub shots: Vec<Shot>,
+    pub stores: Stores,
+    pub marks: BTreeMap<(i32, i32), MarkEntry>,
+    /// How loudly the deep is listening, 0..=100.
+    pub stir: f32,
+    pub quiet_t: f32,
+    pub deeds: Vec<Deed>,
+    pub songs: Vec<Song>,
+    /// Indices into `songs` that are currently lending power.
+    pub active: Vec<usize>,
+    pub rung: Vec<bool>,
+    pub siege: Option<Siege>,
+    pub shatter: Option<Shatter>,
+    pub tide: Option<Tide>,
+    pub next_tide: u32,
+    pub director: Director,
+    pub goals: Goals,
+    pub stats: Stats,
+    pub chronicle: Vec<(u32, String, Theme)>,
+    pub best_tier: u8,
+    pub next_id: u32,
+    pub ended: bool,
+    #[serde(skip)]
+    pub fx: Vec<Fx>,
+    /// Noises made this tick: position and loudness.
+    #[serde(skip)]
+    pub noises: Vec<(Vec2, f32)>,
+    #[serde(skip)]
+    pub powers: Powers,
+}
+
+pub fn tile_center(x: i32, y: i32) -> Vec2 {
+    vec2(x as f32 + 0.5, y as f32 + 0.5)
+}
+
+impl Game {
+    pub fn new(seed: u64, carried: Option<Song>) -> Self {
+        let world = worldgen::generate(seed);
+        let (hx, hy) = world.hearth;
+        let mut g = Game {
+            player: Player::new(vec2(hx as f32 + 2.5, hy as f32 + 1.0)),
+            world,
+            rng: Rng::new(seed ^ 0xCAFE),
+            tick: 0,
+            time: 0.03,
+            day: 1,
+            kin: vec![],
+            mobs: vec![],
+            drops: vec![],
+            shots: vec![],
+            stores: Stores::default(),
+            marks: BTreeMap::new(),
+            stir: 0.0,
+            quiet_t: 0.0,
+            deeds: vec![],
+            songs: vec![],
+            active: vec![],
+            rung: vec![false; 5],
+            siege: None,
+            shatter: None,
+            tide: None,
+            next_tide: 3,
+            director: Director::default(),
+            goals: Goals::default(),
+            stats: Stats::default(),
+            chronicle: vec![],
+            best_tier: 1,
+            next_id: 1,
+            ended: false,
+            fx: vec![],
+            noises: vec![],
+            powers: Powers::default(),
+        };
+        for (i, n) in [(item::PICK_FLINT, 1), (item::CLUB, 1), (item::TORCH, 12), (item::ROPE, 16)] {
+            g.player.bag.add(i, n);
+        }
+        for (i, n) in [(item::BERRY, 24), (item::WOOD, 20), (item::FIBER, 10)] {
+            g.stores.add(i, n);
+        }
+        for i in 0..3 {
+            let at = vec2(hx as f32 - 3.0 + i as f32 * 2.2, hy as f32 + 1.0);
+            g.spawn_kin(at);
+        }
+        if let Some(mut s) = carried {
+            s.carried = true;
+            g.chronicle.push((
+                1,
+                format!("The Cantor brought a song from far away: \"{}\".", s.title),
+                s.theme,
+            ));
+            g.songs.push(s);
+            g.active.push(0);
+        }
+        g.refresh();
+        g
+    }
+
+    /// Recomputes everything that is not saved.
+    pub fn refresh(&mut self) {
+        self.stores.fit();
+        let scale = if self.world.omen == Omen::Ringing { 1.2 } else { 1.0 };
+        self.powers = Powers::from_songs(self.active.iter().filter_map(|i| self.songs.get(*i)), scale);
+    }
+
+    pub fn id(&mut self) -> u32 {
+        self.next_id += 1;
+        self.next_id
+    }
+    pub fn song_slots(&self) -> usize {
+        3 + self.rung.iter().filter(|r| **r).count()
+    }
+    pub fn night_start(&self) -> f32 {
+        if self.world.omen == Omen::LongNights { 0.58 } else { 0.68 }
+    }
+    pub fn is_night(&self) -> bool {
+        self.time > self.night_start() && self.time < 0.97
+    }
+    /// 1 at noon, 0 at night, smooth between.
+    pub fn daylight(&self) -> f32 {
+        let n = self.night_start();
+        let t = self.time;
+        let dusk = 1.0 - ((t - (n - 0.10)) / 0.12).clamp(0.0, 1.0);
+        let dawn = ((t - 0.955) / 0.045).clamp(0.0, 1.0).max(if t < 0.5 { 1.0 } else { 0.0 });
+        dusk.max(dawn)
+    }
+    pub fn fx_at(&mut self, s: Sfx, at: Vec2) {
+        self.fx.push(Fx::Sound(s, at));
+    }
+    pub fn toast(&mut self, title: impl Into<String>, body: impl Into<String>, color: [u8; 3]) {
+        self.fx.push(Fx::Toast { title: title.into(), body: body.into(), color });
+    }
+    pub fn say(&mut self, at: Vec2, text: impl Into<String>, color: [u8; 3]) {
+        self.fx.push(Fx::Say { at, text: text.into(), color });
+    }
+
+    /// Makes a sound in the world. `loud` 1.0 is a shout.
+    pub fn noise(&mut self, at: Vec2, loud: f32, people: bool) {
+        let loud = if self.world.omen == Omen::Ringing { loud * 1.3 } else { loud };
+        self.noises.push((at, loud));
+        let layer = self.world.layer_index(at.y as i32);
+        if people && at.y > self.world.surface_at(at.x as i32) as f32 + 14.0 {
+            let deep = [0.28, 0.5, 0.75, 0.95, 1.15][layer];
+            let star = if self.world.omen == Omen::Starfall { 1.25 } else { 1.0 };
+            self.stir = (self.stir + loud * deep * star * 0.75).min(100.0);
+            self.quiet_t = 0.0;
+        }
+        if loud >= 0.95 {
+            let n = self.world.loosen(at.x as i32, at.y as i32, (loud * 5.0) as i32 + 1);
+            if n > 0 {
+                self.fx_at(Sfx::Crumble, at);
+                self.fx.push(Fx::Shake(0.25));
+                self.director.shaken = 3.0;
+            }
+        }
+    }
+
+    pub fn record(&mut self, kind: DeedKind, who: &str, what: &str, place: &str, n: i32) {
+        let id = self.id();
+        let late = self.world.omen == Omen::LongNights && self.is_night();
+        let d = Deed {
+            id,
+            kind,
+            who: who.into(),
+            what: what.into(),
+            place: place.into(),
+            n,
+            day: self.day,
+            weight: kind.weight() + late as u32,
+        };
+        let theme = d.theme();
+        self.chronicle.push((self.day, d.summary(), theme));
+        self.toast(format!("Deed: {}", kind.title()), d.summary(), theme.color());
+        self.deeds.push(d);
+        // Small stories fade if never sung.
+        if self.deeds.len() > 24
+            && let Some(i) = self.deeds.iter().position(|d| d.weight <= 1).or(Some(0))
+        {
+            self.deeds.remove(i);
+        }
+    }
+
+    pub fn drop_item(&mut self, at: Vec2, id: ItemId, n: u32) {
+        if n == 0 {
+            return;
+        }
+        // Merge with a neighbour so big digs do not create hundreds of drops.
+        if let Some(d) = self.drops.iter_mut().find(|d| d.id == id && d.body.pos.distance(at) < 1.2) {
+            d.n += n;
+            return;
+        }
+        let mut body = super::body::Body::new(at, 0.45, 0.45);
+        body.vel = vec2(self.rng.range(-3.0, 3.0), self.rng.range(-8.0, -4.0));
+        self.drops.push(Drop { body, id, n, age: 0.0 });
+    }
+
+    /// Removes a tile as if broken, yielding its drops. Returns the tile that was there.
+    pub fn break_tile(&mut self, x: i32, y: i32, flow: u32, mine: bool) -> TileId {
+        let t = self.world.get(x, y);
+        let d = tile_def(t);
+        if t == tile::AIR || d.hard < 0.0 {
+            return tile::AIR;
+        }
+        let at = tile_center(x, y);
+        let meta = self.world.meta(x, y);
+        self.world.set(x, y, tile::AIR);
+        self.fx.push(Fx::Break { at, tile: t, flow, mine });
+        let drop_at = at + vec2(0.0, 0.3);
+        let luck = if mine { self.luck() } else { 0.0 };
+        match t {
+            tile::BARLEY => {
+                if meta >= 3 {
+                    self.drop_item(drop_at, item::BARLEY, 3);
+                } else {
+                    self.drop_item(drop_at, item::BARLEY, 1);
+                }
+            }
+            tile::BERRYBUSH if meta > 0 => {}
+            tile::TALLGRASS => {
+                if self.rng.chance(0.10) {
+                    self.drop_item(drop_at, item::BARLEY, 1);
+                } else if self.rng.chance(0.6) {
+                    self.drop_item(drop_at, item::FIBER, 1);
+                }
+            }
+            tile::LEAVES => {
+                if self.rng.chance(0.07) {
+                    self.drop_item(drop_at, item::SAPLING, 1);
+                }
+            }
+            tile::URN => self.loot(drop_at, 0),
+            tile::CHEST => self.open_chest(x, y),
+            tile::CAGE => self.free_captive(x, y),
+            _ => {
+                if let Some(i) = d.item {
+                    let mut n = d.n;
+                    if d.ore && self.rng.chance(0.12 + luck * 0.4) {
+                        n += 1;
+                    }
+                    self.drop_item(drop_at, i, n);
+                }
+            }
+        }
+        // A felled trunk brings the rest of the tree down on its own; see World::step.
+        self.stats.broken += 1;
+        t
+    }
+
+    pub fn luck(&self) -> f32 {
+        self.powers.of(Theme::Mischief) * 0.5 + if self.player.charm(Charm::Luck) { 0.3 } else { 0.0 }
+    }
+
+    /// Ordinary loot for pots (tier 0) and chests (tier 1).
+    pub fn loot(&mut self, at: Vec2, tier: u8) {
+        let l = self.world.layer_index(at.y as i32).min(4);
+        let ores =
+            [item::COPPER_ORE, item::SILVER_ORE, item::DEEPSTEEL_ORE, item::EMBERGLASS, item::HEARTSONG];
+        let mult = if tier > 0 { 4 } else { 1 };
+        let rolls = if tier > 0 { 4 } else { 1 + self.rng.chance(self.luck()) as i32 };
+        for _ in 0..rolls {
+            let pool: [(ItemId, i32); 9] = [
+                (ores[l], 2),
+                (item::TORCH, 3),
+                (item::ARROW, 6),
+                (item::COAL, 2),
+                (item::QUARTZ, 1),
+                (item::GLOWDUST, 1),
+                (item::THUNDERPOT, 1),
+                (item::ROPE, 5),
+                (item::BERRY, 2),
+            ];
+            let (i, n) = *self.rng.pick(&pool);
+            let n = self.rng.int(n, n * 2 + 1) * mult;
+            self.drop_item(at, i, n as u32);
+        }
+    }
+
+    fn open_chest(&mut self, x: i32, y: i32) {
+        let at = tile_center(x, y);
+        self.fx_at(Sfx::Chest, at);
+        self.fx.push(Fx::Ring { at, r: 6.0, color: [1.0, 0.8, 0.4], ping: false });
+        self.loot(at, 1);
+        let charms = [
+            item::CHARM_LEAP,
+            item::CHARM_CLOUD,
+            item::CHARM_GALE,
+            item::CHARM_GLIDE,
+            item::CHARM_LAMP,
+            item::CHARM_THIEF,
+            item::CHARM_QUIET,
+            item::CHARM_LODE,
+            item::CHARM_GILLS,
+            item::CHARM_ECHO,
+        ];
+        let owned = |g: &Self, i: ItemId| {
+            g.player.bag.count(i) > 0 || g.stores.get(i) > 0 || g.player.charms.contains(&Some(i))
+        };
+        let fresh: Vec<ItemId> = charms.into_iter().filter(|i| !owned(self, *i)).collect();
+        if !fresh.is_empty() && self.rng.chance(0.75) {
+            let c = *self.rng.pick(&fresh);
+            self.drop_item(at, c, 1);
+            self.toast(item_def(c).label.clone(), item_def(c).desc.clone(), [255, 214, 120]);
+        } else {
+            self.drop_item(at, item::AMBER, 4);
+        }
+    }
+
+    // ---- crafting ------------------------------------------------------------------------------
+
+    pub fn near_tile(&self, t: TileId, r: i32) -> bool {
+        let (px, py) = self.player.body.tile();
+        (py - r..=py + r).any(|y| (px - r..=px + r).any(|x| self.world.get(x, y) == t))
+    }
+    /// The Stores can be reached around the Hearth and any Waystone.
+    pub fn at_stores(&self) -> bool {
+        let (hx, hy) = self.world.hearth;
+        let (px, py) = self.player.body.tile();
+        (px - hx).abs() < 30 && (py - hy).abs() < 22 || self.near_tile(tile::WAYSTONE, 8)
+    }
+    pub fn station_ok(&self, s: Station) -> bool {
+        s.tile().is_none_or(|t| self.near_tile(t, 7))
+    }
+    pub fn have(&self, id: ItemId) -> u32 {
+        self.player.bag.count(id) + if self.at_stores() { self.stores.get(id) } else { 0 }
+    }
+    pub fn can_craft(&self, r: usize) -> bool {
+        let r = &db().recipes[r];
+        r.needs.iter().all(|(i, n)| self.have(*i) >= *n)
+    }
+    /// Has the player ever touched every ingredient, so the recipe should be shown?
+    pub fn knows(&self, r: usize) -> bool {
+        let r = &db().recipes[r];
+        r.needs.iter().any(|(i, _)| self.have(*i) > 0) || self.stats.crafted.contains(&r.out)
+    }
+    pub fn craft(&mut self, r: usize, times: u32) {
+        let rec = &db().recipes[r];
+        let at = self.player.body.center();
+        let mut made = 0;
+        for _ in 0..times {
+            if !self.can_craft(r) || !self.station_ok(rec.at) {
+                break;
+            }
+            for (i, n) in &rec.needs {
+                let left = n - self.player.bag.take(*i, *n);
+                self.stores.take(*i, left);
+            }
+            let left = self.player.bag.add(rec.out, rec.n);
+            if left > 0 {
+                self.drop_item(at, rec.out, left);
+            }
+            made += 1;
+        }
+        if made == 0 {
+            self.fx_at(Sfx::Deny, at);
+            return;
+        }
+        self.fx_at(Sfx::Craft, at);
+        self.fx.push(Fx::Got { id: rec.out, n: made * rec.n });
+        self.note_crafted(rec.out);
+    }
+    pub fn note_crafted(&mut self, id: ItemId) {
+        if let ItemKind::Pick { tier, .. } = item_def(id).kind {
+            self.best_tier = self.best_tier.max(tier);
+        }
+        if self.stats.crafted.contains(&id) {
+            return;
+        }
+        self.stats.crafted.push(id);
+        if matches!(item_def(id).kind, ItemKind::Pick { .. } | ItemKind::Garb(_) | ItemKind::Horn { .. }) {
+            let maker = self.player.name.clone();
+            self.record(DeedKind::Craft, &maker, &item_def(id).label, "", 0);
+        }
+    }
+
+    // ---- commands ------------------------------------------------------------------------------
+
+    pub fn command(&mut self, c: Cmd) {
+        let at = self.player.body.center();
+        match c {
+            Cmd::Craft(r, n) => self.craft(r, n),
+            Cmd::Swap(a, b) => {
+                let bag = &mut self.player.bag.0;
+                match (bag[a], bag[b]) {
+                    (Some(x), Some(y)) if x.id == y.id && a != b => {
+                        let m = x.n.min(item_def(x.id).stack.saturating_sub(y.n));
+                        bag[b] = Some(super::inv::Stack { id: y.id, n: y.n + m });
+                        self.player.bag.take_slot(a, m);
+                    }
+                    _ => bag.swap(a, b),
+                }
+            }
+            Cmd::DropSlot(i) => {
+                if let Some(s) = self.player.bag.0[i].take() {
+                    let dir = self.player.facing as f32;
+                    self.drop_item(at, s.id, s.n);
+                    if let Some(d) = self.drops.last_mut() {
+                        d.body.vel = vec2(dir * 9.0, -4.0);
+                        d.age = -1.5;
+                    }
+                }
+            }
+            Cmd::Equip(i) => self.equip(i),
+            Cmd::Unequip(s) => {
+                let it = if s == 0 { self.player.garb.take() } else { self.player.charms[s - 1].take() };
+                if let Some(id) = it
+                    && self.player.bag.add(id, 1) > 0
+                {
+                    self.stores.add(id, 1);
+                }
+            }
+            Cmd::Deposit => {
+                if !self.at_stores() {
+                    self.fx_at(Sfx::Deny, at);
+                    return;
+                }
+                let mut any = false;
+                for s in &mut self.player.bag.0 {
+                    if let Some(k) = s {
+                        let keep = match item_def(k.id).kind {
+                            ItemKind::Material | ItemKind::Block(_) => false,
+                            ItemKind::Food { heal, .. } => heal > 15.0,
+                            _ => true,
+                        };
+                        if !keep {
+                            self.stores.add(k.id, k.n);
+                            *s = None;
+                            any = true;
+                        }
+                    }
+                }
+                if any {
+                    self.stats.deposits += 1;
+                    self.fx_at(Sfx::Chest, at);
+                }
+            }
+            Cmd::Withdraw(id, n) => {
+                if self.at_stores() {
+                    let n = self.stores.take(id, n);
+                    let left = self.player.bag.add(id, n);
+                    self.stores.add(id, left);
+                    self.fx_at(Sfx::Pickup, at);
+                }
+            }
+            Cmd::Mark(kind, a, b) => self.mark(kind, a, b),
+            Cmd::SetRole(id, role) => {
+                if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
+                    k.role = role;
+                    k.reset_task();
+                }
+            }
+            Cmd::Follow(id) => {
+                let n = self.kin.iter().filter(|k| k.follow).count();
+                if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
+                    if k.follow || n < 3 {
+                        k.follow = !k.follow;
+                        k.reset_task();
+                    } else {
+                        self.toast("Three is a party", "Only three Kin can follow at once.", [220, 200, 160]);
+                    }
+                }
+            }
+            Cmd::Weave(ids) => self.weave_song(&ids),
+            Cmd::ToggleSong(i) => {
+                if let Some(p) = self.active.iter().position(|a| *a == i) {
+                    self.active.remove(p);
+                } else if self.active.len() < self.song_slots() && i < self.songs.len() {
+                    self.active.push(i);
+                } else {
+                    self.fx_at(Sfx::Deny, at);
+                }
+                self.refresh();
+            }
+            Cmd::Perform(i) => self.begin_siege(i),
+            Cmd::Travel(x, y) => {
+                self.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
+                self.bring_followers();
+                self.arrive_fx();
+            }
+            Cmd::Finish(_) => self.ended = true,
+        }
+    }
+
+    pub fn arrive_fx(&mut self) {
+        let at = self.player.body.center();
+        self.fx_at(Sfx::Hymn, at);
+        self.fx.push(Fx::Ring { at, r: 12.0, color: [1.0, 0.85, 0.5], ping: false });
+    }
+
+    fn equip(&mut self, i: usize) {
+        let Some(s) = self.player.bag.0[i] else { return };
+        match item_def(s.id).kind {
+            ItemKind::Garb(_) => {
+                let old = self.player.garb.replace(s.id);
+                self.player.bag.0[i] = old.map(|id| super::inv::Stack { id, n: 1 });
+            }
+            ItemKind::Charm(_) => {
+                if self.player.charms.contains(&Some(s.id)) {
+                    return;
+                }
+                let slot = self.player.charms.iter().position(|c| c.is_none()).unwrap_or(0);
+                let old = self.player.charms[slot].replace(s.id);
+                self.player.bag.0[i] = old.map(|id| super::inv::Stack { id, n: 1 });
+            }
+            _ => return,
+        }
+        self.fx_at(Sfx::Door, self.player.body.center());
+    }
+
+    pub fn weave_song(&mut self, ids: &[u32]) {
+        let picked: Vec<&Deed> =
+            ids.iter().filter_map(|i| self.deeds.iter().find(|d| d.id == *i)).take(3).collect();
+        if preview(&picked).is_none() {
+            return;
+        }
+        let best = self
+            .kin
+            .iter()
+            .filter(|k| k.muted <= 0.0 && k.downed <= 0.0)
+            .max_by(|a, b| a.singing().total_cmp(&b.singing()));
+        let (singer, skill) =
+            best.map_or((self.player.name.clone(), 0), |k| (k.name.clone(), k.singing() as u32));
+        let Some(song) = weave(&picked, &singer, skill, self.day, &mut self.rng) else { return };
+        self.deeds.retain(|d| !ids.contains(&d.id));
+        let idx = self.songs.len();
+        self.chronicle.push((
+            self.day,
+            format!("\"{}\" was sung for the first time.", song.title),
+            song.theme,
+        ));
+        self.toast(
+            format!("\"{}\"", song.title),
+            format!("A song of {}, power {}.", song.theme.label(), song.power),
+            song.theme.color(),
+        );
+        self.songs.push(song);
+        if self.active.len() < self.song_slots() {
+            self.active.push(idx);
+        }
+        for k in &mut self.kin {
+            k.spirits = (k.spirits + 8.0).min(100.0);
+            if k.name == singer {
+                k.train(5, 2.0);
+            }
+        }
+        self.fx.push(Fx::SongStart(idx));
+        self.refresh();
+    }
+
+    // ---- tick ----------------------------------------------------------------------------------
+
+    pub fn step(&mut self, input: &Input) {
+        self.tick += 1;
+        self.stats.play_secs += DT;
+        self.noises.clear();
+        self.time += DT / DAY_SECS;
+        if self.time >= 1.0 {
+            self.time -= 1.0;
+            self.day += 1;
+            self.new_day();
+        }
+        self.player_tick(input);
+        self.kin_tick();
+        self.mobs_tick();
+        self.shots_tick();
+        self.drops_tick();
+        if self.tick.is_multiple_of(3) {
+            self.world.step(self.tick / 3);
+            self.settle();
+        }
+        self.siege_tick();
+        self.director_tick();
+        for _ in 0..120 {
+            self.random_tick();
+        }
+        self.stir_tick();
+        if self.tick.is_multiple_of(15) {
+            self.discover();
+        }
+    }
+
+    fn settle(&mut self) {
+        for (x, y, t) in std::mem::take(&mut self.world.fallen) {
+            let at = tile_center(x, y);
+            if self.tick.is_multiple_of(2) {
+                self.fx.push(Fx::Burst { at, color: tile_def(t).color, n: 2, up: 1.0 });
+            }
+            // Falling ground hurts whoever is under it.
+            if self.player.body.dist_to_box(at) < 0.3 && self.world.meta(x, y) == 1 && t == tile::RUBBLE {
+                self.hurt_player(9.0, at, "Crushed by falling rubble.");
+                self.director.crushed = true;
+            }
+            for i in 0..self.kin.len() {
+                if self.kin[i].body.dist_to_box(at) < 0.3 && t == tile::RUBBLE {
+                    self.hurt_kin(i, 12.0, "Crushed by falling rubble.");
+                }
+            }
+            for i in 0..self.mobs.len() {
+                if self.mobs[i].body.dist_to_box(at) < 0.4 && t == tile::RUBBLE {
+                    self.hurt_mob(i, 25.0, at, 2.0, true);
+                }
+            }
+        }
+        for (x, y, t) in std::mem::take(&mut self.world.popped) {
+            let at = tile_center(x, y);
+            match t {
+                tile::OBSIDIAN => {
+                    self.fx_at(Sfx::Splash, at);
+                    self.fx.push(Fx::Burst { at, color: [230, 230, 240], n: 10, up: 4.0 });
+                }
+                _ => {
+                    self.fx.push(Fx::Break { at, tile: t, flow: 0, mine: false });
+                    if t == tile::LEAVES {
+                        if self.rng.chance(0.06) {
+                            self.drop_item(at, item::SAPLING, 1);
+                        }
+                    } else if let Some(i) = tile_def(t).item {
+                        self.drop_item(at, i, 1);
+                    }
+                }
+            }
+        }
+    }
+
+    fn drops_tick(&mut self) {
+        let p = self.player.body.center();
+        let alive = self.player.dead <= 0.0;
+        let reach = if self.player.charm(Charm::Magnet) { 9.0 } else { 3.0 };
+        let mut got = vec![];
+        for (i, d) in self.drops.iter_mut().enumerate() {
+            d.age += DT;
+            let to = p - d.body.center();
+            let dist = to.length();
+            let pull = alive && d.age > 0.35 && dist < reach && self.player.bag.has_room(d.id);
+            if pull {
+                d.body.vel += to.normalize_or_zero() * 160.0 * DT;
+                d.body.vel = d.body.vel.clamp_length_max(16.0);
+                if dist < 0.75 {
+                    got.push(i);
+                }
+            } else {
+                d.body.vel.y += super::body::GRAVITY * DT * if d.body.wet { 0.2 } else { 1.0 };
+                d.body.vel.y = d.body.vel.y.min(if d.body.wet { 2.0 } else { 24.0 });
+                d.body.vel.x *= if d.body.ground { 0.85 } else { 0.99 };
+            }
+            d.body.step(&self.world, super::body::Move { no_clip: pull, ..Default::default() });
+            if d.body.lava {
+                d.age = 1e9;
+            }
+        }
+        for i in got.into_iter().rev() {
+            let d = self.drops.swap_remove(i);
+            let left = self.player.bag.add(d.id, d.n);
+            self.fx.push(Fx::Got { id: d.id, n: d.n - left });
+            self.fx_at(Sfx::Pickup, p);
+            self.drop_item(d.body.pos, d.id, left);
+        }
+        self.drops.retain(|d| d.age < 600.0);
+    }
+
+    fn random_tick(&mut self) {
+        let (x, y) = (self.rng.int(1, W - 1), self.rng.int(1, H - 1));
+        match self.world.get(x, y) {
+            tile::BARLEY => {
+                let m = self.world.meta(x, y);
+                if m < 3 && self.rng.chance(0.75) {
+                    self.world.set_meta(x, y, m + 1);
+                }
+            }
+            tile::BERRYBUSH if self.world.meta(x, y) > 0 => {
+                if self.rng.chance(0.12) {
+                    self.world.set_meta(x, y, 0);
+                }
+            }
+            tile::SAPLING => {
+                if self.rng.chance(0.15) && (1..7).all(|d| !self.world.solid(x, y - d)) {
+                    let h = self.rng.int(5, 10);
+                    worldgen::grow_tree(&mut self.world, x, y, h);
+                }
+            }
+            tile::DIRT => {
+                let open = !self.world.solid(x, y - 1);
+                let grassy =
+                    [-1, 1].iter().any(|dx| (-1..=1).any(|dy| self.world.get(x + dx, y + dy) == tile::GRASS));
+                if open && grassy && y < self.world.surface_at(x) + 8 {
+                    self.world.set(x, y, tile::GRASS);
+                }
+            }
+            tile::GRASS => {
+                if self.world.opaque(x, y - 1) {
+                    self.world.put(x, y, tile::DIRT);
+                } else if self.world.get(x, y - 1) == tile::AIR
+                    && y < self.world.surface_at(x) + 4
+                    && self.rng.chance(0.02)
+                {
+                    self.world.put(x, y - 1, tile::TALLGRASS);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn discover(&mut self) {
+        let p = self.player.body.center();
+        let depth = self.world.depth_m(p.y);
+        let old = self.stats.max_depth;
+        if depth > old {
+            self.stats.max_depth = depth;
+            // A record is worth telling every fifty fathoms.
+            if depth / 50 > old / 50 && self.player.dead <= 0.0 {
+                let who = self.companion_or_cantor();
+                self.record(DeedKind::Depth, &who, "", "", depth / 50 * 50);
+            }
+        }
+        for i in 0..self.world.places.len() {
+            let pl = &self.world.places[i];
+            if pl.found || vec2(pl.x as f32, pl.y as f32).distance(p) > pl.r as f32 * 0.55 + 2.0 {
+                continue;
+            }
+            self.world.places[i].found = true;
+            let (name, kind) = (self.world.places[i].name.clone(), self.world.places[i].kind);
+            let who = self.companion_or_cantor();
+            self.fx.push(Fx::Ring { at: p, r: 16.0, color: [0.6, 0.95, 0.9], ping: true });
+            if kind == PlaceKind::Vault || kind == PlaceKind::Camp {
+                self.chronicle.push((self.day, format!("{who} came upon {name}."), Theme::Wonder));
+                self.toast(name, "Discovered", [150, 230, 220]);
+            } else {
+                self.record(DeedKind::Place, &who, "", &name, 0);
+            }
+        }
+    }
+
+    /// Credits a companion half the time, so Kin who come along become part of the story.
+    pub fn companion_or_cantor(&mut self) -> String {
+        let names: Vec<String> =
+            self.kin.iter().filter(|k| k.follow && k.downed <= 0.0).map(|k| k.name.clone()).collect();
+        if !names.is_empty() && self.rng.chance(0.6) {
+            self.rng.pick(&names).clone()
+        } else {
+            self.player.name.clone()
+        }
+    }
+}

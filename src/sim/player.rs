@@ -1,0 +1,1117 @@
+//! The Cantor: movement, digging, building, fighting and calling.
+use super::body::{Body, DT, GRAVITY, Move};
+use super::db::{Buff, Charm, ItemId, ItemKind, Needs, Pot, db, item, item_def, tile, tile_def};
+use super::game::{Fx, Game, Panel, Sfx, tile_center};
+use super::inv::{Bag, Stack};
+use super::mobs::{Shot, ShotKind};
+use super::songs::{DeedKind, Theme};
+use super::world::PlaceKind;
+use glam::{Vec2, vec2};
+use serde::{Deserialize, Serialize};
+
+pub const REACH: f32 = 4.6;
+const BUILD_REACH: f32 = 6.0;
+
+/// Controls for one tick. `*_hit` is true only on the tick of the press.
+#[derive(Clone, Debug, Default)]
+pub struct Input {
+    pub x: f32,
+    pub up: bool,
+    pub down: bool,
+    pub jump: bool,
+    pub jump_hit: bool,
+    pub dash: i8,
+    pub main: bool,
+    pub main_hit: bool,
+    pub alt: bool,
+    pub alt_hit: bool,
+    pub use_hit: bool,
+    pub call_hit: bool,
+    pub hymn: bool,
+    /// World position under the cursor, in tiles.
+    pub aim: Vec2,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Player {
+    pub name: String,
+    pub body: Body,
+    pub hp: f32,
+    pub facing: i8,
+    pub bag: Bag,
+    pub sel: usize,
+    pub garb: Option<ItemId>,
+    pub charms: [Option<ItemId>; 3],
+    pub buffs: Vec<(Buff, f32)>,
+    pub breath: f32,
+    pub flow: u32,
+    pub flow_t: f32,
+    /// Seconds until respawn while dead.
+    pub dead: f32,
+    pub hymn: f32,
+    pub call_cd: f32,
+    pub climbing: bool,
+    /// Swing progress: counts down from 1 to 0.
+    pub swing: f32,
+    pub aim: Vec2,
+    pub invuln: f32,
+    pub walk: f32,
+    #[serde(skip)]
+    cooldown: f32,
+    #[serde(skip)]
+    coyote: f32,
+    #[serde(skip)]
+    jump_buf: f32,
+    #[serde(skip)]
+    air_jump: bool,
+    #[serde(skip)]
+    pub dash_t: f32,
+    #[serde(skip)]
+    dash_cd: f32,
+    #[serde(skip)]
+    since_hurt: f32,
+    #[serde(skip)]
+    fall_from: f32,
+    #[serde(skip)]
+    last_cause: String,
+    #[serde(skip)]
+    was_wet: bool,
+}
+
+impl Player {
+    pub fn new(pos: Vec2) -> Self {
+        Player {
+            name: "The Cantor".into(),
+            body: Body::new(pos, 0.7, 1.7),
+            hp: 100.0,
+            facing: 1,
+            bag: Bag::default(),
+            sel: 0,
+            garb: None,
+            charms: [None; 3],
+            buffs: vec![],
+            breath: 1.0,
+            flow: 0,
+            flow_t: 0.0,
+            dead: 0.0,
+            hymn: 0.0,
+            call_cd: 0.0,
+            climbing: false,
+            swing: 0.0,
+            aim: pos,
+            invuln: 0.0,
+            walk: 0.0,
+            cooldown: 0.0,
+            coyote: 0.0,
+            jump_buf: 0.0,
+            air_jump: false,
+            dash_t: 0.0,
+            dash_cd: 0.0,
+            since_hurt: 0.0,
+            fall_from: pos.y,
+            last_cause: String::new(),
+            was_wet: false,
+        }
+    }
+    /// Moves instantly, forgetting momentum and fall height.
+    pub fn teleport(&mut self, pos: Vec2) {
+        self.body.pos = pos;
+        self.body.vel = Vec2::ZERO;
+        self.fall_from = pos.y;
+    }
+    pub fn held(&self) -> Option<Stack> {
+        self.bag.0[self.sel]
+    }
+    pub fn charm(&self, c: Charm) -> bool {
+        self.charms.iter().flatten().any(|i| item_def(*i).kind == ItemKind::Charm(c))
+    }
+    pub fn buff(&self, b: Buff) -> bool {
+        self.buffs.iter().any(|(k, t)| *k == b && *t > 0.0)
+    }
+    pub fn defence(&self) -> f32 {
+        let g = self.garb.map_or(0.0, |i| if let ItemKind::Garb(d) = item_def(i).kind { d } else { 0.0 });
+        g + if self.buff(Buff::Stout) { 5.0 } else { 0.0 }
+    }
+}
+
+impl Game {
+    pub fn max_hp(&self) -> f32 {
+        100.0
+            + self.powers.of(Theme::Sorrow) * 90.0
+            + if self.player.charm(Charm::Vigor) { 40.0 } else { 0.0 }
+            + self.rung.iter().filter(|r| **r).count() as f32 * 10.0
+    }
+    pub fn call_radius(&self) -> f32 {
+        13.0 + self.powers.of(Theme::Wonder) * 16.0 + if self.player.charm(Charm::Echo) { 11.0 } else { 0.0 }
+    }
+    /// Light the player carries: colour and reach.
+    pub fn player_light(&self) -> [f32; 3] {
+        let p = &self.player;
+        let mut l: f32 = 0.50 + self.powers.of(Theme::Wonder) * 0.35;
+        if p.charm(Charm::Lamp) {
+            l += 0.35;
+        }
+        let holds = p.held().is_some_and(|s| s.id == item::TORCH || s.id == item::LANTERN);
+        if holds {
+            l = l.max(0.95);
+        }
+        let g = if p.buff(Buff::Glow) { 0.45 } else { 0.0 };
+        [l, l * 0.80 + g, l * 0.56 + g * 0.8]
+    }
+    fn noise_scale(&self) -> f32 {
+        if self.player.charm(Charm::Quiet) { 0.5 } else { 1.0 }
+    }
+
+    pub(super) fn player_tick(&mut self, input: &Input) {
+        if self.player.dead > 0.0 {
+            self.player.dead -= DT;
+            if self.player.dead <= 0.0 {
+                self.respawn();
+            }
+            return;
+        }
+        self.movement(input);
+        self.vitals();
+        if self.player.dead > 0.0 {
+            return;
+        }
+        self.hymn(input.hymn);
+        let p = &mut self.player;
+        p.aim = input.aim;
+        p.cooldown -= DT;
+        p.call_cd -= DT;
+        p.swing = (p.swing - DT * 5.5).max(0.0);
+        p.flow_t -= DT;
+        if p.flow_t <= 0.0 && p.flow > 0 {
+            if p.flow >= 60 {
+                let (n, who) = (p.flow as i32, p.name.clone());
+                self.record(DeedKind::GreatDig, &who, "", "", n);
+            }
+            self.player.flow = 0;
+        }
+        if input.main || input.alt {
+            let dx = input.aim.x - self.player.body.pos.x;
+            if dx.abs() > 0.2 {
+                self.player.facing = dx.signum() as i8;
+            }
+        }
+        if input.call_hit && self.player.call_cd <= 0.0 {
+            self.call();
+        }
+        if input.use_hit || input.alt_hit {
+            let held_block = self.player.held().is_some_and(|s| item_def(s.id).tile.is_some());
+            let used = self.interact(input.aim, input.use_hit);
+            if !used && input.use_hit && !held_block {
+                self.fx_at(Sfx::Deny, self.player.body.center());
+            }
+            if used {
+                return;
+            }
+        }
+        if input.main {
+            self.use_held(input);
+        } else if input.alt {
+            self.use_alt(input);
+        }
+    }
+
+    fn movement(&mut self, input: &Input) {
+        let mischief = self.powers.of(Theme::Mischief);
+        let p = &mut self.player;
+        let swift = if p.buff(Buff::Swift) { 1.2 } else { 1.0 };
+        let speed = 8.0 * (1.0 + mischief * 0.25) * swift * if p.body.wet { 0.65 } else { 1.0 };
+        let b = &mut p.body;
+        let accel = if b.ground { 75.0 } else { 48.0 };
+        let want = input.x.clamp(-1.0, 1.0) * speed;
+        p.dash_t -= DT;
+        p.dash_cd -= DT;
+        if p.dash_t <= 0.0 {
+            let dv = want - b.vel.x;
+            b.vel.x += dv.clamp(-accel * DT, accel * DT);
+        }
+        if input.x != 0.0 {
+            p.facing = input.x.signum() as i8;
+        }
+        p.coyote = if b.ground { 0.1 } else { p.coyote - DT };
+        p.jump_buf = if input.jump_hit { 0.12 } else { p.jump_buf - DT };
+        let rope = b.on_rope(&self.world);
+        let hugging = b.wall != 0 && input.x != 0.0 && input.x.signum() as i8 == b.wall;
+        // Hold towards a wall, or be on a rope, to cling and climb.
+        p.climbing = p.dash_t <= 0.0
+            && !b.wet
+            && (rope && (input.up || input.down || p.climbing)
+                || hugging && !b.ground && (input.up || b.vel.y > 0.0))
+            && !(rope && b.ground && input.down);
+        let jump = 16.6 * (1.0 + mischief * 0.18);
+        if p.climbing {
+            let v = if rope { 6.5 } else { 4.2 };
+            b.vel.y = if input.up {
+                -v
+            } else if input.down {
+                v * 1.4
+            } else if rope {
+                0.0
+            } else {
+                1.2
+            };
+            if rope && input.x == 0.0 {
+                b.vel.x *= 0.7;
+            }
+            p.air_jump = true;
+            p.fall_from = b.pos.y;
+            if input.jump_hit {
+                b.vel.y = -jump * 0.92;
+                if !rope {
+                    b.vel.x = -(b.wall as f32) * 7.5;
+                }
+                p.jump_buf = 0.0;
+                p.climbing = false;
+                self.fx.push(Fx::Sound(Sfx::Jump, b.pos));
+            }
+        } else if b.wet {
+            b.vel.y += GRAVITY * 0.28 * DT;
+            b.vel.y = b.vel.y.clamp(-9.0, 4.0);
+            if input.jump || input.up {
+                b.vel.y = (b.vel.y - 46.0 * DT).max(-6.0);
+                if !b.head_under(&self.world) && input.jump {
+                    b.vel.y = -12.5;
+                }
+            }
+            p.air_jump = true;
+            p.fall_from = b.pos.y;
+        } else {
+            // Lighter at the top of the arc, heavier when jump is released.
+            let g = if b.vel.y < 0.0 && !input.jump {
+                2.0
+            } else if b.vel.y.abs() < 2.5 {
+                0.65
+            } else {
+                1.0
+            };
+            b.vel.y += GRAVITY * g * DT;
+            let glide = p.charms.iter().flatten().any(|i| *i == item::CHARM_GLIDE) && input.jump;
+            b.vel.y = b.vel.y.min(if glide && b.vel.y > 0.0 { 3.5 } else { 30.0 });
+            if glide && b.vel.y > 0.0 {
+                p.fall_from = b.pos.y;
+            }
+            let leap = if p.charms.iter().flatten().any(|i| *i == item::CHARM_LEAP) { 1.16 } else { 1.0 };
+            if p.jump_buf > 0.0 && p.coyote > 0.0 {
+                b.vel.y = -jump * leap;
+                p.jump_buf = 0.0;
+                p.coyote = 0.0;
+                self.fx.push(Fx::Sound(Sfx::Jump, b.pos));
+                self.fx.push(Fx::Burst { at: b.pos, color: [190, 180, 170], n: 4, up: 1.0 });
+            } else if p.jump_buf > 0.11
+                && p.air_jump
+                && !b.ground
+                && p.charms.iter().flatten().any(|i| *i == item::CHARM_CLOUD)
+            {
+                b.vel.y = -jump * 0.9;
+                p.air_jump = false;
+                p.jump_buf = 0.0;
+                p.fall_from = b.pos.y;
+                self.fx.push(Fx::Sound(Sfx::Jump, b.pos));
+                self.fx.push(Fx::Burst { at: b.pos, color: [210, 230, 255], n: 14, up: 2.0 });
+            }
+        }
+        if input.dash != 0 && p.dash_cd <= 0.0 && p.charms.iter().flatten().any(|i| *i == item::CHARM_GALE) {
+            p.dash_t = 0.16;
+            p.dash_cd = 0.8;
+            p.invuln = p.invuln.max(0.2);
+            b.vel = vec2(input.dash as f32 * 26.0, 0.0);
+            self.fx.push(Fx::Burst { at: b.center(), color: [200, 240, 255], n: 16, up: 0.5 });
+            self.fx.push(Fx::Sound(Sfx::Swing, b.pos));
+        }
+        b.step(&self.world, Move { drop_through: input.down, step_up: true, no_clip: false });
+        if b.ground {
+            if b.vel.x.abs() > 1.0 {
+                let before = p.walk;
+                p.walk += b.vel.x.abs() * DT * 0.62;
+                if before.floor() != p.walk.floor() {
+                    self.fx.push(Fx::Sound(Sfx::Step, b.pos));
+                }
+            }
+            p.air_jump = true;
+        } else if p.climbing {
+            p.walk += b.vel.y.abs() * DT * 0.5;
+        }
+        let wet = b.wet || b.lava;
+        if wet && !p.was_wet && b.vel.y > 6.0 {
+            self.fx.push(Fx::Sound(Sfx::Splash, b.pos));
+            self.fx.push(Fx::Burst { at: b.pos, color: [150, 210, 240], n: 18, up: 6.0 });
+        }
+        p.was_wet = wet;
+        if b.vel.y <= 0.0 && !b.ground {
+            p.fall_from = b.pos.y;
+        }
+        let (landed, fell, at) = (b.landed, b.pos.y - p.fall_from, b.pos);
+        if landed > 0.0 {
+            p.fall_from = at.y;
+            if landed > 14.0 {
+                self.fx.push(Fx::Sound(Sfx::Land, at));
+                self.fx.push(Fx::Burst { at, color: [180, 170, 160], n: 8, up: 1.5 });
+            }
+            if fell > 11.0 {
+                let dmg = (fell - 10.0) * 5.0;
+                self.fx.push(Fx::Shake(0.35));
+                self.hurt_player(dmg, at, "Fell a very long way.");
+                if self.player.dead <= 0.0 && fell > 15.0 {
+                    let who = self.player.name.clone();
+                    self.record(DeedKind::Tumble, &who, "", "", fell as i32);
+                }
+            }
+        }
+        // Frail plants rustle away underfoot is annoying; they simply stay.
+    }
+
+    fn vitals(&mut self) {
+        let max = self.max_hp();
+        let hearth = self.powers.of(Theme::Hearth);
+        let near_fire = self.near_tile(tile::HEARTH, 10);
+        let under = self.player.body.head_under(&self.world);
+        let gills = self.player.charm(Charm::Gills);
+        let depth_food = self.player.buff(Buff::Depth);
+        let vigor = self.player.charm(Charm::Vigor);
+        let ward = self.player.charm(Charm::LavaWard);
+        let p = &mut self.player;
+        p.invuln -= DT;
+        p.since_hurt += DT;
+        for b in &mut p.buffs {
+            b.1 -= DT;
+        }
+        p.buffs.retain(|b| b.1 > 0.0);
+        let rate = if p.since_hurt > 6.0 { 2.0 } else { 0.3 }
+            * (1.0 + hearth * 3.0)
+            * if vigor { 1.8 } else { 1.0 }
+            * if near_fire { 4.0 } else { 1.0 };
+        p.hp = (p.hp + rate * DT).min(max);
+        if under && !gills {
+            p.breath -= DT / if depth_food { 45.0 } else { 14.0 };
+        } else {
+            p.breath = (p.breath + DT * 0.6).min(1.0);
+        }
+        let at = p.body.center();
+        if p.breath <= 0.0 {
+            p.breath = 0.08;
+            p.invuln = 0.0;
+            self.hurt_player(9.0, at, "Ran out of breath.");
+        }
+        if self.player.body.lava && self.player.invuln <= 0.0 {
+            self.hurt_player(if ward { 6.0 } else { 26.0 }, at, "Went for a swim in lava.");
+            self.player.body.vel.y = -9.0;
+        }
+        let (x, y) = self.player.body.tile();
+        if self.world.get(x, y) == tile::THORNS && self.player.body.vel.y > 5.0 {
+            self.hurt_player(8.0, at, "Forgot where the spikes were.");
+        }
+    }
+
+    pub fn hurt_player(&mut self, dmg: f32, from: Vec2, cause: &str) {
+        let guard = 1.0 - self.powers.of(Theme::Sorrow) * 0.25;
+        let p = &mut self.player;
+        if p.invuln > 0.0 || p.dead > 0.0 {
+            return;
+        }
+        let fall = cause.starts_with("Fell") || cause.starts_with("Ran");
+        let d = if fall { dmg } else { ((dmg - p.defence() * 0.55).max(dmg * 0.2)) * guard };
+        p.hp -= d;
+        p.invuln = 0.65;
+        p.since_hurt = 0.0;
+        p.hymn = 0.0;
+        p.flow = p.flow.min(10);
+        let c = p.body.center();
+        if !fall {
+            p.body.vel = vec2((c.x - from.x).signum() * 8.0, -7.0);
+        }
+        p.last_cause = cause.into();
+        let max = self.max_hp();
+        self.director.strain(d / max);
+        self.fx.push(Fx::Number { at: c - vec2(0.0, 1.0), v: d.ceil() as i32, color: [255, 96, 88] });
+        self.fx.push(Fx::Shake(0.3 + d / max));
+        self.fx.push(Fx::Stop(0.05));
+        self.fx.push(Fx::Burst { at: c, color: [214, 64, 72], n: 10, up: 3.0 });
+        self.fx_at(Sfx::Hurt, c);
+        if self.player.hp <= 0.0 {
+            self.die();
+        }
+    }
+
+    fn die(&mut self) {
+        let at = self.player.body.pos;
+        self.player.hp = 0.0;
+        self.player.dead = 4.0;
+        self.player.flow = 0;
+        self.stats.deaths += 1;
+        self.fx.push(Fx::Burst { at, color: [255, 220, 160], n: 40, up: 6.0 });
+        // Loose materials stay where you fell; gear comes home with you.
+        for s in &mut self.player.bag.0 {
+            if let Some(k) = s
+                && matches!(item_def(k.id).kind, ItemKind::Material | ItemKind::Block(_))
+            {
+                let body = Body::new(at + vec2(0.0, -0.3), 0.45, 0.45);
+                self.drops.push(super::game::Drop { body, id: k.id, n: k.n, age: -2.0 });
+                *s = None;
+            }
+        }
+        let cause = std::mem::take(&mut self.player.last_cause);
+        let who = self.player.name.clone();
+        self.record(DeedKind::CantorFell, &who, &cause, "", 0);
+        self.fail_siege("The Cantor fell, and the song stopped.");
+        for k in &mut self.kin {
+            k.spirits = (k.spirits - 8.0).max(0.0);
+        }
+    }
+
+    fn respawn(&mut self) {
+        let (x, y) = self.world.hearth;
+        self.player.teleport(vec2(x as f32 + 1.5, y as f32 + 1.0));
+        self.player.hp = self.max_hp() * 0.6;
+        self.player.breath = 1.0;
+        self.player.invuln = 2.0;
+        self.stir *= 0.3;
+        self.bring_followers();
+        self.arrive_fx();
+    }
+
+    fn hymn(&mut self, held: bool) {
+        let p = &mut self.player;
+        if !held || p.body.vel.length() > 2.5 {
+            p.hymn = 0.0;
+            return;
+        }
+        if p.hymn < 0.0 {
+            return; // already used, wait for release
+        }
+        let before = p.hymn;
+        p.hymn += DT / 2.0;
+        let at = p.body.center();
+        if (before * 5.0).floor() != (p.hymn * 5.0).floor() {
+            self.fx.push(Fx::Ring { at, r: 2.0 + before * 5.0, color: [1.0, 0.85, 0.5], ping: false });
+            self.fx_at(Sfx::Hum, at);
+        }
+        if self.player.hymn < 1.0 {
+            return;
+        }
+        self.player.hymn = -1.0;
+        if self.siege.is_some() {
+            self.say(at, "The bell holds you here.", [255, 200, 120]);
+            return;
+        }
+        let (hx, hy) = self.world.hearth;
+        if (at.x - hx as f32).abs() < 30.0 && (at.y - hy as f32).abs() < 22.0 {
+            self.fx.push(Fx::Open(Panel::Travel));
+        } else {
+            self.command(super::game::Cmd::Travel(hx + 1, hy));
+        }
+    }
+    /// Waystones and rung bells you can travel to from the Hearth.
+    pub fn destinations(&self) -> Vec<(String, i32, i32)> {
+        let mut out = vec![];
+        for p in &self.world.places {
+            let rung = p.kind == PlaceKind::Bell
+                && self.rung.get(self.world.layer_index(p.y)).copied().unwrap_or(false);
+            if rung {
+                out.push((p.name.clone(), p.x + 2, p.y));
+            }
+        }
+        for (i, t) in self.world.fg.iter().enumerate() {
+            if *t == tile::WAYSTONE {
+                let (x, y) = (i as i32 % super::world::W, i as i32 / super::world::W);
+                out.push((format!("Waystone, {} fathoms", self.world.depth_m(y as f32)), x, y));
+            }
+        }
+        out
+    }
+
+    fn call(&mut self) {
+        let at = self.player.body.center();
+        let r = self.call_radius();
+        self.player.call_cd = 1.6;
+        self.stats.calls += 1;
+        self.fx.push(Fx::Ring { at, r, color: [1.0, 0.82, 0.42], ping: true });
+        let loud = 1.0 * self.noise_scale();
+        self.noise(at, loud, true);
+        // An undiscovered place answers faintly.
+        let near = self
+            .world
+            .places
+            .iter()
+            .filter(|p| !p.found)
+            .map(|p| (vec2(p.x as f32, p.y as f32), p.kind))
+            .filter(|(v, _)| v.distance(at) < r * 2.6)
+            .min_by(|a, b| a.0.distance(at).total_cmp(&b.0.distance(at)));
+        if let Some((v, kind)) = near {
+            let d = v - at;
+            let h = if d.x.abs() < 6.0 {
+                ""
+            } else if d.x < 0.0 {
+                " to the west"
+            } else {
+                " to the east"
+            };
+            let vdir = if d.y.abs() < 6.0 {
+                ""
+            } else if d.y < 0.0 {
+                " above"
+            } else {
+                " below"
+            };
+            let what = match kind {
+                PlaceKind::Camp => "Someone is humming",
+                PlaceKind::Bell | PlaceKind::Heartbell => "A great bell trembles",
+                PlaceKind::Shrine => "An old voice answers",
+                _ => "A hollow place answers",
+            };
+            let place = if h.is_empty() && vdir.is_empty() { " close by" } else { "" };
+            self.say(at - vec2(0.0, 2.0), format!("{what}{vdir}{h}{place}."), [160, 235, 225]);
+            let toward = at + d.normalize_or_zero() * (r * 0.9);
+            self.fx.push(Fx::Ring { at: toward, r: 4.0, color: [0.5, 0.95, 0.9], ping: false });
+        }
+        for k in &mut self.kin {
+            if k.follow {
+                k.reset_task();
+            }
+        }
+    }
+
+    /// The tile a pick would strike: the one under the cursor, or the first in the way.
+    pub fn dig_target(&self, aim: Vec2) -> Option<(i32, i32)> {
+        let eye = self.player.body.center() - vec2(0.0, 0.25);
+        let diggable = |x: i32, y: i32| {
+            let d = tile_def(self.world.get(x, y));
+            self.world.get(x, y) != tile::AIR && d.hard >= 0.0
+        };
+        let a = (aim.x.floor() as i32, aim.y.floor() as i32);
+        let to = aim - eye;
+        if to.length() <= REACH && diggable(a.0, a.1) && self.reaches(eye, a) {
+            return Some(a);
+        }
+        // Sweep head, chest and feet so holding a direction cuts a walkable tunnel.
+        let dir = to.normalize_or_zero();
+        let mut best: Option<(f32, (i32, i32))> = None;
+        for off in [0.0, 0.55, -0.55] {
+            let o = eye
+                + vec2(0.0, if dir.x.abs() > 0.5 { off * 1.35 + 0.1 } else { 0.0 })
+                + vec2(if dir.y.abs() > 0.8 { off * 0.5 } else { 0.0 }, 0.0);
+            let max = if to.length() < REACH { to.length() + 0.5 } else { REACH };
+            let mut t = 0.0;
+            while t < max {
+                let q = o + dir * t;
+                let c = (q.x.floor() as i32, q.y.floor() as i32);
+                if self.world.solid(c.0, c.1) {
+                    if diggable(c.0, c.1) && best.is_none_or(|b| t < b.0 - 0.05) {
+                        best = Some((t, c));
+                    }
+                    break;
+                }
+                t += 0.1;
+            }
+        }
+        best.map(|b| b.1)
+    }
+    /// Can the player touch this tile, i.e. is at least one of its faces exposed along the way?
+    fn reaches(&self, eye: Vec2, t: (i32, i32)) -> bool {
+        let c = tile_center(t.0, t.1);
+        let n = ((c - eye).length() * 4.0) as i32;
+        let hits = (1..n)
+            .map(|i| eye + (c - eye) * (i as f32 / n as f32))
+            .map(|q| (q.x.floor() as i32, q.y.floor() as i32))
+            .filter(|q| *q != t && self.world.solid(q.0, q.1))
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        hits == 0
+    }
+
+    pub fn dig_speed(&self) -> f32 {
+        let p = &self.player;
+        1.0 + p.flow.min(25) as f32 * 0.016
+            + self.powers.of(Theme::Delving) * 0.9
+            + if p.buff(Buff::Swift) { 0.1 } else { 0.0 }
+    }
+    fn damage_scale(&self) -> f32 {
+        1.0 + self.powers.of(Theme::Valor) * 0.9 + if self.player.buff(Buff::Might) { 0.25 } else { 0.0 }
+    }
+
+    fn use_held(&mut self, input: &Input) {
+        if self.player.cooldown > 0.0 {
+            return;
+        }
+        let Some(s) = self.player.held() else { return };
+        let at = self.player.body.center();
+        let dir = (input.aim - at).normalize_or_zero();
+        match &item_def(s.id).kind {
+            ItemKind::Pick { power, tier, noise } => {
+                let rate = 5.0 * self.dig_speed();
+                self.player.cooldown = 1.0 / rate;
+                self.player.swing = 1.0;
+                self.strike_mobs(dir, 2.1, 4.0 + power * 2.5, 5.0, false);
+                let Some((x, y)) = self.dig_target(input.aim) else {
+                    self.fx_at(Sfx::Swing, at);
+                    return;
+                };
+                let wall = false;
+                self.strike_tile(x, y, power * 0.2, *tier, *noise, wall);
+            }
+            ItemKind::Blade { dmg, rate, reach, kb, burn } => {
+                self.player.cooldown = 1.0 / rate;
+                self.player.swing = 1.0;
+                self.fx_at(Sfx::Swing, at);
+                self.strike_mobs(dir, *reach, *dmg, *kb, *burn);
+                // Blades clear plants and cut wood.
+                let (x, y) = (input.aim.x.floor() as i32, input.aim.y.floor() as i32);
+                if tile_center(x, y).distance(at) < REACH {
+                    let d = tile_def(self.world.get(x, y));
+                    if d.frail || matches!(self.world.get(x, y), tile::CHEST | tile::CAGE | tile::TRUNK) {
+                        self.strike_tile(x, y, 0.25, 0, 0.3, false);
+                    }
+                }
+            }
+            ItemKind::Bow { dmg, rate, speed } => {
+                self.player.cooldown = 1.0 / rate;
+                if self.player.bag.take(item::ARROW, 1) == 0 {
+                    self.say(at - vec2(0.0, 1.4), "No arrows", [230, 200, 170]);
+                    self.fx_at(Sfx::Deny, at);
+                    self.player.cooldown = 0.6;
+                    return;
+                }
+                let dmg = dmg * self.damage_scale();
+                let burn = s.id == item::BOW_EMBER;
+                self.shots.push(Shot::new(ShotKind::Arrow { burn }, at, dir * *speed, dmg, true));
+                self.fx_at(Sfx::Bow, at);
+                self.noise(at, 0.15, true);
+            }
+            ItemKind::Horn { dmg, range, cool } => {
+                self.player.cooldown = *cool;
+                let dmg = dmg * self.damage_scale();
+                for i in 0..self.mobs.len() {
+                    let to = self.mobs[i].body.center() - at;
+                    if to.length() < *range && to.normalize_or_zero().dot(dir) > 0.35 {
+                        self.hurt_mob(i, dmg, at, 18.0, true);
+                        self.mobs[i].stun = 1.0;
+                    }
+                }
+                self.fx.push(Fx::Ring {
+                    at: at + dir * 2.0,
+                    r: *range,
+                    color: [1.0, 0.6, 0.35],
+                    ping: false,
+                });
+                self.fx.push(Fx::Shake(0.4));
+                self.fx_at(Sfx::Horn, at);
+                self.noise(at, 2.2, true);
+            }
+            ItemKind::Food { heal, buff, secs, .. } => {
+                self.player.cooldown = 0.6;
+                if self.player.hp >= self.max_hp() && *buff == Buff::None {
+                    self.say(at - vec2(0.0, 1.4), "Not hurt", [200, 220, 190]);
+                    return;
+                }
+                self.player.hp = (self.player.hp + heal).min(self.max_hp());
+                self.player.buffs.retain(|b| b.0 != *buff);
+                if *buff != Buff::None {
+                    self.player.buffs.push((*buff, *secs));
+                }
+                if s.id == item::MUSHROOM && self.rng.chance(0.06) {
+                    let who = self.player.name.clone();
+                    self.record(DeedKind::BadMushroom, &who, "", "", 0);
+                    self.player.buffs.push((Buff::Glow, 60.0));
+                }
+                self.player.bag.take_slot(self.player.sel, 1);
+                self.fx.push(Fx::Number { at: at - vec2(0.0, 1.0), v: *heal as i32, color: [130, 230, 130] });
+                self.fx_at(Sfx::Eat, at);
+            }
+            ItemKind::Throw(pot) => {
+                self.player.cooldown = 0.45;
+                self.player.swing = 1.0;
+                self.player.bag.take_slot(self.player.sel, 1);
+                let v = dir * (9.0 + (input.aim - at).length() * 1.3).min(22.0) + vec2(0.0, -3.0);
+                self.shots.push(Shot::new(ShotKind::Pot(*pot), at, v, 0.0, true));
+                self.fx_at(Sfx::Swing, at);
+            }
+            ItemKind::Block(_) | ItemKind::Place(_) => self.place_held(input.aim, false),
+            ItemKind::Garb(_) | ItemKind::Charm(_) => {
+                if input.main_hit {
+                    self.command(super::game::Cmd::Equip(self.player.sel));
+                }
+            }
+            ItemKind::Material | ItemKind::Ammo => {}
+        }
+    }
+
+    /// Right mouse: place or dig background walls.
+    fn use_alt(&mut self, input: &Input) {
+        if self.player.cooldown > 0.0 {
+            return;
+        }
+        let Some(s) = self.player.held() else { return };
+        match item_def(s.id).kind {
+            ItemKind::Block(_) => self.place_held(input.aim, true),
+            ItemKind::Pick { power, tier, noise } => {
+                let (x, y) = (input.aim.x.floor() as i32, input.aim.y.floor() as i32);
+                let at = self.player.body.center();
+                if tile_center(x, y).distance(at) > REACH
+                    || self.world.solid(x, y)
+                    || self.world.wall(x, y) == 0
+                {
+                    return;
+                }
+                self.player.cooldown = 1.0 / (5.0 * self.dig_speed());
+                self.player.swing = 1.0;
+                self.strike_tile(x, y, power * 0.3, tier, noise * 0.7, true);
+            }
+            _ => {}
+        }
+    }
+
+    fn strike_tile(&mut self, x: i32, y: i32, power: f32, tier: u8, noise: f32, wall: bool) {
+        let t = if wall { self.world.wall(x, y) } else { self.world.get(x, y) };
+        let d = tile_def(t);
+        let at = tile_center(x, y);
+        if d.tier > tier {
+            self.fx.push(Fx::Strike { at, tile: tile::STILLSTONE, flow: 0, mine: true });
+            self.player.flow = 0;
+            if self.tick % 40 < 12 {
+                self.say(at - vec2(0.0, 1.0), format!("{} needs a better pick", d.label), [230, 190, 170]);
+            }
+            return;
+        }
+        let flow = self.player.flow;
+        let noise = noise * self.noise_scale();
+        if wall {
+            let dmg = self.world.damage.entry((x, y)).or_insert(0.0);
+            *dmg += power;
+            if *dmg >= d.hard {
+                self.world.damage.remove(&(x, y));
+                self.world.put_wall(x, y, 0);
+                self.world.wake(x, y);
+                self.fx.push(Fx::Break { at, tile: t, flow: 0, mine: true });
+            } else {
+                self.fx.push(Fx::Strike { at, tile: t, flow: 0, mine: true });
+            }
+            return;
+        }
+        let dmg = self.world.damage.entry((x, y)).or_insert(0.0);
+        *dmg += power;
+        let broke = *dmg >= d.hard - 0.001;
+        self.noise(at, noise * if d.solid { 1.0 } else { 0.4 }, true);
+        if !broke {
+            self.fx.push(Fx::Strike { at, tile: t, flow, mine: true });
+            return;
+        }
+        if d.solid || t == tile::TRUNK {
+            self.player.flow += 1;
+            self.player.flow_t = 1.7;
+        }
+        if d.ore && !self.stats.seen_ores.contains(&t) {
+            self.stats.seen_ores.push(t);
+            let who = self.companion_or_cantor();
+            let what = d.label.to_lowercase().replace(" vein", "").replace(" seam", "");
+            self.record(DeedKind::Riches, &who, &what, "", 0);
+        }
+        self.fx.push(Fx::Shake(if d.ore { 0.16 } else { 0.05 + d.hard * 0.02 }));
+        if d.ore || d.hard > 1.4 {
+            self.fx.push(Fx::Stop(0.025));
+        }
+        self.break_tile(x, y, flow, true);
+    }
+
+    fn strike_mobs(&mut self, dir: Vec2, reach: f32, dmg: f32, kb: f32, burn: bool) {
+        let at = self.player.body.center();
+        let dmg = dmg * self.damage_scale();
+        for i in 0..self.mobs.len() {
+            let m = &self.mobs[i];
+            let to = m.body.center() - at;
+            if m.body.dist_to_box(at) < reach && (to.normalize_or_zero().dot(dir) > 0.15 || to.length() < 1.1)
+            {
+                let roll = self.rng.range(0.85, 1.2);
+                self.hurt_mob(i, dmg * roll, at, kb, true);
+                if burn {
+                    self.mobs[i].burn = 4.0;
+                }
+            }
+        }
+    }
+
+    pub fn can_place(&self, id: ItemId, x: i32, y: i32, as_wall: bool) -> bool {
+        let Some(t) = item_def(id).tile else { return false };
+        if as_wall {
+            return self.world.wall(x, y) == 0
+                && (self.anchored(x, y))
+                && !self.world.solid(x, y)
+                && tile_def(t).solid;
+        }
+        let cur = self.world.get(x, y);
+        let d = tile_def(t);
+        if cur != tile::AIR && !tile_def(cur).frail || y < 2 {
+            return false;
+        }
+        if d.needs == Needs::Nothing && !self.anchored(x, y) && t != tile::ROPE {
+            return false;
+        }
+        if t == tile::ROPE
+            && !(self.world.solid(x, y - 1)
+                || self.world.get(x, y - 1) == tile::ROPE
+                || self.world.get(x, y + 1) == tile::ROPE
+                || tile_def(self.world.get(x, y - 1)).platform
+                || self.anchored(x, y))
+        {
+            return false;
+        }
+        if t == tile::SAPLING && !matches!(self.world.get(x, y + 1), tile::GRASS | tile::DIRT | tile::SNOW) {
+            return false;
+        }
+        if d.wide
+            && [-1, 1]
+                .iter()
+                .any(|dx| tile_def(self.world.get(x + dx, y)).wide || self.world.solid(x + dx, y))
+        {
+            return false;
+        }
+        if t == tile::DOOR && self.world.solid(x, y - 1) && !self.world.solid(x, y + 1) {
+            return false;
+        }
+        if d.solid && t != tile::DOOR {
+            let c = tile_center(x, y) + vec2(0.0, 0.5);
+            let b = Body::new(c, 0.98, 0.98);
+            if b.overlaps(&self.player.body) || self.mobs.iter().any(|m| m.body.overlaps(&b)) {
+                return false;
+            }
+        }
+        self.world.supported(x, y, t)
+    }
+    fn anchored(&self, x: i32, y: i32) -> bool {
+        self.world.wall(x, y) != 0
+            || [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| {
+                let t = self.world.get(x + a, y + b);
+                self.world.solid(x + a, y + b)
+                    || self.world.wall(x + a, y + b) != 0
+                    || t == tile::PLATFORM
+                    || t == tile::TRUNK
+            })
+    }
+
+    fn place_held(&mut self, aim: Vec2, as_wall: bool) {
+        let Some(s) = self.player.held() else { return };
+        let (x, y) = (aim.x.floor() as i32, aim.y.floor() as i32);
+        if tile_center(x, y).distance(self.player.body.center()) > BUILD_REACH
+            || !self.can_place(s.id, x, y, as_wall)
+        {
+            return;
+        }
+        self.player.cooldown = 0.09;
+        self.player.bag.take_slot(self.player.sel, 1);
+        self.put_item(s.id, x, y, as_wall);
+    }
+    /// Places an item's tile, with effects. Shared by the player and the Kin.
+    pub fn put_item(&mut self, id: ItemId, x: i32, y: i32, as_wall: bool) {
+        let Some(t) = item_def(id).tile else { return };
+        let at = tile_center(x, y);
+        if as_wall {
+            self.world.put_wall(x, y, t);
+            self.world.wake(x, y);
+        } else {
+            self.world.set(x, y, t);
+            if !self.stats.placed.contains(&t) {
+                self.stats.placed.push(t);
+            }
+        }
+        self.fx.push(Fx::Placed { at, tile: t });
+        self.noise(at, 0.1, true);
+    }
+
+    /// Use the thing under the cursor or, with the key, the nearest usable thing.
+    fn interact(&mut self, aim: Vec2, by_key: bool) -> bool {
+        let me = self.player.body.center();
+        // Help a fallen Kin first.
+        if let Some(i) = self.kin.iter().position(|k| k.downed > 0.0 && k.body.center().distance(me) < 2.6) {
+            self.revive(i);
+            return true;
+        }
+        let (ax, ay) = (aim.x.floor() as i32, aim.y.floor() as i32);
+        let mut spots = vec![];
+        if tile_center(ax, ay).distance(me) < REACH + 0.8 {
+            spots.extend([(ax, ay), (ax, ay + 1), (ax - 1, ay), (ax + 1, ay)]);
+        }
+        if by_key {
+            if let Some(k) = self.kin.iter().find(|k| k.body.center().distance(aim) < 0.9) {
+                if k.body.center().distance(me) < 8.0 {
+                    self.fx.push(Fx::Open(Panel::Kin));
+                    return true;
+                }
+            }
+            let (px, py) = self.player.body.tile();
+            let mut near: Vec<(i32, i32)> =
+                (-3..=3).flat_map(|dx| (-2..=1).map(move |dy| (px + dx, py + dy))).collect();
+            near.sort_by_key(|(x, y)| (x - px).abs() + (y - py).abs());
+            spots.extend(near);
+        }
+        spots.into_iter().any(|(x, y)| self.use_tile(x, y))
+    }
+
+    fn use_tile(&mut self, x: i32, y: i32) -> bool {
+        let t = self.world.get(x, y);
+        let at = tile_center(x, y);
+        match t {
+            tile::DOOR | tile::DOOR_OPEN => self.toggle_door(x, y),
+            tile::CHEST | tile::CAGE => {
+                self.break_tile(x, y, 0, true);
+            }
+            tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
+                self.fx.push(Fx::Open(Panel::Craft));
+            }
+            tile::HEARTH => self.fx.push(Fx::Open(Panel::Songs)),
+            tile::WAYSTONE => {
+                let (hx, hy) = self.world.hearth;
+                self.command(super::game::Cmd::Travel(hx + 1, hy));
+            }
+            tile::BELL => {
+                if self.siege.is_some() {
+                    return false;
+                }
+                let i = self.bell_index(x, y);
+                if self.rung[i] {
+                    self.fx_at(Sfx::Gong, at);
+                    self.fx.push(Fx::Ring { at, r: 22.0, color: [1.0, 0.85, 0.5], ping: true });
+                } else {
+                    self.fx.push(Fx::Open(Panel::Bell));
+                }
+            }
+            tile::ECHOSTONE => {
+                if self.world.meta(x, y) != 0 {
+                    return false;
+                }
+                self.world.set_meta(x, y, 1);
+                let who = self.companion_or_cantor();
+                let place = self
+                    .world
+                    .places
+                    .iter()
+                    .min_by_key(|p| (p.x - x).pow(2) + (p.y - y).pow(2))
+                    .map_or("the dark".into(), |p| p.name.clone());
+                self.fx_at(Sfx::Gong, at);
+                self.fx.push(Fx::Ring { at, r: 30.0, color: [0.7, 0.6, 1.0], ping: true });
+                self.record(DeedKind::Memory, &who, "", &place, 0);
+                let lore = *self.rng.pick(super::director::LORE);
+                self.toast("The shrine remembers", lore, [186, 170, 255]);
+            }
+            tile::BERRYBUSH if self.world.meta(x, y) == 0 => {
+                self.world.set_meta(x, y, 1);
+                self.drop_item(at, item::BERRY, 3);
+                self.fx_at(Sfx::Pickup, at);
+            }
+            tile::BARLEY if self.world.meta(x, y) >= 3 => {
+                self.world.set_meta(x, y, 0);
+                self.drop_item(at, item::BARLEY, 3);
+                self.fx_at(Sfx::Pickup, at);
+            }
+            tile::FARMSOIL if self.world.get(x, y - 1) == tile::AIR => {
+                if self.player.bag.take(item::BARLEY, 1) == 0 {
+                    return false;
+                }
+                self.world.set(x, y - 1, tile::BARLEY);
+                self.fx.push(Fx::Placed { at, tile: tile::BARLEY });
+            }
+            tile::GRAVE => {
+                let txt = self
+                    .chronicle
+                    .iter()
+                    .rev()
+                    .find(|c| c.2 == Theme::Sorrow && c.1.contains(" died."))
+                    .map_or("Somebody rests here.".to_string(), |c| c.1.clone());
+                self.toast("A grave", txt, [160, 170, 220]);
+            }
+            _ => return false,
+        }
+        true
+    }
+    pub fn toggle_door(&mut self, x: i32, y: i32) {
+        let open = self.world.get(x, y) == tile::DOOR_OPEN;
+        let (a, b) = if open { (tile::DOOR_OPEN, tile::DOOR) } else { (tile::DOOR, tile::DOOR_OPEN) };
+        // A doorway is as tall as the doors stacked in it.
+        let mut ys = vec![y];
+        ys.extend((1..4).map(|d| y - d).take_while(|y| self.world.get(x, *y) == a));
+        ys.extend((1..4).map(|d| y + d).take_while(|y| self.world.get(x, *y) == a));
+        if b == tile::DOOR && ys.iter().any(|y| self.player.body.dist_to_box(tile_center(x, *y)) < 0.5) {
+            return;
+        }
+        for y in ys {
+            self.world.put(x, y, b);
+            self.world.wake(x, y);
+        }
+        self.fx_at(Sfx::Door, tile_center(x, y));
+    }
+
+    /// Detonates a thunderpot.
+    pub fn explode(&mut self, at: Vec2, r: f32) {
+        let (cx, cy) = (at.x.floor() as i32, at.y.floor() as i32);
+        let n = r.ceil() as i32;
+        let tier = self.best_tier;
+        for y in cy - n..=cy + n {
+            for x in cx - n..=cx + n {
+                let c = tile_center(x, y);
+                let t = self.world.get(x, y);
+                let d = tile_def(t);
+                if c.distance(at) <= r && t != tile::AIR && d.hard >= 0.0 && d.tier <= tier {
+                    self.break_tile(x, y, 0, false);
+                }
+            }
+        }
+        for i in 0..self.mobs.len() {
+            let d = self.mobs[i].body.center().distance(at);
+            if d < r + 1.5 {
+                self.hurt_mob(i, 70.0 * (1.2 - d / (r + 2.0)), at, 16.0, true);
+            }
+        }
+        for i in 0..self.kin.len() {
+            if self.kin[i].body.center().distance(at) < r {
+                self.hurt_kin(i, 28.0, "Stood too close to a Thunderpot.");
+            }
+        }
+        if self.player.body.center().distance(at) < r {
+            self.hurt_player(30.0, at, "Stood too close to a Thunderpot.");
+        }
+        self.fx.push(Fx::Burst { at, color: [255, 190, 90], n: 60, up: 8.0 });
+        self.fx.push(Fx::Ring { at, r: r * 5.0, color: [1.0, 0.6, 0.3], ping: true });
+        self.fx.push(Fx::Shake(1.0));
+        self.fx.push(Fx::Stop(0.06));
+        self.fx_at(Sfx::Boom, at);
+        self.noise(at, 3.0, true);
+        if !self.chronicle.iter().any(|c| c.0 == self.day && c.1.contains("explosives")) {
+            let who = self.player.name.clone();
+            self.record(DeedKind::Bomb, &who, "", "", 0);
+        }
+    }
+
+    pub fn pot_lands(&mut self, p: Pot, at: Vec2) {
+        match p {
+            Pot::Bomb => self.explode(at, 3.2),
+            Pot::Glow => {
+                let (x, y) = (at.x.floor() as i32, at.y.floor() as i32);
+                let spot = [(x, y), (x, y - 1), (x - 1, y), (x + 1, y)].into_iter().find(|(x, y)| {
+                    self.world.get(*x, *y) == tile::AIR && self.world.supported(*x, *y, tile::TORCH)
+                });
+                match spot {
+                    Some((x, y)) => {
+                        self.world.set(x, y, tile::TORCH);
+                        self.fx.push(Fx::Burst { at, color: [120, 255, 210], n: 14, up: 2.0 });
+                    }
+                    None => self.drop_item(at, item::GLOWPOT, 1),
+                }
+            }
+            Pot::Decoy => {
+                self.fx.push(Fx::Ring { at, r: 9.0, color: [1.0, 0.8, 0.4], ping: false });
+                self.fx_at(Sfx::Chatter, at);
+                self.noise(at, 2.0, false);
+                let body = Body::new(at, 0.3, 0.3);
+                let mut s = Shot::new(ShotKind::Chatter, body.pos, Vec2::ZERO, 0.0, true);
+                s.life = 7.0;
+                self.shots.push(s);
+            }
+        }
+    }
+
+    /// Which hotbar slot best matches the tile kind, used by UI hints.
+    pub fn recipe_for(&self, id: ItemId) -> Option<usize> {
+        db().recipes.iter().position(|r| r.out == id)
+    }
+}

@@ -1,0 +1,1404 @@
+//! The Kin: needs, work, fear, friendship. Each always shows what it is thinking.
+use super::body::{Body, DT, GRAVITY};
+use super::db::{ItemId, ItemKind, Station, db, item, item_def, tile, tile_def};
+use super::game::{Cmd, Fx, Game, MarkKind, Sfx, tile_center};
+use super::inv::Stack;
+use super::mobs::{Shot, ShotKind};
+use super::names;
+use super::path::{self, P};
+use super::songs::{DeedKind, Theme, short};
+use super::world::World;
+use glam::{Vec2, vec2};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Trait {
+    Brave,
+    Timid,
+    Glutton,
+    Cheerful,
+    Gloomy,
+    Clumsy,
+    Strong,
+    Nimble,
+    GoldenVoice,
+    ToneDeaf,
+    Stubborn,
+    Kindhearted,
+    NightOwl,
+    Booming,
+    TallTales,
+    GreenThumb,
+}
+impl Trait {
+    pub const ALL: [Trait; 16] = [
+        Trait::Brave,
+        Trait::Timid,
+        Trait::Glutton,
+        Trait::Cheerful,
+        Trait::Gloomy,
+        Trait::Clumsy,
+        Trait::Strong,
+        Trait::Nimble,
+        Trait::GoldenVoice,
+        Trait::ToneDeaf,
+        Trait::Stubborn,
+        Trait::Kindhearted,
+        Trait::NightOwl,
+        Trait::Booming,
+        Trait::TallTales,
+        Trait::GreenThumb,
+    ];
+    pub fn text(self) -> (&'static str, &'static str) {
+        match self {
+            Trait::Brave => ("Brave", "Fights instead of fleeing."),
+            Trait::Timid => ("Timid", "Runs early, survives often."),
+            Trait::Glutton => ("Glutton", "Eats twice as much, works very happily after."),
+            Trait::Cheerful => ("Cheerful", "Spirits recover quickly, and it spreads."),
+            Trait::Gloomy => ("Gloomy", "Spirits sink, but sad songs come easily."),
+            Trait::Clumsy => ("Clumsy", "Things happen near them."),
+            Trait::Strong => ("Strong", "Digs and hits harder."),
+            Trait::Nimble => ("Nimble", "Walks and climbs faster."),
+            Trait::GoldenVoice => ("Golden Voice", "Songs they sing are stronger."),
+            Trait::ToneDeaf => ("Tone-deaf", "Sings anyway."),
+            Trait::Stubborn => ("Stubborn", "Very hard to kill."),
+            Trait::Kindhearted => ("Kindhearted", "Makes friends easily; goes back for the fallen."),
+            Trait::NightOwl => ("Night Owl", "Needs half the sleep."),
+            Trait::Booming => ("Booming", "Cannot whisper. The deep notices."),
+            Trait::TallTales => ("Teller of Tales", "Small deeds they see become songs-worth."),
+            Trait::GreenThumb => ("Green Thumb", "Plants like them."),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Role {
+    Helper,
+    Digger,
+    Builder,
+    Grower,
+    Guard,
+}
+impl Role {
+    pub const ALL: [Role; 5] = [Role::Helper, Role::Digger, Role::Builder, Role::Grower, Role::Guard];
+    pub fn label(self) -> &'static str {
+        ["Helper", "Digger", "Builder", "Grower", "Guard"][self as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub enum Mark {
+    Dig,
+    Build(ItemId),
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct MarkEntry {
+    pub mark: Mark,
+    pub by: u32,
+    /// Tick before which nobody should try again.
+    pub retry: u64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub enum Task {
+    Idle,
+    Walk,
+    Dig(P),
+    Build(P),
+    Chop(P),
+    Gather(P),
+    Plant(P),
+    Cook(u16),
+    Deposit,
+    Eat,
+    Sleep,
+    Fireside,
+    Chat(u32),
+    Help(u32),
+}
+
+pub const SKILLS: [&str; 6] = ["Digging", "Building", "Growing", "Cooking", "Fighting", "Singing"];
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Kin {
+    pub id: u32,
+    pub name: String,
+    /// Seed for hair, beard and clothes.
+    pub look: u32,
+    pub traits: [Trait; 2],
+    pub body: Body,
+    pub facing: i8,
+    pub hp: f32,
+    pub food: f32,
+    pub rest: f32,
+    pub spirits: f32,
+    pub role: Role,
+    pub follow: bool,
+    pub skills: [f32; 6],
+    pub task: Task,
+    pub route: Vec<P>,
+    pub step: usize,
+    pub work: f32,
+    pub carry: Vec<Stack>,
+    pub thought: String,
+    pub memories: Vec<(u32, String)>,
+    pub bonds: Vec<(u32, i32)>,
+    /// Seconds without a voice after the Hush touched them.
+    pub muted: f32,
+    /// Seconds left to be rescued.
+    pub downed: f32,
+    pub bed: Option<P>,
+    pub cd: f32,
+    pub wait: f32,
+    pub hurt: f32,
+    pub swing: f32,
+    pub walk: f32,
+    pub climbing: bool,
+    pub asleep: bool,
+    pub joined: u32,
+}
+
+impl Kin {
+    pub fn has(&self, t: Trait) -> bool {
+        self.traits.contains(&t)
+    }
+    pub fn max_hp(&self) -> f32 {
+        if self.has(Trait::Stubborn) { 95.0 } else { 60.0 }
+    }
+    pub fn singing(&self) -> f32 {
+        self.skills[5] + if self.has(Trait::GoldenVoice) { 4.0 } else { 0.0 }
+            - if self.has(Trait::ToneDeaf) { 2.0 } else { 0.0 }
+    }
+    pub fn reset_task(&mut self) {
+        self.task = Task::Idle;
+        self.route.clear();
+        self.step = 0;
+        self.work = 0.0;
+        self.wait = 0.0;
+        self.asleep = false;
+    }
+    pub fn think(&mut self, t: impl Into<String>) {
+        self.thought = t.into();
+    }
+    pub fn train(&mut self, skill: usize, amount: f32) {
+        let s = &mut self.skills[skill];
+        *s = (*s + amount / (1.0 + *s * 0.7)).min(10.0);
+    }
+    pub fn tile(&self) -> P {
+        self.body.tile()
+    }
+    pub fn bond(&self, id: u32) -> i32 {
+        self.bonds.iter().find(|b| b.0 == id).map_or(0, |b| b.1)
+    }
+    pub fn add_bond(&mut self, id: u32, d: i32) -> i32 {
+        match self.bonds.iter_mut().find(|b| b.0 == id) {
+            Some(b) => {
+                b.1 = (b.1 + d).clamp(-100, 100);
+                b.1
+            }
+            None => {
+                self.bonds.push((id, d));
+                d
+            }
+        }
+    }
+    pub fn remember(&mut self, day: u32, what: impl Into<String>) {
+        self.memories.push((day, what.into()));
+        if self.memories.len() > 8 {
+            self.memories.remove(0);
+        }
+    }
+    fn carried(&self) -> u32 {
+        self.carry.iter().map(|s| s.n).sum()
+    }
+    fn pocket(&mut self, id: ItemId, n: u32) {
+        match self.carry.iter_mut().find(|s| s.id == id) {
+            Some(s) => s.n += n,
+            None => self.carry.push(Stack { id, n }),
+        }
+    }
+    fn go(&mut self, route: Vec<P>, task: Task) {
+        self.route = route;
+        self.step = 0;
+        self.work = 0.0;
+        self.task = task;
+    }
+    fn arrived(&self) -> bool {
+        self.step >= self.route.len()
+    }
+}
+
+impl Game {
+    pub fn spawn_kin(&mut self, at: Vec2) -> usize {
+        let mut name = names::kin(&mut self.rng);
+        while self.kin.iter().any(|k| short(&k.name) == short(&name)) {
+            name = names::kin(&mut self.rng);
+        }
+        let a = *self.rng.pick(&Trait::ALL);
+        let mut b = *self.rng.pick(&Trait::ALL);
+        let clash = |a: Trait, b: Trait| {
+            a == b
+                || matches!(
+                    (a, b),
+                    (Trait::Brave, Trait::Timid)
+                        | (Trait::Timid, Trait::Brave)
+                        | (Trait::Cheerful, Trait::Gloomy)
+                        | (Trait::Gloomy, Trait::Cheerful)
+                        | (Trait::GoldenVoice, Trait::ToneDeaf)
+                        | (Trait::ToneDeaf, Trait::GoldenVoice)
+                )
+        };
+        while clash(a, b) {
+            b = *self.rng.pick(&Trait::ALL);
+        }
+        let skills = std::array::from_fn(|_| self.rng.range(0.0, 2.5));
+        let id = self.id();
+        let look = self.rng.u32();
+        let mut k = Kin {
+            id,
+            name,
+            look,
+            traits: [a, b],
+            body: Body::new(at, 0.6, 0.95),
+            facing: 1,
+            hp: 60.0,
+            food: 80.0,
+            rest: 85.0,
+            spirits: 70.0,
+            role: Role::Helper,
+            follow: false,
+            skills,
+            task: Task::Idle,
+            route: vec![],
+            step: 0,
+            work: 0.0,
+            carry: vec![],
+            thought: "New day, same mountain.".into(),
+            memories: vec![],
+            bonds: vec![],
+            muted: 0.0,
+            downed: 0.0,
+            bed: None,
+            cd: 0.0,
+            wait: 0.0,
+            hurt: 0.0,
+            swing: 0.0,
+            walk: 0.0,
+            climbing: false,
+            asleep: false,
+            joined: self.day,
+        };
+        k.hp = k.max_hp();
+        self.kin.push(k);
+        self.kin.len() - 1
+    }
+
+    /// Someone new walks in from the edge of the light.
+    pub fn arrive_newcomer(&mut self, why: &str) {
+        let (hx, hy) = self.world.hearth;
+        let side = if self.rng.chance(0.5) { 18 } else { -18 };
+        let x = hx + side;
+        let y = self.world.surface_at(x).min(hy + 1);
+        let i = self.spawn_kin(vec2(x as f32 + 0.5, y as f32));
+        let name = self.kin[i].name.clone();
+        let day = self.day;
+        self.kin[i].remember(day, format!("I {why} and came here."));
+        self.record(DeedKind::Newcomer, &name, "", "", 0);
+    }
+
+    pub fn free_captive(&mut self, x: i32, y: i32) {
+        let at = vec2(x as f32 + 0.5, y as f32 + 1.0);
+        let i = self.spawn_kin(at);
+        let name = self.kin[i].name.clone();
+        let day = self.day;
+        let who = self.player.name.clone();
+        let three = self.kin.iter().filter(|k| k.follow).count() >= 3;
+        let k = &mut self.kin[i];
+        k.follow = !three;
+        k.remember(day, format!("{who} cut me out of the dark."));
+        k.think("You came. Somebody came!");
+        for s in &mut k.skills {
+            *s += 1.5;
+        }
+        self.stats.rescued += 1;
+        self.fx.push(Fx::Ring { at, r: 10.0, color: [1.0, 0.9, 0.7], ping: false });
+        self.record(DeedKind::Rescue, &who, &name, "", 0);
+        self.chronicle.push((day, format!("{name} joined the Kin."), Theme::Hearth));
+    }
+
+    pub fn revive(&mut self, i: usize) {
+        let day = self.day;
+        let who = self.player.name.clone();
+        let k = &mut self.kin[i];
+        k.downed = 0.0;
+        k.hp = k.max_hp() * 0.5;
+        k.reset_task();
+        k.remember(day, format!("{who} picked me up off the stone."));
+        k.think("I saw the ceiling of the world. It needs dusting.");
+        let (name, at) = (k.name.clone(), k.body.center());
+        self.fx.push(Fx::Ring { at, r: 6.0, color: [1.0, 0.9, 0.7], ping: false });
+        self.record(DeedKind::Downed, &name, "", "", 0);
+    }
+
+    pub fn hurt_kin(&mut self, i: usize, dmg: f32, cause: &str) {
+        let guard = 1.0 - self.powers.of(Theme::Sorrow) * 0.35;
+        let gear = [0.0, 0.0, 2.0, 5.0, 8.0, 11.0, 15.0][self.best_tier.min(6) as usize];
+        let k = &mut self.kin[i];
+        if k.downed > 0.0 {
+            return;
+        }
+        let d = (dmg - gear * 0.6).max(dmg * 0.25) * guard;
+        k.hp -= d;
+        k.hurt = 0.25;
+        k.asleep = false;
+        let at = k.body.center();
+        let down = k.hp <= 0.0;
+        if down {
+            k.hp = 0.0;
+            k.downed = if k.has(Trait::Stubborn) { 90.0 } else { 50.0 };
+            k.reset_task();
+            k.think("Help...");
+            k.remember(self.day, cause.trim_end_matches('.').to_string());
+        }
+        let name = k.name.clone();
+        self.fx.push(Fx::Number { at: at - vec2(0.0, 0.8), v: d.ceil() as i32, color: [255, 150, 130] });
+        self.fx_at(Sfx::MobHurt, at);
+        if down {
+            self.toast(
+                format!("{} is down!", short(&name)),
+                format!("{cause} Reach them and press E."),
+                [255, 110, 100],
+            );
+        }
+    }
+
+    fn bury(&mut self, i: usize) {
+        let k = self.kin.remove(i);
+        let cause = k.memories.last().map_or("Lost in the dark.".to_string(), |m| m.1.clone() + ".");
+        let (x, y) = k.tile();
+        // A grave by the Hearth, and the things they carried returned.
+        for s in &k.carry {
+            self.stores.add(s.id, s.n);
+        }
+        let (hx, hy) = self.world.hearth;
+        let spot = (0..40)
+            .map(|d| hx + if d % 2 == 0 { 14 + d } else { -14 - d })
+            .map(|x| (x, self.world.surface_at(x) - 1))
+            .find(|(x, y)| {
+                matches!(self.world.get(*x, *y), tile::AIR | tile::TALLGRASS | tile::FLOWER)
+                    && self.world.solid(*x, *y + 1)
+            })
+            .unwrap_or((hx, hy - 3));
+        self.world.set(spot.0, spot.1, tile::GRAVE);
+        self.fx.push(Fx::Burst { at: tile_center(x, y), color: [180, 190, 255], n: 30, up: 3.0 });
+        let day = self.day;
+        for o in &mut self.kin {
+            let close = o.bond(k.id) >= 40;
+            o.spirits = (o.spirits - if close { 45.0 } else { 18.0 }).max(0.0);
+            o.remember(day, format!("We lost {}.", short(&k.name)));
+            if close {
+                o.think(format!("{} should be here.", short(&k.name)));
+            }
+        }
+        self.record(DeedKind::Death, &k.name, &cause, "", 0);
+    }
+
+    pub fn bring_followers(&mut self) {
+        let at = self.player.body.pos;
+        let mut dx = -0.8;
+        for k in self.kin.iter_mut().filter(|k| k.follow && k.downed <= 0.0) {
+            k.body.pos = at + vec2(dx, 0.0);
+            if !k.body.fits(&self.world) {
+                k.body.pos = at;
+            }
+            dx += 0.8;
+            k.body.vel = Vec2::ZERO;
+            k.reset_task();
+        }
+    }
+
+    // ---- marks ---------------------------------------------------------------------------------
+
+    pub fn mark(&mut self, kind: MarkKind, a: P, b: P) {
+        let held = self.player.held().filter(|s| item_def(s.id).tile.is_some());
+        let mut n = 0;
+        for y in a.1.min(b.1)..=a.1.max(b.1) {
+            for x in a.0.min(b.0)..=a.0.max(b.0) {
+                let t = self.world.get(x, y);
+                let mark = match kind {
+                    MarkKind::Clear => {
+                        self.marks.remove(&(x, y));
+                        continue;
+                    }
+                    MarkKind::Dig => {
+                        let d = tile_def(t);
+                        if t == tile::AIR || d.hard < 0.0 || n >= 400 {
+                            continue;
+                        }
+                        Mark::Dig
+                    }
+                    MarkKind::Build => match held {
+                        Some(s) if (t == tile::AIR || tile_def(t).frail) && n < 400 => Mark::Build(s.id),
+                        _ => continue,
+                    },
+                };
+                self.marks.insert((x, y), MarkEntry { mark, by: 0, retry: 0 });
+                n += 1;
+            }
+        }
+        self.stats.marks += n;
+        if n > 0 {
+            self.fx_at(Sfx::Chest, self.player.body.center());
+        }
+    }
+
+    // ---- tick ----------------------------------------------------------------------------------
+
+    pub(super) fn kin_tick(&mut self) {
+        let mut dead = None;
+        for i in 0..self.kin.len() {
+            self.kin_needs(i);
+            if self.kin[i].downed > 0.0 {
+                self.kin[i].downed -= DT;
+                if self.kin[i].downed <= 0.0 {
+                    dead = Some(i);
+                }
+                continue;
+            }
+            if !self.kin_fight(i) {
+                let idle = matches!(self.kin[i].task, Task::Idle);
+                let phase = (self.tick + self.kin[i].id as u64 * 7).is_multiple_of(20);
+                if idle && phase && self.kin[i].wait <= 0.0 {
+                    self.kin_decide(i);
+                }
+                self.kin_follow_check(i);
+            }
+            self.kin_move(i);
+            self.kin_work(i);
+        }
+        if let Some(i) = dead {
+            self.bury(i);
+        }
+        if self.tick.is_multiple_of(300) {
+            let live: Vec<u32> = self.kin.iter().map(|k| k.id).collect();
+            for m in self.marks.values_mut() {
+                if m.by != 0 && !live.contains(&m.by) {
+                    m.by = 0;
+                }
+            }
+        }
+    }
+
+    fn kin_needs(&mut self, i: usize) {
+        let hearth = self.powers.of(Theme::Hearth);
+        let cheer = self.kin.iter().any(|k| k.has(Trait::Cheerful));
+        let k = &mut self.kin[i];
+        let glut = if k.has(Trait::Glutton) { 2.0 } else { 1.0 };
+        let owl = if k.has(Trait::NightOwl) { 0.5 } else { 1.0 };
+        k.cd -= DT;
+        k.wait -= DT;
+        k.hurt -= DT;
+        k.muted -= DT;
+        k.swing = (k.swing - DT * 5.0).max(0.0);
+        k.food = (k.food - DT * 0.11 * glut).max(0.0);
+        if k.asleep {
+            k.rest = (k.rest + DT * 0.9).min(100.0);
+            k.hp = (k.hp + DT * 1.2).min(k.max_hp());
+        } else {
+            k.rest = (k.rest - DT * 0.10 * owl).max(0.0);
+        }
+        if k.downed <= 0.0 && k.food > 20.0 {
+            k.hp = (k.hp + DT * (0.5 + hearth * 2.0)).min(k.max_hp());
+        }
+        // Spirits drift towards how life is going.
+        let mut target: f32 = 55.0 + hearth * 35.0;
+        if k.bed.is_some() {
+            target += 12.0;
+        }
+        if cheer {
+            target += 6.0;
+        }
+        if k.has(Trait::Gloomy) {
+            target -= 14.0;
+        }
+        if k.food < 15.0 {
+            target -= 35.0;
+        }
+        if k.rest < 15.0 {
+            target -= 20.0;
+        }
+        if k.muted > 0.0 {
+            target -= 20.0;
+        }
+        let rate = if k.has(Trait::Cheerful) && k.spirits < target { 0.5 } else { 0.22 };
+        k.spirits += (target.clamp(0.0, 100.0) - k.spirits).signum() * rate * DT;
+        k.spirits = k.spirits.clamp(0.0, 100.0);
+    }
+
+    /// Handles danger. Returns true when the Kin is busy with it.
+    fn kin_fight(&mut self, i: usize) -> bool {
+        let at = self.kin[i].body.center();
+        let guard = self.kin[i].role == Role::Guard;
+        let range = if guard { 11.0 } else { 6.5 };
+        let foe = self
+            .mobs
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.def().dmg > 0.0 && m.hp > 0.0)
+            .filter(|(_, m)| m.def().ai != super::db::Ai::Moth || m.anger > 0.0)
+            .map(|(j, m)| (j, m.body.center().distance(at)))
+            .filter(|(_, d)| *d < range)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((j, dist)) = foe else { return false };
+        let valor = self.powers.of(Theme::Valor);
+        let tier = self.best_tier as f32;
+        let k = &mut self.kin[i];
+        k.asleep = false;
+        let coward = k.has(Trait::Timid) || k.hp < k.max_hp() * 0.3 && !k.has(Trait::Brave);
+        let fights = guard || k.follow || k.has(Trait::Brave) || dist < 2.0;
+        let to = self.mobs[j].body.center() - at;
+        if coward || !fights {
+            if k.task != Task::Walk || k.arrived() {
+                let (hx, hy) = self.world.hearth;
+                let from = k.tile();
+                let dir = if to.x > 0.0 { -1 } else { 1 };
+                let goal = if (hx - from.0).abs() < 40 { (hx, hy) } else { (from.0 + dir * 12, from.1 - 2) };
+                let route = path::find(&self.world, from, goal, 900, |p| {
+                    (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14
+                });
+                let k = &mut self.kin[i];
+                k.think("No. No no no no.");
+                k.go(route.unwrap_or_default(), Task::Walk);
+            }
+            return true;
+        }
+        k.facing = if to.x >= 0.0 { 1 } else { -1 };
+        let strong = if k.has(Trait::Strong) { 1.35 } else { 1.0 };
+        let power = (4.0 + tier * 4.5 + k.skills[4] * 1.2) * strong * (1.0 + valor);
+        if dist < 1.8 {
+            if k.cd <= 0.0 {
+                k.cd = 0.7;
+                k.swing = 1.0;
+                k.train(4, 0.12);
+                k.think("Get away from my kin!");
+                self.hurt_mob(j, power, at, 6.0, true);
+            }
+            return true;
+        }
+        if k.cd <= 0.0 && self.world.sees(at.x, at.y, at.x + to.x, at.y + to.y) {
+            k.cd = 1.5;
+            k.swing = 1.0;
+            k.think("Hold still, you.");
+            let lead = to.normalize_or_zero() * 20.0 + vec2(0.0, -to.length() * 0.28);
+            self.shots.push(Shot::new(ShotKind::Arrow { burn: false }, at, lead, power * 0.7, true));
+            self.fx_at(Sfx::Bow, at);
+        }
+        // Guards hold their ground; the rest keep walking with the Cantor.
+        guard && !self.kin[i].follow
+    }
+
+    fn kin_follow_check(&mut self, i: usize) {
+        if !self.kin[i].follow || self.player.dead > 0.0 {
+            return;
+        }
+        let me = self.player.body.tile();
+        let p = self.kin[i].tile();
+        let d = (me.0 - p.0).abs().max((me.1 - p.1).abs());
+        if d > 34 {
+            // Lost: they hum, the mountain carries them.
+            let pos = self.player.body.pos;
+            let k = &mut self.kin[i];
+            k.body.pos = pos;
+            k.reset_task();
+            self.fx.push(Fx::Burst { at: pos, color: [255, 220, 150], n: 14, up: 2.0 });
+            return;
+        }
+        let stale = self.kin[i].route.last().is_none_or(|g| (g.0 - me.0).abs() + (g.1 - me.1).abs() > 6);
+        let busy = !matches!(self.kin[i].task, Task::Idle | Task::Walk);
+        if d > 4 && (!busy && stale || d > 12) && (self.tick + self.kin[i].id as u64).is_multiple_of(15) {
+            let route = path::find(&self.world, p, me, 2500, |q| {
+                (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::footing(&self.world, q.0, q.1)
+            });
+            let k = &mut self.kin[i];
+            match route {
+                Some(r) => {
+                    k.think("Right behind you.");
+                    k.go(r, Task::Walk);
+                }
+                None => k.think("I cannot see a way to you."),
+            }
+        }
+    }
+
+    fn kin_decide(&mut self, i: usize) {
+        let (food, rest, spirits, follow) =
+            (self.kin[i].food, self.kin[i].rest, self.kin[i].spirits, self.kin[i].follow);
+        let from = self.kin[i].tile();
+        let hearth = self.world.hearth;
+        // Anyone nearby who needs picking up?
+        if let Some(j) = (0..self.kin.len()).find(|j| {
+            *j != i && self.kin[*j].downed > 0.0 && {
+                let t = self.kin[*j].tile();
+                (t.0 - from.0).abs() + (t.1 - from.1).abs() < 40
+            }
+        }) {
+            let t = self.kin[j].tile();
+            let id = self.kin[j].id;
+            if let Some(r) = path::find(&self.world, from, t, 2500, |p| p == t) {
+                let name = short(&self.kin[j].name).to_string();
+                self.kin[i].think(format!("Hold on, {name}!"));
+                self.kin[i].go(r, Task::Help(id));
+                return;
+            }
+        }
+        if follow {
+            if self.help_dig(i, from) {
+                return;
+            }
+            self.kin[i].wait = 0.4;
+            return;
+        }
+        if food < 35.0
+            && self.best_food().is_some()
+            && self.walk_home(i, from, Task::Eat, "Is it supper yet?")
+        {
+            return;
+        }
+        let night = self.is_night();
+        if rest < 20.0 || night && rest < 75.0 && self.tide.is_none() {
+            let bed = self.claim_bed(i);
+            let goal = bed.unwrap_or((hearth.0 - 4 + (self.kin[i].id % 9) as i32, hearth.1));
+            let near = if bed.is_some() { 0 } else { 2 };
+            if let Some(r) = path::find(&self.world, from, goal, 6000, |p| {
+                (p.0 - goal.0).abs() <= near
+                    && (p.1 - goal.1).abs() <= near
+                    && path::footing(&self.world, p.0, p.1)
+            }) {
+                let t = if bed.is_some() { "My own bed. My own!" } else { "The floor is fine. I am fine." };
+                self.kin[i].think(t);
+                self.kin[i].go(r, Task::Sleep);
+                return;
+            }
+        }
+        if self.kin[i].carried() >= 24
+            && self.walk_home(i, from, Task::Deposit, "My pockets are full of mountain.")
+        {
+            return;
+        }
+        if self.tide.is_some() || self.time > self.night_start() - 0.06 && !night || spirits < 18.0 {
+            let t = if self.tide.is_some() {
+                "Sing! Keep singing!"
+            } else if spirits < 18.0 {
+                "I do not feel like it today."
+            } else {
+                "Evening. Best part of the day."
+            };
+            if self.walk_home(i, from, Task::Fireside, t) {
+                return;
+            }
+        }
+        if self.find_job(i, from) {
+            return;
+        }
+        if self.kin[i].carried() > 0 && self.walk_home(i, from, Task::Deposit, "Putting things away.") {
+            return;
+        }
+        self.idle(i, from);
+    }
+
+    /// Companions chip away at ore near the Cantor without being asked.
+    fn help_dig(&mut self, i: usize, from: P) -> bool {
+        let me = self.player.body.tile();
+        let tier = self.best_tier;
+        let mut best: Option<(i32, P)> = None;
+        for y in me.1 - 5..=me.1 + 5 {
+            for x in me.0 - 7..=me.0 + 7 {
+                let t = self.world.get(x, y);
+                let d = tile_def(t);
+                let marked = self.marks.get(&(x, y)).is_some_and(|m| m.mark == Mark::Dig);
+                if !(d.ore && d.tier <= tier || marked) || !self.exposed(x, y) {
+                    continue;
+                }
+                if self.kin.iter().any(|k| k.task == Task::Dig((x, y))) {
+                    continue;
+                }
+                let s = (x - from.0).abs() + (y - from.1).abs();
+                if best.is_none_or(|b| s < b.0) {
+                    best = Some((s, (x, y)));
+                }
+            }
+        }
+        let Some((_, t)) = best else { return false };
+        let Some(r) = self.route_beside(from, t, 900) else { return false };
+        self.kin[i].think("Ooh, shiny.");
+        self.kin[i].go(r, Task::Dig(t));
+        true
+    }
+
+    fn exposed(&self, x: i32, y: i32) -> bool {
+        [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| !self.world.solid(x + a, y + b))
+    }
+    fn route_beside(&self, from: P, t: P, max: usize) -> Option<Vec<P>> {
+        path::find(&self.world, from, t, max, |p| {
+            (p.0 - t.0).abs() <= 1
+                && (p.1 - t.1).abs() <= 1
+                && p != t
+                && path::footing(&self.world, p.0, p.1)
+                // Do not stand on the very thing you are about to remove if you would fall far.
+                && (p.1 >= t.1 || self.world.wall(p.0, p.1) != 0 || self.world.solid(p.0, t.1 + 1) || p.0 != t.0)
+        })
+    }
+    fn walk_home(&mut self, i: usize, from: P, task: Task, thought: &str) -> bool {
+        let h = self.world.hearth;
+        let off = (self.kin[i].id % 9) as i32 - 4;
+        let goal = (h.0 + off, h.1);
+        let r = path::find(&self.world, from, goal, 9000, |p| {
+            (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 2 && path::footing(&self.world, p.0, p.1)
+        });
+        match r {
+            Some(r) => {
+                self.kin[i].think(thought);
+                self.kin[i].go(r, task);
+                true
+            }
+            None => {
+                // Never strand anyone: after a while the Hearth calls them home.
+                let k = &mut self.kin[i];
+                k.think("I cannot find the way home.");
+                k.work += 1.0;
+                k.wait = 2.0;
+                if k.work > 5.0 {
+                    k.body.pos = vec2(h.0 as f32 + 0.5, h.1 as f32 + 1.0);
+                    k.reset_task();
+                    self.fx_at(Sfx::Hymn, vec2(h.0 as f32, h.1 as f32));
+                }
+                false
+            }
+        }
+    }
+
+    fn claim_bed(&mut self, i: usize) -> Option<P> {
+        if let Some(b) = self.kin[i].bed {
+            if self.world.get(b.0, b.1) == tile::BED {
+                return Some(b);
+            }
+            self.kin[i].bed = None;
+        }
+        let (hx, hy) = self.world.hearth;
+        let taken: Vec<P> = self.kin.iter().filter_map(|k| k.bed).collect();
+        let b = (hy - 30..hy + 40)
+            .flat_map(|y| (hx - 60..hx + 60).map(move |x| (x, y)))
+            .filter(|p| self.world.get(p.0, p.1) == tile::BED && !taken.contains(p))
+            .min_by_key(|p| (p.0 - hx).abs() + (p.1 - hy).abs())?;
+        self.kin[i].bed = Some(b);
+        let name = self.kin[i].name.clone();
+        let day = self.day;
+        self.kin[i].remember(day, "I was given a bed.");
+        self.kin[i].spirits = (self.kin[i].spirits + 20.0).min(100.0);
+        self.record(DeedKind::Home, &name, "", "", 0);
+        Some(b)
+    }
+
+    pub fn best_food(&self) -> Option<(ItemId, f32)> {
+        self.stores
+            .iter()
+            .filter_map(|(i, _)| match item_def(i).kind {
+                ItemKind::Food { nourish, .. } if i != item::BARLEY => Some((i, nourish)),
+                _ => None,
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+    pub fn food_days(&self) -> f32 {
+        let total: f32 = self
+            .stores
+            .iter()
+            .map(|(i, n)| match item_def(i).kind {
+                ItemKind::Food { nourish, .. } => nourish * n as f32,
+                _ => 0.0,
+            })
+            .sum();
+        total * 11.0 / (self.kin.len().max(1) as f32 * 66.0)
+    }
+
+    fn find_job(&mut self, i: usize, from: P) -> bool {
+        let role = self.kin[i].role;
+        let order: &[u8] = match role {
+            Role::Helper => &[0, 1, 2, 3, 4],
+            Role::Digger => &[0, 4, 1, 2, 3],
+            Role::Builder => &[1, 4, 0, 3, 2],
+            Role::Grower => &[2, 3, 4, 1, 0],
+            Role::Guard => &[],
+        };
+        order.iter().any(|j| match j {
+            0 => self.job_mark(i, from, true),
+            1 => self.job_mark(i, from, false),
+            2 => self.job_grow(i, from),
+            3 => self.job_cook(i, from),
+            _ => self.job_chop(i, from),
+        })
+    }
+
+    fn job_mark(&mut self, i: usize, from: P, dig: bool) -> bool {
+        let id = self.kin[i].id;
+        let tier = self.best_tier;
+        let mut c: Vec<(i32, P)> = self
+            .marks
+            .iter()
+            .filter(|(_, m)| (m.by == 0 || m.by == id) && m.retry <= self.tick)
+            .filter(|(p, m)| match m.mark {
+                Mark::Dig => dig && self.exposed(p.0, p.1),
+                Mark::Build(_) => !dig,
+            })
+            .map(|(p, _)| ((p.0 - from.0).abs() + (p.1 - from.1).abs() - if dig { 0 } else { p.1 / 4 }, *p))
+            .collect();
+        c.sort_unstable();
+        let tick = self.tick;
+        for (_, p) in c.into_iter().take(3) {
+            let entry = self.marks[&p];
+            match entry.mark {
+                Mark::Dig => {
+                    let d = tile_def(self.world.get(p.0, p.1));
+                    if self.world.get(p.0, p.1) == tile::AIR {
+                        self.marks.remove(&p);
+                        continue;
+                    }
+                    if d.tier > tier {
+                        self.kin[i].think(format!("{} is too hard for our picks.", d.label));
+                        if let Some(m) = self.marks.get_mut(&p) {
+                            m.retry = tick + 1200;
+                        }
+                        continue;
+                    }
+                }
+                Mark::Build(it) => {
+                    if self.stores.get(it) == 0 {
+                        self.kin[i].think(format!("We are out of {}.", item_def(it).label.to_lowercase()));
+                        if let Some(m) = self.marks.get_mut(&p) {
+                            m.retry = tick + 300;
+                        }
+                        continue;
+                    }
+                    if !self.can_place(it, p.0, p.1, false) {
+                        if let Some(m) = self.marks.get_mut(&p) {
+                            m.retry = tick + 120;
+                        }
+                        continue;
+                    }
+                }
+            }
+            match self.route_beside(from, p, 5000) {
+                Some(r) => {
+                    if let Some(m) = self.marks.get_mut(&p) {
+                        m.by = id;
+                    }
+                    let (t, task) = if dig {
+                        ("Dig here, the mark says.", Task::Dig(p))
+                    } else {
+                        ("A little to the left... there.", Task::Build(p))
+                    };
+                    self.kin[i].think(t);
+                    self.kin[i].go(r, task);
+                    return true;
+                }
+                None => {
+                    if let Some(m) = self.marks.get_mut(&p) {
+                        m.retry = tick + 600;
+                        m.by = 0;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Scans tiles around the Hearth for the nearest match.
+    fn near_home(&self, from: P, r: i32, f: impl Fn(&World, i32, i32) -> bool) -> Option<P> {
+        let (hx, hy) = self.world.hearth;
+        (hy - 20..hy + 26)
+            .flat_map(|y| (hx - r..hx + r).map(move |x| (x, y)))
+            .filter(|p| f(&self.world, p.0, p.1))
+            .filter(|p| {
+                !self
+                    .kin
+                    .iter()
+                    .any(|k| matches!(k.task, Task::Gather(q) | Task::Plant(q) | Task::Chop(q) if q == *p))
+            })
+            .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs())
+    }
+
+    fn job_grow(&mut self, i: usize, from: P) -> bool {
+        let ripe = self.near_home(from, 60, |w, x, y| {
+            let m = w.meta(x, y);
+            match w.get(x, y) {
+                tile::BARLEY => m >= 3,
+                tile::BERRYBUSH => m == 0,
+                tile::MUSHROOM | tile::GLOWCAP => true,
+                _ => false,
+            }
+        });
+        if let Some(p) = ripe
+            && self.food_days() < 9.0
+            && let Some(r) = self.route_beside(from, p, 4000)
+        {
+            self.kin[i].think("This one is ready. And this one. And mine.");
+            self.kin[i].go(r, Task::Gather(p));
+            return true;
+        }
+        if self.stores.get(item::BARLEY) > 0 {
+            let soil = self
+                .near_home(from, 60, |w, x, y| w.get(x, y) == tile::FARMSOIL && w.get(x, y - 1) == tile::AIR);
+            if let Some(p) = soil
+                && let Some(r) = self.route_beside(from, p, 4000)
+            {
+                self.kin[i].think("In you go, little one.");
+                self.kin[i].go(r, Task::Plant(p));
+                return true;
+            }
+        }
+        false
+    }
+
+    fn job_cook(&mut self, i: usize, from: P) -> bool {
+        if self.food_days() > 6.0 {
+            return false;
+        }
+        let Some(k) = self.near_home(from, 60, |w, x, y| w.get(x, y) == tile::KITCHEN) else { return false };
+        let best = db()
+            .recipes
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.at == Station::Kitchen && r.out != item::FEAST)
+            .filter(|(_, r)| r.needs.iter().all(|(it, n)| self.stores.get(*it) >= *n))
+            .map(|(j, r)| {
+                (j, matches!(item_def(r.out).kind, ItemKind::Food { nourish, .. } if nourish > 5.0))
+            })
+            .max_by_key(|(_, good)| *good);
+        let Some((j, _)) = best else { return false };
+        let Some(r) = self.route_beside(from, k, 4000) else { return false };
+        self.kin[i].think("A pinch of this. A fistful of that.");
+        self.kin[i].go(r, Task::Cook(j as u16));
+        true
+    }
+
+    fn job_chop(&mut self, i: usize, from: P) -> bool {
+        if self.stores.get(item::WOOD) + self.stores.get(item::PLANKS) > 60 {
+            return false;
+        }
+        let Some(p) = self.near_home(from, 80, |w, x, y| {
+            w.get(x, y) == tile::TRUNK && w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK
+        }) else {
+            return false;
+        };
+        let Some(r) = self.route_beside(from, p, 5000) else { return false };
+        self.kin[i].think("Sorry, tree.");
+        self.kin[i].go(r, Task::Chop(p));
+        true
+    }
+
+    fn idle(&mut self, i: usize, from: P) {
+        // Talk to someone close, or stroll.
+        let id = self.kin[i].id;
+        let other = self
+            .kin
+            .iter()
+            .filter(|o| o.id != id && o.downed <= 0.0 && !o.asleep && !o.follow)
+            .filter(|o| (o.tile().0 - from.0).abs() < 9 && (o.tile().1 - from.1).abs() < 4)
+            .map(|o| (o.id, o.name.clone()))
+            .next();
+        if let Some((oid, name)) = other
+            && self.rng.chance(0.4)
+        {
+            self.kin[i].think(format!("And then I said to {}...", short(&name)));
+            self.kin[i].go(vec![], Task::Chat(oid));
+            return;
+        }
+        let h = self.world.hearth;
+        let goal = (h.0 + self.rng.int(-11, 12), h.1);
+        let thoughts = [
+            "Quiet today. I do not trust it.",
+            "I could dig something, if something were marked.",
+            "Does that bell sound closer to you?",
+            "My knees say rain.",
+            "Nice stone, that. Good stone.",
+            "I have a song coming on.",
+            "If we had a kitchen...",
+        ];
+        let t = *self.rng.pick(&thoughts);
+        let r = path::find(&self.world, from, goal, 6000, |p| {
+            (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::footing(&self.world, p.0, p.1)
+        });
+        let k = &mut self.kin[i];
+        k.think(t);
+        match r {
+            Some(r) => k.go(r, Task::Walk),
+            None => k.wait = 3.0,
+        }
+    }
+
+    // ---- moving and working --------------------------------------------------------------------
+
+    fn kin_move(&mut self, i: usize) {
+        let nimble = if self.kin[i].has(Trait::Nimble) { 1.3 } else { 1.0 };
+        // Companions sprint when they fall behind.
+        let gap = self.kin[i].body.pos.distance(self.player.body.pos);
+        let hurry = if self.kin[i].follow { 1.35 + (gap - 4.0).clamp(0.0, 14.0) * 0.09 } else { 1.0 };
+        let sad = if self.kin[i].spirits < 20.0 { 0.7 } else { 1.0 };
+        let w = &mut self.world;
+        let k = &mut self.kin[i];
+        let (x, y) = k.tile();
+        if k.arrived() {
+            // Settle: fall if nothing holds us, otherwise rest on the tile.
+            k.climbing = false;
+            if path::footing(w, x, y) {
+                let floor = (y + 1) as f32;
+                let d = floor - k.body.pos.y;
+                k.body.pos.y += d.clamp(-6.0 * DT, 10.0 * DT);
+                k.body.vel = Vec2::ZERO;
+                if !w.solid(x, y + 1) && !tile_def(w.get(x, y + 1)).platform {
+                    k.climbing = true;
+                }
+            } else {
+                k.body.vel.y = (k.body.vel.y + GRAVITY * DT).min(24.0);
+                k.body.vel.x = 0.0;
+                let before = k.body.vel.y;
+                k.body.step(w, Default::default());
+                if k.body.landed > 19.0 {
+                    let name = k.name.clone();
+                    self.hurt_kin(i, (before - 17.0) * 3.0, "Fell a long way.");
+                    if self.rng.chance(0.5) {
+                        self.record(DeedKind::Tumble, &name, "", "", 0);
+                    }
+                }
+            }
+            return;
+        }
+        let next = k.route[k.step];
+        if !path::open(w, next.0, next.1) {
+            k.reset_task();
+            return;
+        }
+        if w.get(next.0, next.1) == tile::DOOR {
+            w.put(next.0, next.1, tile::DOOR_OPEN);
+            w.wake(next.0, next.1);
+        }
+        let target = vec2(next.0 as f32 + 0.5, next.1 as f32 + 1.0);
+        let d = target - k.body.pos;
+        let on_floor = w.solid(next.0, next.1 + 1);
+        k.climbing = !on_floor && d.y <= 0.05 || d.y < -0.3;
+        let falling = d.y > 0.3 && !path::footing(w, x, y);
+        let v = if falling {
+            14.0
+        } else if k.climbing {
+            3.4
+        } else {
+            4.6
+        } * nimble
+            * hurry
+            * sad
+            * if k.body.wet { 0.6 } else { 1.0 };
+        let m = v * DT;
+        if d.x.abs() > 0.05 {
+            k.facing = d.x.signum() as i8;
+        }
+        k.walk += m * 0.8;
+        k.body.vel = d.normalize_or_zero() * v;
+        if d.length() <= m {
+            k.body.pos = target;
+            k.step += 1;
+            // Close doors behind us.
+            if k.step >= 2 {
+                let p = k.route[k.step - 2];
+                if w.get(p.0, p.1) == tile::DOOR_OPEN {
+                    w.put(p.0, p.1, tile::DOOR);
+                }
+            }
+        } else {
+            k.body.pos += d.normalize_or_zero() * m;
+        }
+        let (a, lava) = w.liquid(x, y);
+        let was = k.body.wet;
+        k.body.wet = a > 40 && !lava;
+        if k.body.wet && !was && k.has(Trait::Clumsy) && self.rng.chance(0.15) {
+            let (n, at) = (k.name.clone(), k.body.center());
+            self.fx_at(Sfx::Splash, at);
+            self.record(DeedKind::Swim, &n, "", "", 0);
+        }
+        if a > 20 && lava && self.tick.is_multiple_of(20) {
+            self.hurt_kin(i, 20.0, "Walked into lava.");
+        }
+    }
+
+    fn kin_work(&mut self, i: usize) {
+        if !self.kin[i].arrived() {
+            return;
+        }
+        let task = self.kin[i].task;
+        let at = self.kin[i].body.center();
+        let face = |g: &mut Game, p: P| g.kin[i].facing = if p.0 as f32 + 0.5 >= at.x { 1 } else { -1 };
+        let delving = self.powers.of(Theme::Delving);
+        let tier = self.best_tier;
+        self.kin[i].work += DT;
+        let work = self.kin[i].work;
+        match task {
+            Task::Idle => {}
+            Task::Walk => {
+                self.kin[i].reset_task();
+                self.kin[i].wait = if self.kin[i].follow { 0.2 } else { self.rng.range(2.0, 6.0) };
+            }
+            Task::Dig(p) | Task::Chop(p) => {
+                face(self, p);
+                let t = self.world.get(p.0, p.1);
+                let d = tile_def(t);
+                let near = (p.0 - self.kin[i].tile().0).abs() <= 2 && (p.1 - self.kin[i].tile().1).abs() <= 2;
+                if t == tile::AIR || d.hard < 0.0 || d.tier > tier || !near {
+                    self.marks.remove(&p);
+                    self.kin[i].reset_task();
+                    return;
+                }
+                let k = &mut self.kin[i];
+                if k.cd > 0.0 {
+                    return;
+                }
+                let strong = if k.has(Trait::Strong) { 1.4 } else { 1.0 };
+                k.cd = 0.34 / (1.0 + delving * 0.8);
+                k.swing = 1.0;
+                let power = 0.24 * (1.0 + 0.35 * tier as f32) * (1.0 + k.skills[0] * 0.06) * strong;
+                let loud = if k.has(Trait::Booming) { 0.45 } else { 0.15 };
+                let c = tile_center(p.0, p.1);
+                let dmg = self.world.damage.entry(p).or_insert(0.0);
+                *dmg += power;
+                let broke = *dmg >= d.hard;
+                self.noise(at, loud, true);
+                if !broke {
+                    self.fx.push(Fx::Strike { at: c, tile: t, flow: 0, mine: false });
+                    return;
+                }
+                // The Kin pocket what they dig, straight away.
+                let n = self.drops.len();
+                self.break_tile(p.0, p.1, 0, false);
+                for dr in self.drops.drain(n.min(self.drops.len())..).collect::<Vec<_>>() {
+                    self.kin[i].pocket(dr.id, dr.n);
+                }
+                self.marks.remove(&p);
+                let k = &mut self.kin[i];
+                k.train(0, 0.06);
+                k.reset_task();
+                if k.has(Trait::Clumsy) && self.rng.chance(0.01) {
+                    let name = self.kin[i].name.clone();
+                    if self.world.loosen(p.0, p.1, 7) > 0 {
+                        self.fx_at(Sfx::Crumble, c);
+                        self.record(DeedKind::CaveIn, &name, "", "", 0);
+                    }
+                }
+            }
+            Task::Build(p) => {
+                face(self, p);
+                let Some(MarkEntry { mark: Mark::Build(it), .. }) = self.marks.get(&p).copied() else {
+                    self.kin[i].reset_task();
+                    return;
+                };
+                if work < 0.45 / (1.0 + self.kin[i].skills[1] * 0.1) {
+                    return;
+                }
+                let overlap = item_def(it).tile.is_some_and(|t| tile_def(t).solid)
+                    && self.kin.iter().any(|k| k.tile() == p && k.downed <= 0.0);
+                if overlap || !self.can_place(it, p.0, p.1, false) {
+                    if let Some(m) = self.marks.get_mut(&p) {
+                        m.retry = self.tick + 90;
+                        m.by = 0;
+                    }
+                } else if self.stores.take(it, 1) == 1 {
+                    self.put_item(it, p.0, p.1, false);
+                    self.marks.remove(&p);
+                    self.kin[i].train(1, 0.08);
+                    self.kin[i].swing = 1.0;
+                }
+                self.kin[i].reset_task();
+            }
+            Task::Gather(p) => {
+                face(self, p);
+                if work < 0.8 {
+                    return;
+                }
+                let green = self.kin[i].has(Trait::GreenThumb) as u32;
+                let (it, n) = match self.world.get(p.0, p.1) {
+                    tile::BARLEY if self.world.meta(p.0, p.1) >= 3 => {
+                        self.world.set_meta(p.0, p.1, 0);
+                        (item::BARLEY, 3 + green)
+                    }
+                    tile::BERRYBUSH if self.world.meta(p.0, p.1) == 0 => {
+                        self.world.set_meta(p.0, p.1, 1);
+                        (item::BERRY, 3 + green)
+                    }
+                    t @ (tile::MUSHROOM | tile::GLOWCAP) => {
+                        self.world.set(p.0, p.1, tile::AIR);
+                        (if t == tile::MUSHROOM { item::MUSHROOM } else { item::GLOWCAP }, 1 + green)
+                    }
+                    _ => (item::BERRY, 0),
+                };
+                if n > 0 {
+                    self.kin[i].pocket(it, n);
+                    self.kin[i].train(2, 0.1);
+                    self.fx_at(Sfx::Pickup, at);
+                }
+                self.kin[i].reset_task();
+            }
+            Task::Plant(p) => {
+                if work < 0.6 {
+                    return;
+                }
+                if self.world.get(p.0, p.1) == tile::FARMSOIL
+                    && self.world.get(p.0, p.1 - 1) == tile::AIR
+                    && self.stores.take(item::BARLEY, 1) == 1
+                {
+                    self.world.set(p.0, p.1 - 1, tile::BARLEY);
+                    self.kin[i].train(2, 0.1);
+                }
+                self.kin[i].reset_task();
+            }
+            Task::Cook(j) => {
+                if (work * 2.0) as i32 % 2 == 0 {
+                    self.kin[i].swing = 0.6;
+                }
+                if work < 3.0 {
+                    return;
+                }
+                let r = &db().recipes[j as usize];
+                if r.needs.iter().all(|(it, n)| self.stores.get(*it) >= *n) {
+                    for (it, n) in &r.needs {
+                        self.stores.take(*it, *n);
+                    }
+                    let extra = self.rng.chance(self.kin[i].skills[3] * 0.06) as u32;
+                    self.stores.add(r.out, r.n + extra);
+                    self.kin[i].train(3, 0.2);
+                    self.fx_at(Sfx::Craft, at);
+                }
+                self.kin[i].reset_task();
+            }
+            Task::Deposit => {
+                for s in std::mem::take(&mut self.kin[i].carry) {
+                    self.stores.add(s.id, s.n);
+                }
+                self.kin[i].reset_task();
+            }
+            Task::Eat => {
+                if work < 1.5 {
+                    return;
+                }
+                if let Some((it, n)) = self.best_food() {
+                    self.stores.take(it, 1);
+                    let day = self.day;
+                    let k = &mut self.kin[i];
+                    k.food = (k.food + n * 11.0).min(100.0);
+                    k.spirits = (k.spirits + n).min(100.0);
+                    k.think(format!("{}. Good.", item_def(it).label));
+                    let name = k.name.clone();
+                    self.fx_at(Sfx::Eat, at);
+                    if it == item::FEAST {
+                        for k in &mut self.kin {
+                            k.food = 100.0;
+                            k.spirits = 100.0;
+                            k.remember(day, "The feast. Oh, the feast.");
+                        }
+                        self.record(DeedKind::Feast, &name, "", "", 0);
+                    } else if it == item::MUSHROOM && self.rng.chance(0.05) {
+                        self.record(DeedKind::BadMushroom, &name, "", "", 0);
+                    }
+                }
+                let more = self.kin[i].food < 70.0 && self.best_food().is_some();
+                if more {
+                    self.kin[i].work = 0.0;
+                } else {
+                    self.kin[i].reset_task();
+                }
+            }
+            Task::Sleep => {
+                self.kin[i].asleep = true;
+                let full = self.kin[i].rest >= 99.0;
+                if full && !self.is_night() || self.tide.is_some() {
+                    self.kin[i].reset_task();
+                    self.kin[i].think("Morning already?");
+                }
+            }
+            Task::Fireside => {
+                for s in std::mem::take(&mut self.kin[i].carry) {
+                    self.stores.add(s.id, s.n);
+                }
+                self.kin[i].spirits = (self.kin[i].spirits + DT * 0.8).min(100.0);
+                if self.kin[i].muted > 0.0 {
+                    self.kin[i].muted -= DT * 4.0;
+                } else if (self.tick + self.kin[i].id as u64 * 13).is_multiple_of(170) {
+                    self.fx_at(Sfx::Hum, at);
+                    self.fx.push(Fx::Ring { at, r: 2.5, color: [1.0, 0.8, 0.5], ping: false });
+                    self.kin[i].train(5, 0.05);
+                }
+                if work > 14.0 {
+                    self.kin[i].reset_task();
+                }
+            }
+            Task::Chat(id) => {
+                let Some(j) = self.kin.iter().position(|k| k.id == id) else {
+                    self.kin[i].reset_task();
+                    return;
+                };
+                let p = self.kin[j].tile();
+                face(self, p);
+                if work > 4.0 {
+                    self.gossip(i, j);
+                    self.kin[i].reset_task();
+                    self.kin[i].wait = 2.0;
+                }
+            }
+            Task::Help(id) => {
+                if work < 1.5 {
+                    return;
+                }
+                if let Some(j) = self.kin.iter().position(|k| k.id == id && k.downed > 0.0) {
+                    let helper = self.kin[i].name.clone();
+                    let hid = self.kin[i].id;
+                    let day = self.day;
+                    let k = &mut self.kin[j];
+                    k.downed = 0.0;
+                    k.hp = k.max_hp() * 0.4;
+                    k.add_bond(hid, 45);
+                    k.remember(day, format!("{} came back for me.", short(&helper)));
+                    let name = k.name.clone();
+                    self.kin[i].add_bond(id, 30);
+                    self.record(DeedKind::Rescue, &helper, short(&name), "", 0);
+                }
+                self.kin[i].reset_task();
+            }
+        }
+    }
+
+    /// Two Kin talk: bonds grow or sour, and sometimes it becomes a Deed.
+    fn gossip(&mut self, i: usize, j: usize) {
+        let kind = self.kin[i].has(Trait::Kindhearted) || self.kin[j].has(Trait::Kindhearted);
+        let sour = self.kin[i].spirits < 30.0 || self.kin[j].spirits < 30.0;
+        let d = if self.rng.chance(if sour { 0.5 } else { 0.1 }) {
+            -self.rng.int(8, 22)
+        } else {
+            self.rng.int(5, 14) + if kind { 5 } else { 0 }
+        };
+        let (a, b) = (self.kin[i].id, self.kin[j].id);
+        let before = self.kin[i].bond(b);
+        let now = self.kin[i].add_bond(b, d);
+        self.kin[j].add_bond(a, d);
+        let (na, nb) = (self.kin[i].name.clone(), short(&self.kin[j].name).to_string());
+        if before < 50 && now >= 50 {
+            self.record(DeedKind::Friends, &na, &nb, "", 0);
+        } else if before > -30 && now <= -30 || d <= -20 {
+            self.record(DeedKind::Quarrel, &na, &nb, "", 0);
+            self.kin[i].think(format!("I am not speaking to {nb}."));
+        }
+        let m = self.kin[i].spirits + d as f32 * 0.4;
+        self.kin[i].spirits = m.clamp(0.0, 100.0);
+    }
+
+    /// Used by tests and the demo bot.
+    pub fn command_all(&mut self, cmds: impl IntoIterator<Item = Cmd>) {
+        for c in cmds {
+            self.command(c);
+        }
+    }
+}

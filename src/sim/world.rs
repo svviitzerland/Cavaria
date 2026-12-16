@@ -1,0 +1,465 @@
+//! Tile grid, liquids, loose ground and everything else that is "the mountain".
+use super::db::{BiomeDef, BiomeId, Loose, Needs, TileId, biome_def, tile, tile_def};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+pub const W: i32 = 400;
+pub const H: i32 = 640;
+const N: usize = (W * H) as usize;
+pub const FULL: u8 = 100;
+const LAVA_BIT: u8 = 0x80;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PlaceKind {
+    Hearth,
+    Bell,
+    Heartbell,
+    Camp,
+    Vault,
+    Shrine,
+    Lake,
+    Gallery,
+    Garden,
+    Bones,
+}
+/// A named spot worth finding.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub kind: PlaceKind,
+    pub x: i32,
+    pub y: i32,
+    pub r: i32,
+    pub found: bool,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Layer {
+    pub biome: BiomeId,
+    pub top: i32,
+    pub bottom: i32,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Omen {
+    Ringing,
+    LooseEarth,
+    LongNights,
+    Plenty,
+    ThinVeil,
+    Starfall,
+}
+impl Omen {
+    pub const ALL: [Omen; 6] =
+        [Omen::Ringing, Omen::LooseEarth, Omen::LongNights, Omen::Plenty, Omen::ThinVeil, Omen::Starfall];
+    pub fn text(self) -> (&'static str, &'static str) {
+        match self {
+            Omen::Ringing => ("The Ringing Years", "Noise carries further, and songs are stronger."),
+            Omen::LooseEarth => ("Loose Earth", "Ceilings fall easily, but the veins run rich."),
+            Omen::LongNights => ("The Long Nights", "Nights last longer, and deeds done in them weigh more."),
+            Omen::Plenty => ("A Year of Plenty", "More beasts, more berries, more wanderers."),
+            Omen::ThinVeil => ("The Thin Veil", "The Hush rises more often, and leaves more behind."),
+            Omen::Starfall => ("Starfall", "Singing quartz is everywhere. The deep stirs sooner."),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct World {
+    pub seed: u64,
+    pub name: String,
+    pub climate: u8,
+    pub omen: Omen,
+    pub fg: Vec<u8>,
+    pub bg: Vec<u8>,
+    /// Per-tile state: crop growth, triggered rubble, tree variant.
+    pub meta: Vec<u8>,
+    liq: Vec<u8>,
+    pub explored: Vec<u8>,
+    pub surface: Vec<i16>,
+    pub layers: Vec<Layer>,
+    pub places: Vec<Place>,
+    pub hearth: (i32, i32),
+    /// Partially dug tiles.
+    #[serde(skip)]
+    pub damage: HashMap<(i32, i32), f32>,
+    #[serde(skip)]
+    active: HashSet<i32>,
+    #[serde(skip)]
+    pub fallen: Vec<(i32, i32, TileId)>,
+    #[serde(skip)]
+    pub popped: Vec<(i32, i32, TileId)>,
+}
+
+#[inline]
+fn ix(x: i32, y: i32) -> usize {
+    (y * W + x) as usize
+}
+
+impl World {
+    pub fn empty(seed: u64) -> Self {
+        World {
+            seed,
+            name: String::new(),
+            climate: 0,
+            omen: Omen::Plenty,
+            fg: vec![0; N],
+            bg: vec![0; N],
+            meta: vec![0; N],
+            liq: vec![0; N],
+            explored: vec![0; N],
+            surface: vec![60; W as usize],
+            layers: vec![],
+            places: vec![],
+            hearth: (W / 2, 60),
+            damage: HashMap::new(),
+            active: HashSet::new(),
+            fallen: vec![],
+            popped: vec![],
+        }
+    }
+    #[inline]
+    pub fn inside(x: i32, y: i32) -> bool {
+        x >= 0 && y >= 0 && x < W && y < H
+    }
+    #[inline]
+    pub fn get(&self, x: i32, y: i32) -> TileId {
+        if Self::inside(x, y) {
+            self.fg[ix(x, y)]
+        } else if y < 0 && (0..W).contains(&x) {
+            tile::AIR
+        } else {
+            tile::STILLSTONE
+        }
+    }
+    #[inline]
+    pub fn wall(&self, x: i32, y: i32) -> TileId {
+        if Self::inside(x, y) { self.bg[ix(x, y)] } else { 0 }
+    }
+    #[inline]
+    pub fn solid(&self, x: i32, y: i32) -> bool {
+        tile_def(self.get(x, y)).solid
+    }
+    #[inline]
+    pub fn opaque(&self, x: i32, y: i32) -> bool {
+        tile_def(self.get(x, y)).opaque
+    }
+    pub fn meta(&self, x: i32, y: i32) -> u8 {
+        if Self::inside(x, y) { self.meta[ix(x, y)] } else { 0 }
+    }
+    pub fn set_meta(&mut self, x: i32, y: i32, m: u8) {
+        if Self::inside(x, y) {
+            self.meta[ix(x, y)] = m;
+        }
+    }
+    /// Sets a tile without waking neighbours (world generation).
+    pub fn put(&mut self, x: i32, y: i32, t: TileId) {
+        if Self::inside(x, y) {
+            self.fg[ix(x, y)] = t;
+            self.meta[ix(x, y)] = 0;
+        }
+    }
+    pub fn put_wall(&mut self, x: i32, y: i32, t: TileId) {
+        if Self::inside(x, y) {
+            self.bg[ix(x, y)] = t;
+        }
+    }
+    /// Sets a tile and lets the surroundings react.
+    pub fn set(&mut self, x: i32, y: i32, t: TileId) {
+        self.put(x, y, t);
+        if tile_def(t).solid && Self::inside(x, y) {
+            self.liq[ix(x, y)] = 0;
+        }
+        self.damage.remove(&(x, y));
+        self.wake(x, y);
+    }
+    pub fn wake(&mut self, x: i32, y: i32) {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                if Self::inside(x + dx, y + dy) {
+                    self.active.insert((y + dy) * W + x + dx);
+                }
+            }
+        }
+    }
+    /// Liquid amount (0..=100) and whether it is lava.
+    #[inline]
+    pub fn liquid(&self, x: i32, y: i32) -> (u8, bool) {
+        if !Self::inside(x, y) {
+            return (0, false);
+        }
+        let l = self.liq[ix(x, y)];
+        (l & 0x7f, l & LAVA_BIT != 0)
+    }
+    pub fn set_liquid(&mut self, x: i32, y: i32, amt: u8, lava: bool) {
+        if Self::inside(x, y) {
+            self.liq[ix(x, y)] = if amt == 0 { 0 } else { amt.min(FULL) | if lava { LAVA_BIT } else { 0 } };
+        }
+    }
+    pub fn biome_at(&self, x: i32, y: i32) -> BiomeId {
+        if y < self.surface[x.clamp(0, W - 1) as usize] as i32 + 12 {
+            return BiomeId::Surface;
+        }
+        self.layers.iter().find(|l| y < l.bottom).map_or(BiomeId::Hush, |l| l.biome)
+    }
+    pub fn biome_def_at(&self, x: i32, y: i32) -> &'static BiomeDef {
+        biome_def(self.biome_at(x, y))
+    }
+    pub fn layer_index(&self, y: i32) -> usize {
+        self.layers.iter().position(|l| y < l.bottom).unwrap_or(self.layers.len() - 1)
+    }
+    pub fn surface_at(&self, x: i32) -> i32 {
+        self.surface[x.clamp(0, W - 1) as usize] as i32
+    }
+    /// 0 at the surface, 1 at the bottom of the world.
+    pub fn depth01(&self, y: f32) -> f32 {
+        ((y - 60.0) / (H as f32 - 60.0)).clamp(0.0, 1.0)
+    }
+    /// Metres below the Hearth, for display and records.
+    pub fn depth_m(&self, y: f32) -> i32 {
+        ((y - self.hearth.1 as f32) * 1.5).max(0.0) as i32
+    }
+
+    /// Can an object with the given needs stay at x, y?
+    pub fn supported(&self, x: i32, y: i32, t: TileId) -> bool {
+        let d = tile_def(t);
+        let below =
+            self.solid(x, y + 1) || (d.frail || t == tile::TORCH) && tile_def(self.get(x, y + 1)).platform;
+        match d.needs {
+            Needs::Nothing => true,
+            Needs::Below => below || tile_def(self.get(x, y + 1)).platform,
+            Needs::Above => self.solid(x, y - 1),
+            Needs::Any => {
+                below
+                    || self.solid(x - 1, y)
+                    || self.solid(x + 1, y)
+                    || self.wall(x, y) != 0
+                    || self.solid(x, y - 1)
+            }
+        }
+    }
+
+    /// How far a sound effectively travels from a to b: rock muffles.
+    pub fn sound_distance(&self, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+        let d = ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt();
+        let steps = d as i32;
+        let mut solid = 0.0;
+        for i in 1..steps {
+            let t = i as f32 / steps as f32;
+            if self.opaque((ax + (bx - ax) * t) as i32, (ay + (by - ay) * t) as i32) {
+                solid += 1.0;
+            }
+        }
+        d + solid * 1.3
+    }
+    /// True when no opaque tile blocks the straight line.
+    pub fn sees(&self, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+        let d = ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt();
+        let steps = (d * 2.0) as i32;
+        (1..steps).all(|i| {
+            let t = i as f32 / steps as f32;
+            !self.opaque((ax + (bx - ax) * t).floor() as i32, (ay + (by - ay) * t).floor() as i32)
+        })
+    }
+
+    /// Shakes rubble loose around a loud noise. Returns how many tiles let go.
+    pub fn loosen(&mut self, x: i32, y: i32, r: i32) -> u32 {
+        let mut n = 0;
+        for ty in y - r..=y + r {
+            for tx in x - r..=x + r {
+                if (tx - x).pow(2) + (ty - y).pow(2) <= r * r
+                    && self.get(tx, ty) == tile::RUBBLE
+                    && self.meta(tx, ty) == 0
+                    && !self.solid(tx, ty + 1)
+                {
+                    // The whole column above comes with it.
+                    let mut cy = ty;
+                    while self.get(tx, cy) == tile::RUBBLE {
+                        self.set_meta(tx, cy, 1);
+                        self.wake(tx, cy);
+                        cy -= 1;
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    /// One step of liquids, falling ground and support checks. Call at 20 Hz.
+    pub fn step(&mut self, tick: u64) {
+        if self.active.is_empty() {
+            return;
+        }
+        let mut cells: Vec<i32> = self.active.drain().collect();
+        // Bottom-up so columns move together; sorted so runs are deterministic.
+        cells.sort_unstable_by(|a, b| b.cmp(a));
+        let flip = tick.is_multiple_of(2);
+        for &c in &cells {
+            let (x, y) = (c % W, c / W);
+            let t = self.get(x, y);
+            if t != tile::AIR {
+                let d = tile_def(t);
+                let falls = d.loose == Loose::Sand || d.loose == Loose::Rubble && self.meta(x, y) == 1;
+                if falls {
+                    let under = self.get(x, y + 1);
+                    if under == tile::AIR || tile_def(under).frail {
+                        let (l, lava) = self.liquid(x, y + 1);
+                        self.put(x, y, tile::AIR);
+                        self.put(x, y + 1, t);
+                        self.set_meta(x, y + 1, 1);
+                        self.set_liquid(x, y + 1, 0, false);
+                        self.set_liquid(x, y, l, lava);
+                        self.fallen.push((x, y + 1, t));
+                        self.wake(x, y);
+                        self.wake(x, y + 1);
+                        continue;
+                    } else if d.loose == Loose::Rubble {
+                        self.set_meta(x, y, 0);
+                    }
+                }
+                if d.needs != Needs::Nothing && d.hard >= 0.0 && !self.supported(x, y, t) {
+                    self.set(x, y, tile::AIR);
+                    self.popped.push((x, y, t));
+                }
+                if t == tile::TRUNK && !matches!(self.get(x, y + 1), tile::TRUNK) && !self.solid(x, y + 1) {
+                    self.set(x, y, tile::AIR);
+                    self.popped.push((x, y, t));
+                }
+                if t == tile::LEAVES && !self.leaf_held(x, y) {
+                    self.set(x, y, tile::AIR);
+                    self.popped.push((x, y, t));
+                }
+            }
+            self.flow(x, y, flip, tick);
+        }
+    }
+
+    fn leaf_held(&self, x: i32, y: i32) -> bool {
+        (-3..=4).any(|dy| (-3..=3).any(|dx| self.get(x + dx, y + dy) == tile::TRUNK))
+    }
+
+    fn flow(&mut self, x: i32, y: i32, flip: bool, tick: u64) {
+        let (mut a, lava) = self.liquid(x, y);
+        if a == 0 {
+            return;
+        }
+        if lava && !tick.is_multiple_of(4) {
+            self.active.insert(y * W + x);
+            return;
+        }
+        let open = |w: &Self, x: i32, y: i32| Self::inside(x, y) && !w.solid(x, y);
+        // Opposites meet: obsidian.
+        for (dx, dy) in [(0, 1), (1, 0), (-1, 0), (0, -1)] {
+            let (b, other) = self.liquid(x + dx, y + dy);
+            if b > 0 && other != lava {
+                self.set_liquid(x, y, 0, false);
+                self.set_liquid(x + dx, y + dy, 0, false);
+                self.set(x, y, tile::OBSIDIAN);
+                self.popped.push((x, y, tile::OBSIDIAN));
+                return;
+            }
+        }
+        let start = a;
+        if open(self, x, y + 1) {
+            let (b, _) = self.liquid(x, y + 1);
+            let m = a.min(FULL - b);
+            if m > 0 {
+                self.set_liquid(x, y + 1, b + m, lava);
+                a -= m;
+                self.wake(x, y + 1);
+            }
+        }
+        if a > 0 {
+            for dx in if flip { [1, -1] } else { [-1, 1] } {
+                if open(self, x + dx, y) {
+                    let (b, _) = self.liquid(x + dx, y);
+                    if a > b + 1 {
+                        let m = (a - b) / 2;
+                        self.set_liquid(x + dx, y, b + m, lava);
+                        a -= m;
+                        self.wake(x + dx, y);
+                    }
+                }
+            }
+        }
+        if a <= 1 && start <= 2 {
+            a = 0; // evaporate dregs so puddles settle
+        }
+        if a != start {
+            self.set_liquid(x, y, a, lava);
+            self.wake(x, y);
+        }
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn boxed() -> World {
+        let mut w = World::empty(1);
+        for x in 10..=20 {
+            w.put(x, 30, tile::STONE);
+        }
+        for y in 20..=30 {
+            w.put(10, y, tile::STONE);
+            w.put(20, y, tile::STONE);
+        }
+        w
+    }
+    fn total(w: &World) -> u32 {
+        (11..20).flat_map(|x| (15..30).map(move |y| (x, y))).map(|(x, y)| w.liquid(x, y).0 as u32).sum()
+    }
+
+    #[test]
+    fn water_settles_level_and_is_nearly_conserved() {
+        let mut w = boxed();
+        for y in 20..26 {
+            w.set_liquid(15, y, FULL, false);
+            w.wake(15, y);
+        }
+        for t in 0..3000 {
+            w.step(t);
+        }
+        let (a, b) = (w.liquid(11, 29).0 as i32, w.liquid(19, 29).0 as i32);
+        assert!((a - b).abs() <= 12, "{a} {b}");
+        assert!(total(&w) > 560, "{}", total(&w));
+        assert_eq!(w.active_count(), 0, "liquid must come to rest");
+    }
+    #[test]
+    fn lava_and_water_make_obsidian() {
+        let mut w = boxed();
+        for x in 11..20 {
+            w.set_liquid(x, 29, FULL, true);
+        }
+        w.set_liquid(15, 22, FULL, false);
+        w.wake(15, 22);
+        (0..200).for_each(|t| w.step(t));
+        assert!((11..20).any(|x| (26..30).any(|y| w.get(x, y) == tile::OBSIDIAN)));
+    }
+    #[test]
+    fn rubble_holds_until_a_noise_shakes_it() {
+        let mut w = boxed();
+        w.put(15, 22, tile::RUBBLE);
+        w.wake(15, 22);
+        (0..50).for_each(|t| w.step(t));
+        assert_eq!(w.get(15, 22), tile::RUBBLE);
+        assert_eq!(w.loosen(14, 23, 5), 1);
+        (0..50).for_each(|t| w.step(t));
+        assert_eq!(w.get(15, 29), tile::RUBBLE);
+    }
+    #[test]
+    fn torches_pop_without_support() {
+        let mut w = boxed();
+        w.set(15, 29, tile::TORCH);
+        w.step(0);
+        assert_eq!(w.get(15, 29), tile::TORCH);
+        w.set(15, 30, tile::AIR);
+        w.step(1);
+        assert_eq!(w.get(15, 29), tile::AIR);
+        assert_eq!(w.popped.len(), 1);
+    }
+}
