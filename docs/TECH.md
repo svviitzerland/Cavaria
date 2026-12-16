@@ -1,0 +1,33 @@
+# Technical design
+
+## Engine choice
+| Option | For | Against |
+|---|---|---|
+| Bevy 0.20 | Ecosystem, ECS | Breaking changes every few months, long compiles, a custom deferred 2D lighting path still has to be written |
+| macroquad 0.4 | Simple, fast builds | OpenGL on macOS, no multi-target rendering, hard to render without a window |
+| **wgpu 31 + winit 0.30 (chosen)** | Native Metal/Vulkan/DX12, full control of lighting, *renders to PNG without a window* so the game can be tested automatically | More code to own |
+
+Audio is synthesised by our own mixer on cpal 0.18, because songs and dig notes must be generated anyway.
+
+## Structure
+- `sim/`: the whole game, no graphics or audio. Fixed 60 Hz, deterministic, unit tested. Plain vectors of structs, no ECS: entity counts are in the hundreds.
+- `gfx/`: renderer, procedural atlas, lighting, scene drawing, particles.
+- `audio/`: synth voices, reverb, generative music.
+- `ui/`: immediate-mode widgets, HUD, panels.
+- `app.rs`: window, input, screens. `shot.rs`: headless scenarios that write PNGs.
+- `assets/data/*.ron`: tiles, items, recipes, creatures, traits, goals, events, biomes. Embedded in the binary and validated by tests.
+
+The sim talks outwards only through a queue of `Fx` events; the client talks inwards only through an `Input` struct and `Command`s.
+
+## Frame
+1. CPU flood-fill light (RGB, tile resolution, view plus margin).
+2. G-buffer at art resolution: albedo, normal + ore mask, emissive.
+3. Composite: parallax background, light sampled bicubically, normals lit from the light gradient, contact shadow, water, echo rings.
+4. Bloom chain, then upscale with sub-pixel camera, grade, Hush desaturation.
+5. UI at native resolution.
+
+## Targets
+60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
+
+## Saves
+postcard + lz4 with a magic number and version; written to a temporary file and renamed. Autosave every morning.

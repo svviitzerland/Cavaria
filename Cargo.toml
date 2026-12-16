@@ -1,0 +1,38 @@
+[package]
+name = "cavaria"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A 2D sandbox colony game about a mountain that listens."
+license = "MIT"
+
+[lib]
+name = "cavaria"
+
+[[bin]]
+name = "cavaria"
+path = "src/main.rs"
+
+[dependencies]
+wgpu = "31"
+winit = "0.30"
+glam = { version = "0.34", features = ["serde"] }
+bytemuck = { version = "1.25", features = ["derive"] }
+pollster = "1"
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+postcard = { version = "1.2", features = ["use-std"] }
+lz4_flex = "0.14"
+fastnoise-lite = "1.1"
+cpal = "0.18"
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Keep the dev loop fast but the game playable in debug builds.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+lto = "thin"
+codegen-units = 4
