@@ -11,7 +11,7 @@ pub fn dir() -> PathBuf {
         return d.into();
     }
     let home =
-        PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("APPDATA")).unwrap_or_default());
+        PathBuf::from(std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" }).unwrap_or_default());
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support/Cavaria")
     } else if cfg!(windows) {

@@ -138,7 +138,7 @@ impl Client {
             hud: Batch::default(),
             panels: Panels::default(),
             menus: vec![Menu::Title],
-            state: MenuState::default(),
+            state: MenuState::load(),
             settings,
             feed: Feed::default(),
             audio,
@@ -579,6 +579,7 @@ impl Client {
 
     fn overlay(&self, aim: Vec2, title: bool) -> Overlay {
         let mut ov = Overlay { hide_player: title, drain: self.settings.drain, ..Default::default() };
+        ov.between = (self.acc / DT).clamp(0.0, 1.0);
         if !self.playing() || self.over {
             return ov;
         }
@@ -695,6 +696,12 @@ impl Client {
         }
     }
 
+    fn keep_carried(&self) {
+        if self.save_enabled {
+            self.state.save_carried();
+        }
+    }
+
     fn act(&mut self, a: Act) {
         match a {
             Act::Go(m) => {
@@ -717,6 +724,7 @@ impl Client {
                 self.state.seed.clear();
                 self.enter(g, Some(slot));
                 self.save();
+                self.keep_carried();
             }
             Act::Delete(i) => {
                 if let Err(e) = std::fs::remove_file(save::slot(i)) {
@@ -732,7 +740,10 @@ impl Client {
                     Err(e) => format!("Could not write the saga: {e}"),
                 };
             }
-            Act::Carry(i) => self.state.carried = self.game.songs.get(i).cloned(),
+            Act::Carry(i) => {
+                self.state.carried = self.game.songs.get(i).cloned();
+                self.keep_carried();
+            }
             Act::ToTitle => {
                 self.save();
                 self.slot = None;

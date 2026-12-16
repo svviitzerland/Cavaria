@@ -4,6 +4,7 @@ use super::canvas::mix;
 use super::fx::Effects;
 use super::light::{Lamp, Light};
 use super::renderer::{Batch, Globals, LightMap, Look, MAX_RINGS};
+use crate::sim::body::DT;
 use crate::sim::db::{Ai, BiomeId, ItemKind, TileId, item_def, tile, tile_def};
 use crate::sim::game::Game;
 use crate::sim::kin::{Kin, Mark, Task};
@@ -20,10 +21,19 @@ pub struct Camera {
     pub zoom: f32,
     hue: [f32; 4],
     hush: f32,
+    /// Backdrop shapes: the one fading out, the one fading in, progress.
+    cave: [f32; 4],
 }
 impl Camera {
     pub fn new(pos: Vec2) -> Self {
-        Camera { pos, look: Vec2::ZERO, zoom: 3.0, hue: [0.3, 0.3, 0.4, 0.0], hush: 0.0 }
+        Camera {
+            pos,
+            look: Vec2::ZERO,
+            zoom: 3.0,
+            hue: [0.3, 0.3, 0.4, 0.0],
+            hush: 0.0,
+            cave: [0.0, 0.0, 1.0, 0.0],
+        }
     }
     /// Follows the player with a little look-ahead towards the cursor.
     pub fn follow(&mut self, target: Vec2, aim: Vec2, dt: f32) {
@@ -60,11 +70,13 @@ pub struct Overlay {
     pub hide_player: bool,
     /// 0..=1: how strongly the Hush may drain colour.
     pub drain: f32,
+    /// 0..=1: how far this frame lies between the last two ticks.
+    pub between: f32,
 }
 
 impl Default for Overlay {
     fn default() -> Self {
-        Overlay { target: None, ghost: None, drag: None, hide_player: false, drain: 1.0 }
+        Overlay { target: None, ghost: None, drag: None, hide_player: false, drain: 1.0, between: 1.0 }
     }
 }
 
@@ -165,7 +177,7 @@ impl Frame {
         let warm = [1.0 + dusk * 0.15, 0.96 - dusk * 0.26, 0.90 - dusk * 0.42];
         let sky: [f32; 3] =
             std::array::from_fn(|i| (warm[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90);
-        let lamps = self.lamps(g, player, fx);
+        let lamps = self.lamps(ov.between, g, player, fx);
         let map = self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
         // What has been lit has been seen.
         for y in y0..y0 + ny {
@@ -184,6 +196,19 @@ impl Frame {
             cam.hue[i] += (b.hue[i] - cam.hue[i]) * k;
         }
         cam.hue[3] = under;
+        let shape = match b.id {
+            BiomeId::Surface | BiomeId::Rootways => 0.0,
+            BiomeId::Chime | BiomeId::Frost => 1.0,
+            BiomeId::Glowmoss => 2.0,
+            BiomeId::Choir => 3.0,
+            BiomeId::Ember => 4.0,
+            BiomeId::Ossuary => 5.0,
+            BiomeId::Hush => 6.0,
+        };
+        if shape != cam.cave[1] && cam.cave[2] >= 1.0 {
+            cam.cave = [cam.cave[1], shape, 0.0, 0.0];
+        }
+        cam.cave[2] = (cam.cave[2] + dt * 0.8).min(1.0);
         let hushed = if b.id == BiomeId::Hush && !g.ended { 0.8 } else { 0.0 };
         let near = g
             .mobs
@@ -224,20 +249,21 @@ impl Frame {
             clock: t,
             ring_n: fx.rings.len().min(MAX_RINGS) as f32,
             flash: fx.flash,
+            cave: cam.cave,
             rings,
             ring_c,
         };
         (globals, map)
     }
 
-    fn lamps(&self, g: &Game, player: Vec2, fx: &Effects) -> Vec<Lamp> {
+    fn lamps(&self, k01: f32, g: &Game, player: Vec2, fx: &Effects) -> Vec<Lamp> {
         let mut v = vec![];
         if g.player.dead <= 0.0 {
             let c = player - vec2(0.0, 1.1);
             v.push(Lamp { x: c.x, y: c.y, color: g.player_light() });
         }
         for k in &g.kin {
-            let c = k.body.center();
+            let c = k.body.shown(k01) - vec2(0.0, k.body.h * 0.5);
             v.push(Lamp {
                 x: c.x,
                 y: c.y,
@@ -247,7 +273,7 @@ impl Frame {
         for m in &g.mobs {
             let l = m.def().light;
             if l != [0.0; 3] {
-                let c = m.body.center();
+                let c = m.body.shown(k01) - vec2(0.0, m.body.h * 0.5);
                 v.push(Lamp { x: c.x, y: c.y, color: l });
             }
         }
@@ -486,7 +512,7 @@ impl Frame {
         for d in &g.drops {
             let s = at.items[d.id as usize];
             let bob = if d.body.ground { (time * 3.0 + d.body.pos.x * 2.0).sin() * 1.2 - 1.5 } else { 0.0 };
-            let c = d.body.center() * PX + vec2(0.0, bob);
+            let c = (d.body.shown(ov.between) - vec2(0.0, d.body.h * 0.5)) * PX + vec2(0.0, bob);
             self.world.rect(
                 s,
                 (c.x - 5.0).round(),
@@ -500,7 +526,7 @@ impl Frame {
             }
         }
         for k in &g.kin {
-            self.kin(k, at, time, g);
+            self.kin(k, at, time, g, k.body.shown(ov.between) * PX);
         }
         if g.player.dead <= 0.0 && !ov.hide_player {
             self.player(g, at, time, player);
@@ -510,7 +536,7 @@ impl Frame {
             let rate = if d.boss { 5.0 } else { 7.0 };
             let f = ((m.t * rate) as usize) % 4;
             let s = at.mobs[m.kind as usize][f];
-            let feet = m.body.pos * PX;
+            let feet = m.body.shown(ov.between) * PX;
             let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };
             let look = Look {
                 flip: m.facing < 0,
@@ -548,7 +574,7 @@ impl Frame {
             }
         }
         for s in &g.shots {
-            let c = s.pos * PX;
+            let c = (s.pos - s.vel * DT * (1.0 - ov.between)) * PX;
             match s.kind {
                 ShotKind::Arrow { burn } => {
                     let rot = s.vel.to_angle() + std::f32::consts::FRAC_PI_4;
@@ -689,7 +715,7 @@ impl Frame {
         }
     }
 
-    fn kin(&mut self, k: &Kin, at: &Atlas, time: f32, g: &Game) {
+    fn kin(&mut self, k: &Kin, at: &Atlas, time: f32, g: &Game, feet: Vec2) {
         let part = |n: &str| at.parts[n];
         let h = k.look;
         let hair = HAIR[(h % 7) as usize];
@@ -713,7 +739,7 @@ impl Frame {
         let up = bob + (ph * 2.0).sin().abs() * m * 1.2;
         let mut r = Rig {
             out: &mut self.world,
-            feet: k.body.pos * PX + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO },
+            feet: feet + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO },
             dir,
             tilt: if lying { dir * 1.45 } else { 0.0 },
             white: if k.hurt > 0.1 { 0.7 } else { 0.0 },
@@ -744,7 +770,7 @@ impl Frame {
         r.part(part(["hair0", "hair1", "hair2", "hair3"][hat as usize]), head, 0.0, t(cap));
         if k.asleep {
             let z = (time * 0.7 + k.id as f32).fract();
-            let p = k.body.pos * PX + vec2(4.0 + z * 6.0, -10.0 - z * 14.0);
+            let p = feet + vec2(4.0 + z * 6.0, -10.0 - z * 14.0);
             self.world.rect(
                 at.white,
                 p.x.round(),
@@ -772,7 +798,7 @@ impl Frame {
         }
         r.limb(part("arm"), shoulder, 5.0, arm, t(cloth));
         if down {
-            let p = k.body.pos * PX - vec2(0.0, 14.0);
+            let p = feet - vec2(0.0, 14.0);
             let a = (140.0 + 100.0 * (time * 6.0).sin()) as u8;
             self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
         }

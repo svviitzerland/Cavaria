@@ -692,6 +692,12 @@ impl Game {
         self.tick += 1;
         self.stats.play_secs += DT;
         self.noises.clear();
+        let kin = self.kin.iter_mut().map(|k| &mut k.body);
+        let mobs = self.mobs.iter_mut().map(|m| &mut m.body);
+        let drops = self.drops.iter_mut().map(|d| &mut d.body);
+        for b in kin.chain(mobs).chain(drops) {
+            b.was = b.pos;
+        }
         self.time += DT / DAY_SECS;
         if self.time >= 1.0 {
             self.time -= 1.0;

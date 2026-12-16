@@ -93,6 +93,35 @@ pub struct MenuState {
     scroll: f32,
 }
 
+impl MenuState {
+    fn carried_path() -> std::path::PathBuf {
+        crate::sim::save::dir().join("carried.ron")
+    }
+    /// A carried song waits on disk until a new world takes it.
+    pub fn load() -> Self {
+        let carried = std::fs::read_to_string(Self::carried_path()).ok().and_then(|s| ron::from_str(&s).ok());
+        Self { carried, ..Self::default() }
+    }
+    pub fn save_carried(&self) {
+        let p = Self::carried_path();
+        let done = match &self.carried {
+            Some(s) => ron::to_string(s)
+                .map_err(std::io::Error::other)
+                .and_then(|t| crate::sim::save::write_atomic(&p, t.as_bytes())),
+            None if p.exists() => std::fs::remove_file(&p),
+            None => Ok(()),
+        };
+        if let Err(e) = done {
+            eprintln!("could not save the carried song: {e}");
+        }
+    }
+}
+
+/// "1 song", "2 songs".
+fn count(n: u32, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
 pub const SLOTS: usize = 4;
 
 fn column(p: &mut Pen, y: f32, items: &[(&str, bool)]) -> Option<usize> {
@@ -211,25 +240,26 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
             p.centered(cx, p.h * 0.18, 40.0, &g.world.name, [255, 214, 130, 255]);
             let (o, t) = g.world.omen.text();
             p.centered(cx, p.h * 0.18 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
-            match column(
-                p,
-                p.h * 0.36,
-                &[
-                    ("Resume", true),
-                    ("How to play", true),
-                    ("Settings", true),
-                    ("Write the saga to a file", true),
-                    ("Save and leave", true),
-                ],
-            ) {
+            let mut items = vec![
+                ("Resume", true),
+                ("How to play", true),
+                ("Settings", true),
+                ("Write the saga to a file", true),
+                ("Save and leave", true),
+            ];
+            if g.ended {
+                items.push(("Choose a song to carry", true));
+            }
+            match column(p, p.h * 0.36, &items) {
                 Some(0) => return Some(Act::Resume),
                 Some(1) => return Some(Act::Go(Menu::Help)),
                 Some(2) => return Some(Act::Go(Menu::Settings)),
                 Some(3) => return Some(Act::ExportSaga),
                 Some(4) => return Some(Act::ToTitle),
+                Some(5) => return Some(Act::Go(Menu::Ending)),
                 _ => {}
             }
-            let y = p.h * 0.36 + 250.0;
+            let y = p.h * 0.36 + 10.0 + items.len() as f32 * 48.0;
             for (i, l) in p.wrap(&st.note, p.w - 80.0, 20.0).iter().enumerate() {
                 p.centered(cx, y + i as f32 * 20.0, 20.0, l, [166, 224, 140, 255]);
             }
@@ -314,13 +344,13 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
             let s = &g.stats;
             p.para(f.x + 30.0, f.y + 66.0, 740.0, "The Heartbell rang, and one by one the others answered. Colour is coming back to the deep places. Somewhere above, the Kin are already arguing about the second verse.", INK);
             let line = format!(
-                "{} days · {} songs · {} Kin · {} tiles broken · {} rescued · {} tides held · deepest {} fathoms",
-                g.day,
-                g.songs.len(),
+                "{} · {} · {} Kin · {} broken · {} rescued · {} held · deepest {} fathoms",
+                count(g.day, "day"),
+                count(g.songs.len() as u32, "song"),
                 g.kin.len(),
-                s.broken,
+                count(s.broken, "tile"),
                 s.rescued,
-                s.tides,
+                count(s.tides, "tide"),
                 s.max_depth
             );
             p.para(f.x + 30.0, f.y + 136.0, 740.0, &line, TEAL);

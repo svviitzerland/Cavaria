@@ -18,6 +18,7 @@ struct Globals {
   clock: f32,        // day fraction
   ring_n: f32,
   flash: f32,
+  cave: vec4f, // old shape, new shape, progress
   rings: array<vec4f, 16>,  // x, y, radius (world px), strength
   ring_c: array<vec4f, 16>, // rgb, ping
 };

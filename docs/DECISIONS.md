@@ -13,3 +13,4 @@
 | 10 | Balance is checked by bots in the test suite | Difficulty spikes show up as failing tests |
 | 11 | Kin may discover places on their own | Makes the colony a source of wonder, and shows on the map |
 | 12 | Smallest window is 1180 x 700 | Panels need the room; smaller text would be unreadable |
+| 13 | The song for the next world is kept in its own file | It must outlive both the old world and the session |

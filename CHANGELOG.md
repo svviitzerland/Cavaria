@@ -14,5 +14,6 @@
 - Story events: newcomers, quakes, feasts, pedlars, falling stars, lone walks, vigils
 ### Presentation
 - Lit pixel art painted in code, with normal maps, bloom, water, parallax and echo rings
+- Each biome has its own cavern silhouettes; all movement is smooth above 60 Hz
 - Synthesised sound, generative score and sung songs
 - Comfort settings for shake, flashes and colour drain

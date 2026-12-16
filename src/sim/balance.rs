@@ -130,6 +130,7 @@ fn fight(seed: u64, layer: usize) -> Fight {
         f.low = f.low.min(g.player.hp / g.max_hp());
         if g.rung[layer] {
             f.won = true;
+            assert_eq!(g.ended, layer == 4, "only the Heartbell ends the story");
             break;
         }
         if g.siege.is_none() {

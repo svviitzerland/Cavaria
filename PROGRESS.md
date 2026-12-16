@@ -15,8 +15,7 @@
 - Try Windows and Linux; only macOS on Apple silicon has been run
 
 **Known issues**
+- Bots lose 2 of 8 fights at bells 4 and 5; whether that feels fair needs a person
 - The macOS app is ad-hoc signed, so Gatekeeper warns on other machines
-- Cavern backdrops share one shape language across biomes; only colour differs
-- Creatures and Kin are drawn at simulation rate (60 Hz); only the player is interpolated on faster screens
 
 **Decisions:** see docs/DECISIONS.md. **Reviews:** see docs/REVIEWS.md.

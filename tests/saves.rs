@@ -2,11 +2,20 @@
 use cavaria::audio::Audio;
 use cavaria::client::{Client, Keys};
 use cavaria::sim::body::DT;
-use cavaria::sim::game::Game;
+use cavaria::sim::game::{Cmd, Fx, Game};
 use cavaria::sim::save;
-use cavaria::ui::menu::Settings;
+use cavaria::sim::songs::DeedKind;
+use cavaria::ui::menu::{Menu, Settings};
 use glam::vec2;
 use winit::keyboard::KeyCode;
+
+fn click(c: &mut Client, k: &mut Keys, x: f32, y: f32) {
+    k.mouse = vec2(x, y);
+    (k.left, k.left_hit) = (true, true);
+    c.update(DT, k, vec2(1280.0, 720.0));
+    k.left = false;
+    k.end_frame();
+}
 
 #[test]
 fn a_world_survives_leaving_and_returning() {
@@ -36,6 +45,49 @@ fn a_world_survives_leaving_and_returning() {
     c.settings.music = 0.25;
     c.settings.save();
     assert_eq!(Settings::load().music, 0.25);
+
+    // The story ends: pick a song with the mouse, write the saga, and quit.
+    k.held.clear();
+    c.menus.clear();
+    c.game.record(DeedKind::Depth, "Bo Wick", "", "", 100);
+    let id = c.game.deeds.last().expect("a deed").id;
+    c.game.command(Cmd::Weave(vec![id]));
+    let title = c.game.songs[0].title.clone();
+    c.game.ended = true;
+    c.game.fx.push(Fx::Ending);
+    for _ in 0..60 * 9 {
+        c.update(DT, &k, win);
+    }
+    assert_eq!(c.menus.last(), Some(&Menu::Ending));
+    click(&mut c, &mut k, 500.0, 304.0);
+    assert_eq!(c.state.carried.as_ref().map(|s| &s.title), Some(&title));
+    click(&mut c, &mut k, 640.0, 613.0);
+    let saga = dir.join(format!("{}.txt", c.game.world.name.replace(' ', "_")));
+    assert!(std::fs::read_to_string(saga).expect("a saga file").contains(&title));
+    // Staying must not lose the ending: the pause menu leads back to it.
+    click(&mut c, &mut k, 355.0, 613.0);
+    assert!(c.menus.is_empty());
+    k.hit.push(KeyCode::Escape);
+    c.update(DT, &k, win);
+    k.end_frame();
+    click(&mut c, &mut k, 640.0, 720.0 * 0.36 + 5.0 * 48.0 + 20.0);
+    assert_eq!(c.menus.last(), Some(&Menu::Ending));
+    drop(c);
+
+    // A fresh launch still has the song, and a new world takes it exactly once.
+    let mut c = Client::new(Audio::recorder(), Settings::load());
+    assert_eq!(c.state.carried.as_ref().map(|s| &s.title), Some(&title));
+    c.state.slot = 3;
+    c.menus.push(Menu::NewWorld);
+    click(&mut c, &mut k, 520.0, 0.0);
+    let begin = (200..720).step_by(20).any(|y| {
+        click(&mut c, &mut k, 500.0, y as f32);
+        c.menus.is_empty()
+    });
+    assert!(begin, "Begin starts the world");
+    assert!(c.game.songs.iter().any(|s| s.carried && s.title == title));
+    assert!(Client::new(Audio::recorder(), Settings::load()).state.carried.is_none());
+    assert!(save::load(&save::slot(3)).expect("readable").songs[0].carried);
 
     // A damaged file is reported, never loaded.
     std::fs::write(save::slot(2), b"CAVRgarbage").expect("write");

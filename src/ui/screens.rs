@@ -818,12 +818,15 @@ fn lyrics(p: &mut Pen, s: &Song, r: Rect, sc: &mut f32) {
         rows.extend([(v[0].clone(), INK), (v[1].clone(), INK), (String::new(), INK)]);
     }
     rows.extend([(s.chorus[0].clone(), GOLD), (s.chorus[1].clone(), GOLD)]);
+    let rows: Vec<(String, Rgb)> = rows
+        .iter()
+        .flat_map(|(t, c)| p.wrap(t, i.w - 16.0, 20.0).into_iter().map(move |l| (l, *c)))
+        .collect();
     p.scroll(i, rows.len() as f32 * 20.0, sc);
     for (k, (t, c)) in rows.iter().enumerate() {
         let y = i.y + k as f32 * 20.0 - *sc;
         if y >= i.y - 1.0 && y + 20.0 <= i.y + i.h + 1.0 {
-            let t = p.clip(t, i.w - 10.0);
-            p.text(i.x, y, 20.0, &t, *c);
+            p.text(i.x, y, 20.0, t, *c);
         }
     }
 }

@@ -28,6 +28,7 @@ pub struct Globals {
     pub clock: f32,
     pub ring_n: f32,
     pub flash: f32,
+    pub cave: [f32; 4],
     pub rings: [[f32; 4]; MAX_RINGS],
     pub ring_c: [[f32; 4]; MAX_RINGS],
 }

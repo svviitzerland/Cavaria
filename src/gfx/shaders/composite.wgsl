@@ -77,19 +77,66 @@ fn sky(p: vec2f) -> vec3f {
   return c;
 }
 // The far dark behind great caverns: layered pillars in the layer's hue.
-fn abyss(p: vec2f, l: vec3f) -> vec3f {
+// Cavern silhouettes. Each returns how deep a point lies inside distant rock.
+fn cave_shape(kind: i32, q: vec2f, f: f32) -> f32 {
+  let o = vec2f(f * 13.0, f * 5.0);
+  switch kind {
+    case 1: { // Leaning crystal shards
+      let s = q.x * 1.5 + q.y * 0.55 * select(-1.0, 1.0, hash(vec2f(floor(q.x * 0.6 + f), f)) > 0.5) + f * 4.3;
+      let h = hash(vec2f(floor(s), f + 2.0));
+      let tip = abs(fract(s) - 0.5) * 2.0;
+      return 0.52 + (h - 0.45) * 0.5 - tip * 0.16 + (vnoise(q * 0.5 + o) - 0.5) * 0.6;
+    }
+    case 2: { // Great mushroom caps on thin stems
+      let cell = vec2f(floor(q.x * 0.8 + f * 0.37), floor(q.y * 0.5 + f * 0.6));
+      let l = vec2f(fract(q.x * 0.8 + f * 0.37) - 0.5, fract(q.y * 0.5 + f * 0.6) - 0.35 - hash(cell) * 0.2);
+      let r = 0.26 + hash(cell + 4.0) * 0.18;
+      let cap = select(0.0, 1.0 - length(l * vec2f(1.0, 1.9)) / r, l.y < 0.03);
+      let stem = select(0.0, 1.0 - abs(l.x + sin(l.y * 9.0) * 0.02) / 0.05, l.y >= 0.0);
+      return 0.54 + max(cap, stem) * 0.3 - select(0.2, 0.0, max(cap, stem) > 0.0);
+    }
+    case 3: { // Organ pipes
+      let s = q.x * 3.2 + f * 0.7; let i = floor(s);
+      let len = vnoise(vec2f(i * 0.31, f * 9.0 + floor(q.y * 0.25) * 3.0)) * 1.1;
+      let y = fract(q.y * 0.25);
+      let round = 0.10 - abs(fract(s) - 0.5) * 0.24;
+      return 0.56 + min(len - y, 0.25) * 0.5 + min(round, 0.0);
+    }
+    case 4: { // Broken basalt columns
+      let i = floor(q.x * 2.2 + f * 0.5);
+      let step = floor(hash(vec2f(i, f)) * 5.0) * 0.06;
+      return 0.36 + step + (vnoise(vec2f(i * 0.35, q.y * 0.9) + o) - 0.3) * 0.5;
+    }
+    case 5: { // Ribs
+      let s = q.x * 0.9 + f * 0.4; let y = fract(q.y * 0.36 + f * 0.3) * 2.0 - 1.0;
+      let bow = abs(fract(s + y * y * 0.35) - 0.5);
+      let spine = 0.10 - abs(y + 0.92) * 0.8;
+      return 0.54 + max(0.10 - bow * (0.9 + y * 0.35), spine);
+    }
+    case 6: { // Long still strata
+      return fbm(vec2f(q.x * 0.35, q.y * 2.4) + o);
+    }
+    default: { return fbm(vec2f(q.x * 1.6, q.y * 0.45) + o); } // Hanging roots
+  }
+}
+fn cave_layers(kind: i32, p: vec2f) -> vec3f {
   var c = g.hue.rgb * 0.040;
   for (var k = 0; k < 3; k++) {
     let f = f32(k);
     let par = 0.12 + f * 0.14;
     let q = (p + g.cam * par) / (70.0 - f * 12.0);
-    let pillar = fbm(vec2f(q.x * 1.6 + f * 13.0, q.y * 0.45 + f * 5.0));
+    let rock = cave_shape(kind, q, f);
     let edge = 0.54 + f * 0.035;
-    if (pillar > edge) {
+    if (rock > edge) {
       c = g.hue.rgb * (0.026 - f * 0.009);
-      if (pillar < edge + 0.014) { c = g.hue.rgb * 0.075; }
+      if (rock < edge + 0.014) { c = g.hue.rgb * 0.075; }
     }
   }
+  return c;
+}
+fn abyss(p: vec2f, l: vec3f) -> vec3f {
+  var c = cave_layers(i32(g.cave.y), p);
+  if (g.cave.z < 1.0) { c = mix(cave_layers(i32(g.cave.x), p), c, g.cave.z); }
   let mote = step(0.9985, hash(floor(p + g.cam * 0.3 + vec2f(0.0, -g.time * 3.0)))) * 0.35;
   return c + g.hue.rgb * mote * 0.5 + l * g.hue.rgb * 0.10;
 }

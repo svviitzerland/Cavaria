@@ -22,6 +22,9 @@ pub struct Body {
     /// Fall speed at the moment of landing this tick, else 0.
     #[serde(skip)]
     pub landed: f32,
+    /// Position one tick ago, for smooth drawing between ticks.
+    #[serde(skip)]
+    pub was: Vec2,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -33,7 +36,11 @@ pub struct Move {
 
 impl Body {
     pub fn new(pos: Vec2, w: f32, h: f32) -> Self {
-        Body { pos, w, h, ..Default::default() }
+        Body { pos, was: pos, w, h, ..Default::default() }
+    }
+    /// Where to draw the feet, `k` of the way from the last tick to this one.
+    pub fn shown(&self, k: f32) -> Vec2 {
+        if self.was.distance(self.pos) > 3.0 { self.pos } else { self.was.lerp(self.pos, k) }
     }
     pub fn center(&self) -> Vec2 {
         self.pos - vec2(0.0, self.h * 0.5)
