@@ -297,6 +297,26 @@ impl Client {
         if self.playing() {
             input = self.input(keys, aim, free);
             self.planning(keys, aim, free);
+            // Take the Lantern: Tab to the next person, Alt+click on someone to steer them.
+            let alt = keys.any(&[KeyCode::AltLeft, KeyCode::AltRight]);
+            if keys.took(KeyCode::Tab) && self.panels.open.is_none() {
+                if let Some(id) = self.next_bearer() {
+                    self.game.command(Cmd::Take(id));
+                }
+            } else if alt && keys.left_hit && free {
+                let hit = self.game.kin.iter().find(|k| {
+                    let b = &k.body;
+                    k.downed <= 0.0
+                        && (aim.x - b.pos.x).abs() < b.w * 0.5 + 0.2
+                        && aim.y > b.pos.y - b.h - 0.2
+                        && aim.y < b.pos.y + 0.1
+                });
+                if let Some(k) = hit {
+                    self.game.command(Cmd::Take(k.id));
+                }
+                input.main = false;
+                input.main_hit = false;
+            }
             // The screen may draw faster than the world steps (120 Hz displays): a press made on
             // a frame without a step must wait for the next step instead of being lost.
             let l = &self.latch;
@@ -399,7 +419,6 @@ impl Client {
         }
         let screens = [
             (KeyCode::KeyC, Screen::Pack),
-            (KeyCode::Tab, Screen::Pack),
             (KeyCode::KeyT, Screen::Songs),
             (KeyCode::KeyK, Screen::Kin),
             (KeyCode::KeyM, Screen::Map),
@@ -490,6 +509,15 @@ impl Client {
             hymn: k.any(&[KeyH]),
             aim,
         }
+    }
+
+    /// Who Tab passes the Lantern to: the next standing Kin after the one steered now, in the
+    /// order they joined, so pressing Tab walks through everyone and comes back round.
+    fn next_bearer(&self) -> Option<u32> {
+        let me = self.game.ext.me.as_ref().map_or(0, |m| m.id);
+        let mut ids: Vec<u32> = self.game.kin.iter().filter(|k| k.downed <= 0.0).map(|k| k.id).collect();
+        ids.sort_unstable();
+        ids.iter().copied().find(|&id| id > me).or(ids.first().copied())
     }
 
     fn planning(&mut self, k: &Keys, aim: Vec2, free: bool) {

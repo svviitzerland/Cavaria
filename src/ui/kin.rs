@@ -250,6 +250,13 @@ impl Panels {
             if p.chip(fb, if k.follow { "With you" } else { "Follow" }, k.follow) {
                 out.push(Cmd::Follow(k.id));
             }
+            let lb = rect(fb.x + fb.w + 6.0, fb.y, 64.0, 34.0);
+            if k.downed <= 0.0 && p.chip(lb, "Lead", false) {
+                out.push(Cmd::Take(k.id));
+            }
+            if p.hover(lb) {
+                p.tip("Take the Lantern: steer this one yourself (Tab, or Alt+click them).", INK);
+            }
             if p.hover(fb) {
                 p.tip(
                     if k.follow {

@@ -490,6 +490,9 @@ impl Game {
             .unwrap_or((hx + 1, hy))
     }
     fn respawn(&mut self) {
+        if self.pass_on_fall() {
+            return;
+        }
         let (x, y) = self.home_spot();
         self.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
         self.player.hp = self.max_hp() * 0.6;

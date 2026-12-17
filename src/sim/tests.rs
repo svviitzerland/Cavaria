@@ -377,3 +377,47 @@ fn only_what_is_in_front_can_be_struck() {
     let hit = g.dig_target(behind);
     assert!(hit != Some((x + 2, eye_row - 2)), "struck through a sealed corner: {hit:?}");
 }
+
+#[test]
+fn the_lantern_passes_and_the_pack_goes_with_it() {
+    let mut g = Game::new(8, None);
+    let me = g.ext.me.as_ref().expect("a bearer").clone();
+    assert_eq!(g.player.name, me.name);
+    assert_eq!((g.player.body.w, g.player.body.h), (me.body.w, me.body.h), "one body for all");
+    let n = g.kin.len();
+    let torches = g.player.bag.count(item::TORCH) + 7;
+    g.player.bag.add(item::TORCH, 7);
+    let other = g.kin[0].clone();
+    g.command(Cmd::Take(other.id));
+    assert_eq!(g.ext.me.as_ref().map(|m| m.id), Some(other.id));
+    assert_eq!(g.player.name, other.name);
+    assert_eq!(g.kin.len(), n, "the old bearer rejoins the colony");
+    assert!(g.kin.iter().any(|k| k.id == me.id));
+    assert!(!g.kin.iter().any(|k| k.id == other.id));
+    assert!(g.player.body.pos.distance(other.body.pos) < 0.01, "you are where they stood");
+    assert_eq!(g.player.bag.count(item::TORCH), torches);
+    // The world keeps running with the swapped people.
+    for _ in 0..120 {
+        g.step(&Input::default());
+    }
+    // A save keeps who carries it.
+    let bytes = save::encode(&g);
+    let back = save::decode(&bytes).expect("loads");
+    assert_eq!(back.ext.me.as_ref().map(|m| m.id), Some(other.id));
+}
+
+#[test]
+fn a_fallen_bearer_hands_the_lantern_on() {
+    let mut g = Game::new(9, None);
+    let me = g.ext.me.as_ref().unwrap().id;
+    g.player.invuln = 0.0;
+    g.hurt_player(10_000.0, g.player.body.pos, "a test");
+    for _ in 0..(6.0 / DT) as usize {
+        g.step(&Input::default());
+    }
+    let now = g.ext.me.as_ref().unwrap().id;
+    assert_ne!(now, me, "someone else carries the Lantern");
+    assert!(g.player.dead <= 0.0 && g.player.hp > 0.0);
+    let fallen = g.kin.iter().find(|k| k.id == me).expect("the fallen lies among the Kin");
+    assert!(fallen.downed > 0.0, "and waits to be carried home");
+}

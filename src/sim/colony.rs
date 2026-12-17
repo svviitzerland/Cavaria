@@ -193,7 +193,6 @@ impl Game {
     pub(super) fn take_lantern(&mut self, id: u32) {
         let Some(i) = self.kin.iter().position(|k| k.id == id && k.downed <= 0.0) else { return };
         let Some(mut old) = self.ext.me.take() else { return };
-        let mut new = self.kin.remove(i);
         let share = (self.player.hp / self.max_hp()).clamp(0.05, 1.0);
         old.body = super::body::Body::new(self.player.body.pos, old.body.w, old.body.h);
         old.facing = self.player.facing;
@@ -203,6 +202,54 @@ impl Game {
         old.reset_task();
         old.think("Back to work.");
         self.kin.push(old);
+        self.bear(i);
+    }
+
+    /// When the one you steer falls and someone else still stands, the Lantern passes to the
+    /// nearest of them and the fallen lies hurt where they fell, for the others to carry home.
+    /// Only when no one is left does the bearer wake by the Hearth as before.
+    pub(super) fn pass_on_fall(&mut self) -> bool {
+        let at = self.player.body.pos;
+        let near = self
+            .kin
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| k.downed <= 0.0)
+            .min_by(|a, b| a.1.body.pos.distance(at).total_cmp(&b.1.body.pos.distance(at)))
+            .map(|(i, _)| i);
+        let Some(i) = near else { return false };
+        let Some(mut old) = self.ext.me.take() else { return false };
+        let t = (at.x.floor() as i32, (at.y - 0.5).floor() as i32);
+        let safe = self.world.solid(t.0, t.1 + 1) && self.world.liquid(t.0, t.1).0 < 50;
+        let spot = if safe {
+            at
+        } else {
+            let (x, y) = self.home_spot();
+            vec2(x as f32 + 0.5, y as f32 + 1.0)
+        };
+        old.body = super::body::Body::new(spot, old.body.w, old.body.h);
+        old.hp = 0.0;
+        old.downed = 90.0;
+        old.follow = false;
+        old.asleep = false;
+        old.reset_task();
+        old.think("Help...");
+        let (fallen, heir) = (old.name.clone(), self.kin[i].name.clone());
+        self.kin.push(old);
+        self.bear(i);
+        self.player.hp = self.player.hp.max(self.max_hp() * 0.3);
+        self.player.invuln = if self.ext.raid.is_some() || self.tide.is_some() { 5.0 } else { 2.0 };
+        self.chronicle.push((
+            self.day,
+            format!("{} fell; {} took up the Lantern.", short(&fallen), short(&heir)),
+            super::songs::Theme::Sorrow,
+        ));
+        true
+    }
+
+    /// Kin `i` becomes the one you steer.
+    fn bear(&mut self, i: usize) {
+        let mut new = self.kin.remove(i);
         new.asleep = false;
         new.follow = false;
         new.reset_task();
@@ -210,6 +257,7 @@ impl Game {
         self.player.body = super::body::Body::new(new.body.pos, new.body.w, new.body.h);
         self.player.facing = new.facing;
         self.player.climbing = false;
+        self.player.dead = 0.0;
         self.player.name = new.name.clone();
         self.ext.me = Some(new);
         self.player.hp = self.max_hp() * share;
