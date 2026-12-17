@@ -1039,3 +1039,303 @@ fn singers_at_the_hearth_fall_into_a_shaft_dug_under_them() {
         }
     }
 }
+
+// ---- Kin who make their own way ------------------------------------------------------------------
+
+/// A Kin set to dig, alone in a room high in the sky, with a pick and wood in the Stores.
+fn digger(g: &mut Game) -> (i32, i32) {
+    g.next_tide = 99;
+    g.ext.next_raid = 99;
+    g.time = 0.3;
+    alone(g, &[0]);
+    let (x, y) = room(g, 30, -30, 22);
+    // Nothing under the floor: whoever drops off it falls a long way.
+    for tx in x - 2..x + 24 {
+        for ty in y + 4..y + 30 {
+            g.world.set(tx, ty, tile::AIR);
+        }
+    }
+    stand(g, 0, x + 3, y);
+    let k = &mut g.kin[0];
+    k.gear.jobs = [3, 0, 0, 0, 0];
+    k.gear.tool = Some(item::PICK_FLINT);
+    k.food = 100.0;
+    k.rest = 100.0;
+    g.stores.take(item::PLATFORM, 999);
+    g.stores.add(item::WOOD, 5);
+    g.stores.add(item::BREAD, 400);
+    (x, y)
+}
+
+/// Plays until the tile is dug or time runs out; the platforms laid on the way.
+fn dig_until_gone(g: &mut Game, p: (i32, i32), secs: f32) -> Vec<(i32, i32)> {
+    for _ in 0..(secs / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        if g.world.get(p.0, p.1) == tile::AIR {
+            break;
+        }
+    }
+    let (x, y) = p;
+    (y - 8..y + 8)
+        .flat_map(|ty| (x - 14..x + 4).map(move |tx| (tx, ty)))
+        .filter(|q| g.world.get(q.0, q.1) == tile::PLATFORM)
+        .collect()
+}
+
+#[test]
+fn kin_bridge_a_gap_too_wide_to_jump() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    // Six wide in a floor one tile thick, over open sky: too far to jump, nothing to climb.
+    for tx in x - 2..x + 24 {
+        g.world.set(tx, y + 2, tile::AIR);
+        g.world.set(tx, y + 3, tile::AIR);
+    }
+    for c in 0..6 {
+        g.world.set(x + 8 + c, y + 1, tile::AIR);
+    }
+    let rock = (x + 18, y);
+    g.world.set(rock.0, rock.1, tile::STONE);
+    g.command(Cmd::Mark(MarkKind::Dig, rock, rock));
+    let laid = dig_until_gone(&mut g, rock, 40.0);
+    let k = &g.kin[0];
+    assert_eq!(g.world.get(rock.0, rock.1), tile::AIR, "never got there: {:?} {}", k.task, k.thought);
+    // Only as many as it takes: the rest of the gap is a jump.
+    assert!(!laid.is_empty() && laid.len() <= 4, "laid {laid:?}");
+    assert!(laid.iter().all(|p| p.1 == y + 1 && (x + 8..x + 14).contains(&p.0)), "not a bridge: {laid:?}");
+}
+
+#[test]
+fn kin_build_a_stair_up_to_a_block_overhead() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    // A block hanging in the air, out of reach from the floor.
+    let rock = (x + 10, y - 5);
+    g.world.set(rock.0, rock.1, tile::STONE);
+    g.command(Cmd::Mark(MarkKind::Dig, rock, rock));
+    let laid = dig_until_gone(&mut g, rock, 40.0);
+    let k = &g.kin[0];
+    assert_eq!(g.world.get(rock.0, rock.1), tile::AIR, "never got up: {:?} {} {laid:?}", k.task, k.thought);
+    assert!((3..=5).contains(&laid.len()), "a stair of {} platforms: {laid:?}", laid.len());
+    assert!(g.stores.get(item::WOOD) < 5, "the platforms came from nowhere");
+}
+
+#[test]
+fn two_kin_never_share_a_job_or_a_spot() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    alone(&mut g, &[0, 1]);
+    stand(&mut g, 1, x + 4, y);
+    let k = &mut g.kin[1];
+    k.role = Role::Digger;
+    k.gear.jobs = [3, 0, 0, 0, 0];
+    k.gear.tool = Some(item::PICK_FLINT);
+    k.food = 100.0;
+    k.rest = 100.0;
+    // A wall at the end of the room with marked blocks in it, one over the other. Each can be
+    // dug from the tile in front, but only one Kin fits there.
+    for ty in y - 8..=y {
+        g.world.set(x + 14, ty, tile::STONE);
+    }
+    g.command(Cmd::Mark(MarkKind::Dig, (x + 14, y - 3), (x + 14, y)));
+    let mut both = 0;
+    for _ in 0..(20.0 / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        let (a, b) = (&g.kin[0], &g.kin[1]);
+        if let (Task::Dig(p), Task::Dig(q)) = (a.task, b.task) {
+            assert_ne!(p, q, "both on one block");
+            if a.arrived() && b.arrived() {
+                both += 1;
+                assert_ne!(a.tile(), b.tile(), "two Kin in one spot");
+            }
+        }
+        // Dug blocks may be platforms by now, laid to reach the ones above.
+        if (y - 3..=y).all(|ty| g.world.get(x + 14, ty) != tile::STONE) {
+            break;
+        }
+    }
+    let left: Vec<i32> = (y - 3..=y).filter(|ty| g.world.get(x + 14, *ty) == tile::STONE).collect();
+    assert!(left.is_empty(), "blocks left at {left:?}");
+    assert!(both > 0, "they never worked side by side");
+}
+
+// ---- Kin in a fight ------------------------------------------------------------------------------
+
+/// The Lantern bearer and Kin 0 in a room, a few tiles apart.
+fn arena(g: &mut Game) -> (i32, i32) {
+    g.next_tide = 99;
+    g.ext.next_raid = 99;
+    g.time = 0.3;
+    alone(g, &[0]);
+    let (x, y) = room(g, 30, -30, 24);
+    let k = &mut g.kin[0];
+    k.traits = [super::kin::Trait::Cheerful, super::kin::Trait::Nimble];
+    k.gear.jobs = [0; 5];
+    k.food = 100.0;
+    k.rest = 100.0;
+    (x, y)
+}
+
+#[test]
+fn kin_fight_beside_the_lantern_bearer() {
+    let mut g = Game::new(7, None);
+    let (x, y) = arena(&mut g);
+    g.player.teleport(vec2(x as f32 + 12.5, (y + 1) as f32));
+    g.keep_world();
+    stand(&mut g, 0, x + 5, y);
+    let m = g.spawn_mob(super::db::creature("gloamling"), vec2(x as f32 + 14.5, (y + 1) as f32), false);
+    let full = g.mobs[m].hp;
+    let mut hit = false;
+    for _ in 0..(10.0 / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        g.player.hp = g.max_hp();
+        hit |= g.mobs.get(m).is_none_or(|b| b.hp < full) && g.kin[0].swing > 0.0;
+        if hit {
+            break;
+        }
+    }
+    let k = &g.kin[0];
+    assert!(hit, "never struck it: at {:?} {:?} {}", k.tile(), k.task, k.thought);
+    assert!(k.tile().0 > x + 8, "fought from afar: {:?}", k.tile());
+}
+
+#[test]
+fn a_badly_hurt_kin_backs_off_and_mends_at_the_fire() {
+    let mut g = Game::new(7, None);
+    let (x, y) = arena(&mut g);
+    stand(&mut g, 0, x + 12, y);
+    g.kin[0].hp = g.kin[0].max_hp() * 0.2;
+    let m = g.spawn_mob(super::db::creature("gloamling"), vec2(x as f32 + 16.5, (y + 1) as f32), false);
+    let gap = |g: &Game| g.kin[0].body.center().distance(g.mobs[m].body.center());
+    let before = gap(&g);
+    run(&mut g, 1.5, &Input::default());
+    assert!(gap(&g) > before + 1.0, "stood its ground: {} {:?}", g.kin[0].thought, g.kin[0].task);
+    // With the danger gone, home to the fire to mend.
+    g.mobs.clear();
+    let (hx, hy) = g.world.hearth;
+    g.world.set(hx, hy, tile::AIR);
+    let low = g.kin[0].hp;
+    let mut home = false;
+    for _ in 0..(60.0 / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        home |= g.kin[0].task == Task::Fireside && g.kin[0].arrived();
+        if home && g.kin[0].hp > low + 10.0 {
+            break;
+        }
+    }
+    let k = &g.kin[0];
+    assert!(home, "never went home to mend: {:?} {} at {:?}", k.task, k.thought, k.tile());
+    assert!(k.hp > low + 10.0, "did not mend: {} -> {}", low, k.hp);
+}
+
+#[test]
+fn kin_put_down_a_bed_when_there_are_too_few() {
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    g.ext.next_raid = 99;
+    g.time = 0.3;
+    alone(&mut g, &[0]);
+    g.kin[0].gear.jobs = [0; 5];
+    g.stores.add(item::BREAD, 400);
+    let (hx, hy) = g.world.hearth;
+    stand(&mut g, 0, hx + 2, hy);
+    let beds = |g: &Game| {
+        (hy - 6..=hy + 6)
+            .flat_map(|y| (hx - 34..=hx + 34).map(move |x| (x, y)))
+            .filter(|p| g.world.get(p.0, p.1) == tile::BED)
+            .count()
+    };
+    let before = beds(&g);
+    assert!(before < g.kin.len(), "the test needs more Kin than beds");
+    g.stores.add(item::BED, 1);
+    run(&mut g, 30.0, &Input::default());
+    assert_eq!(beds(&g), before + 1, "no bed went down: {} {:?}", g.kin[0].thought, g.kin[0].task);
+    assert_eq!(g.stores.get(item::BED), 0);
+}
+
+#[test]
+fn kin_dig_through_to_coal_they_can_see_behind_the_rock() {
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    g.ext.next_raid = 99;
+    g.time = 0.3;
+    alone(&mut g, &[0]);
+    let (hx, hy) = g.world.hearth;
+    // A lit tunnel under the hills, ending in rock with coal one block behind it.
+    let (x, y) = (hx + 30, hy + 15);
+    for tx in x - 3..x + 18 {
+        for ty in y - 4..=y + 3 {
+            g.world.set(tx, ty, tile::STONE);
+            g.world.set_liquid(tx, ty, 0, false);
+        }
+    }
+    for tx in x..x + 12 {
+        g.world.set(tx, y, tile::AIR);
+        g.world.set(tx, y - 1, tile::AIR);
+    }
+    g.world.set(x + 9, y, tile::TORCH);
+    g.world.set(x + 13, y, tile::COAL);
+    stand(&mut g, 0, x + 4, y);
+    let k = &mut g.kin[0];
+    k.gear.jobs = [0; 5];
+    k.gear.tool = Some(item::PICK_FLINT);
+    k.food = 100.0;
+    k.rest = 100.0;
+    // Every stock line full but coal.
+    for (it, n) in
+        [(item::TORCH, 30), (item::FIBER, 70), (item::WOOD, 310), (item::PLANKS, 70), (item::BREAD, 400)]
+    {
+        g.stores.add(it, n);
+    }
+    g.stores.add(item::BED, 20);
+    g.stores.take(item::COAL, 999);
+    let mut said = String::new();
+    for _ in 0..(40.0 / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        if said.is_empty() && g.kin[0].thought.contains("behind") {
+            said = g.kin[0].thought.clone();
+        }
+        if g.world.get(x + 13, y) != tile::COAL {
+            break;
+        }
+    }
+    let k = &g.kin[0];
+    assert_ne!(
+        g.world.get(x + 13, y),
+        tile::COAL,
+        "never got to the coal: {:?} {} {:?}",
+        k.task,
+        k.thought,
+        k.tile()
+    );
+    assert_eq!(g.world.get(x + 12, y), tile::AIR, "went round, not through");
+    assert!(said.contains("coal"), "said {said:?}");
+}
+
+#[test]
+fn kin_bridge_lava_rather_than_wade_through_it() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    // A lava pit across the room, three deep, between the Kin and a marked block.
+    for c in 0..5 {
+        for d in 1..=3 {
+            g.world.set(x + 8 + c, y + d, tile::AIR);
+            g.world.set_liquid(x + 8 + c, y + d, 255, true);
+        }
+        g.world.set(x + 8 + c, y + 4, tile::STONE);
+    }
+    let rock = (x + 17, y);
+    g.world.set(rock.0, rock.1, tile::STONE);
+    g.command(Cmd::Mark(MarkKind::Dig, rock, rock));
+    let hp = g.kin[0].hp;
+    let laid = dig_until_gone(&mut g, rock, 40.0);
+    let k = &g.kin[0];
+    assert_eq!(g.world.get(rock.0, rock.1), tile::AIR, "never got there: {:?} {}", k.task, k.thought);
+    assert!(!laid.is_empty(), "crossed without a bridge");
+    assert!(k.hp >= hp, "got burnt: {} of {hp}", k.hp);
+}
