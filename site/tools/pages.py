@@ -117,7 +117,7 @@ INDEX = """
 <section class="hero">
   <picture>
     <source type="image/webp" srcset="img/shots/hero-900.webp 900w, img/shots/hero-1600.webp 1600w, img/shots/hero-2400.webp 2400w" sizes="100vw">
-    <img src="img/shots/hero-1600.webp" width="1600" height="720" alt="{{alt.hero::Enam penambang bekerja saat senja di hutan merah, api Hearth menyala di kiri::Six miners at work at sunset in the red woods, the Hearth fire glowing on the left}}" fetchpriority="high" style="object-position: 70% 40%">
+    <img src="img/shots/hero-1600.webp" width="1600" height="720" alt="{{alt.hero::Koloni saat senja: rumah dan api Hearth di atas, penambang bekerja di lorong di bawahnya::A colony at dusk: the house and the Hearth on top, miners at work in the tunnels below}}" fetchpriority="high" style="object-position: 60% 40%">
   </picture>
   <div class="wrap">
     <h1><img class="px hero-logo" src="img/logo/logo@2x.png" alt="Cavaria"></h1>
@@ -161,12 +161,12 @@ INDEX = (INDEX.replace("ICON_PICK", icon("i_pick_flint")).replace("ICON_KIN", ic
          .replace("ICON_PLANKS", icon("i_planks")).replace("ICON_MOB", icon("c_woolback"))
          .replace("ICON_BED", icon("i_bed")).replace("ICON_TREE", icon("t_trunk")))
 INDEX = INDEX.replace("SHOTS", "\n".join([
-    shot("colony", "cap.colony", "Para Kin bekerja di hutan merah", "The Kin at work in the red woods", "Para Kin menggali, membangun dan menanam", "The Kin digging, building and planting"),
-    shot("deep", "cap.deep", "Lampu kepala di kedalaman", "Headlamps in the deep", "Penambang dengan lampu kepala di lorong batu gelap", "Miners with headlamps in a dark stone gallery"),
+    shot("colony", "cap.colony", "Para Kin bekerja di hutan merah", "The Kin at work in the red woods", "Para Kin memasak, menebang dan menggali di bawah rumah", "The Kin cooking, chopping and digging under the house"),
+    shot("deep", "cap.deep", "Lampu kepala di kedalaman", "Headlamps in the deep", "Penambang di setiap tingkat sumur tambang, memukul bijih", "Miners at every level of a deep shaft, striking ore"),
     shot("fell", "cap.fell", "Pohon roboh utuh", "Trees fall whole", "Pohon musim gugur yang tinggi sedang roboh", "A tall autumn tree falling"),
-    shot("snow", "cap.snow", "Negeri salju", "Snow country", "Salju turun di hutan pinus", "Snow falling over a pine forest"),
-    shot("tide", "cap.tide", "Hush Tide di malam hari", "A Hush Tide at night", "Bayangan pucat Hush mendekati Hearth di malam hari", "Pale Hush shades drifting towards the Hearth at night"),
-    shot("beasts", "cap.beasts", "Empat monster besar yang bisa dipanggil", "Four great beasts you can call up", "Empat monster besar di permukaan", "Four great beasts on the surface"),
+    shot("snow", "cap.snow", "Negeri salju", "Snow country", "Pohon pinus roboh di tengah salju", "A pine falling in the snow"),
+    shot("raid", "cap.raid", "Serangan malam", "Night raids", "Para Dimmer menyerbu rumah di malam hujan", "Dimmers storming the house on a rainy night"),
+    shot("beasts", "cap.beasts", "Melawan monster besar", "Fighting a great beast", "Para Kin melawan Moth Regent di malam hari", "The crew fighting the Moth Regent at night"),
 ]))
 
 START_STEPS = [
@@ -418,10 +418,10 @@ LANDS
 <script src="js/pages.js" defer></script>
 """
 WORLD = WORLD.replace("LANDS", "\n".join([
-    shot("green", "cap.green", "Hutan hijau", "Green woods", "Rumah di hutan hijau saat siang", "A house in the green woods at noon"),
-    shot("snow", "cap.snow2", "Padang salju", "Snowfields", "Salju turun di hutan pinus", "Snow falling over a pine forest"),
-    shot("colony", "cap.red", "Hutan merah", "Red woods", "Para Kin bekerja di hutan merah", "The Kin at work in the red woods"),
-    shot("dunes", "cap.dunes", "Gurun", "Dunes", "Bukit pasir dan kaktus", "Sand hills and cactus"),
+    shot("green", "cap.green", "Hutan hijau", "Green woods", "Para Kin melawan Thunderhog di hutan hijau", "The crew fighting the Thunderhog in the green woods"),
+    shot("snow", "cap.snow2", "Padang salju", "Snowfields", "Pohon pinus roboh di tengah salju", "A pine falling in the snow"),
+    shot("fell", "cap.red", "Hutan merah", "Red woods", "Pohon musim gugur yang tinggi sedang roboh", "A tall autumn tree falling"),
+    shot("dunes", "cap.dunes", "Gurun", "Dunes", "Dune Maw muncul dari pasir", "The Dune Maw rising out of the sand"),
 ]))
 
 NOTFOUND = page_head("t_spike", "nf", "404", "404", "Lorong buntu", "A dead end",
