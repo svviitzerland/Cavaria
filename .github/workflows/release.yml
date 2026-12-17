@@ -158,7 +158,7 @@ jobs:
           lipo -info "$arm" "$intel"
           BIN=$arm OUT=dist/arm VERSION="$CAVARIA_VERSION" DMG=dist/Cavaria-macos-apple-silicon.dmg \
             sh scripts/package-macos.sh
-          BIN=$intel DRAW=$arm OUT=dist/intel VERSION="$CAVARIA_VERSION" DMG=dist/Cavaria-macos-intel.dmg \
+          BIN=$intel OUT=dist/intel VERSION="$CAVARIA_VERSION" DMG=dist/Cavaria-macos-intel.dmg \
             sh scripts/package-macos.sh
 
       - uses: actions/upload-artifact@v4

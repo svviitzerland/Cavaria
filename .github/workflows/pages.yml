@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/${{ github.repository }}/releases?per_page=5" \
+          gh api "repos/${{ github.repository }}/releases?per_page=30" \
             --jq '[.[] | select(.draft | not) | {tag_name, prerelease, html_url, assets: [.assets[] | {name, browser_download_url}]}]' \
             > site/releases.json || echo "[]" > site/releases.json
           cat site/releases.json

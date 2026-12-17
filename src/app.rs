@@ -36,6 +36,7 @@ impl App {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
         let attr = Window::default_attributes()
             .with_title("Cavaria")
+            .with_window_icon(window_icon())
             .with_min_inner_size(LogicalSize::new(1180.0, 700.0))
             .with_inner_size(LogicalSize::new(1280.0, 720.0));
         let window = Arc::new(el.create_window(attr).map_err(|e| e.to_string())?);
@@ -208,4 +209,13 @@ pub fn run(smoke: Option<f32>, connect: Option<(String, String)>) -> Result<(), 
         work: vec![],
     };
     el.run_app(&mut app).map_err(|e| e.to_string())
+}
+
+/// The same "C" logo icon as the exe, the Mac app and the Linux image, for the title bar and taskbar.
+/// macOS ignores it and uses the app bundle's icon.
+fn window_icon() -> Option<winit::window::Icon> {
+    let png = image::load_from_memory(include_bytes!("../docs/img/logo/cavaria-icon-64.png")).ok()?;
+    let rgba = png.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    winit::window::Icon::from_rgba(rgba.into_raw(), w, h).ok()
 }

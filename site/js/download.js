@@ -3,7 +3,7 @@
 // deploy saved in releases.json. With neither, the buttons point at the Releases page.
 (() => {
   const REPO = "https://github.com/svviitzerland/Cavaria";
-  const API = "https://api.github.com/repos/svviitzerland/Cavaria/releases?per_page=5";
+  const API = "https://api.github.com/repos/svviitzerland/Cavaria/releases?per_page=30";
   const RELEASES = `${REPO}/releases`;
   // Every build, with its file names newest first. The older names keep older releases working.
   const BUILDS = {
@@ -84,13 +84,14 @@
     return null;
   }
 
-  // The newest published release that has the builds. The API lists the newest first.
+  // The newest stable release that has the builds. The API lists the newest first. Alpha and beta
+  // builds are left to the Releases page, so the big button always gives the safe one.
   // assets: build -> { url, file }.
   async function newest() {
     const all = await list();
     if (!all) return null;
     for (const r of all) {
-      if (r.draft) continue;
+      if (r.draft || r.prerelease) continue;
       const by = {};
       for (const a of r.assets || []) by[a.name] = a.browser_download_url;
       const assets = {};
