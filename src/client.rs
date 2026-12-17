@@ -15,7 +15,7 @@ use crate::sim::save;
 use crate::sim::songs::Song;
 use crate::ui::hints::Hints;
 use crate::ui::hud::{Feed, HudView, hud};
-use crate::ui::menu::{self, Act, Field, Menu, MenuState, Nav, SLOTS, Settings, SlotInfo};
+use crate::ui::menu::{self, Act, Field, Menu, MenuState, Nav, SLOTS, Settings, SlotInfo, random_u64};
 use crate::ui::pen::{Pen, Pointer, Rgb};
 use crate::ui::screens::{Panels, Screen};
 use glam::{Vec2, vec2};
@@ -192,7 +192,7 @@ fn paste() -> String {
 pub fn parse_seed(s: &str) -> u64 {
     let s = s.trim();
     if s.is_empty() {
-        return clock_seed() % 1_000_000_000;
+        return random_u64();
     }
     s.parse().unwrap_or_else(|_| {
         s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
@@ -1183,13 +1183,6 @@ impl Client {
                 self.refresh_slots();
             }
             Act::Settings => self.apply_settings(),
-            Act::ExportSaga => {
-                let p = save::dir().join(format!("{}.txt", self.game.world.name.replace(' ', "_")));
-                self.state.note = match save::write_atomic(&p, self.game.saga().as_bytes()) {
-                    Ok(()) => format!("Saga written to {}", p.display()),
-                    Err(e) => format!("Could not write the saga: {e}"),
-                };
-            }
             Act::Carry(i) => {
                 self.state.carried = self.game.songs.get(i).cloned();
                 self.keep_carried();

@@ -136,7 +136,6 @@ pub enum Act {
     },
     Delete(usize),
     Settings,
-    ExportSaga,
     Carry(usize),
     ToTitle,
     Quit,
@@ -228,19 +227,25 @@ fn count(n: u32, one: &str) -> String {
 
 pub const SLOTS: usize = 4;
 
-/// Two words, so a rolled seed is easy to say out loud and share.
+/// A random seed, as Minecraft and Terraria do: a whole 64-bit number. Type anything instead to
+/// pick a world on purpose (words are turned into a number).
 pub fn random_seed() -> String {
-    const A: [&str; 16] = [
-        "amber", "hollow", "quiet", "copper", "mossy", "deep", "ringing", "frost", "ember", "lantern", "old",
-        "silver", "crooked", "drowned", "sleepy", "thunder",
-    ];
-    const B: [&str; 16] = [
-        "bell", "stair", "root", "hearth", "vein", "choir", "hill", "barrow", "spring", "gate", "hymn",
-        "warren", "moth", "kettle", "anvil", "echo",
-    ];
-    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos());
-    let n = (n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
-    format!("{} {}", A[(n & 15) as usize], B[(n >> 4 & 15) as usize])
+    random_u64().to_string()
+}
+
+/// A fresh random number on every call. The standard library seeds each `RandomState` from the
+/// operating system's randomness; the clock and a counter are mixed in so two rolls in the same
+/// instant still differ.
+pub fn random_u64() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static ROLLS: AtomicU64 = AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    h.write_u128(t);
+    h.write_u64(ROLLS.fetch_add(1, Ordering::Relaxed));
+    h.write_u32(std::process::id());
+    h.finish()
 }
 
 /// A die face with `n` pips, `k` units to a pip.
@@ -640,7 +645,7 @@ pub fn draw(
             let y1 = y0 + 66.0;
             p.text(lx, y1 + 12.0, 30.0, "Seed", INK);
             let dice = rect(f.x + f.w - 30.0 - 52.0, y1, 52.0, 52.0);
-            p.field_pt(rect(fx, y1, dice.x - 10.0 - fx, 52.0), &st.seed, "chance", &mut on[1], 30.0);
+            p.field_pt(rect(fx, y1, dice.x - 10.0 - fx, 52.0), &st.seed, "Random", &mut on[1], 30.0);
             let (h, c) = p.hit(dice);
             p.solid(dice, [16, 10, 18]);
             p.solid(dice.inset(2.0), if h { [124, 84, 66] } else { [76, 50, 54] });
@@ -713,13 +718,8 @@ pub fn draw(
             p.centered(cx, p.h * 0.16, 40.0, &g.world.name, [255, 214, 130, 255]);
             let (o, t) = g.world.omen.text();
             p.centered(cx, p.h * 0.16 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
-            let mut items = vec![
-                ("Resume", true),
-                ("How to play", true),
-                ("Settings", true),
-                ("Write the saga", true),
-                ("Save and leave", true),
-            ];
+            let mut items =
+                vec![("Resume", true), ("How to play", true), ("Settings", true), ("Save and leave", true)];
             if g.ended {
                 items.push(("Carry a song", true));
             }
@@ -728,9 +728,8 @@ pub fn draw(
                 Some(0) => return Some(Act::Resume),
                 Some(1) => return Some(Act::Go(Menu::Help)),
                 Some(2) => return Some(Act::Go(Menu::Settings)),
-                Some(3) => return Some(Act::ExportSaga),
-                Some(4) => return Some(Act::ToTitle),
-                Some(5) => return Some(Act::Go(Menu::Ending)),
+                Some(3) => return Some(Act::ToTitle),
+                Some(4) => return Some(Act::Go(Menu::Ending)),
                 _ => {}
             }
             let y = y + 10.0 + items.len() as f32 * 60.0;
@@ -885,9 +884,6 @@ pub fn draw(
             if p.button(rect(f.x + 30.0, f.y + 524.0, 230.0, 38.0), "Stay a while", true) {
                 return Some(Act::Resume);
             }
-            if p.button(rect(f.x + 285.0, f.y + 524.0, 230.0, 38.0), "Write the saga", true) {
-                return Some(Act::ExportSaga);
-            }
             if p.button(rect(f.x + 540.0, f.y + 524.0, 230.0, 38.0), "Save and leave", true) {
                 return Some(Act::ToTitle);
             }
@@ -904,4 +900,13 @@ fn lore_climate(c: u8) -> String {
         f.make_ascii_uppercase();
     }
     s
+}
+
+#[cfg(test)]
+mod seed_tests {
+    #[test]
+    fn rolled_seeds_differ() {
+        let rolls: std::collections::HashSet<String> = (0..200).map(|_| super::random_seed()).collect();
+        assert!(rolls.len() >= 195, "only {} different seeds in 200 rolls", rolls.len());
+    }
 }
