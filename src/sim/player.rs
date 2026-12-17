@@ -176,6 +176,14 @@ impl Game {
             }
             return;
         }
+        // While landing the controls wait; the aim still follows the mouse.
+        let still;
+        let input = if self.landing() {
+            still = Input { aim: input.aim, ..Input::default() };
+            &still
+        } else {
+            input
+        };
         self.movement(input);
         self.vitals();
         if self.player.dead > 0.0 {
@@ -491,6 +499,9 @@ impl Game {
     }
     fn respawn(&mut self) {
         if self.pass_on_fall() {
+            if let Some(id) = self.ext.me.as_ref().map(|m| m.id) {
+                self.arrive(id, super::arrive::Style::Hop);
+            }
             return;
         }
         let (x, y) = self.home_spot();
@@ -500,7 +511,9 @@ impl Game {
         self.player.invuln = if self.ext.raid.is_some() || self.tide.is_some() { 5.0 } else { 2.0 };
         self.stir *= 0.3;
         self.bring_followers();
-        self.arrive_fx();
+        if let Some(id) = self.ext.me.as_ref().map(|m| m.id) {
+            self.arrive(id, super::arrive::Style::Hero);
+        }
     }
 
     fn hymn(&mut self, held: bool) {

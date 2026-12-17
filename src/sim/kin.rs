@@ -318,6 +318,8 @@ impl Game {
         let day = self.day;
         self.kin[i].remember(day, format!("I {why} and came here."));
         self.record(DeedKind::Newcomer, &name, "", "", 0);
+        let id = self.kin[i].id;
+        self.arrive(id, super::arrive::Style::Pod);
     }
 
     pub fn free_captive(&mut self, x: i32, y: i32) {

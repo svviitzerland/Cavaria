@@ -124,6 +124,9 @@ pub struct Ext {
     pub repairs: Vec<(i32, i32, super::db::TileId)>,
     #[serde(skip)]
     pub brain: super::brain::Brain,
+    /// People landing right now (arrive.rs); never saved.
+    #[serde(skip)]
+    pub arrivals: Vec<super::arrive::Arriving>,
 }
 
 /// What a bed still lacks to be a home.

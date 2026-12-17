@@ -1,4 +1,5 @@
 //! The whole game without graphics or sound. Deterministic at a fixed 60 Hz.
+pub mod arrive;
 #[cfg(test)]
 mod balance;
 pub mod body;
