@@ -478,6 +478,9 @@ impl Game {
     /// Plain words for what a Kin is doing, and an icon-sized tag for it.
     pub fn doing(&self, k: &Kin) -> (String, &'static str) {
         let there = k.route.len() > k.step;
+        if k.gear.scaffold.is_some() && k.downed <= 0.0 {
+            return ("Laying platforms to make a way".into(), "build");
+        }
         if k.downed <= 0.0
             && !k.asleep
             && let Some(w) = self.chore_words(k.task, there)

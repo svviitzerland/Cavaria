@@ -75,6 +75,7 @@ pub struct Brain {
     /// Open ground where a sapling could grow.
     pub soil: Vec<P>,
     pub stations: Vec<(TileId, P)>,
+    pub beds: Vec<P>,
     /// Tick and least tier at which each tool class was last missed: hand, pick, axe, shovel.
     pub wanted: [(u64, u8); 4],
     /// Spots that could not be reached, and until when to leave them be.
@@ -104,6 +105,7 @@ impl Game {
         b.dark.clear();
         b.soil.clear();
         b.stations.clear();
+        b.beds.clear();
         b.skip.retain(|s| s.1 > self.tick);
         let mut lights: Vec<P> = vec![];
         let mut floors: Vec<P> = vec![];
@@ -131,6 +133,7 @@ impl Game {
                     tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
                         b.stations.push((t, (x, y)));
                     }
+                    tile::BED => b.beds.push((x, y)),
                     tile::GRASS | tile::DIRT
                         if (1..7)
                             .all(|d| w.get(x, y - d) == tile::AIR || tile_def(w.get(x, y - d)).frail)
@@ -246,6 +249,7 @@ impl Game {
         self.survey();
         self.repair(i, from)
             || self.make_tools(i, from)
+            || self.make_beds(i, from)
             || self.light_up(i, from)
             || self.preserve(i, from)
             || self.stock_up(i, from)
@@ -464,6 +468,53 @@ impl Game {
         false
     }
 
+    /// A bed for everyone: when Kin outnumber the beds, one is made and put down near the
+    /// Hearth, under a roof if there is room under one.
+    fn make_beds(&mut self, i: usize, from: P) -> bool {
+        // A bed someone set out to put down and left: finish it.
+        let left = self.marks.iter().find(|(p, m)| m.mark == Mark::Build(item::BED) && !self.taken(i, **p));
+        if self.stores.get(item::BED) > 0
+            && let Some((&p, _)) = left
+            && let Some(r) = self.route_beside(from, p, 4000)
+        {
+            self.kin[i].think("A bed for the new one.");
+            self.kin[i].go(r, Task::Build(p));
+            return true;
+        }
+        let w = &self.world;
+        let beds = self.ext.brain.beds.iter().filter(|b| w.get(b.0, b.1) == tile::BED).count();
+        let placing = self.marks.values().filter(|m| m.mark == Mark::Build(item::BED)).count();
+        if beds + placing >= self.kin.len() {
+            return false;
+        }
+        if self.stores.get(item::BED) == 0 {
+            let Some(r) =
+                db().recipes.iter().position(|r| r.out == item::BED && self.station_near_home(r.at))
+            else {
+                return false;
+            };
+            return self.craft_or_gather(i, from, r, false, 1);
+        }
+        let (hx, hy) = self.world.hearth;
+        let mut spots: Vec<(bool, i32, P)> = (hy - 4..=hy + 4)
+            .flat_map(|y| (hx - 30..=hx + 30).map(move |x| (x, y)))
+            .filter(|p| (p.0 - hx).abs() > 3 && path::spot(&self.world, p.0, p.1))
+            .filter(|p| !self.marks.contains_key(p) && self.can_place(item::BED, p.0, p.1, false))
+            .map(|p| (!self.home_at(p).good(), (p.0 - hx).abs() + (p.1 - hy).abs(), p))
+            .collect();
+        spots.sort_unstable();
+        let id = self.kin[i].id;
+        for (_, _, p) in spots.into_iter().take(3) {
+            if let Some(r) = self.route_beside(from, p, 4000) {
+                self.marks.insert(p, MarkEntry { mark: Mark::Build(item::BED), by: id, retry: 0 });
+                self.kin[i].think("A bed for the new one.");
+                self.kin[i].go(r, Task::Build(p));
+                return true;
+            }
+        }
+        false
+    }
+
     /// Torches where the floor around home lies in the dark.
     fn light_up(&mut self, i: usize, from: P) -> bool {
         if self.ext.brain.dark.is_empty() {
@@ -627,8 +678,10 @@ impl Game {
 
     /// `build_way` to a tile next to `t`, to work it from there.
     pub(super) fn build_beside(&mut self, i: usize, from: P, t: P) -> bool {
+        let spots = self.work_spots();
         self.build_way(i, from, t, move |g, p, laid| {
-            (p.0 - t.0).abs() <= 1
+            !spots.contains(&p)
+                && (p.0 - t.0).abs() <= 1
                 && (p.1 - t.1).abs() <= 1
                 && p != t
                 && (laid || path::footing(&g.world, p.0, p.1))
@@ -683,8 +736,13 @@ impl Game {
     }
     fn go_to_bearer(&mut self, i: usize, from: P, me: P, aid: Aid, line: &str) -> bool {
         let w = &self.world;
+        let spots = self.work_spots();
         let r = path::find(w, from, me, 3000, |q| {
-            (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::stands(w, q.0, q.1, true)
+            (q.0 - me.0).abs() <= 2
+                && (q.1 - me.1).abs() <= 2
+                && q != me
+                && !spots.contains(&q)
+                && path::stands(w, q.0, q.1, true)
         });
         let Some(r) = r else { return false };
         let k = &mut self.kin[i];
@@ -1054,6 +1112,7 @@ impl Game {
             Task::Build(p) => match self.marks.get(&p).map(|m| m.mark) {
                 Some(Mark::Build(item::TORCH)) => Some(("Putting up a torch in the dark".into(), "light")),
                 Some(Mark::Build(item::SAPLING)) => Some(("Planting a sapling".into(), "farm")),
+                Some(Mark::Build(item::BED)) => Some(("Putting down a bed for a newcomer".into(), "build")),
                 _ if self.ext.repairs.iter().any(|r| (r.0, r.1) == p) => {
                     Some(("Mending what the raiders broke".into(), "build"))
                 }

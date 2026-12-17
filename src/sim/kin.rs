@@ -556,7 +556,9 @@ impl Game {
             k.rest = (k.rest - DT * 0.10 * owl).max(0.0);
         }
         if k.downed <= 0.0 && k.food > 20.0 {
-            k.hp = (k.hp + DT * (0.5 + hearth * 2.0)).min(k.max_hp());
+            // Faster by the fire, where the hurt go to mend.
+            let fire = if k.task == Task::Fireside && k.arrived() { 1.5 } else { 0.0 };
+            k.hp = (k.hp + DT * (0.5 + fire + hearth * 2.0)).min(k.max_hp());
         }
         // Spirits drift towards how life is going.
         let mut target: f32 = 55.0 + hearth * 35.0;
@@ -606,9 +608,11 @@ impl Game {
             .filter(|(_, m)| {
                 !matches!(m.def().ai, super::db::Ai::Moth | super::db::Ai::Boar) || m.anger > 0.0
             })
-            .map(|(j, m)| (j, m.body.center().distance(at)))
-            .filter(|(_, d)| *d < range)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
+            .map(|(j, m)| (j, m.body.center().distance(at), m.hp / m.def().hp))
+            .filter(|(_, d, _)| *d < range)
+            // The nearest, but one already hurt first: together they bring it down sooner.
+            .min_by(|a, b| (a.1 + a.2 * 3.0).total_cmp(&(b.1 + b.2 * 3.0)))
+            .map(|(j, d, _)| (j, d));
         let Some((j, dist)) = foe else { return false };
         let valor = self.powers.of(Theme::Valor);
         let tier = f32::from(self.best_tier);
@@ -733,6 +737,14 @@ impl Game {
         if food < 35.0
             && self.best_food().is_some()
             && self.walk_home(i, from, Task::Eat, "Is it supper yet?")
+        {
+            return;
+        }
+        // Badly hurt and out in the open: home to the fire to mend before anything else.
+        let (k, h) = (&self.kin[i], hearth);
+        if k.hp < k.max_hp() * 0.4
+            && ((from.0 - h.0).abs() > 8 || (from.1 - h.1).abs() > 4)
+            && self.walk_home(i, from, Task::Fireside, "Need to patch up.")
         {
             return;
         }
@@ -865,14 +877,38 @@ impl Game {
     pub(super) fn exposed(&self, x: i32, y: i32) -> bool {
         [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| !self.world.solid(x + a, y + b))
     }
+    /// Tiles where other Kin stand to work, or are on their way to, so no two share one.
+    pub(super) fn work_spots(&self) -> Vec<P> {
+        self.kin
+            .iter()
+            .filter(|k| {
+                k.downed <= 0.0
+                    && (k.gear.aid != super::brain::Aid::None
+                        || matches!(
+                            k.task,
+                            Task::Dig(_)
+                                | Task::Chop(_)
+                                | Task::Build(_)
+                                | Task::Gather(_)
+                                | Task::Plant(_)
+                                | Task::Cook(_)
+                                | Task::Fetch(_)
+                        ))
+            })
+            .map(|k| k.route.last().copied().unwrap_or_else(|| k.tile()))
+            .collect()
+    }
+
     pub(super) fn route_beside(&self, from: P, t: P, max: usize) -> Option<Vec<P>> {
         // Rock, trees and marked blocks may be worked hanging on; anything else from a floor.
         let (k, d) = (self.world.get(t.0, t.1), tile_def(self.world.get(t.0, t.1)));
         let grip = d.solid || d.choppable || d.frail || k == tile::AIR || self.marks.contains_key(&t);
+        let spots = self.work_spots();
         path::find(&self.world, from, t, max, |p| {
             (p.0 - t.0).abs() <= 1
                 && (p.1 - t.1).abs() <= 1
                 && p != t
+                && !spots.contains(&p)
                 && if grip { path::footing(&self.world, p.0, p.1) } else { path::stands(&self.world, p.0, p.1, true) }
                 // Do not stand on the very thing you are about to remove if you would fall far.
                 && (p.1 >= t.1 || self.world.wall(p.0, p.1) != 0 || self.world.solid(p.0, t.1 + 1) || p.0 != t.0)
@@ -1187,10 +1223,13 @@ impl Game {
             .filter_map(|k| if let Task::Fetch(p) = k.task { Some(p) } else { None })
             .collect();
         let skip = &self.ext.brain.skip;
+        let me = self.player.body.center();
         let spot = self
             .drops
             .iter()
             .filter(|d| d.age > 2.0 && d.body.ground && !d.body.lava)
+            // What the Lantern bearer just dug is theirs to pick up, unless they leave it.
+            .filter(|d| d.age > 40.0 || self.player.dead > 0.0 || d.body.center().distance(me) > 12.0)
             .map(|d| d.body.tile())
             .filter(|p| match near {
                 Some(r) => (p.0 - from.0).abs() <= r && (p.1 - from.1).abs() <= r,
