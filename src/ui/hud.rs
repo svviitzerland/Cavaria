@@ -368,6 +368,7 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
 pub struct HudView<'a> {
     pub g: &'a Game,
     pub feed: &'a Feed,
+    pub hints: &'a super::hints::Hints,
     pub cam: &'a Camera,
     pub win: Vec2,
     pub aim: Vec2,
@@ -394,6 +395,9 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     kin_tags(p, v);
     if v.plan.is_none() && pl.dead <= 0.0 && !p.over {
         dig_ring(p, v);
+    }
+    if v.plan.is_none() && pl.dead <= 0.0 {
+        super::hints::draw(p, v.hints, g, v.cam, v.win);
     }
 
     // Health, breath, flow and buffs down the left rail, the same way the right column is laid out.
@@ -468,6 +472,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         p.centered(p.w * 0.5, y0 - 24.0, 20.0, &item_def(s.id).label, [244, 234, 214, 220]);
     }
     if let Some(h) = hint(g, v.aim)
+        && !v.hints.uses_use()
         && v.plan.is_none()
         && pl.dead <= 0.0
     {
@@ -920,7 +925,7 @@ pub fn ease_back(k: f32) -> f32 {
     let (c1, k) = (1.70158, k.clamp(0.0, 1.0) - 1.0);
     1.0 + (c1 + 1.0) * k * k * k + c1 * k * k
 }
-fn with_a(c: Rgb, a: f32) -> [u8; 4] {
+pub fn with_a(c: Rgb, a: f32) -> [u8; 4] {
     [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
 }
 

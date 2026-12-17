@@ -647,6 +647,33 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             }
             f.toast("A rumour".into(), "They say a vault lies to the east.".into(), [160, 230, 220]);
         }
+        "hint" | "hint_bench" | "hint_walk" => {
+            // A prompt over the thing it is about: a tree to chop, or the Workbench.
+            c.feed.alerts.clear();
+            let g = &mut c.game;
+            g.ext.hints = match screen {
+                "hint_walk" => vec![],
+                _ => ["walk", "jump", "pack", "planks", "pickup"].map(String::from).to_vec(),
+            };
+            let (hx, hy) = g.world.hearth;
+            match screen {
+                "hint" => {
+                    if let Some((x, y)) = tree_near(g, hx + 6) {
+                        g.player.teleport(vec2(x as f32 - 2.5, y as f32 + 1.0));
+                    }
+                }
+                "hint_bench" => {
+                    g.world.set(hx - 9, hy, tile::WORKBENCH);
+                    g.player.teleport(vec2(hx as f32 - 6.5, hy as f32 + 1.0));
+                }
+                _ => {}
+            }
+            g.keep_world();
+            c.hints = Default::default();
+            for _ in 0..150 {
+                c.update(DT, &keys, win);
+            }
+        }
         "bell" => c.panels.show(Screen::Bell),
         "travel" => c.panels.show(Screen::Travel),
         "clan" => c.panels.show(Screen::Clan),
