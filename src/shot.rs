@@ -44,6 +44,12 @@ impl Studio {
                 self.fx.handle(&f);
             }
             self.fx.tick(&g.world);
+            let (l, m) = (&self.frame.light, crate::gfx::light::MARGIN);
+            let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
+            self.fx.weather(&g.world, &g.ext.nature.weather, view);
+            if view.2 > 0 && g.tick.is_multiple_of(2) {
+                self.fx.ambient(&g.world, view);
+            }
             self.cam.follow(g.player.body.center(), input.aim, DT);
         }
     }
@@ -76,6 +82,29 @@ pub fn to_place(g: &mut Game, s: &mut Studio, kind: PlaceKind, layer: usize) {
     if let Some((x, y)) = p {
         teleport(g, s, x + 3, y);
     }
+}
+
+/// Walks out from the Hearth, east first, to the nearest country of the given climate and stands
+/// the player on its surface. Returns false if none was found.
+pub fn go_climate(g: &mut Game, s: &mut Studio, climate: u8) -> bool {
+    let h = g.world.hearth.0;
+    let Some(x) = (0..4000).step_by(10).flat_map(|d| [h + d, h - d]).find(|&x| {
+        // Well inside the country, away from its borders.
+        [x - 40, x, x + 40].iter().all(|&x| g.world.climate_at(x) == climate)
+    }) else {
+        return false;
+    };
+    g.player.teleport(vec2(x as f32 + 0.5, 0.0));
+    g.keep_world();
+    // The flattest stretch nearby makes the clearest view.
+    let rough =
+        |x: i32| (-3..=3).map(|k| (g.world.surface_at(x + k * 5) - g.world.surface_at(x)).abs()).sum::<i32>();
+    let x = (x - 60..x + 60).step_by(3).min_by_key(|&x| rough(x)).unwrap_or(x);
+    let y = g.world.surface_at(x);
+    g.player.teleport(vec2(x as f32 + 0.5, y as f32));
+    g.keep_world();
+    s.cam.pos = g.player.body.center();
+    true
 }
 
 /// Puts the game into a named situation worth looking at.
@@ -232,6 +261,35 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                 teleport(g, s, x + 3, y);
                 s.run(g, 3.0, &aim(g, vec2(2.0, 0.0)));
                 g.ext.clans.talk = Some(i as u32);
+            }
+        }
+        "rain" | "storm" | "snowfall" | "dunes" => {
+            // The sky is set directly; the simulation that drives it lives elsewhere.
+            g.time = if name == "storm" { 0.42 } else { 0.3 };
+            match name {
+                "snowfall" => {
+                    go_climate(g, s, 1);
+                }
+                "dunes" => {
+                    go_climate(g, s, 3);
+                }
+                _ => {}
+            }
+            let w = &mut g.ext.nature.weather;
+            (w.rain, w.wind, w.fog, w.storm) = match name {
+                "rain" => (0.75, 0.35, 0.25, false),
+                "storm" => (1.0, 0.8, 0.15, true),
+                "snowfall" => (0.7, -0.3, 0.35, false),
+                _ => (0.6, 0.9, 0.1, false),
+            };
+            w.flash = 9.0;
+            s.run(g, 2.0, &aim(g, vec2(3.0, 0.0)));
+            if name == "storm" {
+                // Let the countdown run out so lightning strikes just before the picture.
+                g.ext.nature.weather.flash = 0.01;
+                s.run(g, DT, &aim(g, vec2(3.0, 0.0)));
+                g.ext.nature.weather.flash = -0.01;
+                s.run(g, 0.12, &aim(g, vec2(3.0, 0.0)));
             }
         }
         "zoo" => {
@@ -586,6 +644,61 @@ fn bench(size: (u32, u32)) {
     }
 }
 
+/// Finds a standing tree near `x`: its trunk column and base tile.
+fn tree_near(g: &Game, x: i32) -> Option<(i32, i32)> {
+    (0..200).flat_map(|d| [x + d, x - d]).find_map(|tx| {
+        let y = g.world.surface_at(tx) - 1;
+        (g.world.get(tx, y) == tile::TRUNK).then_some((tx, y))
+    })
+}
+
+/// Names with a suffix for each frame of a series.
+fn series_path(out: &str, tag: &str) -> String {
+    match out.rsplit_once('.') {
+        Some((a, b)) => format!("{a}-{tag}.{b}"),
+        None => format!("{out}-{tag}"),
+    }
+}
+
+/// Scenarios that write several frames. Returns false for any other name.
+fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
+    let mut s = Studio::new(size);
+    let mut g = Game::new(seed, None);
+    let idle = |g: &Game| Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    match name {
+        "fell" => {
+            // A tree is cut and caught at moments through its fall.
+            g.time = 0.3;
+            let Some((x, y)) = tree_near(&g, g.world.hearth.0 + 6) else { return true };
+            teleport(&mut g, &mut s, x - 4, y);
+            let i = idle(&g);
+            s.run(&mut g, 1.0, &i);
+            s.snap(&mut g, &Overlay::default(), &Batch::default(), &series_path(out, "0"));
+            g.fell(x, y, x as f32 - 3.0, true);
+            for (t, tag) in [(0.3, "1"), (0.5, "2"), (0.4, "3"), (0.4, "4")] {
+                let i = idle(&g);
+                s.run(&mut g, t, &i);
+                s.snap(&mut g, &Overlay::default(), &Batch::default(), &series_path(out, tag));
+            }
+        }
+        n if n.starts_with("travel") => {
+            // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
+            let time = n.split_once(':').and_then(|(_, t)| t.parse().ok()).unwrap_or(0.3);
+            for c in 0..4u8 {
+                if !go_climate(&mut g, &mut s, c) {
+                    continue;
+                }
+                g.time = time;
+                let i = idle(&g);
+                s.run(&mut g, 1.5, &i);
+                s.snap(&mut g, &Overlay::default(), &Batch::default(), &series_path(out, &format!("c{c}")));
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
 pub fn main(args: &[String]) {
     if args.first().is_some_and(|a| a == "bench") {
         bench((2560, 1440));
@@ -608,6 +721,9 @@ pub fn main(args: &[String]) {
     }
     if let Some(spec) = name.strip_prefix("ui:") {
         client_shot(spec, &out, seed, size);
+        return;
+    }
+    if series(name, &out, seed, size) {
         return;
     }
     let mut s = Studio::new(size);

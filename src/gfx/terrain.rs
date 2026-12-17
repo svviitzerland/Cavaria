@@ -414,13 +414,17 @@ pub fn fringe(variant: i32, climate: u8, deep: bool) -> Canvas {
     let col: Rgb = if deep {
         [52, 150, 118]
     } else {
-        [[104, 164, 68], [222, 234, 248], [196, 138, 62]][climate as usize % 3]
+        [[104, 164, 68], [222, 234, 248], [196, 138, 62], [184, 164, 96]][climate as usize % 4]
     };
     let tones = ramp(col);
     let mut c = Canvas::new(16, 12);
     for x in 0..16 {
         let h = hash2(x + variant * 16, 5);
         let up = 1 + (h % 4) as i32 - (climate == 1) as i32;
+        // Dry dune grass grows in sparse tufts.
+        if climate == 3 && !deep && h.is_multiple_of(3) {
+            continue;
+        }
         let down = 2 + (h >> 4 & 3) as i32;
         for y in 5 - up.max(0)..5 + down {
             let tone = if y <= 5 - up {

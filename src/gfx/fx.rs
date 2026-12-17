@@ -2,7 +2,8 @@
 use super::renderer::{Batch, Look, MAX_RINGS};
 use crate::sim::body::DT;
 use crate::sim::db::{Timbre, tile_def};
-use crate::sim::game::Fx;
+use crate::sim::game::{Fx, Sfx};
+use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
 use crate::sim::world::World;
 use glam::{Vec2, vec2};
@@ -46,6 +47,11 @@ pub struct Effects {
     pub time: f32,
     /// 0 disables screen shake, 1 is full.
     pub shake_scale: f32,
+    /// Lightning on screen: x as a fraction of the view, seed, strength, unused.
+    pub bolt: [f32; 4],
+    /// Wind the particles feel, -1..1.
+    pub wind: f32,
+    last_flash: f32,
     rng: Rng,
 }
 impl Default for Effects {
@@ -60,6 +66,9 @@ impl Default for Effects {
             flash: 0.0,
             time: 0.0,
             shake_scale: 1.0,
+            bolt: [0.0; 4],
+            wind: 0.0,
+            last_flash: 0.0,
             rng: Rng::new(99),
         }
     }
@@ -127,6 +136,11 @@ impl Effects {
             }
             Fx::Number { at, v, color } => self.word(*at, v.to_string(), *color, 0.8, false),
             Fx::Say { at, text, color } => self.word(*at, text.clone(), *color, 3.2, true),
+            Fx::Sound(Sfx::TreeCrack, at) => {
+                // Splinters fly from the cut as the trunk gives.
+                self.burst(*at - vec2(0.0, 0.3), [178, 134, 92], 12, 2.4, 0.0, 4.5);
+                self.burst(*at - vec2(0.0, 0.3), [228, 196, 140], 5, 1.6, 0.0, 3.0);
+            }
             Fx::Shake(s) => self.trauma = (self.trauma + s).min(1.3),
             Fx::Stop(s) => self.stop = self.stop.max(*s),
             _ => {}
@@ -148,7 +162,7 @@ impl Effects {
     }
 
     /// Small things that live around lamps, water and caves.
-    pub fn ambient(&mut self, w: &World, view: (i32, i32, i32, i32), climate_leaves: bool) {
+    pub fn ambient(&mut self, w: &World, view: (i32, i32, i32, i32)) {
         use crate::sim::db::tile::*;
         for _ in 0..40 {
             let x = view.0 + self.rng.int(0, view.2);
@@ -162,8 +176,19 @@ impl Effects {
                 CRYSTAL => ([200, 210, 255], vec2(0.0, -0.3), 1.2, 1.0, 0.10),
                 EMBERBLOOM => ([255, 160, 70], vec2(self.rng.range(-0.3, 0.3), -0.9), 1.6, 1.0, 0.15),
                 WAYSTONE => ([140, 240, 230], vec2(0.0, -0.8), 1.5, 1.0, 0.5),
-                LEAVES if climate_leaves => {
-                    ([220, 150, 70], vec2(self.rng.range(-1.0, 0.2), 1.0), 3.0, 0.0, 0.02)
+                LEAVES => {
+                    // Each country sheds what its trees carry: autumn leaves, snow, the odd green leaf.
+                    let drift = vec2(self.rng.range(-0.6, 0.4) + self.wind * 2.5, 1.0);
+                    match w.climate_at(x) {
+                        2 => {
+                            let c =
+                                [[222, 136, 60], [190, 70, 48], [240, 190, 90]][self.rng.int(0, 3) as usize];
+                            (c, drift, 3.0, 0.0, 0.03)
+                        }
+                        1 => ([226, 234, 246], drift * vec2(1.0, 0.7), 2.5, 0.0, 0.012),
+                        3 => continue,
+                        _ => ([96, 152, 72], drift, 3.0, 0.0, 0.004),
+                    }
                 }
                 _ => {
                     let (l, lava) = w.liquid(x, y);
@@ -190,13 +215,61 @@ impl Effects {
         }
     }
 
+    /// Follows the sky once per tick: wind, lightning when a storm's countdown runs out, and
+    /// splashes or blown sand where the weather meets the ground. `view` is in tiles.
+    pub fn weather(&mut self, w: &World, sky: &Weather, view: (i32, i32, i32, i32)) {
+        self.wind += (sky.wind - self.wind) * 0.02;
+        let crossed = self.last_flash > 0.0 && sky.flash <= 0.0;
+        let reset = sky.flash > self.last_flash + 0.5 && self.last_flash < 0.3;
+        if sky.storm && (crossed || reset) && self.bolt[2] < 0.3 {
+            self.bolt = [self.rng.range(0.15, 0.85), self.rng.range(0.0, 100.0), 1.0, 0.0];
+            self.flash = self.flash.max(0.08);
+        }
+        self.last_flash = sky.flash;
+        // A bright stroke, a flicker, then gone.
+        let b = &mut self.bolt[2];
+        *b = (*b - DT * 2.6).max(0.0);
+        if sky.rain < 0.15 || view.2 <= 0 {
+            return;
+        }
+        for _ in 0..(sky.rain * 6.0) as usize {
+            let x = view.0 + self.rng.int(0, view.2.max(1));
+            let y = w.surface_at(x);
+            if y < view.1 || y > view.1 + view.3 || w.climate_at(x) != 0 && w.climate_at(x) != 2 {
+                continue;
+            }
+            if !w.solid(x, y) || w.solid(x, y - 1) {
+                continue;
+            }
+            let at = vec2(x as f32 + self.rng.range(0.0, 1.0), y as f32 - 0.05);
+            for _ in 0..2 {
+                let life = self.rng.range(0.15, 0.3);
+                self.parts.push(Part {
+                    pos: at,
+                    vel: vec2(self.rng.range(-1.6, 1.6) + sky.wind * 2.0, self.rng.range(-3.5, -2.0)),
+                    life,
+                    max: life,
+                    size: 1.0,
+                    color: [150, 176, 206],
+                    glow: 0.0,
+                    grav: 30.0,
+                    collide: false,
+                });
+            }
+        }
+    }
+
     pub fn tick(&mut self, w: &World) {
         self.time += DT;
         self.trauma = (self.trauma - DT * 1.9).max(0.0);
         self.hurt = (self.hurt - DT * 1.6).max(0.0);
         self.flash = (self.flash - DT * 0.8).max(0.0);
+        let wind = self.wind * 6.0;
         for p in &mut self.parts {
             p.life -= DT;
+            if p.grav < 1.0 && p.glow < 0.5 {
+                p.vel.x += (wind - p.vel.x) * DT * 1.5;
+            }
             p.vel.y += p.grav * DT;
             let n = p.pos + p.vel * DT;
             if p.collide && w.solid(n.x.floor() as i32, n.y.floor() as i32) {

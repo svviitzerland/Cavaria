@@ -29,6 +29,12 @@ pub struct Globals {
     pub ring_n: f32,
     pub flash: f32,
     pub cave: [f32; 4],
+    /// Rain 0..1, wind -1..1, fog 0..1, storm 0 or 1.
+    pub weather: [f32; 4],
+    /// Lightning: screen x as a fraction, seed, strength, unused.
+    pub bolt: [f32; 4],
+    /// Climate west and east of the camera, world pixel x of the border, blend half-width.
+    pub clim: [f32; 4],
     pub rings: [[f32; 4]; MAX_RINGS],
     pub ring_c: [[f32; 4]; MAX_RINGS],
 }
@@ -176,7 +182,11 @@ impl Gpu {
             })
         };
         let sprite = module(include_str!("shaders/sprite.wgsl"));
-        let comp = module(include_str!("shaders/composite.wgsl"));
+        let comp = module(concat!(
+            include_str!("shaders/backdrop.wgsl"),
+            "\n",
+            include_str!("shaders/composite.wgsl")
+        ));
         let post = module(include_str!("shaders/post.wgsl"));
         let quads = [Some(VertexBufferLayout {
             array_stride: size_of::<Quad>() as u64,
