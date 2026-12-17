@@ -205,7 +205,7 @@ impl Game {
         s
     }
 
-    /// Runs for the Hearth, around whatever is chasing, and calls for help.
+    /// Runs for home, around whatever is chasing, and calls for help.
     pub(super) fn flee(&mut self, i: usize, j: usize) {
         let foe = self.mobs[j].body.tile();
         self.ext.brain.alarm = Some((foe, self.tick));
@@ -213,8 +213,8 @@ impl Game {
         if k.task == Task::Walk && !k.arrived() && k.gear.aid == super::brain::Aid::None {
             return;
         }
-        let (hx, hy) = self.world.hearth;
         let from = k.tile();
+        let (hx, hy) = self.home_of(i);
         let dir = if foe.0 > from.0 { -1 } else { 1 };
         let goal = if (hx - from.0).abs() < 60 { (hx, hy) } else { (from.0 + dir * 12, from.1 - 2) };
         let avoid = [foe];
@@ -228,7 +228,7 @@ impl Game {
             (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14
         });
         let k = &mut self.kin[i];
-        k.think(if k.has(Trait::Timid) { "No. No no no no." } else { "Too many! Back to the fire!" });
+        k.think(if k.has(Trait::Timid) { "No. No no no no." } else { "Too many! Back home!" });
         k.go(r.map(|r| r.0).unwrap_or_default(), Task::Walk);
     }
 

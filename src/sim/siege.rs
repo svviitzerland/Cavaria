@@ -18,7 +18,7 @@ pub struct Siege {
     pub bell: (i32, i32),
     pub index: usize,
     /// Unused since 0.3; kept so saves keep their shape.
-    pub song: usize,
+    pub spare: usize,
     pub progress: f32,
     pub strokes: u32,
     pub need: u32,
@@ -81,7 +81,7 @@ impl Game {
         self.siege = Some(Siege {
             bell,
             index,
-            song: 0,
+            spare: 0,
             progress: 0.0,
             strokes: 0,
             need: 5 + index as u32,

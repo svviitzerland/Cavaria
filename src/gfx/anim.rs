@@ -887,12 +887,12 @@ pub fn act(f: Option<&Fig>, c: &Ctx) -> Act {
     }
     match c.task {
         Task::Rest => {
-            // Sitting at the fire, swaying to the song.
-            let sway = (time * 2.5 + id).sin();
+            // Sitting down at home, hands on the knees, nodding along to someone's story.
+            let sway = (time * 0.9 + id).sin();
             a.pose = Some(Pose {
-                arms: [-0.9, -2.0 + (time * 5.0 + id).sin() * 0.3],
-                tilt: sway * 0.05,
-                nod: -0.1 + sway * 0.06,
+                arms: [-0.5, -0.7 + (time * 0.7 + id).sin() * 0.1],
+                tilt: sway * 0.03,
+                nod: -0.12 + sway * 0.04,
                 ..SITTING
             });
             return a;

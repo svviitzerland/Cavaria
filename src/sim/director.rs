@@ -9,14 +9,14 @@ use serde::{Deserialize, Serialize};
 
 /// Fragments of the old world, heard at echo shrines.
 pub const LORE: &[&str] = &[
-    "\"We did not build the bells to wake the mountain. We built them to say goodnight.\"",
+    "\"We did not make the seals to trap the mountain. We made them to say goodnight.\"",
     "\"It only wanted to hear how our day had been.\"",
-    "\"When the last singer died the bells went on for a year, out of habit.\"",
+    "\"When the last keeper died the shrines stayed lit for a year, out of habit.\"",
     "\"The Hush is not a beast. It is what is left when a question is not answered.\"",
-    "\"Sing it the sad ones too. It knows when you leave them out.\"",
-    "\"Every stone down here was once the end of somebody's verse.\"",
+    "\"Tell it the sad things too. It knows when you leave them out.\"",
+    "\"Every stone down here was once the end of somebody's road.\"",
     "\"The Listener was our best audience. We stopped. It did not.\"",
-    "\"Do not sing it perfect. Sing it true.\"",
+    "\"We sealed it in to let it sleep. Not to let it be forgotten.\"",
     "\"We were small, and loud, and it loved us.\"",
 ];
 
@@ -98,7 +98,7 @@ impl Game {
         if self.day == self.next_tide && self.tide.is_none() && self.siege.is_none() {
             let before = self.time - DT / super::game::DAY_SECS;
             if self.time >= dusk - 0.08 && before < dusk - 0.08 {
-                self.toast("The Hush rises tonight", "Gather at the Hearth before dark.", [176, 160, 230]);
+                self.toast("The Hush rises tonight", "Get home before dark.", [176, 160, 230]);
                 self.fx_at(Sfx::Gong, self.player.body.center());
             }
             if self.time >= dusk + 0.02 && self.time < 0.95 {
@@ -107,7 +107,7 @@ impl Game {
                     Some(Tide { left: 75.0, wave: 2.0, power: 2 + bells + self.day as i32 / 5, harm: 0.0 });
                 let gap = if self.world.omen == Omen::ThinVeil { 3 } else { 4 };
                 self.next_tide = self.day + gap;
-                self.toast("Hush Tide", "Hold the Hearth.", [200, 170, 255]);
+                self.toast("Hush Tide", "Stay home and hold.", [200, 170, 255]);
                 self.fx_at(Sfx::Roar, self.player.body.center());
                 for k in &mut self.kin {
                     k.reset_task();
@@ -295,7 +295,7 @@ impl Game {
             }
             6 => {
                 self.toast(
-                    "A parcel at the Hearth",
+                    "A parcel at the first campfire",
                     "No note. Roasts, rope and torches, and the smell of somewhere far away.",
                     [255, 214, 150],
                 );
@@ -355,7 +355,7 @@ impl Game {
         }
     }
 
-    /// A star lands somewhere on the hill and leaves singing quartz.
+    /// A star lands somewhere on the hill and leaves bright quartz.
     pub(super) fn star_falls(&mut self) {
         use super::db::tile::{AIR, QUARTZ, STONE};
         self.director.star_day = self.day + if self.world.omen == Omen::Starfall { 2 } else { 7 };

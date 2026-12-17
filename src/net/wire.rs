@@ -166,7 +166,7 @@ pub struct Vitals {
     pub hp: i32,
     /// Fiftieths.
     pub breath: u8,
-    /// Tenths of a second: dead, hymn, call cooldown, invulnerable, and each buff.
+    /// Tenths of a second: dead, the home key held, call cooldown, invulnerable, and each buff.
     pub dead: u16,
     pub home_t: u16,
     pub call_cd: u16,

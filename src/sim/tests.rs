@@ -1063,17 +1063,17 @@ fn free_kin_help_a_mining_bearer_and_bring_food_when_hurt() {
 }
 
 #[test]
-fn singers_at_the_hearth_fall_into_a_shaft_dug_under_them() {
+fn kin_resting_at_the_fire_fall_into_a_shaft_dug_under_them() {
     for seed in [7, 3] {
         let mut g = Game::new(seed);
         g.next_tide = 99;
         g.time = g.night_start() - 0.05;
         run(&mut g, 20.0, &Input::default());
         // As in a player's report: a two-wide shaft opens under whoever sits at the fire.
-        let singers: Vec<usize> =
+        let resting: Vec<usize> =
             (0..g.kin.len()).filter(|i| g.kin[*i].task == Task::Rest && g.kin[*i].arrived()).collect();
-        assert!(!singers.is_empty(), "seed {seed}: nobody at the fire");
-        for &i in &singers {
+        assert!(!resting.is_empty(), "seed {seed}: nobody at the fire");
+        for &i in &resting {
             let (x, y) = g.kin[i].tile();
             for d in 1..=4 {
                 g.world.set(x, y + d, tile::AIR);

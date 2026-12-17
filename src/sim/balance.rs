@@ -184,7 +184,7 @@ fn village(seed: u64) -> Game {
     g
 }
 
-/// Twelve days with an idle Cantor who only builds a basic village, counting Kin-seconds spent idle and every reason a Kin gave for it.
+/// Twelve days with an idle player who only builds a basic village, counting Kin-seconds spent idle and every reason a Kin gave for it.
 /// Also the Kin-seconds spent at hands-on work, at the spot rather than walking to it.
 type Watched = (Game, f32, f32, f32, std::collections::BTreeMap<String, u32>, f32);
 fn colony_watched(seed: u64) -> Watched {
@@ -215,6 +215,7 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
                 if std::env::var_os("KIN_TRACE").is_some() {
                     let w = g.doing(k).0;
                     let w = w.split(':').next().unwrap_or("").to_string();
+
                     *doing.entry(w).or_insert(0) += 1;
                 }
                 awake += DT;
@@ -262,6 +263,7 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
 
 #[test]
 fn balance_of_colony() {
+    let mut idle_sum = 0.0;
     for seed in [1, 2, 3, 4] {
         let (g, idle, awake, practice, why, worked) = colony_watched(seed);
         println!(
@@ -269,9 +271,9 @@ fn balance_of_colony() {
             idle / awake * 100.0,
             practice / awake * 100.0
         );
-        // Nobody hands them a tool: they make their own and find work. Daytime songs are rare
-        // now (they were a third of the day or more), so free time shows up as rest and chat,
-        // never more than song practice plus rest took before.
+        // Nobody hands them a tool: they make their own and find work, and with nothing asked
+        // they gather and light the dark nearby. Idle was about a third of the day before homes
+        // (30 to 39% on these seeds); it must stay well under that.
         let free = (idle + practice) / awake;
         assert!(
             practice / awake < 0.12,
@@ -279,6 +281,8 @@ fn balance_of_colony() {
             practice / awake * 100.0
         );
         assert!(free < 0.65, "seed {seed}: Kin free {:.0}% of the day", free * 100.0);
+        assert!(idle / awake < 0.42, "seed {seed}: Kin idle {:.0}% of the day", idle / awake * 100.0);
+        idle_sum += idle / awake;
         assert!(g.food_days() > 0.0, "seed {seed}: the larder ran dry");
         let died = g.chronicle.iter().filter(|c| c.1.contains(" died.")).count();
         for c in g.chronicle.iter().filter(|c| c.1.contains(" died.")) {
@@ -313,6 +317,10 @@ fn balance_of_colony() {
         assert!(g.kin.len() >= 2, "seed {seed}: the colony collapsed");
         assert!(g.chronicle.len() > 10, "seed {seed}: nothing happens");
     }
+    // Before homes these four averaged 35% idle (30, 39, 36 and 36). Nobody stands about now.
+    let mean = idle_sum / 4.0;
+    println!("mean idle {:.0}%", mean * 100.0);
+    assert!(mean < 0.30, "Kin idle {:.0}% of the day on average", mean * 100.0);
 }
 
 /// Uses whatever is held on a tile until it changes. Returns the seconds it took.
@@ -884,7 +892,7 @@ impl Bot {
         self.g.player.teleport(vec2(a as f32 + 0.5, b as f32 + 1.0));
         self.wait(3.0);
     }
-    /// Sings the Homeward Hymn, or walks if home is close.
+    /// Holds H to go home, or walks if home is close.
     fn home(&mut self) {
         let (hx, hy) = self.g.world.hearth;
         let (px, py) = self.g.player.body.tile();
@@ -1022,7 +1030,7 @@ impl Bot {
                 break;
             }
             let (hx, hy) = self.g.world.hearth;
-            // Not under the Hearth: a shaft there swallows whoever sings their way home.
+            // Not under the Hearth: a shaft there swallows whoever goes home that way.
             let Some((x, y)) = self
                 .g
                 .world
@@ -1128,7 +1136,7 @@ fn progress(seed: u64) -> Bot {
     b.mark("forge");
     b.make(item::PICK_COPPER, 1);
     b.mark("copper pick");
-    // A blade for the Warden, a song, and the first bell; silver lies below its seal.
+    // A blade for the Warden, a key, and the first seal; silver lies below it.
     b.make(item::BLADE_COPPER, 1);
     b.mark("ready for the bell");
     for _ in 0..4 {

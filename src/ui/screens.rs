@@ -191,7 +191,7 @@ impl Panels {
                 if near {
                     "Puts your materials in the Kin's Stores. Crafting uses them too."
                 } else {
-                    "Stores are reachable near the Hearth and at Waystones."
+                    "Stores are reachable at the first campfire, in storerooms and at Waystones."
                 },
                 INK,
             );

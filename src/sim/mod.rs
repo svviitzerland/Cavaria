@@ -11,6 +11,7 @@ pub mod director;
 pub mod game;
 pub mod guests;
 pub mod help;
+pub mod homes;
 pub mod inv;
 pub mod kin;
 pub mod manners;

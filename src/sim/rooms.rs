@@ -297,6 +297,12 @@ impl Game {
         if !self.tick.is_multiple_of(20) && self.ext.rooms.ready {
             return;
         }
+        self.rooms_now();
+    }
+
+    /// Looks again now, whatever the tick. A guest's copy of the world calls this itself, since
+    /// rooms are worked out on each side and never sent.
+    pub fn rooms_now(&mut self) {
         let edits = std::mem::take(&mut self.world.edits);
         let fresh = std::mem::take(&mut self.world.fresh);
         if edits.is_empty() && fresh.is_empty() && self.ext.rooms.ready {

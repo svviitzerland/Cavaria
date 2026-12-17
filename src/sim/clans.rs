@@ -163,7 +163,7 @@ pub const CLANS: [ClanDef; 5] = [
     ClanDef {
         name: "Larks",
         one: "Lark",
-        craft: "Hunters who sing before dawn and shoot before you finish blinking.",
+        craft: "Hunters who rise before dawn and shoot before you finish blinking.",
         temper: Temper::Bold,
         color: [214, 96, 84],
         wares: &[
@@ -184,7 +184,7 @@ pub const CLANS: [ClanDef; 5] = [
         sayings: &[
             "Up before the sun, and the sun is jealous.",
             "Aim small, miss small.",
-            "We sing to the hunt. The hunt does not sing back.",
+            "We thank the hunt. The hunt does not thank us back.",
             "A Dimmer? Point me at it.",
         ],
     },
@@ -213,7 +213,7 @@ pub const CLANS: [ClanDef; 5] = [
             "Measure twice. Then measure the measurer.",
             "A wall is a promise made of stone.",
             "Level. Plumb. Square. Lunch.",
-            "Who built your Hearth? We have notes.",
+            "Who built your camp? We have notes.",
         ],
     },
 ];
@@ -337,7 +337,7 @@ pub struct Folk {
     pub home: i32,
     pub goal: f32,
     pub t: f32,
-    /// Walking with the Cantor.
+    /// Walking with the Lantern bearer.
     pub away: bool,
 }
 
@@ -498,11 +498,11 @@ impl Request {
                 "Bring down a great beast: the Thunderhog, the Rime Mother, the Dune Maw or the Moth Regent."
                     .into()
             }
-            Ask::Escort(0) => "One of us wants to see your Hearth. Walk them there safely.".into(),
+            Ask::Escort(0) => "One of us wants to see your camp. Walk them there safely.".into(),
             Ask::Escort(id) => {
                 let name = g.ext.clans.holds.iter().flat_map(|h| &h.folk).find(|f| f.kin.id == id);
                 let name = name.map_or("them".to_string(), |f| f.kin.name.clone());
-                format!("Walk {name} safely to your Hearth.")
+                format!("Walk {name} safely to your camp.")
             }
         }
     }
@@ -536,7 +536,7 @@ impl Game {
             if !met_clan {
                 self.chronicle.push((
                     self.day,
-                    format!("The Cantor met the {} at {name}.", d.name),
+                    format!("The Kin met the {} at {name}.", d.name),
                     Tone::Wonder,
                 ));
                 self.gain_trust(c, 3);
@@ -656,7 +656,7 @@ impl Game {
                 k.follow = false;
                 k.body.pos = vec2(hold.x as f32 + 0.5, hold.floor as f32);
                 k.body.vel = Vec2::ZERO;
-                k.remember(day, "Worked for the Cantor's Kin. Fed well.");
+                k.remember(day, "Worked for the Kin of the hill. Fed well.");
                 let home = hold.x + 15;
                 hold.folk.push(Folk { kin: k, home, goal: hold.x as f32, t: 0.0, away: false });
             }
@@ -743,7 +743,7 @@ impl Game {
                 f.t -= DT;
                 let mut speed = 3.0;
                 if f.away {
-                    // Keeps up with the Cantor; the land carries the lost.
+                    // Keeps up with the Lantern bearer; the land carries the lost.
                     if k.body.pos.distance(me) > 30.0 {
                         k.body.pos = me - vec2(facing * 1.5, 0.2);
                         k.body.was = k.body.pos;
@@ -855,7 +855,7 @@ impl Game {
             if let Some(f) = hold.folk.iter_mut().find(|f| f.kin.id == fid) {
                 let at = f.kin.body.center();
                 f.away = false;
-                f.kin.think("I saw the Hearth! Wait until I tell them.");
+                f.kin.think("I saw their camp! Wait until I tell them.");
                 let line = format!("Thank you! Tell the {} I said so.", d.name);
                 f.kin.body.pos = vec2(x as f32 + 0.5, fl as f32);
                 f.kin.body.was = f.kin.body.pos;
@@ -883,7 +883,7 @@ impl Game {
         self.toast(format!("{name} is grateful"), format!("The {} give you {what}.", d.name), d.color);
         self.chronicle.push((
             self.day,
-            format!("The Cantor did a favour for the {} of {name}.", d.name),
+            format!("The Kin did a favour for the {} of {name}.", d.name),
             Tone::Home,
         ));
         self.fx_at(Sfx::Welcome, self.player.body.center());
@@ -918,7 +918,7 @@ impl Game {
             self.toast(format!("The {} call you {}", d.name, TIERS[after as usize]), why, d.color);
             self.chronicle.push((
                 self.day,
-                format!("The {} began to call the Cantor {}.", d.name, TIERS[after as usize]),
+                format!("The {} began to call the Kin {}.", d.name, TIERS[after as usize]),
                 Tone::Home,
             ));
         }
@@ -1140,7 +1140,7 @@ impl Game {
         let d = &CLANS[c];
         self.toast(
             "Market day",
-            format!("{}, a {} trader, has set up by the Hearth.", trader.name, d.one),
+            format!("{}, a {} trader, has set up by the first campfire.", trader.name, d.one),
             d.color,
         );
         self.ext.clans.market = Some(Market { place, trader });
@@ -1152,8 +1152,8 @@ impl Game {
 
     // ---- talking -------------------------------------------------------------------------------
 
-    /// Who or what of the clans is under the pointer or beside the Cantor: name and Hold.
-    /// `near` also counts whoever stands right beside the Cantor, and the Hold's fire.
+    /// Who or what of the clans is under the pointer or beside the player: name and Hold.
+    /// `near` also counts whoever stands right beside the player, and the Hold's fire.
     fn clan_here(&self, aim: Vec2, near: bool) -> Option<(String, u32)> {
         let me = self.player.body.center();
         let close = |k: &Kin| {
@@ -1232,7 +1232,7 @@ impl Game {
         let bid = (value(id) as f32 * k).floor() as u32;
         bid.min(self.ask_price(c, id).saturating_sub(1))
     }
-    /// How many of something the Cantor can hand over here.
+    /// How many of something the player can hand over here.
     pub fn clan_have(&self, id: ItemId) -> u32 {
         let stores = if self.at_stores() { self.stores.get(id) } else { 0 };
         self.player.bag.count(id) + stores
@@ -1349,7 +1349,7 @@ impl Game {
         match self.ext.clans.tier(c) {
             0 | 1 => Err("They only work for friends."),
             2 => Ok((if CLANS[c].temper == Temper::Merry { 30 } else { 45 }, Some(HIRE_DAYS))),
-            _ if self.kin.len() >= self.kin_cap() => Err("No room in the choir: ring a bell first."),
+            _ if self.kin.len() >= self.kin_cap() => Err("No room in the colony: earn more renown first."),
             _ => Ok((0, None)),
         }
     }
@@ -1386,12 +1386,12 @@ impl Game {
             k.body.pos = vec2(hx as f32 + 2.5, hy as f32 + 1.0);
         }
         k.body.was = k.body.pos;
-        let why = format!("Left {hold} to sing with the Kin.");
+        let why = format!("Left {hold} to live with the Kin.");
         k.remember(self.day, why);
         k.think(if days.is_some() {
             "A few days' work. Where do I dig?"
         } else {
-            "Home is where the songs are."
+            "Home is where the good rooms are."
         });
         let until = days.map(|n| self.day + n - 1);
         self.ext.clans.hired.push(Hired { kin: k.id, place, clan: c as u8, until });
@@ -1455,7 +1455,7 @@ mod tests {
             g.fx.clear();
         }
     }
-    /// A world with the Cantor standing in a Hold, met. Returns its place index.
+    /// A world with the player standing in a Hold, met. Returns its place index.
     fn at_hold(seed: u64) -> (Game, u32) {
         let mut g = Game::new(seed);
         g.time = 0.25;

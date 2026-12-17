@@ -253,7 +253,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             let mut beds = g.build_home(x, top - 1, 9, &[2, 6]);
             g.world.put(x + 4, top - 1, tile::TABLE);
             g.world.put(x + 8, top - 4, tile::PAINTING);
-            let (ox, oy) = (hx + 4, hy + 46);
+            let (ox, oy) = (hx - 26, hy + 46);
             beds.extend(g.build_home(ox, oy, 12, &[1, 4]));
             g.world.put(ox + 8, oy, tile::STORECHEST);
             g.world.put(ox + 10, oy, tile::RUG);
@@ -547,7 +547,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
     }
 }
 
-/// The Cantor and six Kin, one per role and each differently equipped: by day on the surface
+/// The player and six Kin, one per role and each differently equipped: by day on the surface
 /// ("crew"), at night in a cave lit only by their hat lamps ("`crew_dark`"), or every held thing ("tools").
 fn crew(name: &str, g: &mut Game, s: &mut Studio) {
     use crate::sim::db::item::{
@@ -811,7 +811,12 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 k.task =
                     if i == 0 { crate::sim::kin::Task::Dig((0, 0)) } else { crate::sim::kin::Task::Idle };
                 let color = crate::sim::arrive::guest_color(k.id);
-                c.game.ext.seats.push(crate::sim::guests::Seat { kin: k.id, name: names[i].into(), color });
+                c.game.ext.seats.push(crate::sim::guests::Seat {
+                    kin: k.id,
+                    name: names[i].into(),
+                    color,
+                    host: i == 0,
+                });
             }
             c.shown_net = Some((Some(48), screen == "together_lost"));
             for _ in 0..2 {
@@ -1162,7 +1167,7 @@ fn logo(dir: &str) {
     write_png(&format!("{dir}/cavaria-social.png"), &px, (w as u32, h as u32));
 }
 
-/// The application icon: the Cantor's bell and an echo, 32 art pixels scaled up.
+/// The application icon: a bell and an echo, 32 art pixels scaled up.
 fn icon(out: &str) {
     use crate::gfx::canvas::Canvas;
     let mut c = Canvas::new(32, 32);
@@ -1499,7 +1504,7 @@ pub fn main(args: &[String]) {
     s.snap(&mut g, &Overlay::default(), &ui, &out);
 }
 
-/// Kin around the Lantern bearer. "shaft": a singer whose floor is dug away drops into the shaft
+/// Kin around the Lantern bearer. "shaft": a Kin resting whose floor is dug away drops into the shaft
 /// rather than hang over it. "helpers": free Kin come to a dark tunnel where the Lantern bearer
 /// is mining coal, take the other side of the seam and put up a torch.
 fn kin_scene(name: &str, g: &mut Game, s: &mut Studio) {

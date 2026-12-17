@@ -1,4 +1,4 @@
-//! Arrivals: how someone appears in the world instead of just being there. The Cantor drops from
+//! Arrivals: how someone appears in the world instead of just being there. The first person drops from
 //! the sky like a falling ember, Kin hatch from pods, the rescued burst out of their cocoons.
 //!
 //! The simulation only keeps the short hold while someone lands: the body already stands where
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// How someone arrives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Style {
-    /// The Cantor: an ember falling from above, a three-point landing, a puff of dust.
+    /// The one you steer: an ember falling from above, a three-point landing, a puff of dust.
     Hero,
     /// Another player joining: the same landing with a trail in their colour and a name tag.
     Guest,
@@ -135,7 +135,7 @@ impl Game {
         true
     }
 
-    /// The start of a new world: the Cantor drops in by the Hearth, then the first Kin hatch.
+    /// The start of a new world: the first person drops in by the campfire, then the first Kin hatch.
     /// `wait` leaves time for the screen to fade in.
     pub fn arrive_start(&mut self, wait: f32) {
         if let Some(me) = self.ext.me.as_ref().map(|m| m.id) {
@@ -195,7 +195,7 @@ mod tests {
     use crate::sim::db::tile;
     use crate::sim::player::Input;
 
-    /// A world with the Cantor standing still by the Hearth.
+    /// A world with the player standing still by the campfire.
     fn ready() -> (Game, u32) {
         let mut g = Game::new(11);
         for _ in 0..60 {
@@ -332,7 +332,7 @@ mod tests {
     fn a_new_world_staggers_the_first_arrivals() {
         let (mut g, me) = ready();
         g.arrive_start(0.5);
-        let mine = g.ext.arrivals.iter().find(|a| a.id == me).expect("the Cantor arrives").t;
+        let mine = g.ext.arrivals.iter().find(|a| a.id == me).expect("the player arrives").t;
         assert!(mine < 0.0);
         assert!(g.ext.arrivals.iter().filter(|a| a.style == Style::Pod).all(|a| a.t < mine));
         for _ in 0..60 * 4 {

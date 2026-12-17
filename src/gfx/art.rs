@@ -1946,7 +1946,7 @@ const BOOT: Rgb = [84, 58, 48];
 const IRON: Rgb = [92, 92, 110];
 const TEAL: Rgb = [42, 138, 142];
 
-/// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Cantor,
+/// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Lantern bearer,
 /// `g_` and `pg_` are worn garb laid over them.
 pub const PARTS: [&str; 45] = [
     "k_head",
@@ -2243,7 +2243,7 @@ pub fn part(name: &str) -> Canvas {
             );
             c.oval(8.0, 2.0, 4.4, 1.4, mix(G, [255, 255, 255], 0.3));
         }
-        // The Cantor: lead miner in a brimmed lantern-hat and a long teal coat.
+        // The Lantern bearer: lead miner in a brimmed lantern-hat and a long teal coat.
         "p_head" => {
             let face = [240, 196, 160];
             c.oval(8.0, 6.0, 4.6, 4.8, [126, 84, 60]);
@@ -2275,7 +2275,7 @@ pub fn part(name: &str) -> Canvas {
             c.line((9.6, 8.6), (10.6, 12.6), 1.0, mix(coat, [20, 20, 40], 0.4));
             c.rect(4, 7, 9, 2, [92, 60, 46]).rect(8, 7, 2, 2, GOLD);
             c.rect(11, 9, 2, 2, mix(coat, [20, 20, 40], 0.3));
-            // The red scarf and the little bell the Cantor is named for.
+            // The red scarf and the little bell.
             c.oval(8.6, 1.4, 4.2, 1.7, [226, 84, 62]).line(
                 (5.6, 2.0),
                 (2.8 - s, 6.2 - s * 0.6),

@@ -27,7 +27,7 @@ impl AlertKind {
     pub fn of(title: &str, body: &str, color: Rgb) -> Self {
         let t = title.to_lowercase();
         let has = |w: &[&str]| w.iter().any(|w| t.contains(w));
-        if has(&["goal", "deed:", "a gift", " rings", "brought down"])
+        if has(&["goal", "renown", "a gift", " is open", "brought down"])
             || body == "Discovered"
             || t.starts_with('"')
         {
@@ -101,7 +101,7 @@ impl Alert {
         let t = title.to_lowercase();
         let icon = if t.starts_with("goal") {
             Icon::Check
-        } else if t.starts_with("deed") || t.starts_with('"') {
+        } else if t.starts_with("renown") || t.starts_with('"') {
             Icon::Note
         } else if t.contains("hush") || t.contains("moon") || t.contains("tide") {
             Icon::Moon
@@ -347,12 +347,12 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
             tile::DOOR | tile::DOOR_OPEN => "Door",
             tile::CHEST => "Open",
             tile::CAGE => "Cut them free",
-            tile::WAYSTONE => "Return to the Hearth",
+            tile::WAYSTONE => "Return home",
             tile::BELL if g.siege.is_none() => {
                 if g.rung[g.bell_index(x, y)] {
-                    "Ring the bell"
+                    "The seal is open"
                 } else {
-                    "Perform at the bell"
+                    "Set the key"
                 }
             }
             tile::ECHOSTONE if g.world.meta(x, y) == 0 => "Listen",
@@ -362,6 +362,27 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
         };
         Some(verb.to_string())
     })
+}
+
+/// The kind and quality of each outlined room, over its top edge: every room while planning,
+/// else the one under the pointer.
+fn room_tags(p: &mut Pen, v: &HudView) {
+    let rooms = &v.g.ext.rooms;
+    let t = (v.aim.x.floor() as i32, v.aim.y.floor() as i32);
+    let list: Vec<&crate::sim::rooms::Room> =
+        if v.plan.is_some() { rooms.list.iter().collect() } else { rooms.at(t).into_iter().collect() };
+    for r in list {
+        let top = vec2((r.min.0 + r.max.0 + 1) as f32 * 0.5, r.min.1 as f32);
+        let at = v.cam.to_screen(top, v.win) / p.s;
+        if at.x < -100.0 || at.y < -40.0 || at.x > p.w + 100.0 || at.y > p.h + 40.0 {
+            continue;
+        }
+        let c = r.kind.color();
+        let stars = "*".repeat(r.stars as usize);
+        let text =
+            if stars.is_empty() { r.kind.label().to_string() } else { format!("{} {stars}", r.kind.label()) };
+        p.centered(at.x, at.y - 22.0, 18.0, &text, [c[0], c[1], c[2], 240]);
+    }
 }
 
 pub struct HudView<'a> {
@@ -394,6 +415,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         }
     }
     kin_tags(p, v);
+    room_tags(p, v);
     if v.plan.is_none() && pl.dead <= 0.0 && !p.over {
         dig_ring(p, v);
     }
@@ -488,12 +510,12 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         p.centered(p.w * 0.5, p.h * 0.24 + 46.0, 20.0, b, [244, 234, 214, al]);
     }
     if pl.dead > 0.0 {
-        p.centered(p.w * 0.5, p.h * 0.40, 40.0, "The song falters...", [232, 130, 120, 255]);
+        p.centered(p.w * 0.5, p.h * 0.40, 40.0, "Everything goes dark...", [232, 130, 120, 255]);
         p.centered(
             p.w * 0.5,
             p.h * 0.40 + 48.0,
             20.0,
-            "You will wake at the Hearth. What you dropped waits where you fell.",
+            "You will wake at home. What you dropped waits where you fell.",
             [244, 234, 214, 255],
         );
     }
@@ -610,7 +632,7 @@ fn right_column(p: &mut Pen, g: &Game) {
         let row = rail(p, y, Icon::Moon, &format!("Tide {when}"), [200, 170, 255, 255], [214, 196, 240]);
         if p.hover(row) {
             p.tip("A Hush Tide", [214, 170, 255]);
-            p.tip("The Hush comes for the Hearth. Gather there with light, walls and company, and hold until dawnlight.", INK);
+            p.tip("The Hush comes for the first campfire and anyone in the dark. Stay home with light, walls and company, and hold until dawnlight.", INK);
         }
         y += 26.0;
     }
@@ -624,7 +646,7 @@ fn right_column(p: &mut Pen, g: &Game) {
         let row = rail(p, y, Icon::Warn, &format!("Raid {when}"), with_a(c, 1.0), [250, 200, 186]);
         if p.hover(row) {
             p.tip("Dimmers", c);
-            p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The Hearth fire burns them.", INK);
+            p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The first campfire burns them.", INK);
         }
         y += 26.0;
     }
@@ -650,7 +672,7 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
         p.tip("Each level brings someone new, if a bed in a room is free, and a perk to choose.", INK);
     }
     let mut y = y + 26.0;
-    if !rn.offer.is_empty() {
+    if !rn.offer.is_empty() && g.may_choose_perk() {
         let pulse = 0.75 + (p.time * 3.0).sin() * 0.25;
         rail(p, y, Icon::Star, "Choose a perk  (T)", with_a(GOLD, pulse), GOLD);
         y += 24.0;
@@ -774,7 +796,7 @@ pub fn forecast(g: &Game) -> Vec<(String, Rgb, &'static str)> {
         v.push((
             format!("Dimmers: {when}"),
             c,
-            "Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The Hearth fire burns them.",
+            "Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The first campfire burns them.",
         ));
     }
     if g.tide.is_none() && td < 30 {
@@ -788,7 +810,7 @@ pub fn forecast(g: &Game) -> Vec<(String, Rgb, &'static str)> {
         v.push((
             format!("Hush Tide: {when}"),
             c,
-            "The Hush comes for the Hearth. Gather there with light, walls and company, and hold until dawnlight.",
+            "The Hush comes for the first campfire and anyone in the dark. Stay home with light, walls and company, and hold until dawnlight.",
         ));
     }
     v
@@ -839,7 +861,7 @@ fn raid(p: &mut Pen, g: &Game, y: f32) -> f32 {
     }
     if p.hover(b) {
         p.tip("Dimmer raid", red);
-        p.tip("Thieves who hate light. They rob the Stores and run. The Hearth fire burns them. Kill a thief to get its loot back.", INK);
+        p.tip("Thieves who hate light. They rob the Stores and run. The first campfire burns them. Kill a thief to get its loot back.", INK);
     }
     bottom + 4.0
 }

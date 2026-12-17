@@ -1,6 +1,6 @@
 //! The colony's story: what happened, told in a line for the chronicle and the Kin's memories.
 //!
-//! `Deed` and `Lost` are what saves from 0.1 and 0.2 still hold. Nothing reads them any more;
+//! `OldTale` and `Lost` are what saves from 0.1 and 0.2 still hold. Nothing reads them any more;
 //! they stay so those saves load byte for byte (see docs/DECISIONS.md, "Renown, not songs").
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +22,7 @@ impl Tone {
     }
 }
 
-/// What happened. Saved inside old `Deed`s by position, so the order never changes.
+/// What happened. Saved inside old `OldTale`s by position, so the order never changes.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum Tale {
     Depth,
@@ -151,7 +151,7 @@ impl Tale {
 
 /// An event as saves from before 0.3 kept it. Read and ignored.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Deed {
+pub struct OldTale {
     pub id: u32,
     pub kind: Tale,
     pub who: String,
@@ -162,7 +162,7 @@ pub struct Deed {
     pub weight: u32,
 }
 
-/// Something saves from before 0.3 kept beside their deeds, in this exact shape. Read and ignored.
+/// Something saves from before 0.3 kept beside those events, in this exact shape. Read and ignored.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Lost {
     pub title: String,

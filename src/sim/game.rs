@@ -10,7 +10,7 @@ use super::player::{Input, Player};
 use super::renown::{Boon, Boons};
 use super::rng::Rng;
 use super::siege::{Shatter, Siege};
-use super::tales::{Deed, Lost, Tale, Tone};
+use super::tales::{Lost, OldTale, Tale, Tone};
 use super::world::{H, Omen, PlaceKind, R, World};
 use super::worldgen;
 use glam::{Vec2, vec2};
@@ -222,7 +222,7 @@ pub struct Game {
     pub stir: f32,
     pub quiet_t: f32,
     /// Kept from saves before 0.3, unread.
-    pub deeds: Vec<Deed>,
+    pub old_tales: Vec<OldTale>,
     pub lost: Vec<Lost>,
     pub unused: Vec<usize>,
     /// Seals broken, top to bottom.
@@ -274,7 +274,7 @@ impl Game {
             marks: BTreeMap::new(),
             stir: 0.0,
             quiet_t: 0.0,
-            deeds: vec![],
+            old_tales: vec![],
             lost: vec![],
             unused: vec![],
             rung: vec![false; 5],
@@ -422,7 +422,8 @@ impl Game {
         match t {
             tile::BARLEY => {
                 if meta >= 3 {
-                    self.drop_item(drop_at, item::BARLEY, 3);
+                    let green = u32::from(self.boons.of(Boon::Crops) > 0.0);
+                    self.drop_item(drop_at, item::BARLEY, 3 + green);
                 } else {
                     self.drop_item(drop_at, item::BARLEY, 1);
                 }
@@ -533,9 +534,7 @@ impl Game {
     }
     /// The Stores can be reached around the Hearth and any Waystone.
     pub fn at_stores(&self) -> bool {
-        let (hx, hy) = self.world.hearth;
-        let (px, py) = self.player.body.tile();
-        (px - hx).abs() < 30 && (py - hy).abs() < 22 || self.near_tile(tile::WAYSTONE, 8)
+        self.stores_reach(self.player.body.tile()) || self.near_tile(tile::WAYSTONE, 8)
     }
     pub fn station_ok(&self, s: Station) -> bool {
         s.tile().is_none_or(|t| self.near_tile(t, 7))
@@ -952,7 +951,8 @@ impl Game {
         match self.world.get(x, y) {
             tile::BARLEY => {
                 let m = self.world.meta(x, y);
-                if m < 3 && self.rng.chance(0.75) {
+                let odds = if self.boons.of(Boon::Crops) > 0.0 { 1.0 } else { 0.75 };
+                if m < 3 && self.rng.chance(odds) {
                     self.world.set_meta(x, y, m + 1);
                 }
             }

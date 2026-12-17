@@ -63,12 +63,12 @@ impl Omen {
         [Omen::Ringing, Omen::LooseEarth, Omen::LongNights, Omen::Plenty, Omen::ThinVeil, Omen::Starfall];
     pub fn text(self) -> (&'static str, &'static str) {
         match self {
-            Omen::Ringing => ("The Ringing Years", "Noise carries further, and songs are stronger."),
+            Omen::Ringing => ("The Ringing Years", "Noise carries further, and the deep stirs sooner."),
             Omen::LooseEarth => ("Loose Earth", "Ceilings fall easily, but the veins run rich."),
-            Omen::LongNights => ("The Long Nights", "Nights last longer, and deeds done in them weigh more."),
+            Omen::LongNights => ("The Long Nights", "Nights last longer."),
             Omen::Plenty => ("A Year of Plenty", "More beasts, more berries, more wanderers."),
             Omen::ThinVeil => ("The Thin Veil", "The Hush rises more often, and leaves more behind."),
-            Omen::Starfall => ("Starfall", "Singing quartz is everywhere. The deep stirs sooner."),
+            Omen::Starfall => ("Starfall", "Bright quartz is everywhere. The deep stirs sooner."),
         }
     }
 }

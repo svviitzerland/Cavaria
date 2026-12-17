@@ -66,7 +66,8 @@ impl Panels {
                 y += 22.0;
             }
         } else {
-            p.text(lx, y, 20.0, "Choose a perk", GOLD);
+            let mine = g.may_choose_perk();
+            p.text(lx, y, 20.0, if mine { "Choose a perk" } else { "The host chooses a perk" }, GOLD);
             y += 26.0;
             let cw = (lw - 16.0) / 3.0;
             for (i, id) in r.offer.iter().enumerate() {
@@ -75,7 +76,7 @@ impl Panels {
                 p.card(c);
                 p.text(c.x + 10.0, c.y + 8.0, 20.0, &k.label, GOLD);
                 p.para(c.x + 10.0, c.y + 34.0, c.w - 20.0, &k.text, INK);
-                if p.primary(rect(c.x + 10.0, c.y + c.h - 40.0, c.w - 20.0, 32.0), "Choose", true) {
+                if mine && p.primary(rect(c.x + 10.0, c.y + c.h - 40.0, c.w - 20.0, 32.0), "Choose", true) {
                     out.push(Cmd::Perk(i));
                 }
             }

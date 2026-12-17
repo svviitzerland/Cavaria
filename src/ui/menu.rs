@@ -200,7 +200,7 @@ impl MenuState {
     }
 }
 
-/// "1 song", "2 songs".
+/// "1 day", "2 days".
 fn count(n: u32, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
@@ -260,13 +260,13 @@ pub const CONTROLS: [(&str, &str); 18] = [
     ("Right mouse", "Use things; place or dig background walls"),
     ("1 to 0, wheel", "Choose what you hold"),
     ("Q", "Call: light up ore and hidden places"),
-    ("E", "Use: hearth, stations, doors, Kin, bells"),
-    ("H (hold)", "Homeward Hymn: home, or travel from home"),
+    ("E", "Use: campfire, stations, doors, Kin, shrines"),
+    ("H (hold)", "Go home, or travel from home"),
     ("B", "Plan digging and building for the Kin"),
     ("C", "Pack, crafting and Stores"),
     ("Tab, Alt+click", "Steer another Kin: the next one, or the one you click"),
     ("K", "Kin: jobs, roles, gear, newcomers, rally"),
-    ("T  M", "Songs and map"),
+    ("T  M", "Colony and map"),
     ("L", "Almanac: everything about this world"),
     ("Double-tap A/D", "Dash, with the right charm"),
     ("Shift", "Dash. Shift-click: make ten, take one"),
@@ -785,12 +785,12 @@ pub fn draw(
                 ),
                 ("Listen", "Noise wakes things and raises the Stir. Quiet lets it settle."),
                 (
-                    "Deeds and songs",
-                    "What really happens becomes a Deed. Weave Deeds at the Hearth into songs that ring bells.",
+                    "Homes and renown",
+                    "Build rooms anywhere for the Kin to live in. Goals bring renown, and renown brings newcomers.",
                 ),
                 (
                     "The Kin",
-                    "Set roles and jobs on the Kin panel (K). Newcomers join when there is a bed and food.",
+                    "Set roles and jobs on the Kin panel (K). Newcomers come with renown, when a bed in a room is free.",
                 ),
                 (
                     "Dimmers and the Hush",

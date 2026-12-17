@@ -30,7 +30,7 @@ pub fn series(style: &str, out: &str, g: &mut Game, s: &mut Studio) {
     let i = still(g);
     s.run(g, 1.0, &i);
     s.cam.zoom = std::env::var("ARRIVE_ZOOM").ok().and_then(|z| z.parse().ok()).unwrap_or(6.0);
-    // A clean-shaven Cantor in a bright shirt: the pose reads better without a big beard.
+    // A clean-shaven player in a bright shirt: the pose reads better without a big beard.
     if let Some(m) = &mut g.ext.me {
         m.look = (m.look & !(3 << 17) & !(7 << 8)) | (1 << 8);
     }

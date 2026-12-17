@@ -10,7 +10,7 @@ pub enum Wave {
     Noise,
     /// Two-operator FM: modulator ratio and depth. Bells, metal, glass.
     Fm(f32, f32),
-    /// A sung vowel, 0..=4 for "ah eh ee oh oo".
+    /// A held vowel, 0..=4 for "ah eh ee oh oo".
     Vox(u8),
 }
 
@@ -318,7 +318,7 @@ impl Synth {
                 let prog = ((a.t - v.atk) / (v.hold + v.dec)).clamp(0.0, 1.0);
                 let mut f = if v.to > 0.0 { v.freq + (v.to - v.freq) * prog.sqrt() } else { v.freq };
                 if matches!(v.wave, Wave::Vox(_)) {
-                    // Vibrato arrives late, as it does when people sing.
+                    // Vibrato arrives late, as it does in a held voice.
                     f *= 1.0 + 0.011 * (a.t * 5.6 * TAU).sin() * (a.t * 2.2).min(1.0);
                 }
                 a.phase = (a.phase + f * dt).fract();

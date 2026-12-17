@@ -16,7 +16,7 @@ const EPITHET: &[&str] = &[
     "Deepwater",
     "Emberhand",
     "Fogle",
-    "Gravelsong",
+    "Gravelsby",
     "Hollowell",
     "Inkcap",
     "Lanternjaw",
@@ -43,7 +43,7 @@ pub fn kin(rng: &mut Rng) -> String {
 
 /// Family names of the surface clans, in `clans::CLANS` order.
 const CLAN_NAMES: [&[&str]; 5] = [
-    &["Rivetwell", "Anvilsong", "Tinbright", "Copperkettle", "Hammerhay", "Bellowsby"],
+    &["Rivetwell", "Anvilby", "Tinbright", "Copperkettle", "Hammerhay", "Bellowsby"],
     &["Wickwhistle", "Glimmerfold", "Paperwing", "Candlemoss", "Lampwright", "Duskbloom"],
     &["Reedfoot", "Willowcast", "Mudwhistle", "Floatley", "Brookwhisker", "Ripplesby"],
     &["Larkspur", "Quillfeather", "Fletchmoor", "Swiftbow", "Highnest", "Arrowell"],
@@ -61,7 +61,7 @@ pub fn folk(clan: usize, rng: &mut Rng) -> String {
 }
 
 pub fn world(rng: &mut Rng) -> String {
-    let a = rng.pick(&["Old", "Hollow", "High", "Deep", "Grey", "Low", "Far", "Singing", "Lost", "Broken"]);
+    let a = rng.pick(&["Old", "Hollow", "High", "Deep", "Grey", "Low", "Far", "Ringing", "Lost", "Broken"]);
     let b = rng.pick(&[
         "Cavar",
         "Tollen",
@@ -98,14 +98,14 @@ pub fn place(kind: PlaceKind, rng: &mut Rng) -> String {
         "Laughing",
     ]);
     let noun = match kind {
-        PlaceKind::Hearth => return "The Hearth".into(),
-        PlaceKind::Heartbell => return "The Heartbell".into(),
-        PlaceKind::Bell => *rng.pick(&["Belfry", "Toll", "Carillon", "Campanile"]),
+        PlaceKind::Hearth => return "The First Campfire".into(),
+        PlaceKind::Heartbell => return "The Last Seal".into(),
+        PlaceKind::Bell => *rng.pick(&["Seal", "Gate", "Lock", "Ward"]),
         PlaceKind::Camp => *rng.pick(&["Camp", "Rest", "Bivouac", "Landing"]),
         PlaceKind::Vault => *rng.pick(&["Vault", "Larder", "Coffer", "Cellar"]),
         PlaceKind::Shrine => *rng.pick(&["Shrine", "Chapel", "Alcove", "Memory"]),
         PlaceKind::Lake => *rng.pick(&["Mere", "Lake", "Font", "Basin"]),
-        PlaceKind::Gallery => *rng.pick(&["Gallery", "Cathedral", "Hall", "Choir"]),
+        PlaceKind::Gallery => *rng.pick(&["Gallery", "Cathedral", "Hall", "Vault"]),
         PlaceKind::Garden => *rng.pick(&["Garden", "Orchard", "Meadow", "Bower"]),
         PlaceKind::Hut => *rng.pick(&["Homestead", "Cottage", "Lodge", "Croft"]),
         PlaceKind::Hold => *rng.pick(&["Hold", "Steading", "Market", "Crossing"]),

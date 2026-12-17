@@ -427,7 +427,7 @@ impl Game {
         self.tell(Tale::Death, &k.name, &cause, "", 0);
     }
 
-    /// Followers travel with you (a journey, a bell's song) and are seen to arrive beside you.
+    /// Followers travel with you (a journey, a seal's breaking) and are seen to arrive beside you.
     pub fn bring_followers(&mut self) {
         let at = self.player.body.pos;
         let mut dx = -0.8;
@@ -538,6 +538,19 @@ impl Game {
         // A Hall lifts everyone; a home lifts whoever has one.
         let lift = self.best_room(super::rooms::Kind::Hall) * 100.0 + self.boons.of(Boon::Appetite) * 40.0;
         let home = self.kin[i].bed.is_some_and(|b| self.is_home(b));
+        // Sleeping in one's own Bedroom rests faster, the more so in a fine one.
+        let snug = if home && self.kin[i].asleep {
+            let b = self.kin[i].bed.unwrap_or_default();
+            let near = self.kin[i].tile();
+            if (near.0 - b.0).abs() <= 2 && (near.1 - b.1).abs() <= 1 {
+                self.room_here(b, super::rooms::Kind::Bedroom)
+                    * if self.kin[i].has(Trait::Homebody) { 1.5 } else { 1.0 }
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
         let cheer = self.kin.iter().any(|k| k.has(Trait::Cheerful));
         let k = &mut self.kin[i];
         let glut = if k.has(Trait::Glutton) { 2.0 } else { 1.0 };
@@ -549,7 +562,7 @@ impl Game {
         k.swing = (k.swing - DT * 5.0).max(0.0);
         k.food = (k.food - DT * 0.11 * glut * (1.0 - self.boons.of(Boon::Appetite))).max(0.0);
         if k.asleep {
-            k.rest = (k.rest + DT * 0.9).min(100.0);
+            k.rest = (k.rest + DT * 0.9 * (1.0 + snug)).min(100.0);
             k.hp = (k.hp + DT * 1.2).min(k.max_hp());
         } else {
             k.rest = (k.rest - DT * 0.10 * owl).max(0.0);
@@ -616,11 +629,9 @@ impl Game {
             return false;
         };
         self.kin[i].asleep = false;
-        let (hx, hy) = self.world.hearth;
-        let (x, y) = self.kin[i].tile();
-        let home = (x - hx).abs() <= 6 && (y - hy).abs() <= 3;
+        let home = self.at_home(i, self.kin[i].tile());
         match self.stance(i, j) {
-            // Nowhere safer than the fire: hold on there, and hit back at what comes close.
+            // Nowhere safer than home: hold on there, and hit back at what comes close.
             Stance::Flee if home => dist < 1.8 && self.strike(i, j, dist),
             Stance::Flee => {
                 self.flee(i, j);
@@ -654,10 +665,8 @@ impl Game {
         }
         self.shoot(i, j);
         let k = &self.kin[i];
-        // The singers keep the fire during the Hush, and the fire keeps them.
-        let (hx, hy) = self.world.hearth;
-        let (x, y) = k.tile();
-        let home = (x - hx).abs() <= 8 && (y - hy).abs() <= 4 || k.task == Task::Rest;
+        // Those sheltering at home stay there during the Hush, and hit back from the doorway.
+        let home = self.at_home(i, k.tile()) || k.task == Task::Rest;
         if k.follow || k.role == Role::Guard || bow || home || self.tide.is_some() {
             return k.role == Role::Guard && !k.follow;
         }
@@ -677,7 +686,10 @@ impl Game {
                 k.gear.aid = super::brain::Aid::Defend;
             }
         }
-        true
+        // Only while on the way to it. Something out of reach, a bat up in the dark or a beast
+        // behind rock, must not keep them standing about all day.
+        let k = &self.kin[i];
+        k.task == Task::Walk && k.gear.aid == super::brain::Aid::Defend
     }
 
     fn kin_follow_check(&mut self, i: usize) {
@@ -785,7 +797,7 @@ impl Game {
                 }
             }
         }
-        // Songs and chatter stop when a player needs a hand.
+        // Rest and chatter stop when a player needs a hand.
         let k = &self.kin[i];
         let loose = matches!(k.task, Task::Rest | Task::Chat(_) | Task::Deposit | Task::Fetch(_))
             || k.task == Task::Walk && k.gear.aid == super::brain::Aid::None && !k.follow;
@@ -853,11 +865,10 @@ impl Game {
         {
             return true;
         }
-        // Badly hurt and out in the open: home to the fire to mend before anything else.
-        let h = self.world.hearth;
+        // Badly hurt and out in the open: home to mend before anything else.
         let k = &self.kin[i];
         if k.hp < k.max_hp() * 0.4
-            && ((from.0 - h.0).abs() > 8 || (from.1 - h.1).abs() > 4)
+            && !self.at_home(i, from)
             && self.walk_home(i, from, Task::Rest, "Need to patch up.")
         {
             return true;
@@ -870,9 +881,10 @@ impl Game {
     }
 
     fn go_to_bed(&mut self, i: usize, from: P) -> bool {
-        let hearth = self.world.hearth;
+        // No bed: around the nearest campfire, as in the first days.
+        let fire = self.campfire_near(from);
         let bed = self.claim_bed(i);
-        let goal = bed.unwrap_or((hearth.0 - 4 + (self.kin[i].id % 9) as i32, hearth.1));
+        let goal = bed.unwrap_or((fire.0 - 4 + (self.kin[i].id % 9) as i32, fire.1));
         let near = if bed.is_some() { 0 } else { 2 };
         let w = &self.world;
         let r = self.way(from, goal, 6000, |p| {
@@ -881,7 +893,11 @@ impl Game {
                 && (bed.is_some() || path::spot(w, p.0, p.1))
         });
         let Some(r) = r else { return false };
-        let t = if bed.is_some() { "My own bed. My own!" } else { "The floor is fine. I am fine." };
+        let t = match bed {
+            Some(b) if self.is_home(b) => "Home, and my own bed.",
+            Some(_) => "A bed. Walls would be nice.",
+            None => "The floor by the fire is fine. I am fine.",
+        };
         self.kin[i].think(t);
         self.kin[i].go(r, Task::Sleep);
         true
@@ -897,7 +913,7 @@ impl Game {
         let home = self.tide.is_some() || s.raid && !guard || self.ext.rally || s.evening || spirits < 18.0;
         if home {
             let t = if self.tide.is_some() {
-                "Sing! Keep singing!"
+                "Inside! Shut the door!"
             } else if s.raid {
                 "Dimmers! Everyone inside!"
             } else if self.ext.rally {
@@ -905,7 +921,7 @@ impl Game {
             } else if spirits < 18.0 {
                 "I do not feel like it today."
             } else {
-                "Evening. Best part of the day."
+                "Evening. Home time."
             };
             if self.walk_home(i, from, Task::Rest, t) {
                 return true;
@@ -923,7 +939,7 @@ impl Game {
         if !able || self.kin_arm(i).0 < 8.0 {
             return false;
         }
-        let (hx, hy) = self.world.hearth;
+        let (hx, hy) = self.ext.raid_at.unwrap_or(self.world.hearth);
         let side = self
             .mobs
             .iter()
@@ -987,7 +1003,7 @@ impl Game {
     }
 
     /// Nothing asked of them: put things away, tidy, fill the larder, go along with the Lantern
-    /// bearer, a song now and then, a chat or a stroll.
+    /// bearer, useful work nearby, a rest now and then, a chat or a stroll.
     fn free_time(&mut self, i: usize, from: P) -> bool {
         if self.kin[i].carried() > 0 && self.walk_home(i, from, Task::Deposit, "Putting things away.") {
             return true;
@@ -999,7 +1015,12 @@ impl Game {
         if self.keep_company(i, from) {
             return true;
         }
-        if !guard && self.rng.chance(0.08) && self.walk_home(i, from, Task::Rest, "A quick song, then.") {
+        // Nobody stands about: there is always something worth doing nearby.
+        if self.busy_work(i, from) {
+            self.clear_idle_reason(i);
+            return true;
+        }
+        if !guard && self.rng.chance(0.08) && self.walk_home(i, from, Task::Rest, "A short sit down, then.") {
             return true;
         }
         self.idle(i, from);
@@ -1062,13 +1083,25 @@ impl Game {
         }
         r
     }
+    /// Goes home: to their own room, or to the nearest campfire before they have one. Putting
+    /// things away and eating go to the nearest door to the Stores instead.
     pub(super) fn walk_home(&mut self, i: usize, from: P, task: Task, thought: &str) -> bool {
-        let h = self.world.hearth;
-        let off = (self.kin[i].id % 9) as i32 - 4;
-        let goal = (h.0 + off, h.1);
+        let stores = matches!(task, Task::Deposit | Task::Eat);
+        let (goal, room) = if stores {
+            let s = self.store_near(from);
+            (s, self.ext.rooms.of(s).map(|r| r.tiles.clone()))
+        } else {
+            let h = self.home_of(i);
+            (h, self.ext.rooms.of(h).filter(|_| self.kin[i].bed == Some(h)).map(|r| r.tiles.clone()))
+        };
+        // Around a fire everyone takes a place of their own; in a room, anywhere inside will do.
+        let off = if room.is_some() { 0 } else { (self.kin[i].id % 9) as i32 - 4 };
+        let goal = (goal.0 + off, goal.1);
+        let inside = |p: P| room.as_ref().is_none_or(|t| t.binary_search(&p).is_ok());
+        let (rx, ry) = if room.is_some() { (6, 3) } else { (2, 2) };
         let w = &self.world;
         let r = self.way(from, goal, 9000, |p| {
-            (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 2 && path::spot(w, p.0, p.1)
+            (p.0 - goal.0).abs() <= rx && (p.1 - goal.1).abs() <= ry && inside(p) && path::spot(w, p.0, p.1)
         });
         if let Some(r) = r {
             self.kin[i].think(thought);
@@ -1084,12 +1117,14 @@ impl Game {
             if self.build_way(i, from, goal, home) || self.dig_out(i, from, goal, self.kin[i].work >= 2.0) {
                 return true;
             }
-            // Never strand anyone: after a while the Hearth calls them home.
+            // Never strand anyone: after a while home calls them back.
             let k = &mut self.kin[i];
             k.think("I cannot find the way home.");
             k.work += 1.0;
             k.wait = 2.0;
             if k.work > 5.0 {
+                let h = self.campfire_near(from);
+                let k = &mut self.kin[i];
                 k.body.pos = vec2(h.0 as f32 + 0.5, h.1 as f32 + 1.0);
                 k.reset_task();
                 self.fx_at(Sfx::Welcome, vec2(h.0 as f32, h.1 as f32));
@@ -1098,25 +1133,44 @@ impl Game {
         }
     }
 
-    fn claim_bed(&mut self, i: usize) -> Option<P> {
+    pub(super) fn claim_bed(&mut self, i: usize) -> Option<P> {
         if let Some(b) = self.kin[i].bed {
-            if self.world.get(b.0, b.1) == tile::BED {
+            // A bed in a room is home. A bed out in the open is kept only until a room has one.
+            if self.world.get(b.0, b.1) == tile::BED && (self.is_home(b) || self.free_bed().is_none()) {
                 return Some(b);
             }
             self.kin[i].bed = None;
         }
         let (hx, hy) = self.world.hearth;
-        let taken: Vec<P> = self.kin.iter().filter_map(|k| k.bed).collect();
-        let b = (hy - 30..hy + 40)
-            .flat_map(|y| (hx - 60..hx + 60).map(move |x| (x, y)))
-            .filter(|p| self.world.get(p.0, p.1) == tile::BED && !taken.contains(p))
-            .min_by_key(|p| (p.0 - hx).abs() + (p.1 - hy).abs())?;
+        let taken = self.claimed();
+        // A free bed in a room, nearest to where they are: a home. Failing that, any bed near
+        // the first campfire, as in the first days.
+        let at = self.kin[i].tile();
+        let roomed = self
+            .ext
+            .rooms
+            .list
+            .iter()
+            .filter(|r| r.kind == super::rooms::Kind::Bedroom)
+            .flat_map(|r| r.beds.iter().copied())
+            .filter(|b| !taken.contains(b))
+            .min_by_key(|b| ((b.0 - at.0).abs() + (b.1 - at.1).abs(), b.0, b.1));
+        let b = match roomed {
+            Some(b) => b,
+            None => (hy - 30..hy + 40)
+                .flat_map(|y| (hx - 60..hx + 60).map(move |x| (x, y)))
+                .filter(|p| self.world.get(p.0, p.1) == tile::BED && !taken.contains(p))
+                .min_by_key(|p| (p.0 - hx).abs() + (p.1 - hy).abs())?,
+        };
         self.kin[i].bed = Some(b);
         let name = self.kin[i].name.clone();
         let day = self.day;
-        self.kin[i].remember(day, "I was given a bed.");
-        self.kin[i].spirits = (self.kin[i].spirits + 20.0).min(100.0);
-        self.tell(Tale::Home, &name, "", "", 0);
+        let home = roomed.is_some();
+        self.kin[i].remember(day, if home { "I have a home of my own." } else { "I was given a bed." });
+        self.kin[i].spirits = (self.kin[i].spirits + if home { 25.0 } else { 10.0 }).min(100.0);
+        if home {
+            self.tell(Tale::Home, &name, "", "", 0);
+        }
         Some(b)
     }
 
@@ -1252,9 +1306,10 @@ impl Game {
         false
     }
 
-    /// Scans tiles around the Hearth for the nearest match.
+    /// Scans tiles around the home nearest to `from` (the first campfire or an outpost) for the
+    /// nearest match.
     fn near_home(&self, from: P, r: i32, f: impl Fn(&World, i32, i32) -> bool) -> Option<P> {
-        let (hx, hy) = self.world.hearth;
+        let (hx, hy) = self.base_near(from);
         (hy - 20..hy + 26)
             .flat_map(|y| (hx - r..hx + r).map(move |x| (x, y)))
             .filter(|p| f(&self.world, p.0, p.1))
@@ -1373,7 +1428,7 @@ impl Game {
     /// gets picked up: the wood of a tree just felled, what the Lantern bearer dropped or left
     /// where they fell. One haul after another, then home with the lot.
     pub(super) fn fetch(&mut self, i: usize, from: P, near: Option<i32>) -> bool {
-        let (hx, hy) = self.world.hearth;
+        let (hx, hy) = self.base_near(from);
         let taken: Vec<P> = self
             .kin
             .iter()
@@ -1433,19 +1488,26 @@ impl Game {
             .filter(|o| (o.tile().0 - from.0).abs() < 9 && (o.tile().1 - from.1).abs() < 4)
             .map(|o| (o.id, o.name.clone()))
             .next();
+        // Guards keep watch instead: they stroll about home and look out.
         if let Some((oid, name)) = other
-            && self.rng.chance(0.4)
+            && self.kin[i].role != Role::Guard
+            && self.rng.chance(0.25)
         {
             self.kin[i].think(format!("And then I said to {}...", short(&name)));
             self.kin[i].go(vec![], Task::Chat(oid));
             return;
         }
-        let h = self.world.hearth;
+        // A stroll about home: their room, or the campfire.
+        let h = self.home_of(i);
         let goal = (h.0 + self.rng.int(-11, 12), h.1);
         let t = self.muse(i);
         let w = &self.world;
+        let room = self.ext.rooms.of(h).map(|r| r.tiles.clone());
         let r = self.way(from, goal, 6000, |p| {
-            (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::spot(w, p.0, p.1)
+            (p.0 - goal.0).abs() <= 1
+                && (p.1 - goal.1).abs() <= 3
+                && room.as_ref().is_none_or(|t| t.binary_search(&p).is_ok())
+                && path::spot(w, p.0, p.1)
         });
         if r.is_none() && self.dig_out(i, from, h, false) {
             return;
@@ -1462,6 +1524,9 @@ impl Game {
 
     fn kin_move(&mut self, i: usize) {
         let nimble = if self.kin[i].has(Trait::Nimble) { 1.3 } else { 1.0 };
+        let deep = self.kin[i].has(Trait::Explorer)
+            && self.kin[i].body.pos.y > self.world.surface_at(self.kin[i].tile().0) as f32 + 20.0;
+        let stride = (1.0 + self.boons.of(Boon::Stride)) * if deep { 1.15 } else { 1.0 };
         // Companions sprint when they fall behind.
         let gap = self.kin[i].body.pos.distance(self.player.body.pos);
         let hurry = if self.kin[i].follow { 1.35 + (gap - 4.0).clamp(0.0, 14.0) * 0.09 } else { 1.0 };
@@ -1486,7 +1551,7 @@ impl Game {
                 }
             } else {
                 if k.downed <= 0.0 && (k.asleep || k.task != Task::Idle) {
-                    // The ground went: nobody sleeps or sings through that.
+                    // The ground went: nobody sleeps or rests through that.
                     k.asleep = false;
                     k.reset_task();
                     k.think("Whoa! The floor!");
@@ -1545,7 +1610,7 @@ impl Game {
             // A jump: across at a run, along an arc, and down on the far side.
             let start = vec2(prev.0 as f32 + 0.5, prev.1 as f32 + 1.0);
             let span = target - start;
-            let v = 5.4 * nimble * hurry * sad;
+            let v = 5.4 * nimble * hurry * sad * stride;
             let nx = k.body.pos.x + span.x.signum() * v * DT;
             let f = ((nx - start.x) / span.x).clamp(0.0, 1.0);
             // Over a gap: a long low arc. Up a ledge: up first, so the feet clear its edge.
@@ -1576,6 +1641,7 @@ impl Game {
         } * nimble
             * hurry
             * sad
+            * stride
             * if k.body.wet { 0.6 } else { 1.0 };
         let m = v * DT;
         if d.x.abs() > 0.05 {
@@ -1752,7 +1818,10 @@ impl Game {
                         m.retry = self.tick + 90;
                         m.by = 0;
                     }
-                } else if self.stores.take(it, 1) == 1 {
+                } else if self.stores.get(it) > 0 {
+                    if !self.thrifty() {
+                        self.stores.take(it, 1);
+                    }
                     self.put_item(it, p.0, p.1, false);
                     self.marks.remove(&p);
                     self.kin[i].train(1, 0.08);
@@ -1805,7 +1874,11 @@ impl Game {
                 if (work * 2.0) as i32 % 2 == 0 {
                     self.kin[i].swing = 0.6;
                 }
-                if work < 3.0 {
+                // A Workshop, and the Quick Makers perk, shorten the work.
+                let spot = self.kin[i].tile();
+                let quick =
+                    1.0 + self.room_here(spot, super::rooms::Kind::Workshop) + self.boons.of(Boon::Craft);
+                if work * quick < 3.0 {
                     return;
                 }
                 let r = &db().recipes[j as usize];
@@ -1819,7 +1892,10 @@ impl Game {
                         self.stores.take(*it, *n);
                     }
                     let cook = r.at == Station::Kitchen;
-                    let extra = u32::from(cook && self.rng.chance(self.kin[i].skills[3] * 0.06));
+                    // A Kitchen room makes meals bigger.
+                    let kitchen = if cook { self.room_here(spot, super::rooms::Kind::Kitchen) } else { 0.0 };
+                    let extra = u32::from(cook && self.rng.chance(self.kin[i].skills[3] * 0.06))
+                        + u32::from(self.rng.chance(kitchen * r.n as f32));
                     self.stores.add(r.out, r.n + extra);
                     if let Some(o) = self.ext.work.iter_mut().find(|o| o.0 == j) {
                         o.1 -= 1;
@@ -1940,7 +2016,7 @@ impl Game {
         }
     }
 
-    /// Two Kin talk: bonds grow or sour, and sometimes it becomes a Deed.
+    /// Two Kin talk: bonds grow or sour, and sometimes it goes in the chronicle.
     fn gossip(&mut self, i: usize, j: usize) {
         let kind = self.kin[i].has(Trait::Kindhearted) || self.kin[j].has(Trait::Kindhearted);
         let sour = self.kin[i].spirits < 30.0 || self.kin[j].spirits < 30.0;

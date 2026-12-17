@@ -43,7 +43,7 @@ pub enum Night {
     Plain,
     /// The Kiln Moon: the moon glows like a forge mouth, everything with teeth is out and carrying.
     Kiln,
-    /// Wickwake: old lights rise where singers once stood and nothing hunts.
+    /// Wickwake: old lights rise where the old folk once stood and nothing hunts.
     Wick,
 }
 
@@ -738,7 +738,7 @@ impl Game {
         self.ext.nature.giant = Some(id);
         let body = match name {
             "thunderhog" => "The ground drums. Something heavy smelled the tart, and it does not share.",
-            "rime_mother" => "One howl, and then many. She has come for her bell, and she brought family.",
+            "rime_mother" => "One howl, and then many. She has come for her pup, and she brought family.",
             "dune_maw" => "The sand has started listening to your feet. Keep them moving.",
             _ => "Every flame on the hill leans one way. She is coming to the candle.",
         };
@@ -1445,7 +1445,7 @@ impl Game {
         } else {
             self.toast(
                 "Wickwake",
-                "Old lights rise from where singers once stood. Nothing will hunt tonight.",
+                "Old lights rise from where the old folk once stood. Nothing will hunt tonight.",
                 [190, 220, 255],
             );
             self.fx_at(Sfx::Welcome, me);

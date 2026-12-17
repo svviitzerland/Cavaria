@@ -269,6 +269,12 @@ impl Game {
         self.fx_at(Sfx::Craft, self.player.body.center());
     }
 
+    /// Thrifty Builders: does this block come free?
+    pub fn thrifty(&mut self) -> bool {
+        let t = self.boons.of(Boon::Thrift);
+        t > 0.0 && self.rng.chance(t)
+    }
+
     /// Adds up the perks taken.
     pub fn boons_now(&self) -> Boons {
         let mut b = Boons::default();
@@ -283,7 +289,7 @@ impl Game {
     // ---- homes and newcomers -------------------------------------------------------------------
 
     /// Beds claimed by anyone, the people steered by players included.
-    fn claimed(&self) -> Vec<P> {
+    pub(super) fn claimed(&self) -> Vec<P> {
         let guests = self.ext.guests.iter().filter_map(|g| g.me.as_ref());
         self.kin.iter().chain(&self.ext.me).chain(guests).filter_map(|k| k.bed).collect()
     }
@@ -404,6 +410,68 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::game::Cmd;
+
+    /// Runs the renown check once, as on a tick that has it.
+    fn check(g: &mut Game) {
+        g.tick = (g.tick / 30 + 1) * 30;
+        g.renown_tick();
+    }
+
+    #[test]
+    fn a_newcomer_comes_only_when_a_bed_in_a_room_is_free() {
+        let mut g = Game::new(3);
+        check(&mut g);
+        g.ext.renown.level = 6;
+        g.ext.renown.coming = 1;
+        g.ext.wanderers.clear();
+        let n = g.kin.len();
+        assert!(n < g.kin_cap());
+        check(&mut g);
+        assert_eq!(g.kin.len(), n, "nobody comes without a bed in a room");
+        let (hx, hy) = g.world.hearth;
+        let beds = g.build_home(hx + 24, hy + 70, 8, &[3]);
+        g.rooms_tick();
+        assert_eq!(g.free_bed(), Some(beds[0]));
+        check(&mut g);
+        assert_eq!(g.kin.len(), n + 1, "someone walks in");
+        assert_eq!(g.kin[n].bed, Some(beds[0]), "and the free bed is theirs");
+        assert_eq!(g.ext.renown.coming, 0);
+        assert!(g.chronicle.iter().any(|c| c.1.contains(&*g.kin[n].name)));
+        // At the cap, nobody else comes, bed or not.
+        g.ext.renown.coming = 1;
+        g.ext.renown.level = 0;
+        g.build_home(hx - 40, hy + 70, 8, &[3]);
+        g.rooms_tick();
+        check(&mut g);
+        assert_eq!(g.kin.len(), n + 1);
+    }
+
+    #[test]
+    fn a_level_offers_three_perks_and_a_chosen_one_takes_hold() {
+        let mut g = Game::new(3);
+        check(&mut g);
+        let at = data().levels[0];
+        g.ext.renown.points = at;
+        check(&mut g);
+        assert_eq!(g.ext.renown.level, 1);
+        assert_eq!(g.ext.renown.offer.len(), 3);
+        let mut seen = g.ext.renown.offer.clone();
+        seen.dedup();
+        assert_eq!(seen.len(), 3, "three different perks");
+        // Thick Skins: more health and less harm.
+        g.ext.renown.offer[0] = "thick".into();
+        let hp = g.max_hp();
+        g.command(Cmd::Perk(0));
+        assert_eq!(g.ext.renown.perks, vec!["thick".to_string()]);
+        assert!(g.ext.renown.offer.is_empty() && g.ext.renown.owed == 0);
+        assert!(g.boons.of(Boon::Tough) > 0.19);
+        assert!(g.max_hp() > hp, "{} > {hp}", g.max_hp());
+        // A perk taken is never offered again.
+        g.ext.renown.points = data().levels[1];
+        check(&mut g);
+        assert!(!g.ext.renown.offer.iter().any(|p| p == "thick"));
+    }
 
     #[test]
     fn the_data_reads_and_every_goal_can_be_named() {

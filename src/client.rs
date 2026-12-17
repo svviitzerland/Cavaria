@@ -4,7 +4,7 @@ use crate::audio::{Audio, Mood};
 use crate::gfx::atlas::Atlas;
 use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
-use crate::gfx::scene::{Camera, Frame, Overlay};
+use crate::gfx::scene::{Camera, Frame, Overlay, RoomShow};
 use crate::net::remote::{self, JoinError, Joining, Link, Remote, Session};
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, item_def, tile_def};
@@ -298,7 +298,7 @@ impl Client {
             let w = &self.game.world;
             let (o, t) = w.omen.text();
             self.feed.banner = Some((w.name.clone(), format!("{o}. {t}"), [255, 214, 130], 0.0));
-            // A new world opens with the Cantor dropping in, once the screen has faded up.
+            // A new world opens with the first person dropping in, once the screen has faded up.
             if slot.is_some() {
                 self.game.arrive_start(0.6);
             }
@@ -785,7 +785,7 @@ impl Client {
             self.fx.handle(&f);
             match f {
                 Fx::Toast { title, body, color } => {
-                    if title.starts_with("Deed") || title.starts_with("Goal") {
+                    if title.starts_with("Renown") || title.starts_with("Goal") {
                         self.audio.fanfare();
                     }
                     self.feed.toast(title, body, color);
@@ -822,7 +822,7 @@ impl Client {
             }
         }
     }
-    /// Veins inside a ring sing back, nearest first, as the ring reaches them.
+    /// Veins inside a ring ring back, nearest first, as the ring reaches them.
     fn ore_answers(&mut self, at: Vec2, r: f32) {
         let mut veins: Vec<(f32, Vec2, i32)> = vec![];
         let (cx, cy, n) = (at.x as i32, at.y as i32, r.min(24.0) as i32);
@@ -908,6 +908,7 @@ impl Client {
         let t = (aim.x.floor() as i32, aim.y.floor() as i32);
         let held = g.player.held();
         if let Some(kind) = self.plan {
+            ov.rooms = RoomShow::All;
             let (a, k) = self.drag.unwrap_or((t, kind));
             ov.drag = Some((a, t));
             if k == MarkKind::Build
@@ -916,6 +917,9 @@ impl Client {
                 ov.ghost = Some((t.0, t.1, id, true));
             }
             return ov;
+        }
+        if g.ext.rooms.at(t).is_some() && self.panels.open.is_none() {
+            ov.rooms = RoomShow::At(t);
         }
         // Bare hands dig too: the first tree is felled with them.
         if held.is_none_or(|s| {

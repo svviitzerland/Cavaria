@@ -302,7 +302,8 @@ impl Game {
         let still = Input { aim: input.aim, ..Input::default() };
         let input = if self.landing() { &still } else { input };
         let keep = self.player.clone();
-        let marks = (self.fx.len(), self.deeds.len(), self.chronicle.len(), self.noises.len(), self.next_id);
+        let marks =
+            (self.fx.len(), self.old_tales.len(), self.chronicle.len(), self.noises.len(), self.next_id);
         self.movement(input);
         if input.main || input.alt {
             let dx = input.aim.x - self.player.body.pos.x;
@@ -311,7 +312,7 @@ impl Game {
             }
         }
         self.fx.truncate(marks.0);
-        self.deeds.truncate(marks.1);
+        self.old_tales.truncate(marks.1);
         self.chronicle.truncate(marks.2);
         self.noises.truncate(marks.3);
         self.next_id = marks.4;
@@ -677,15 +678,7 @@ impl Game {
         if let Some(b) = self.ext.me.as_ref().and_then(|m| m.bed).filter(|b| self.is_home(*b)) {
             return self.spot_by(b);
         }
-        let at = self.player.body.tile();
-        let fire = self.campfires().into_iter().min_by_key(|c| (c.0 - at.0).abs() + (c.1 - at.1).abs());
-        self.spot_by(fire.unwrap_or(self.world.hearth))
-    }
-    /// Campfires in the land that is loaded, the first one included.
-    pub fn campfires(&self) -> Vec<(i32, i32)> {
-        let mut v = self.world.find_all(tile::CAMPFIRE);
-        v.push(self.world.hearth);
-        v
+        self.spot_by(self.campfire_near(self.player.body.tile()))
     }
 
     /// Holding the home key a moment takes you and your company home: to your bed, or to the
@@ -787,7 +780,7 @@ impl Game {
             };
             let what = match kind {
                 PlaceKind::Camp => "Someone is humming",
-                PlaceKind::Bell | PlaceKind::Heartbell => "A great bell trembles",
+                PlaceKind::Bell | PlaceKind::Heartbell => "An old shrine hums",
                 PlaceKind::Shrine => "An old voice answers",
                 _ => "A hollow place answers",
             };
@@ -1203,7 +1196,9 @@ impl Game {
             return;
         }
         self.player.cooldown = 0.09;
-        self.player.bag.take_slot(self.player.sel, 1);
+        if !self.thrifty() {
+            self.player.bag.take_slot(self.player.sel, 1);
+        }
         self.put_item(s.id, x, y, as_wall);
         if !as_wall {
             self.note_placed(s.id, x, y);

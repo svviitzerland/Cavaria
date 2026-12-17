@@ -285,7 +285,7 @@ pub fn form(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
         let (text, hint) = match fld {
             Field::ServerName => (st.form.name.clone(), "A Cavaria server"),
             Field::Address => (st.form.addr.clone(), "host or host:7777"),
-            _ => (st.player.clone(), "Cantor"),
+            _ => (st.player.clone(), "Your name"),
         };
         let mut on = st.focus == Some(*fld);
         p.field_pt(rect(f.x + 30.0, y + 24.0, f.w - 60.0, 48.0), &text, hint, &mut on, 30.0);

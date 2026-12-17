@@ -186,7 +186,7 @@ fn mixer(base: &[u8]) {
         "mixer: {:.2}% of a core for 20 s of sound ({n} sounds, at most {most} at once), checksum {sum:016x}",
         took.as_secs_f32() / 20.0 * 100.0
     );
-    // A crowd singing: 48 held voices, sung vowels and bells, for 5 seconds.
+    // A crowd: 48 held voices, vowels and bells, for 5 seconds.
     let mut syn = Synth::new(48000.0);
     for i in 0..48 {
         let wave = if i % 2 == 0 { Wave::Vox((i % 5) as u8) } else { Wave::Fm(2.0, 1.5) };

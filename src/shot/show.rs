@@ -551,7 +551,7 @@ fn deep(g: &mut Game, s: &mut Studio) {
     roll(g, s, 2.6, &actors, &dig);
 }
 
-/// A giant beast in the middle of a fight with the crew: the Cantor leaping in with a blade,
+/// A giant beast in the middle of a fight with the crew: the player leaping in with a blade,
 /// spears and axes swinging from both sides, burning arrows in the air and numbers flying off it.
 /// `fight_hog`, `fight_wolf`, `fight_maw`, `fight_moth`.
 fn fight(g: &mut Game, s: &mut Studio, beast: &str, extra: f32) {
@@ -941,7 +941,7 @@ fn fell(g: &mut Game, s: &mut Studio, climate: u8, extra: f32) {
     }
 }
 
-/// Dawn at a lake: the Cantor fishing off a pier, a Kin by the fire, fireflies over the water.
+/// Dawn at a lake: the player fishing off a pier, a Kin by the fire, fireflies over the water.
 fn fishing(g: &mut Game, s: &mut Studio, extra: f32) {
     let (hx, hy) = g.world.hearth;
     let top = hy + 1;

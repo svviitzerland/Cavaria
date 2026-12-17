@@ -1,4 +1,4 @@
-//! Game audio: recorded sounds for the world, ambience loops, a quiet score and the Kin's songs.
+//! Game audio: recorded sounds for the world, ambience loops and a quiet score.
 //!
 //! Everything physical (digging, steps, trees, water, doors, blows) is a real recording from
 //! `assets/sounds`, picked by material. The synthesiser is kept for what has no recording: magic,
