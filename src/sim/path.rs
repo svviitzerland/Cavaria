@@ -2,9 +2,33 @@
 use super::db::{tile, tile_def};
 use super::world::World;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 pub type P = (i32, i32);
+
+/// A cheap hasher for tile keys. Searches hash every tile they touch, and the default hasher
+/// was a large share of the time Kin spent thinking. The tables are never walked in order, so
+/// routes come out the same.
+#[derive(Default)]
+pub struct TileHasher(u64);
+impl Hasher for TileHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(u64::from(*b));
+        }
+    }
+    fn write_i32(&mut self, n: i32) {
+        self.write_u64(u64::from(n.cast_unsigned()));
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+type Fast = BuildHasherDefault<TileHasher>;
 /// A route, and the platforms it needs: the index of the step that needs one, and where it goes.
 pub type Laid = (Vec<P>, Vec<(usize, P)>);
 
@@ -146,7 +170,8 @@ pub fn anchored(w: &World, x: i32, y: i32) -> bool {
 /// How many tiles can be walked to from `from`, counting up to `max`. Fewer than `max` means a
 /// sealed pocket.
 pub fn reach(w: &World, from: P, max: usize) -> usize {
-    let mut seen: std::collections::HashSet<P> = std::collections::HashSet::from([from]);
+    let mut seen: HashSet<P, Fast> = HashSet::default();
+    seen.insert(from);
     let mut todo = vec![from];
     while let Some(p) = todo.pop() {
         if seen.len() >= max {
@@ -180,9 +205,10 @@ fn search(
 ) -> Option<Laid> {
     let h = |p: P| ((p.0 - toward.0).abs() + (p.1 - toward.1).abs()) * 10;
     let mut heap = BinaryHeap::from([(Reverse(h(from)), from)]);
-    let mut best: HashMap<P, (i32, P)> = HashMap::from([(from, (0, from))]);
+    let mut best: HashMap<P, (i32, P), Fast> = HashMap::default();
+    best.insert(from, (0, from));
     // Tiles reached by standing on a platform still to be laid, and where it goes.
-    let mut via: HashMap<P, P> = HashMap::new();
+    let mut via: HashMap<P, P, Fast> = HashMap::default();
     let mut seen = 0;
     let mut leaps: Vec<(P, i32)> = Vec::with_capacity(8);
     // A tile is passable if it is open, or if it may be dug (at a price).
