@@ -5,9 +5,10 @@ The game's guide and wiki for GitHub Pages. Plain HTML, CSS and a little JavaScr
 ## What is where
 | Path | What |
 |---|---|
-| `*.html` | The pages, in Indonesian. Written by `tools/pages.py`. |
-| `js/en.js` | English for the pages. Also written by `tools/pages.py`. |
-| `js/site.js` | Theme, language switch and search (Ctrl K or Cmd K, or `/`). |
+| `*.html` | The pages, in English. Written by `tools/pages.py`. |
+| `js/id.js` | Indonesian for the pages, loaded only when a visitor picks ID. Also written by `tools/pages.py`. |
+| `js/site.js` | Language switch, menu, search (Ctrl K or Cmd K, or `/`) and crisp sprite scaling. |
+| `fonts/` | Jersey 10, the game's pixel font, cut to Latin as woff2. OFL. |
 | `js/catalog.js` | Items, blocks, creatures and recipes, drawn from `data/`. |
 | `js/pages.js` | Keys, roles, clans, layers, omens and places, from `data/`. |
 | `data/*.json` | Exported by the game. Do not edit by hand. |
@@ -36,7 +37,7 @@ python3 site/tools/make-shots.py hero     # only the hero
 It also refreshes the README pictures in `docs/img/`.
 
 ## Change the text
-Edit `site/tools/pages.py`, then run `python3 site/tools/pages.py`. Each piece of text is written once as `[[key::Indonesian::English]]`. The Indonesian goes into the HTML, the English into `js/en.js`. Text drawn from data has its two languages in `js/catalog.js` and `js/pages.js`.
+Edit `site/tools/pages.py`, then run `python3 site/tools/pages.py`. Each piece of text is written once as `[[key::English::Indonesian]]`. The English goes into the HTML, the Indonesian into `js/id.js`. The script stops on an em dash, en dash or semicolon in visible text. Text drawn from data has its two languages in `js/catalog.js` and `js/pages.js`.
 
 Writing rules: short plain sentences, no em dashes, no semicolons in visible text. Game names (items, creatures, places) stay as they are in the game.
 
@@ -44,7 +45,7 @@ Writing rules: short plain sentences, no em dashes, no semicolons in visible tex
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
-Then open http://127.0.0.1:8000. Add `?lang=en` or `?theme=light` to a link to choose the language or theme.
+Then open http://127.0.0.1:8000. Add `?lang=id` to a link to open it in Indonesian.
 
 ## Deploy
 `.github/workflows/pages.yml` publishes `site/` with `actions/upload-pages-artifact` and `actions/deploy-pages` on every push to `main` that touches `site/`. In the repository settings, set Pages to deploy from GitHub Actions once.

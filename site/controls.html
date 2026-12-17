@@ -1,49 +1,83 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-title="title.controls">Kontrol · Cavaria</title>
-<meta name="description" content="Semua tombol dan mouse di Cavaria.">
-<meta name="theme-color" content="#15111d">
-<meta property="og:title" content="Cavaria">
-<meta property="og:description" content="Semua tombol dan mouse di Cavaria.">
-<meta property="og:image" content="img/logo/social.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-i18n-title="title.controls">Controls · Cavaria wiki</title>
+<meta name="description" content="Every key and mouse button in Cavaria.">
+<meta name="theme-color" content="#120d1a">
+<link rel="canonical" href="https://svviitzerland.github.io/Cavaria/controls.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cavaria">
+<meta property="og:title" content="Controls · Cavaria wiki">
+<meta property="og:description" content="Every key and mouse button in Cavaria.">
+<meta property="og:url" content="https://svviitzerland.github.io/Cavaria/controls.html">
+<meta property="og:image" content="https://svviitzerland.github.io/Cavaria/img/logo/social.png">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="32x32" href="img/logo/icon-32.png">
 <link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
 <link rel="apple-touch-icon" href="img/logo/icon-256.png">
+<link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/site.css">
-<script>try{var d=document.documentElement,q=new URLSearchParams(location.search),t=q.get("theme")||localStorage.getItem("theme"),l=q.get("lang")||localStorage.getItem("lang");if(t)d.dataset.theme=t;if(l==="en"){d.lang="en";d.classList.add("swap")}}catch(e){}</script>
-<script src="js/en.js" defer></script>
+<script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
 <script src="js/site.js" defer></script>
 </head>
 <body data-page="controls">
-<a class="skip" href="#main" data-i18n="skip">Langsung ke isi</a>
-<header class="top">
-  <div class="wrap">
-    <a class="brand" href="./" aria-label="Cavaria"><img class="px" src="img/logo/logo@1x.png" alt="Cavaria" height="28"></a>
-    <nav class="nav" aria-label="{nav.label::Menu utama::Main menu}">
-      <a href="start.html"><span data-i18n="nav.start">Mulai</span></a>
-      <a href="controls.html" aria-current="page"><span data-i18n="nav.controls">Kontrol</span></a>
-      <a href="items.html"><span data-i18n="nav.items">Item</span></a>
-      <a href="blocks.html"><span data-i18n="nav.blocks">Blok</span></a>
-      <a href="creatures.html"><span data-i18n="nav.creatures">Makhluk</span></a>
-      <a href="recipes.html"><span data-i18n="nav.recipes">Resep</span></a>
-      <a href="colony.html"><span data-i18n="nav.colony">Koloni</span></a>
-      <a href="world.html"><span data-i18n="nav.world">Dunia</span></a>
+<a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+<header class="top" id="top">
+  <div class="wrap bar">
+    <a class="brand" href="./" aria-label="Cavaria home" data-i18n-a="aria-label:home"><img class="px" src="img/logo/logo@2x.png" alt="Cavaria" width="145" height="32"></a>
+    <nav class="links" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
+      <a href="start.html"><span data-i18n="nav.start">Start</span></a>
+      <a href="controls.html" aria-current="page"><span data-i18n="nav.controls">Controls</span></a>
+      <a href="items.html"><span data-i18n="nav.items">Items</span></a>
+      <a href="blocks.html"><span data-i18n="nav.blocks">Blocks</span></a>
+      <a href="creatures.html"><span data-i18n="nav.creatures">Creatures</span></a>
+      <a href="recipes.html"><span data-i18n="nav.recipes">Recipes</span></a>
+      <a href="colony.html"><span data-i18n="nav.colony">Colony</span></a>
+      <a href="world.html"><span data-i18n="nav.world">World</span></a>
     </nav>
     <div class="tools">
-      <button class="btn search-btn" type="button" data-search aria-label="{search.open::Cari di wiki::Search the wiki}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i18n="search.btn">Cari</span><kbd>Ctrl K</kbd></button>
-      <button class="btn" type="button" data-lang aria-label="{lang.switch::Ganti bahasa ke English::Switch language to Indonesian}" data-i18n="lang.other">EN</button>
-      <button class="btn" type="button" data-theme-toggle aria-label="{theme.switch::Ganti tema terang atau gelap::Switch light or dark theme}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+      <button class="ibtn" type="button" data-search aria-label="Search the wiki" data-i18n-a="aria-label:search.open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><kbd>/</kbd></button>
+      <button class="ibtn lang" type="button" data-lang aria-label="Baca dalam Bahasa Indonesia" data-i18n-a="aria-label:lang.switch"><span data-i18n="lang.other">ID</span></button>
+      <a class="btn gold get" href="index.html#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span data-i18n="nav.get">Download</span></a>
+      <button class="ibtn burger" type="button" data-menu aria-label="Open menu" data-i18n-a="aria-label:menu.open" aria-controls="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </div>
 </header>
-<section class="head wrap">
-  <div class="eyebrow"><img class="px" src="img/icons/i_torch.png" alt="" width="32" height="32" loading="lazy"><span data-i18n="ctl.eyebrow">Kontrol</span></div>
-  <h1 data-i18n="ctl.h1">Tombol dan mouse</h1>
-  <p class="lead" data-i18n="ctl.lead">Diambil dari daftar kontrol di dalam game. Arahkan ke tombol untuk melihat fungsinya.</p>
+<dialog class="menu" id="menu" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
+  <div class="menu-head">
+    <a class="brand" href="./"><img class="px" src="img/logo/logo@2x.png" alt="Cavaria" width="145" height="32"></a>
+    <button class="ibtn" type="button" data-close aria-label="Close menu" data-i18n-a="aria-label:menu.close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <button class="menu-search" type="button" data-search><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i18n="search.ph2">Search items, blocks, creatures</span></button>
+  <nav class="menu-grid" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
+    <a href="start.html"><span class="ico"><img class="px fit" src="img/icons/i_workbench.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.start">Start</b><small data-i18n="sub.start">The first 10 minutes</small></span></a>
+    <a href="controls.html" aria-current="page"><span class="ico"><img class="px fit" src="img/icons/i_torch.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.controls">Controls</b><small data-i18n="sub.controls">Keys and mouse</small></span></a>
+    <a href="items.html"><span class="ico"><img class="px fit" src="img/icons/i_pick_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.items">Items</b><small data-i18n="sub.items">Tools, gear, food</small></span></a>
+    <a href="blocks.html"><span class="ico"><img class="px fit" src="img/icons/t_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.blocks">Blocks</b><small data-i18n="sub.blocks">Stone, ore, plants</small></span></a>
+    <a href="creatures.html"><span class="ico"><img class="px fit" src="img/icons/c_woolback.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.creatures">Creatures</b><small data-i18n="sub.creatures">Beasts and thieves</small></span></a>
+    <a href="recipes.html"><span class="ico"><img class="px fit" src="img/icons/i_planks.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.recipes">Recipes</b><small data-i18n="sub.recipes">What you can make</small></span></a>
+    <a href="colony.html"><span class="ico"><img class="px fit" src="img/icons/i_garb_miner.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.colony">Colony</b><small data-i18n="sub.colony">Kin, jobs, raids</small></span></a>
+    <a href="world.html"><span class="ico"><img class="px fit" src="img/icons/t_trunk.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.world">World</b><small data-i18n="sub.world">Layers and nights</small></span></a>
+  </nav>
+  <div class="menu-foot">
+    <button class="btn ghost" type="button" data-lang><span data-i18n="lang.name">Bahasa Indonesia</span></button>
+    <a class="btn gold" href="index.html#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span data-i18n="nav.get">Download</span></a>
+  </div>
+</dialog>
+<section class="head">
+  <picture class="head-art"><source type="image/webp" srcset="img/shots/house-600.webp 600w, img/shots/house.webp 1200w" sizes="100vw"><img src="img/shots/house-600.webp" alt="" width="600" height="338" fetchpriority="high"></picture>
+  <div class="wrap head-in">
+    <span class="slot big"><img class="px fit" src="img/icons/i_torch.png" alt="" data-box="48" width="48" height="48" loading="lazy" decoding="async"></span>
+    <div>
+      <p class="kicker" data-i18n="ctl.eyebrow">Guide</p>
+      <h1 data-i18n="ctl.h1">Keys and mouse</h1>
+      <p class="lead" data-i18n="ctl.lead">Taken from the game's own controls list. Point at a key to see what it does.</p>
+    </div>
+  </div>
 </section>
 <main id="main" class="wrap">
   <div class="card keymap" id="keymap">
@@ -51,31 +85,41 @@
     <div class="mouse" aria-hidden="true"><div class="l">L</div><div class="r">R</div><div class="w"></div></div>
   </div>
   <table class="keytable" id="keytable"><tbody></tbody></table>
-  <h2 data-i18n="ctl.plan.h">Mode rencana (B)</h2>
+  <h2 data-i18n="ctl.plan.h">Planning mode (B)</h2>
   <div class="grid">
-    <div class="card"><p data-i18n="ctl.plan1"><kbd class="k">1</kbd> Gali. Seret di atas tanah atau pohon untuk menandai galian.</p></div>
-    <div class="card"><p data-i18n="ctl.plan2"><kbd class="k">2</kbd> Bangun. Seret untuk merencanakan blok yang kamu pegang.</p></div>
-    <div class="card"><p data-i18n="ctl.plan3"><kbd class="k">3</kbd> atau klik kanan lalu seret untuk menghapus tanda.</p></div>
+    <div class="card"><p data-i18n="ctl.plan1"><kbd class="k">1</kbd> Dig. Drag over ground or trees to mark them for digging.</p></div>
+    <div class="card"><p data-i18n="ctl.plan2"><kbd class="k">2</kbd> Build. Drag to plan the block you hold.</p></div>
+    <div class="card"><p data-i18n="ctl.plan3"><kbd class="k">3</kbd> or right-drag to clear marks.</p></div>
   </div>
-  <h2 data-i18n="ctl.lantern.h">Lantern</h2>
+  <h2 data-i18n="ctl.lantern.h">The Lantern</h2>
   <div class="grid">
-    <div class="card"><p data-i18n="ctl.lantern1"><kbd class="k">Tab</kbd> Kendalikan Kin berikutnya.</p></div>
-    <div class="card"><p data-i18n="ctl.lantern2"><kbd class="k">Alt</kbd> + klik pada Kin untuk mengendalikannya.</p></div>
+    <div class="card"><p data-i18n="ctl.lantern1"><kbd class="k">Tab</kbd> Steer the next Kin.</p></div>
+    <div class="card"><p data-i18n="ctl.lantern2"><kbd class="k">Alt</kbd> + click a Kin to steer them.</p></div>
   </div>
-  <p class="dim" style="margin-top:14px" data-i18n="ctl.pause">Panel menghentikan waktu. Mode rencana tidak.</p>
+  <p class="dim" style="margin-top:14px" data-i18n="ctl.pause">Panels pause the world. Planning does not.</p>
 </main>
 <script src="js/pages.js" defer></script>
-<footer>
-  <div class="wrap">
-    <span><img class="px" src="img/logo/icon-32.png" alt="">Cavaria</span>
-    <span data-i18n="foot.data">Semua angka diambil langsung dari data game.</span>
-    <span data-i18n="foot.license">Kode MIT, font OFL.</span>
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <img class="px" src="img/logo/logo@2x.png" alt="Cavaria" width="145" height="32" loading="lazy">
+      <p data-i18n="foot.what">A 2D mining and colony game.</p>
+      <p class="dim" data-i18n="foot.data">Every number here comes from the game's own data.</p>
+    </div>
+    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li></ul></nav>
+    <nav aria-label="Wiki" data-i18n-a="aria-label:foot.wiki"><h2 class="ft" data-i18n="foot.wiki">Wiki</h2><ul><li><a href="items.html" data-i18n="nav.items">Items</a></li><li><a href="blocks.html" data-i18n="nav.blocks">Blocks</a></li><li><a href="creatures.html" data-i18n="nav.creatures">Creatures</a></li><li><a href="recipes.html" data-i18n="nav.recipes">Recipes</a></li></ul></nav>
+    <nav aria-label="Project" data-i18n-a="aria-label:foot.project"><h2 class="ft" data-i18n="foot.project">Project</h2><ul>
+      <li><a href="https://github.com/svviitzerland/Cavaria">GitHub</a></li>
+      <li><a href="https://github.com/svviitzerland/Cavaria/releases" data-i18n="foot.releases">Releases</a></li>
+      <li><a href="https://github.com/svviitzerland/Cavaria/issues" data-i18n="foot.issues">Report a bug</a></li>
+    </ul></nav>
   </div>
+  <div class="wrap foot-small"><span data-i18n="foot.license">Code under MIT. Font Jersey 10 under OFL.</span><a href="#top" data-i18n="foot.top">Back to top</a></div>
 </footer>
-<dialog class="palette" id="palette" aria-label="Cari di wiki" data-i18n-a="aria-label:search.open">
-  <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" autocomplete="off" spellcheck="false" placeholder="Cari item, blok, makhluk, halaman" data-i18n-a="placeholder:search.ph" aria-controls="palette-list"></label>
+<dialog class="palette" id="palette" aria-label="Search the wiki" data-i18n-a="aria-label:search.open">
+  <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" autocomplete="off" spellcheck="false" placeholder="Search items, blocks, creatures, pages" data-i18n-a="placeholder:search.ph" aria-controls="palette-list"><button class="ibtn" type="button" data-close aria-label="Close search" data-i18n-a="aria-label:search.close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></label>
   <ul id="palette-list" role="listbox"></ul>
-  <div class="hint" data-i18n="search.hint">↑ ↓ untuk memilih, Enter untuk membuka, Esc untuk menutup</div>
+  <div class="hint" data-i18n="search.hint">↑ ↓ to choose, Enter to open, Esc to close</div>
 </dialog>
 </body>
 </html>

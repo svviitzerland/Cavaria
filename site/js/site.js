@@ -1,42 +1,68 @@
-// Theme, language, and the search palette shared by every page. No dependencies.
+// Language, menu, search and small touches shared by every page. No dependencies.
 (() => {
   const root = document.documentElement;
   const store = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-  // ---- Language: pages are written in Indonesian, English comes from js/en.js.
-  const lang = () => root.lang === "en" ? "en" : "id";
-  function applyLang(to) {
-    const en = to === "en";
+  // ---- Language: pages are written in English. Indonesian comes from js/id.js, loaded only when asked for.
+  const lang = () => root.lang === "id" ? "id" : "en";
+  window.lang = lang;
+  window.T = (id, en) => lang() === "id" ? id : en;
+  let idText = null;
+  function loadId() {
+    if (window.ID_TEXT) return Promise.resolve(window.ID_TEXT);
+    return idText ??= new Promise((ok, fail) => {
+      const s = document.createElement("script");
+      s.src = "js/id.js";
+      s.onload = () => ok(window.ID_TEXT);
+      s.onerror = fail;
+      document.head.append(s);
+    });
+  }
+  async function applyLang(to) {
+    let dict = null;
+    if (to === "id") {
+      try { dict = await loadId(); } catch (e) { to = "en"; }
+    }
     root.lang = to;
-    for (const el of document.querySelectorAll("[data-i18n]")) {
-      if (el.dataset.id === undefined) el.dataset.id = el.innerHTML;
-      const v = en ? window.EN[el.dataset.i18n] : el.dataset.id;
+    for (const el of $$("[data-i18n]")) {
+      if (el.dataset.en === undefined) el.dataset.en = el.innerHTML;
+      const v = dict ? dict[el.dataset.i18n] : el.dataset.en;
       if (v !== undefined) el.innerHTML = v;
     }
-    for (const el of document.querySelectorAll("[data-i18n-a]")) {
-      const [attr, key] = el.dataset.i18nA.split(":");
-      if (el.dataset.idA === undefined) el.dataset.idA = el.getAttribute(attr);
-      el.setAttribute(attr, en ? window.EN[key] : el.dataset.idA);
+    for (const el of $$("[data-i18n-a]")) {
+      for (const pair of el.dataset.i18nA.split(",")) {
+        const [attr, key] = pair.split(":");
+        const keep = `en_${attr.replace(/-/g, "_")}`;
+        if (el.dataset[keep] === undefined) el.dataset[keep] = el.getAttribute(attr);
+        const v = dict ? dict[key] : el.dataset[keep];
+        if (v !== undefined) el.setAttribute(attr, v);
+      }
     }
     const t = document.querySelector("[data-i18n-title]");
     if (t) {
-      if (t.dataset.id === undefined) t.dataset.id = t.textContent;
-      document.title = en ? window.EN[t.dataset.i18nTitle] : t.dataset.id;
+      if (t.dataset.en === undefined) t.dataset.en = t.textContent;
+      document.title = dict ? dict[t.dataset.i18nTitle] || t.dataset.en : t.dataset.en;
     }
     root.classList.remove("swap");
     document.dispatchEvent(new CustomEvent("lang", { detail: to }));
   }
-  window.lang = lang;
 
-  // ---- Words used by the scripts that draw pages from data.
-  window.T = (id, en) => lang() === "en" ? en : id;
-
-  // ---- Theme: follows the system until the visitor picks one.
-  function toggleTheme() {
-    const dark = root.dataset.theme ? root.dataset.theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches;
-    root.dataset.theme = dark ? "light" : "dark";
-    store("theme", root.dataset.theme);
+  // ---- Sprites are drawn at whole-number scales, so every pixel stays square.
+  function fit(img) {
+    const box = +img.dataset.box || 32;
+    const big = Math.max(img.naturalWidth, img.naturalHeight);
+    if (!big) return;
+    const s = big > box ? box / big : Math.floor(box / big);
+    img.style.width = `${img.naturalWidth * s}px`;
+    img.style.height = `${img.naturalHeight * s}px`;
   }
+  window.fitIcons = (el = document) => {
+    for (const img of $$("img.fit", el)) {
+      if (img.complete) fit(img);
+      else img.addEventListener("load", () => fit(img), { once: true });
+    }
+  };
 
   // ---- Search over every page, item, tile and creature.
   let index = null;
@@ -54,6 +80,10 @@
     ["world#omens", "Pertanda", "Omens", "i_old_map"],
     ["world#places", "Tempat", "Places", "t_chest"],
     ["world#stir", "Stir dan The Listener", "Stir and The Listener", "c_listener"],
+    ["items", "Semua item", "All items", "i_pick_copper"],
+    ["blocks", "Semua blok", "All blocks", "t_copper"],
+    ["creatures", "Semua makhluk", "All creatures", "c_woolback"],
+    ["recipes", "Semua resep", "All recipes", "i_planks"],
   ];
   async function load() {
     if (index) return index;
@@ -61,7 +91,7 @@
     const [items, tiles, mobs] = await Promise.all([get("items"), get("tiles"), get("creatures")]);
     index = [];
     for (const [href, id, en, ic] of PAGES) index.push({ href: `${href.replace("#", ".html#")}${href.includes("#") ? "" : ".html"}`, name: { id, en }, kind: "page", icon: ic });
-    for (const i of items) index.push({ href: `items.html#${i.id}`, name: i.name, kind: "item", icon: `i_${i.id}`, extra: i.cat });
+    for (const i of items) index.push({ href: `items.html#${i.id}`, name: i.name, kind: "item", icon: `i_${i.id}` });
     for (const t of tiles) index.push({ href: `blocks.html#${t.id}`, name: t.name, kind: "tile", icon: `t_${t.id}` });
     for (const c of mobs) index.push({ href: `creatures.html#${c.id}`, name: c.name, kind: "mob", icon: `c_${c.id}` });
     return index;
@@ -91,11 +121,12 @@
     hits = hits.slice(0, 30);
     sel = 0;
     list.innerHTML = hits.length
-      ? hits.map((e, i) => `<li role="option"><a href="${e.href}" aria-selected="${i === 0}"><img class="px" src="img/icons/${e.icon}.png" alt="" width="32" height="32"><span>${nameOf(e)}</span><small>${KIND[e.kind][lang() === "en" ? 1 : 0]}</small></a></li>`).join("")
+      ? hits.map((e, i) => `<li role="option"><a href="${e.href}" aria-selected="${i === 0}"><span class="slot"><img class="px fit" data-box="32" src="img/icons/${e.icon}.png" alt="" width="32" height="32"></span><span>${nameOf(e)}</span><small>${KIND[e.kind][lang() === "id" ? 0 : 1]}</small></a></li>`).join("")
       : `<li class="empty">${T("Tidak ada hasil", "Nothing found")}</li>`;
+    window.fitIcons(list);
   }
   function move(d) {
-    const links = [...document.querySelectorAll("#palette-list a")];
+    const links = $$("#palette-list a");
     if (!links.length) return;
     sel = (sel + d + links.length) % links.length;
     links.forEach((a, i) => a.setAttribute("aria-selected", i === sel));
@@ -103,6 +134,8 @@
   }
   function openPalette() {
     const p = document.getElementById("palette");
+    const menu = document.getElementById("menu");
+    if (menu.open) menu.close();
     if (p.open) return;
     p.showModal();
     const input = p.querySelector("input");
@@ -112,16 +145,36 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    if (root.lang === "en") applyLang("en");
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-    for (const k of document.querySelectorAll(".search-btn kbd")) k.textContent = mac ? "⌘K" : "Ctrl K";
-    document.querySelector("[data-lang]").addEventListener("click", () => {
-      const to = lang() === "en" ? "id" : "en";
-      store("lang", to === "en" ? "en" : undefined);
+    if (lang() === "id") applyLang("id");
+    window.fitIcons();
+
+    // Language buttons, in the bar and in the menu.
+    for (const b of $$("[data-lang]")) b.addEventListener("click", () => {
+      const to = lang() === "id" ? "en" : "id";
+      store("lang", to === "id" ? "id" : undefined);
       applyLang(to);
     });
-    document.querySelector("[data-theme-toggle]").addEventListener("click", toggleTheme);
-    document.querySelector("[data-search]").addEventListener("click", openPalette);
+
+    // The bar turns solid once the page moves under it.
+    const top = document.getElementById("top");
+    const solid = () => top.classList.toggle("solid", scrollY > 24);
+    addEventListener("scroll", solid, { passive: true });
+    solid();
+
+    // Menu sheet for small screens.
+    const menu = document.getElementById("menu");
+    const burger = document.querySelector("[data-menu]");
+    burger.addEventListener("click", () => { menu.showModal(); burger.setAttribute("aria-expanded", "true"); });
+    menu.addEventListener("close", () => burger.setAttribute("aria-expanded", "false"));
+    menu.addEventListener("click", (e) => {
+      if (e.target === menu || e.target.closest("[data-close]") || e.target.closest("a")) menu.close();
+    });
+    matchMedia("(min-width: 1180px)").addEventListener("change", (e) => { if (e.matches && menu.open) menu.close(); });
+
+    // Search palette.
+    for (const b of $$("[data-search]")) b.addEventListener("click", openPalette);
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    for (const k of $$("[data-search] kbd")) k.textContent = mac ? "⌘K" : "Ctrl K";
     const p = document.getElementById("palette");
     const input = p.querySelector("input");
     input.addEventListener("input", () => search(input.value));
@@ -129,30 +182,24 @@
       if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
       if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
       if (e.key === "Enter") {
-        const a = document.querySelectorAll("#palette-list a")[sel];
+        const a = $$("#palette-list a")[sel];
         if (a) { e.preventDefault(); p.close(); location.href = a.href; }
       }
     });
     p.addEventListener("click", (e) => {
-      if (e.target === p) p.close();
-      if (e.target.closest("a")) p.close();
+      if (e.target === p || e.target.closest("[data-close]") || e.target.closest("a")) p.close();
     });
     document.addEventListener("keydown", (e) => {
-      const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+      const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
       if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openPalette(); }
       else if (e.key === "/" && !typing) { e.preventDefault(); openPalette(); }
     });
-    // Counts on the home page, straight from the data.
-    const counts = document.querySelectorAll("[data-count]");
-    if (counts.length) {
-      const fill = async () => {
-        for (const el of counts) {
-          const n = (await fetch(`data/${el.dataset.count}.json`).then((r) => r.json())).length;
-          el.textContent = el.dataset.count === "recipes" ? T(`${n} resep`, `${n} recipes`) : T(`${n} jenis`, `${n} kinds`);
-        }
-      };
-      fill();
-      document.addEventListener("lang", fill);
-    }
+
+    // Screenshot strip on the home page.
+    const strip = document.querySelector(".strip");
+    for (const b of $$("[data-strip]")) b.addEventListener("click", () => {
+      const step = strip.firstElementChild.getBoundingClientRect().width + 16;
+      strip.scrollBy({ left: step * +b.dataset.strip, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
   });
 })();

@@ -95,15 +95,17 @@
     by.station = Object.fromEntries(world.stations.map((x) => [x.id, x]));
   }
 
-  const img = (src, cls = "icon px", size = 56) => `<img class="${cls}" src="img/icons/${src}.png" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`;
+  // Sprites scale by whole steps (site.js fitIcons), so pixels stay square.
+  const img = (src, cls = "px fit", size = 48) => `<img class="${cls}" data-box="${size}" src="img/icons/${src}.png" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`;
+  const slot = (src, size) => `<span class="slot">${img(src, "px fit", size)}</span>`;
   const mini = (id, n) => {
     const i = by.item[id];
-    return `<a class="mini" href="items.html#${id}">${img(`i_${id}`, "px", 22)}${n ? `${n} ` : ""}${esc(i ? i.name : id)}</a>`;
+    return `<a class="mini" href="items.html#${id}">${img(`i_${id}`, "px fit", 24)}${n ? `${n} ` : ""}${esc(i ? i.name : id)}</a>`;
   };
-  const miniMob = (id) => `<a class="mini" href="creatures.html#${id}">${img(`c_${id}`, "px", 22)}${esc(by.mob[id].name)}</a>`;
-  const miniTile = (id) => by.tile[id] ? `<a class="mini" href="blocks.html#${id}">${img(`t_${id}`, "px", 22)}${esc(by.tile[id].name)}</a>` : esc(id);
+  const miniMob = (id) => `<a class="mini" href="creatures.html#${id}">${img(`c_${id}`, "px fit", 24)}${esc(by.mob[id].name)}</a>`;
+  const miniTile = (id) => by.tile[id] ? `<a class="mini" href="blocks.html#${id}">${img(`t_${id}`, "px fit", 24)}${esc(by.tile[id].name)}</a>` : esc(id);
   const stationName = (id) => id === "hand" ? T("Tangan", "By hand") : by.station[id].name;
-  const stationIcon = (id) => by.station[id].item ? img(`i_${by.station[id].item}`, "px", 20) : "";
+  const stationIcon = (id) => by.station[id].item ? img(`i_${by.station[id].item}`, "px fit", 20) : "";
   const recipeRow = (r) => `<div class="recipe">${r.needs.map(([i, n]) => mini(i, n)).join("")}<span class="arrow" aria-label="${T("menjadi", "makes")}">→</span>${mini(r.out, r.n > 1 ? `${r.n}×` : "")}<span class="at">${stationIcon(r.at)}${esc(stationName(r.at))}</span></div>`;
   const stat = (k, v) => `<div class="stat"><b>${v}</b><span>${w(k)}</span></div>`;
   const toolWords = (t, tier) => `${w(t)}${tier > 0 ? ` tier ${tier}+` : ""}`;
@@ -214,7 +216,7 @@
       text: (x) => [x.out, ...x.needs.map((n) => n[0])].map((i) => by.item[i] ? by.item[i].name : i).join(" "),
       row: (x) => {
         const o = by.item[x.out];
-        return `<div class="card rcard lift"><a class="rhead" href="items.html#${x.out}">${img(`i_${x.out}`, "icon px", 44)}<span><b>${esc(o.name)}${x.n > 1 ? ` <span class="dim">×${x.n}</span>` : ""}</b><small>${stationIcon(x.at)}${esc(stationName(x.at))}</small></span></a><div>${x.needs.map(([i, n]) => mini(i, n)).join("")}</div></div>`;
+        return `<div class="rcard"><a class="rhead" href="items.html#${x.out}">${slot(`i_${x.out}`, 48)}<span><b>${esc(o.name)}${x.n > 1 ? ` <span class="dim">×${x.n}</span>` : ""}</b><small>${stationIcon(x.at)}${esc(stationName(x.at))}</small></span></a><div>${x.needs.map(([i, n]) => mini(i, n)).join("")}</div></div>`;
       },
     },
   };
@@ -259,8 +261,9 @@
     $("#cards").innerHTML = list.map((x) => {
       if (K.row) return K.row(x);
       const c = K.card(x);
-      return `<button class="card entry lift" type="button" data-id="${x.id}">${img(c.icon)}<div><h3>${esc(c.name)}</h3><div class="tags">${c.tags.join("")}</div>${c.note ? `<p class="note">${esc(c.note)}</p>` : ""}</div></button>`;
+      return `<button class="entry" type="button" data-id="${x.id}">${slot(c.icon, 64)}<div><h3>${esc(c.name)}</h3><div class="tags">${c.tags.join("")}</div>${c.note ? `<p class="note">${esc(c.note)}</p>` : ""}</div></button>`;
     }).join("");
+    window.fitIcons($("#cards"));
   }
 
   // ---- The detail sheet follows the address, so every entry has a link.
@@ -270,7 +273,8 @@
     const x = K.list().find((e) => e.id === id);
     if (!x) return;
     const s = K.sheet(x);
-    $("#sheet-body").innerHTML = `<header>${img(s.icon, "icon px", 80)}<div><h2 id="sheet-title">${esc(s.name)}</h2>${s.sub ? `<span class="pill">${esc(s.sub)}</span>` : ""}</div><button class="x" type="button" aria-label="${w("close")}">×</button></header>${s.body}`;
+    $("#sheet-body").innerHTML = `<header>${slot(s.icon, 80).replace("slot", "slot big")}<div><h2 id="sheet-title">${esc(s.name)}</h2>${s.sub ? `<span class="pill">${esc(s.sub)}</span>` : ""}</div><button class="x ibtn" type="button" aria-label="${w("close")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>${s.body}`;
+    window.fitIcons($("#sheet-body"));
     if (!sheet.open) sheet.showModal();
     $("#sheet-body .x").focus();
   }
