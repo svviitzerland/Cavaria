@@ -33,6 +33,7 @@
 | 30 | Kin solve their own blockers: make missing tools (bare hands only for the first axe), light the dark, mend raid damage, keep a few stock lines, replant | Players saw Kin idle on "give me an axe"; a colony should look after itself, but player orders still come first |
 | 31 | Free time goes to song practice at the fire, counted separately from work | Better than standing about, and honest about how much real work exists |
 | 32 | The land around home is surveyed into short lists every 5 s | Choosing a chore reads a few spots instead of scanning thousands of tiles |
+| 33 | The site opens in English and looks like a game's home: dark only, the game's pixel font for headings, Indonesian loaded only when picked | The owner found it too much like docs. English reaches more players, and English readers download no translation |
 
 ## 0.2 balance
 Checked by `balance_of_progress`, a bot that plays from bare hands to a Chimesilver Pick through real inputs (three seeds; raids and Hush Tides off).
