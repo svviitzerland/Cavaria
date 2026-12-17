@@ -221,6 +221,8 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
             let m = g.spawn_mob(creature("grubbin"), feet + vec2(1.6, 0.0), false);
             let hit = Input { main: true, aim: g.player.body.center() + vec2(1.6, 0.0), ..Input::default() };
             let i = still(g, vec2(3.0, 0.0));
+            // Tough for the one blow, so it is still there to flinch.
+            g.mobs[m].hp = 999.0;
             ticks(g, s, 1, &hit);
             for t in [0, 2, 4, 7, 10, 14] {
                 if t > 0 {

@@ -68,6 +68,8 @@ pub struct Fig {
     pub blow: f32,
     pub gap: f32,
     pub blows: u32,
+    /// The last blow was a fight, not work on a block.
+    pub fight: bool,
     /// Fastest fall this time in the air, and seconds in the air.
     fall: f32,
     pub air: f32,
@@ -103,6 +105,7 @@ impl Fig {
             blow: NEVER,
             gap: 0.35,
             blows: 0,
+            fight: false,
             fall: 0.0,
             air: 0.0,
             ground: s.ground,
@@ -163,6 +166,8 @@ struct Seen {
     near: Option<(f32, i8)>,
     /// Landing speed that sits them down.
     hard: f32,
+    /// Blows now would be a fight.
+    fight: bool,
 }
 
 impl Effects {
@@ -208,6 +213,7 @@ impl Effects {
                 mood: mood(b.pos),
                 near: None,
                 hard: HARD,
+                fight: false,
             };
             self.observe(w, me.id, &s);
         }
@@ -229,11 +235,20 @@ impl Effects {
                     && k.step >= k.route.len()
                     && k.swing <= 0.0
                     && matches!(k.task, Task::Idle | Task::Walk | Task::Help(_)),
-                downed: lying,
+                downed: k.downed > 0.0,
                 fist: None,
                 mood: mood(b.pos),
                 near: me.then(|| (b.pos.distance(you), if you.x < b.pos.x { -1 } else { 1 })),
                 hard: HARD_KIN,
+                fight: !matches!(
+                    k.task,
+                    Task::Dig(_)
+                        | Task::Build(_)
+                        | Task::Chop(_)
+                        | Task::Gather(_)
+                        | Task::Plant(_)
+                        | Task::Cook(_)
+                ),
             };
             self.observe(w, k.id, &s);
         }
@@ -270,6 +285,7 @@ impl Effects {
             }
             f.blow = 0.0;
             f.blows = f.blows.wrapping_add(1);
+            f.fight = s.fight;
             punch = s.fist;
         }
         f.swing = s.swing;
@@ -1076,6 +1092,7 @@ mod tests {
             mood: Mood::default(),
             near: None,
             hard: HARD,
+            fight: false,
         }
     }
 

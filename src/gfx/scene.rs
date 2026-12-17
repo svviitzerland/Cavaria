@@ -1065,12 +1065,16 @@ impl Frame {
         };
         // The blow under way: a watched person keeps their rhythm, anyone else goes by the swing.
         let rate = if steer.is_some() { 5.5 } else { 5.0 };
-        let blow = fig.map_or_else(|| Blow::from_swing(k.swing, rate), Fig::blow);
-        let work = blow.is_some_and(|b| b.t < 1.0) || k.swing > 0.0;
         let crafting = matches!(
             k.task,
             Task::Dig(_) | Task::Build(_) | Task::Chop(_) | Task::Gather(_) | Task::Plant(_) | Task::Cook(_)
         );
+        // A Kin's blow plays out only while they still do what it was for: one done with a block
+        // walks off with the pick at rest, not finishing a swing with a club.
+        let blow = fig
+            .map_or_else(|| Blow::from_swing(k.swing, rate), Fig::blow)
+            .filter(|_| steer.is_some() || fig.is_none_or(|f| f.fight != crafting));
+        let work = blow.is_some_and(|b| b.t < 1.0) || k.swing > 0.0;
         let fighting = work && !crafting;
         let act = anim::act(
             fig,
