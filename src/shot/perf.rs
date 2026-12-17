@@ -1,0 +1,237 @@
+//! A repeatable performance check: `cavaria shot perf`. Times world making, saving, a busy
+//! colony's ticks and the CPU side of drawing frames, and prints a checksum of the world after the
+//! ticks so a faster build can be shown to play the same game.
+use super::Studio;
+use crate::audio::Audio;
+use crate::client::{Client, Keys};
+use crate::sim::body::DT;
+use crate::sim::db::{item, tile};
+use crate::sim::game::{Game, MarkKind};
+use crate::sim::player::Input;
+use crate::sim::save;
+use crate::ui::menu::{Menu, Settings};
+use glam::vec2;
+use std::time::{Duration, Instant};
+
+/// A colony some days in: many Kin, stations, marks to dig, stores. Made once and kept in the
+/// data folder, so every build is measured on the same world.
+fn colony() -> Game {
+    let path = save::dir().join("perf_colony.cav");
+    if let Ok(g) = save::load(&path) {
+        return g;
+    }
+    let mut g = Game::new(7, None);
+    let (hx, hy) = g.world.hearth;
+    for i in 0..12 {
+        g.spawn_kin(vec2((hx - 6 + i) as f32 + 0.5, hy as f32));
+    }
+    for (dx, t) in
+        [(-9, tile::WORKBENCH), (-6, tile::FORGE), (6, tile::KITCHEN), (9, tile::BED), (11, tile::BED)]
+    {
+        g.world.set(hx + dx, hy, t);
+    }
+    for (i, n) in [(item::BREAD, 200), (item::WOOD, 300), (item::TORCH, 40)] {
+        g.stores.add(i, n);
+    }
+    g.mark(MarkKind::Dig, (hx + 14, hy + 2), (hx + 30, hy + 8));
+    g.mark(MarkKind::Dig, (hx - 30, hy + 2), (hx - 16, hy + 6));
+    let idle = Input::default();
+    for _ in 0..(2.0 * crate::sim::game::DAY_SECS / DT) as usize {
+        g.step(&idle);
+        g.fx.clear();
+    }
+    let _ = std::fs::create_dir_all(save::dir());
+    let _ = save::write_atomic(&path, &save::encode(&g));
+    g
+}
+
+/// Rain and a storm, a raid at the Hearth and a flooded pit: every system busy at once.
+fn stir(g: &mut Game) {
+    let w = &mut g.ext.nature.weather;
+    (w.rain, w.wind, w.storm) = (1.0, -0.8, true);
+    let (hx, hy) = g.world.hearth;
+    let h = vec2(hx as f32, hy as f32);
+    g.spawn_raid("hushling", 6, h, 14.0);
+    g.spawn_raid("muffler", 2, h, 12.0);
+    for x in hx + 20..hx + 32 {
+        for y in hy - 6..hy {
+            g.world.set(x, y, tile::AIR);
+            g.world.set_liquid(x, y, 200, false);
+            g.world.wake(x, y);
+        }
+    }
+}
+
+fn ms(d: Duration) -> f32 {
+    d.as_secs_f32() * 1000.0
+}
+/// Median and 99th percentile of a list of times in milliseconds.
+fn spread(mut v: Vec<f32>) -> (f32, f32) {
+    v.sort_by(f32::total_cmp);
+    (v[v.len() / 2], v[(v.len() * 99 / 100).min(v.len() - 1)])
+}
+/// FNV-1a, enough to tell two worlds apart.
+fn checksum(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf2_9ce4_8422_2325, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3))
+}
+
+pub fn run() {
+    if std::env::var_os("CAVARIA_DATA").is_none() {
+        eprintln!("set CAVARIA_DATA to a scratch folder first: the bench keeps its colony there");
+        return;
+    }
+    let mut made = vec![];
+    for seed in 1..=5 {
+        let t = Instant::now();
+        let g = Game::new(seed, None);
+        made.push(ms(t.elapsed()));
+        drop(g);
+    }
+    let t = Instant::now();
+    let base = colony();
+    println!(
+        "colony ready in {:.1?}: day {}, {} Kin, {} creatures",
+        t.elapsed(),
+        base.day,
+        base.kin.len(),
+        base.mobs.len()
+    );
+    let (mut enc, mut dec) = (vec![], vec![]);
+    let mut bytes = vec![];
+    for _ in 0..5 {
+        let t = Instant::now();
+        bytes = save::encode(&base);
+        enc.push(ms(t.elapsed()));
+        let t = Instant::now();
+        let _ = save::decode(&bytes);
+        dec.push(ms(t.elapsed()));
+    }
+    println!(
+        "world gen {:.1} ms (median of 5 seeds), save {:.1} ms, load {:.1} ms, save size {} KB",
+        spread(made).0,
+        spread(enc).0,
+        spread(dec).0,
+        bytes.len() / 1024
+    );
+
+    // The simulation alone, as a server or a fast-forward would run it.
+    let mut g = save::decode(&bytes).expect("colony");
+    stir(&mut g);
+    let idle = Input::default();
+    let mut ticks = vec![];
+    let t = Instant::now();
+    for _ in 0..3600 {
+        let a = Instant::now();
+        g.step(&idle);
+        g.fx.clear();
+        ticks.push(ms(a.elapsed()));
+    }
+    let all = t.elapsed();
+    let (m, p) = spread(ticks);
+    println!(
+        "sim: {:.0} ticks/s over 3600 ticks (tick median {m:.3} ms, p99 {p:.3} ms), {} Kin, {} creatures, {} active liquid cells",
+        3600.0 / all.as_secs_f32(),
+        g.kin.len(),
+        g.mobs.len(),
+        g.world.active_count()
+    );
+    println!("sim checksum {:016x}", checksum(&save::encode(&g)));
+
+    let mut s = Studio::new((1280, 720));
+    for size in [(1280u32, 720u32), (2560, 1440)] {
+        frames(&mut s, &bytes, size, false);
+    }
+    frames(&mut s, &bytes, (1280, 720), true);
+    mixer(&bytes);
+}
+
+/// The sound thread: plays twenty seconds of what the busy colony asks for through the mixer
+/// and reports its share of one core, with a checksum of the samples.
+fn mixer(base: &[u8]) {
+    use crate::audio::{Sound, Synth};
+    let mut c = Client::new(Audio::recorder(), Settings::default());
+    c.save_enabled = false;
+    let mut g = save::decode(base).expect("colony");
+    stir(&mut g);
+    c.enter(g, None);
+    let win = vec2(1280.0, 720.0);
+    let keys = Keys { mouse: win * 0.6, ..Default::default() };
+    let mut script = vec![];
+    for _ in 0..1200 {
+        c.panels.open = None;
+        c.update(DT, &keys, win);
+        let log = c.audio.log.as_mut().map(std::mem::take).unwrap_or_default();
+        script.push((log, c.audio.amb));
+    }
+    let mut syn = Synth::new(48000.0);
+    let mut out = vec![0.0f32; 1600];
+    let (mut sum, mut most, mut n) = (0u64, 0usize, 0usize);
+    let t = Instant::now();
+    for (log, amb) in script {
+        for s in log {
+            n += 1;
+            match s {
+                Sound::Tone(v) => syn.play(v),
+                Sound::Shot(s) => syn.shot(s),
+            }
+        }
+        syn.ambience(amb);
+        syn.render(&mut out);
+        most = most.max(syn.voices() + syn.shots());
+        sum = out.iter().fold(sum, |h, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3));
+    }
+    let took = t.elapsed();
+    println!(
+        "mixer: {:.2}% of a core for 20 s of sound ({n} sounds, at most {most} at once), checksum {sum:016x}",
+        took.as_secs_f32() / 20.0 * 100.0
+    );
+}
+
+/// Times the CPU side of 600 frames: the client update (world steps, interface) and the frame
+/// build (tiles, sprites, light, uploads, submit). The GPU is waited for outside the timings.
+fn frames(s: &mut Studio, base: &[u8], size: (u32, u32), title: bool) {
+    let mut c = Client::new(Audio::recorder(), Settings::default());
+    c.save_enabled = false;
+    if title {
+        c.game = crate::client::title_world(7);
+        c.menus = vec![Menu::Title];
+    } else {
+        let mut g = save::decode(base).expect("colony");
+        stir(&mut g);
+        c.enter(g, None);
+    }
+    let win = vec2(size.0 as f32, size.1 as f32);
+    let keys = Keys { mouse: win * 0.6, ..Default::default() };
+    let t = s.gpu.offscreen(size.0, size.1);
+    let v = t.create_view(&wgpu::TextureViewDescriptor::default());
+    let (mut up, mut draw, mut gpu) = (vec![], vec![], vec![]);
+    let tick0 = c.game.tick;
+    for i in 0..660 {
+        if !title {
+            // Hints and banners may open; the bench plays, it does not read.
+            c.panels.open = None;
+        }
+        let a = Instant::now();
+        c.update(DT, &keys, win);
+        let b = Instant::now();
+        c.render(&mut s.gpu, &v, win, keys.mouse, DT);
+        let d = Instant::now();
+        s.gpu.finish();
+        if i >= 60 {
+            up.push(ms(b - a));
+            draw.push(ms(d - b));
+            gpu.push(ms(d.elapsed()));
+        }
+    }
+    let (um, up99) = spread(up);
+    let (dm, dp99) = spread(draw);
+    let (gm, _) = spread(gpu);
+    println!(
+        "{:6} {}x{}: update {um:.2} / {up99:.2} ms, frame build {dm:.2} / {dp99:.2} ms (median / p99), gpu wait {gm:.2} ms, {} ticks, {} world sprites",
+        if title { "title" } else { "colony" },
+        size.0,
+        size.1,
+        c.game.tick - tick0,
+        c.frame.world.0.len()
+    );
+}

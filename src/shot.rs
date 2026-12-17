@@ -18,6 +18,7 @@ use crate::ui::servers::Mode;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
 
+mod perf;
 mod show;
 
 pub struct Studio {
@@ -1324,6 +1325,10 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
 pub fn main(args: &[String]) {
     if args.first().is_some_and(|a| a == "bench") {
         bench((2560, 1440));
+        return;
+    }
+    if args.first().is_some_and(|a| a == "perf") {
+        perf::run();
         return;
     }
     let name = args.first().map_or("noon", |s| s.as_str());
