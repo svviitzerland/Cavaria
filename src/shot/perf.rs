@@ -193,6 +193,8 @@ fn mixer(base: &[u8]) {
 fn frames(s: &mut Studio, base: &[u8], size: (u32, u32), title: bool) {
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
+    // As the game does once the GPU has the atlas (here the studio's GPU has its own).
+    c.atlas.release_pixels();
     if title {
         c.game = crate::client::title_world(7);
         c.menus = vec![Menu::Title];
@@ -270,5 +272,66 @@ fn parts(s: &mut Studio, base: &[u8]) {
         s.frame.light.w,
         s.frame.light.h,
         s.frame.world.0.len() + s.frame.glow.0.len()
+    );
+}
+
+/// Memory footprint of this process in MB as macOS counts it (what Activity Monitor shows),
+/// or resident memory from `ps` elsewhere.
+fn rss_mb() -> f32 {
+    use std::process::Command;
+    let pid = std::process::id().to_string();
+    if let Ok(o) = Command::new("footprint").arg(&pid).output() {
+        let text = String::from_utf8_lossy(&o.stdout);
+        if let Some(rest) = text.split("Footprint: ").nth(1) {
+            let mut it = rest.split_whitespace();
+            if let (Some(n), Some(unit)) = (it.next().and_then(|n| n.parse::<f32>().ok()), it.next()) {
+                return match unit {
+                    "KB" => n / 1024.0,
+                    "GB" => n * 1024.0,
+                    _ => n,
+                };
+            }
+        }
+    }
+    let out = Command::new("ps").args(["-o", "rss=", "-p", &pid]).output();
+    out.ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f32>().ok())
+        .map_or(0.0, |kb| kb / 1024.0)
+}
+
+/// Memory as the game uses it: one client, a GPU made from its atlas, the busy colony, frames at
+/// 2560x1440: `cavaria shot perf mem`.
+pub fn memory() {
+    let path = save::dir().join("perf_colony.cav");
+    let Ok(g) = save::load(&path) else {
+        eprintln!("run `shot perf` first: it makes the colony");
+        return;
+    };
+    let start = rss_mb();
+    let mut c = Client::new(Audio::recorder(), Settings::default());
+    c.save_enabled = false;
+    let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter =
+        pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
+    let mut gpu = crate::gfx::renderer::Gpu::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, &c.atlas);
+    let setup = rss_mb();
+    c.atlas.release_pixels();
+    let mut g = g;
+    stir(&mut g);
+    c.enter(g, None);
+    let (w, h) = (2560u32, 1440u32);
+    let win = vec2(w as f32, h as f32);
+    let keys = Keys { mouse: win * 0.6, ..Default::default() };
+    let t = gpu.offscreen(w, h);
+    let v = t.create_view(&wgpu::TextureViewDescriptor::default());
+    for _ in 0..300 {
+        c.panels.open = None;
+        c.update(DT, &keys, win);
+        c.render(&mut gpu, &v, win, keys.mouse, DT);
+        gpu.finish();
+    }
+    println!(
+        "memory: {start:.0} MB at start, {setup:.0} MB with atlas and GPU, {:.0} MB after 300 frames of the colony",
+        rss_mb()
     );
 }

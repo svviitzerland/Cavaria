@@ -57,6 +57,7 @@ impl App {
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
         let gpu = Gpu::new(&adapter, config.format, &self.client.atlas);
+        self.client.atlas.release_pixels();
         surface.configure(&gpu.device, &config);
         self.live = Some(Live { window, surface, config, gpu });
         Ok(())

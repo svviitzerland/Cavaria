@@ -1328,7 +1328,10 @@ pub fn main(args: &[String]) {
         return;
     }
     if args.first().is_some_and(|a| a == "perf") {
-        perf::run();
+        match args.get(1).map(String::as_str) {
+            Some("mem") => perf::memory(),
+            _ => perf::run(),
+        }
         return;
     }
     let name = args.first().map_or("noon", |s| s.as_str());
