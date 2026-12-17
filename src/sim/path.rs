@@ -24,6 +24,18 @@ pub fn footing(w: &World, x: i32, y: i32) -> bool {
         || tile_def(w.get(x, y)).platform
 }
 
+/// Whether someone can rest on this tile without moving: ground or a platform right below, or
+/// something to hold. The diagonal support `footing` allows is only for stepping across gaps;
+/// anyone who stops over a gap falls. Sleepers hold on to nothing.
+pub fn rests(w: &World, x: i32, y: i32, awake: bool) -> bool {
+    w.solid(x, y + 1)
+        || tile_def(w.get(x, y + 1)).platform
+        || tile_def(w.get(x, y)).platform
+        || w.liquid(x, y).0 > 50
+        || awake
+            && (tile_def(w.get(x, y)).climb || w.solid(x - 1, y) || w.solid(x + 1, y) || w.wall(x, y) != 0)
+}
+
 /// Finds a path to any tile accepted by `goal`. `toward` only guides the search.
 pub fn find(w: &World, from: P, toward: P, max: usize, goal: impl Fn(P) -> bool) -> Option<Vec<P>> {
     let h = |p: P| ((p.0 - toward.0).abs() + (p.1 - toward.1).abs()) * 10;

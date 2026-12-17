@@ -1134,7 +1134,7 @@ impl Game {
         if k.arrived() {
             // Settle: fall if nothing holds us, otherwise rest on the tile.
             k.climbing = false;
-            if path::footing(w, x, y) {
+            if path::rests(w, x, y, !k.asleep) {
                 let floor = (y + 1) as f32;
                 let d = floor - k.body.pos.y;
                 k.body.pos.y += d.clamp(-6.0 * DT, 10.0 * DT);
@@ -1143,6 +1143,14 @@ impl Game {
                     k.climbing = true;
                 }
             } else {
+                if k.asleep {
+                    // The ground went: nobody sleeps through that.
+                    k.asleep = false;
+                    k.reset_task();
+                    k.think("Whoa! Who took the floor?");
+                }
+                // Land first, think after.
+                k.wait = k.wait.max(0.4);
                 k.body.vel.y = (k.body.vel.y + GRAVITY * DT).min(24.0);
                 k.body.vel.x = 0.0;
                 let before = k.body.vel.y;

@@ -303,8 +303,8 @@ fn balance_of_first_hour() {
     hold(&mut g, item::PICK_FLINT);
     log.push(("stone", gather(&mut g, tile::STONE, item::STONE, 30)));
     log.push(("clay", gather(&mut g, tile::CLAY, item::CLAY, 10)));
-    log.push(("coal", gather(&mut g, tile::COAL, item::COAL, 18)));
-    log.push(("copper", gather(&mut g, tile::COPPER, item::COPPER_ORE, 45)));
+    log.push(("coal", gather(&mut g, tile::COAL, item::COAL, 22)));
+    log.push(("copper", gather(&mut g, tile::COPPER, item::COPPER_ORE, 50)));
     println!("gathering seconds: {log:?}");
     for (what, t) in &log {
         assert!(*t < 240.0, "{what} takes {t:.0} s");

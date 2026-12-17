@@ -315,3 +315,34 @@ fn colony_extras_survive_new_fields() {
     let h = super::save::decode(&b).unwrap();
     assert_eq!((h.ext.felled, h.ext.nature.fished), (7, 3));
 }
+
+#[test]
+fn a_sleeper_falls_and_wakes_when_the_floor_is_dug_away() {
+    let mut g = Game::new(4, None);
+    let (hx, _) = g.world.hearth;
+    let x = hx + 6;
+    let y = g.world.surface_at(x) - 1;
+    for dx in -2..=2 {
+        g.world.set(x + dx, y + 1, tile::DIRT);
+        g.world.set(x + dx, y, tile::AIR);
+    }
+    let k = &mut g.kin[0];
+    k.body.pos = vec2(x as f32 + 0.5, (y + 1) as f32);
+    k.body.was = k.body.pos;
+    k.route.clear();
+    k.step = 0;
+    k.task = super::kin::Task::Sleep;
+    k.asleep = true;
+    run(&mut g, 1.0, &Input::default());
+    assert!(g.kin[0].asleep, "should be sleeping on firm ground");
+    // Dig a hole three wide and three deep under the sleeper, as in a player's report.
+    for d in 1..=3 {
+        for dx in -1..=1 {
+            g.world.set(x + dx, y + d, tile::AIR);
+        }
+    }
+    run(&mut g, 0.6, &Input::default());
+    let k = &g.kin[0];
+    assert!(!k.asleep, "woke when the floor went");
+    assert!(k.body.pos.y > (y + 2) as f32, "fell into the hole: y {} floor was {}", k.body.pos.y, y + 1);
+}
