@@ -267,7 +267,7 @@ pub fn item_tip(p: &mut Pen, id: ItemId) {
         }
         ItemKind::Throw(_) => p.tip("Thrown · click to throw where you aim", TEAL),
         ItemKind::Ammo => p.tip("Ammunition for bows and Bolt Posts", TEAL),
-        ItemKind::Block(_) => p.tip("Block · click to place; right-click for a background wall", TEAL),
+        ItemKind::Block(_) => p.tip("Block · click to place. Right-click for a background wall", TEAL),
         ItemKind::Place(_) => p.tip("Click to place", TEAL),
         ItemKind::Food { heal, buff, secs, .. } => {
             p.tip(format!("Food · heals {heal:.0}"), TEAL);
@@ -636,7 +636,7 @@ fn right_column(p: &mut Pen, g: &Game) {
         let row = rail(p, y, Icon::Warn, &format!("Raid {when}"), with_a(c, 1.0), [250, 200, 186]);
         if p.hover(row) {
             p.tip("Dimmers", c);
-            p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back; the Hearth fire burns them.", INK);
+            p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The Hearth fire burns them.", INK);
         }
         y += 26.0;
     }
@@ -762,7 +762,7 @@ pub fn forecast(g: &Game) -> Vec<(String, Rgb, &'static str)> {
         v.push((
             format!("Dimmers: {when}"),
             c,
-            "Thieves who hate light. They rob the Stores and run. Kill one to get its loot back; the Hearth fire burns them.",
+            "Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The Hearth fire burns them.",
         ));
     }
     if g.tide.is_none() && td < 30 {
@@ -827,7 +827,7 @@ fn raid(p: &mut Pen, g: &Game, y: f32) -> f32 {
     }
     if p.hover(b) {
         p.tip("Dimmer raid", red);
-        p.tip("Thieves who hate light. They rob the Stores and run. The Hearth fire burns them; kill a thief to get its loot back.", INK);
+        p.tip("Thieves who hate light. They rob the Stores and run. The Hearth fire burns them. Kill a thief to get its loot back.", INK);
     }
     bottom + 4.0
 }

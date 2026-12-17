@@ -759,7 +759,7 @@ pub fn draw(
             y += 34.0;
             for (l, v) in [("Volume", &mut set.master), ("Sounds", &mut set.sfx), ("Music", &mut set.music)] {
                 ch |= p.slider(rect(x, y, w, 26.0), l, v);
-                y += 36.0;
+                y += 32.0;
             }
             y += 10.0;
             head(p, y, "SCREEN");
@@ -770,7 +770,7 @@ pub fn draw(
                 ("Hush colour drain", &mut set.drain),
             ] {
                 ch |= p.slider(rect(x, y, w, 26.0), l, v);
-                y += 36.0;
+                y += 32.0;
             }
             for (l, v) in [
                 ("Flashes", &mut set.flashes),
@@ -779,7 +779,7 @@ pub fn draw(
                 ("Hints while playing", &mut set.hints),
             ] {
                 ch |= p.toggle(rect(x, y, w, 26.0), l, v);
-                y += 36.0;
+                y += 32.0;
             }
             let (_, done) = p.plate(rect(cx - 90.0, f.y + f.h - 74.0, 180.0, 52.0), "Done", 30.0, true, true);
             if done || st.nav.enter {

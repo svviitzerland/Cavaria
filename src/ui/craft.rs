@@ -230,7 +230,7 @@ pub fn next_step(g: &Game) -> Step {
         return step(
             9,
             "Build a Forge",
-            "At the Workbench. Clay is red earth; coal is black seams in stone.",
+            "At the Workbench. Clay is red earth. Coal is black seams in stone.",
             have(item::STONE).min(40),
             40,
             item::FORGE,

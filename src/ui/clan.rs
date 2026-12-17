@@ -207,7 +207,7 @@ impl ClanView {
             }
         }
         let foot = format!(
-            "They can spend {} more today. Selling fills your tally; buying spends it. Green prices are things they love.",
+            "They can spend {} more today. Selling fills your tally. Buying spends it. Green prices are things they love.",
             h.budget
         );
         p.para(v.x, v.y + v.h - 24.0, v.w, &foot, DIM);

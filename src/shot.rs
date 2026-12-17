@@ -651,6 +651,15 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "pack" => c.panels.show(Screen::Pack),
         "songs" => c.panels.show(Screen::Songs),
         "kin" => c.panels.show(Screen::Kin),
+        // Jobs at every priority and one Kin along with you: how the toggles read.
+        "kin_mix" => {
+            for (i, k) in c.game.kin.iter_mut().enumerate() {
+                k.gear.jobs = [[3, 0, 2, 1, 0], [0, 2, 0, 0, 3], [1, 1, 0, 3, 2]][i % 3];
+                k.follow = i == 1;
+            }
+            c.panels.show(Screen::Kin);
+            keys.mouse = win - vec2(4.0, 4.0);
+        }
         // The colony left alone for a few minutes: what each Kin took on, and why.
         "busy" => {
             c.game.time = 0.08;

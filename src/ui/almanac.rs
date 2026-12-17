@@ -21,7 +21,7 @@ const START: [(&str, &str); 7] = [
     ),
     (
         "How do I get more people?",
-        "Open the Kin panel (K) and its Newcomers page. Three wanderers pass by every morning, each good at something. Invite one when there is a free bed near the Hearth, 15 food in the Stores and room in the choir; the page ticks off each. Silk Cocoons deep underground hold people to cut free with E, and every bell you ring makes room for two more.",
+        "Open the Kin panel (K) and its Newcomers page. Three wanderers pass by every morning, each good at something. Invite one when there is a free bed near the Hearth, 15 food in the Stores and room in the choir. The page ticks off each. Silk Cocoons deep underground hold people to cut free with E, and every bell you ring makes room for two more.",
     ),
     (
         "When do the villains come, and what do they do?",
@@ -29,7 +29,7 @@ const START: [(&str, &str); 7] = [
     ),
     (
         "How do I command the Kin?",
-        "Press K. Each Kin has a row of job cells (Dig, Build, Farm, Cook, Wood): click to cycle off, low, normal, high. A role button sets them all at once, and Guards patrol instead. Mark digging and building with B; whoever has those jobs does it. Hand them tools, weapons and garb with \"Give what I'm holding\". The panel says what each is doing and why someone is idle. Up to three can follow you, and Rally calls everyone home.",
+        "Press K. Each Kin has five jobs: Dig, Build, Farm, Cook and Wood. Click a job to raise it from off to low, normal and high. Right-click lowers it. A role sets them all at once, and Guards patrol instead. Mark digging and building with B. Hold a tool, weapon or garb and click Give to hand it over. Follow brings up to three along. Lead lets you steer one yourself. Rally calls everyone home.",
     ),
     (
         "Where do I find things?",
@@ -48,11 +48,11 @@ const START: [(&str, &str); 7] = [
 const DANGERS: [(&str, &str); 5] = [
     (
         "Dimmer raids",
-        "Start on Day 2 in the afternoon, then come about every 3 days, never on a Hush night. A horn sounds and you hear from which side. They walk to the Hearth, take up to a quarter of a pile from the Stores and run; a raid lasts about two minutes. Kill a thief before it gets away to win back what it carried. The Hearth fire burns raiders that come close, harder for each Kin standing by it. Raids grow as days pass and bells ring; emptying Dimmer Warrens makes them smaller.",
+        "Start on Day 2 in the afternoon, then come about every 3 days, never on a Hush night. A horn sounds and you hear from which side. They walk to the Hearth, take up to a quarter of a pile from the Stores and run. A raid lasts about two minutes. Kill a thief before it gets away to win back what it carried. The Hearth fire burns raiders that come close, harder for each Kin standing by it. Raids grow as days pass and bells ring. Emptying Dimmer Warrens makes them smaller.",
     ),
     (
         "Hush Tides",
-        "Start on night 3 and come every 4 nights (every 3 under the Thin Veil). A gong warns you at dusk. Hushlings and Mufflers come for the Hearth and anyone in the dark; the Hush drains colour and takes voices, and the muted cannot sing. Gather at the Hearth with light, walls and company, keep songs in heart, and hold until dawnlight.",
+        "Start on night 3 and come every 4 nights (every 3 under the Thin Veil). A gong warns you at dusk. Hushlings and Mufflers come for the Hearth and anyone in the dark. The Hush drains colour and takes voices, and the muted cannot sing. Gather at the Hearth with light, walls and company, keep songs in heart, and hold until dawnlight.",
     ),
     (
         "Madam Snuff",
@@ -60,7 +60,7 @@ const DANGERS: [(&str, &str); 5] = [
     ),
     (
         "Defences",
-        "Bolt Posts shoot raiders and beasts by themselves, using arrows from the Stores. Spike Traps hurt whatever walks over them. Bulwark blocks take raiders a long time to break; doors hold them a while. Chatterstones draw anything that hunts by ear. Give Guards a bow or blade: they patrol and stand in front. Light keeps the Hush back. Rally (K) brings everyone to the fire.",
+        "Bolt Posts shoot raiders and beasts by themselves, using arrows from the Stores. Spike Traps hurt whatever walks over them. Bulwark blocks take raiders a long time to break. Doors hold them a while. Chatterstones draw anything that hunts by ear. Give Guards a bow or blade: they patrol and stand in front. Light keeps the Hush back. Rally (K) brings everyone to the fire.",
     ),
     (
         "The deep",
