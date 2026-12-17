@@ -74,7 +74,7 @@ fn a_world_survives_leaving_and_returning() {
     k.hit.push(KeyCode::Escape);
     c.update(DT, &k, win);
     k.end_frame();
-    click(&mut c, &mut k, 640.0, 720.0 * 0.36 + 5.0 * 48.0 + 20.0);
+    click(&mut c, &mut k, 640.0, (720.0f32 * 0.32).round() + 5.0 * 60.0 + 25.0);
     assert_eq!(c.menus.last(), Some(&Menu::Ending));
     drop(c);
 
@@ -86,9 +86,16 @@ fn a_world_survives_leaving_and_returning() {
     click(&mut c, &mut k, 520.0, 0.0);
     let begin = (200..720).step_by(20).any(|y| {
         click(&mut c, &mut k, 500.0, y as f32);
-        c.menus.is_empty()
+        c.menus.last() == Some(&Menu::Loading)
     });
-    assert!(begin, "Begin starts the world");
+    assert!(begin, "Create starts making the world");
+    // It is made on another thread; the loading screen steps into it when it is ready.
+    let start = std::time::Instant::now();
+    while !c.menus.is_empty() && start.elapsed().as_secs() < 60 {
+        c.update(DT, &k, win);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(c.menus.is_empty(), "the new world opens");
     assert!(c.game.songs.iter().any(|s| s.carried && s.title == title));
     assert!(Client::new(Audio::recorder(), Settings::load()).state.carried.is_none());
     assert!(save::load(&save::slot(3)).expect("readable").songs[0].carried);

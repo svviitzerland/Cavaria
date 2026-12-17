@@ -686,6 +686,17 @@ impl Audio {
             ..Default::default()
         });
     }
+    /// A soft tick as the menu selection moves.
+    pub fn hover(&mut self) {
+        self.play(Voice {
+            wave: Wave::Fm(2.0, 0.4),
+            freq: 780.0,
+            vol: 0.03,
+            dec: 0.03,
+            wet: 0.1,
+            ..Default::default()
+        });
+    }
     pub fn fanfare(&mut self) {
         for (i, k) in [0, 2, 4, 7].into_iter().enumerate() {
             let f = pitch(self.deg(k + 5));

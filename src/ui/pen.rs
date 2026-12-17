@@ -208,12 +208,26 @@ pub struct Pen<'a> {
     pub over: bool,
     /// A widget was pressed this frame: `Some(true)` for opening or confirming sounds.
     pub clicked: Option<bool>,
+    /// When text was last typed: the caret holds still while typing.
+    pub typed: f32,
 }
 
 impl<'a> Pen<'a> {
     pub fn new(at: &'a Atlas, out: &'a mut Batch, win: Vec2, scale: f32, p: Pointer, time: f32) -> Self {
         let s = scale;
-        Pen { at, out, s, w: win.x / s, h: win.y / s, p, time, tip: vec![], over: false, clicked: None }
+        Pen {
+            at,
+            out,
+            s,
+            w: win.x / s,
+            h: win.y / s,
+            p,
+            time,
+            tip: vec![],
+            over: false,
+            clicked: None,
+            typed: -9.0,
+        }
     }
     pub fn scale_for(win: Vec2) -> f32 {
         ((win.y / 720.0).min(win.x / 1180.0) * 2.0).floor().max(2.0) * 0.5
@@ -381,28 +395,42 @@ impl<'a> Pen<'a> {
     }
     /// Horizontal slider over 0..=1. Returns true while dragged.
     pub fn slider(&mut self, r: Rect, label: &str, v: &mut f32) -> bool {
-        self.text(r.x, r.y, 20.0, label, INK);
-        let bar = rect(r.x + r.w * 0.5, r.y + 6.0, r.w * 0.5, 10.0);
-        self.fill(bar, [52, 42, 66, 255]);
-        self.solid(rect(bar.x, bar.y, bar.w * *v, bar.h), GOLD);
-        let k = bar.x + bar.w * *v;
-        self.solid(rect(k - 4.0, bar.y - 4.0, 8.0, 18.0), INK);
-        let grab = rect(bar.x - 8.0, r.y - 2.0, bar.w + 16.0, 26.0);
-        self.over |= self.hover(grab);
-        if self.p.down && grab.has(self.p.at) {
+        let grab = rect(r.x + r.w * 0.5 - 8.0, r.y - 2.0, r.w * 0.5 + 16.0, 26.0);
+        let h = self.hover(grab);
+        self.over |= h;
+        self.text(r.x, r.y, 20.0, label, if h { GOLD } else { INK });
+        let bar = rect(r.x + r.w * 0.5, r.y + 7.0, r.w * 0.5 - 56.0, 10.0);
+        self.solid(bar, [16, 10, 18]);
+        let well = bar.inset(2.0);
+        self.solid(well, [40, 30, 46]);
+        self.solid(rect(well.x, well.y, well.w * *v, well.h), [232, 152, 72]);
+        self.solid(rect(well.x, well.y, well.w * *v, 2.0), [255, 214, 140]);
+        let k = (bar.x + bar.w * *v).round();
+        self.solid(rect(k - 6.0, bar.y - 5.0, 12.0, 20.0), [16, 10, 18]);
+        self.solid(rect(k - 4.0, bar.y - 3.0, 8.0, 16.0), if h { [255, 236, 180] } else { INK });
+        self.right(r.x + r.w, r.y, 20.0, &format!("{}%", (*v * 100.0).round()), DIM);
+        if self.p.down && h {
             *v = ((self.p.at.x - bar.x) / bar.w).clamp(0.0, 1.0);
             return true;
         }
         false
     }
     pub fn toggle(&mut self, r: Rect, label: &str, v: &mut bool) -> bool {
-        self.text(r.x, r.y, 20.0, label, INK);
-        let b = rect(r.x + r.w - 70.0, r.y - 3.0, 70.0, 26.0);
-        if self.button(b, if *v { "On" } else { "Off" }, true) {
+        let b = rect(r.x + r.w - 76.0, r.y - 4.0, 76.0, 28.0);
+        let (h, c) = self.hit(rect(r.x, r.y - 4.0, r.w, 28.0));
+        self.text(r.x, r.y, 20.0, label, if h { GOLD } else { INK });
+        // A pixel switch: the knob sits left when off, right and lit when on.
+        self.solid(b, [16, 10, 18]);
+        self.solid(b.inset(2.0), if *v { [120, 150, 76] } else { [44, 34, 50] });
+        let kx = if *v { b.x + b.w - 34.0 } else { b.x + 4.0 };
+        self.solid(rect(kx, b.y + 4.0, 30.0, b.h - 8.0), if h { [255, 236, 180] } else { INK });
+        let t = if *v { "On" } else { "Off" };
+        let tx = if *v { b.x + 8.0 } else { b.x + b.w - 34.0 };
+        self.text(tx, b.y + 3.0, 20.0, t, if *v { INK } else { DIM });
+        if c {
             *v = !*v;
-            return true;
         }
-        false
+        c
     }
     pub fn bar(&mut self, r: Rect, k: f32, c: Rgb) {
         self.fill(r, [20, 14, 30, 220]);
@@ -438,44 +466,136 @@ impl<'a> Pen<'a> {
     /// A one-line text box. Clicking it focuses it; clicking anywhere else lets go.
     /// Typing is fed in by the client, which owns the keyboard.
     pub fn field(&mut self, r: Rect, text: &str, hint: &str, focus: &mut bool) {
+        self.field_pt(r, text, hint, focus, 20.0);
+    }
+    /// The hint never blinks: only the caret does, once a second, and it holds still while typing.
+    pub fn field_pt(&mut self, r: Rect, text: &str, hint: &str, focus: &mut bool, pt: f32) {
         let (h, c) = self.hit(r);
         if self.p.click {
             *focus = c;
         }
-        let bg = if *focus {
-            [20, 14, 32, 255]
-        } else if h {
-            [30, 23, 44, 255]
-        } else {
-            [14, 10, 24, 255]
-        };
-        self.fill(r, bg);
+        self.fill(r, [16, 10, 18, 255]);
+        let well = r.inset(2.0);
+        let bg = if *focus || h { [34, 24, 40] } else { [24, 17, 30] };
+        self.solid(well, bg);
+        self.solid(rect(well.x, well.y, well.w, 3.0), [12, 8, 14]);
         let e = if *focus {
             [GOLD[0], GOLD[1], GOLD[2], 255]
         } else if h {
             [196, 150, 110, 255]
         } else {
-            [146, 110, 84, 255]
+            [110, 80, 64, 255]
         };
         self.border(r, 2.0, e);
-        let ty = r.y + (r.h - 22.0) * 0.5;
-        let room = r.w - 24.0;
+        let line = pt * 1.1;
+        let ty = r.y + (r.h - line) * 0.5;
+        let pad = (r.h - line).clamp(8.0, 14.0);
+        let room = r.w - pad * 2.0 - 4.0;
         // Long text scrolls so the end, where the caret is, stays in view.
         let mut shown = text.to_string();
-        while self.width(&shown, 20.0) > room && !shown.is_empty() {
+        while self.width(&shown, pt) > room && !shown.is_empty() {
             shown.remove(0);
         }
         let w = if text.is_empty() {
-            if !*focus || (self.time * 2.0).fract() >= 0.5 {
-                self.text(r.x + 12.0, ty, 20.0, hint, DIM);
-            }
+            self.text(r.x + pad + 4.0, ty, pt, hint, [120, 108, 118]);
             0.0
         } else {
-            self.text(r.x + 12.0, ty, 20.0, &shown, INK)
+            self.text(r.x + pad, ty, pt, &shown, INK)
         };
-        if *focus && (self.time * 2.0).fract() < 0.5 {
-            self.solid(rect(r.x + 13.0 + w, ty + 1.0, 2.0, 20.0), GOLD);
+        if *focus && (self.time - self.typed).rem_euclid(1.0) < 0.6 {
+            self.solid(rect(r.x + pad + 1.0 + w, ty + line * 0.08, 2.0, line * 0.9), GOLD);
         }
+    }
+
+    /// Bands from one colour to another, top to bottom.
+    pub fn gradient(&mut self, r: Rect, top: [u8; 4], bottom: [u8; 4]) {
+        let n = (r.h / 4.0).ceil().clamp(1.0, 48.0) as usize;
+        for i in 0..n {
+            let k = i as f32 / (n - 1).max(1) as f32;
+            let c = std::array::from_fn(|j| {
+                (f32::from(top[j]) + (f32::from(bottom[j]) - f32::from(top[j])) * k) as u8
+            });
+            let y0 = r.y + r.h * i as f32 / n as f32;
+            let y1 = r.y + r.h * (i + 1) as f32 / n as f32;
+            self.fill(rect(r.x, y0, r.w, y1 - y0), c);
+        }
+    }
+    /// The frame for everything before play: a dark outline, a bronze rim lit from above,
+    /// gold rivets and a deep plum inside.
+    pub fn frame(&mut self, r: Rect) {
+        self.over |= r.has(self.p.at);
+        self.fill(rect(r.x + 6.0, r.y + 8.0, r.w, r.h), [6, 3, 10, 120]);
+        self.solid(r, [16, 10, 18]);
+        let rim = r.inset(2.0);
+        self.solid(rim, [124, 86, 60]);
+        self.solid(rect(rim.x, rim.y, rim.w, 2.0), [204, 150, 96]);
+        self.solid(rect(rim.x, rim.y + rim.h - 3.0, rim.w, 3.0), [76, 50, 40]);
+        let inner = r.inset(7.0);
+        self.solid(inner, [16, 10, 18]);
+        self.gradient(inner.inset(2.0), [46, 32, 54, 250], [26, 18, 34, 250]);
+        for (x, y) in [
+            (r.x, r.y),
+            (r.x + r.w - 10.0, r.y),
+            (r.x, r.y + r.h - 10.0),
+            (r.x + r.w - 10.0, r.y + r.h - 10.0),
+        ] {
+            self.solid(rect(x, y, 10.0, 10.0), [16, 10, 18]);
+            self.solid(rect(x + 2.0, y + 2.0, 6.0, 6.0), [236, 176, 92]);
+            self.solid(rect(x + 2.0, y + 2.0, 6.0, 2.0), [255, 226, 160]);
+        }
+    }
+    /// A chunky menu button. `hot` is the keyboard or pointer selection; returns (hovered, clicked).
+    pub fn plate(&mut self, r: Rect, label: &str, pt: f32, hot: bool, on: bool) -> (bool, bool) {
+        let (h, c) = self.hit(r);
+        if c && !on {
+            self.clicked = None;
+        }
+        let pressed = on && h && self.p.down;
+        let lip = if pressed { 1.0 } else { 4.0 };
+        let r = rect(r.x, r.y + 4.0 - lip, r.w, r.h - 4.0 + lip);
+        self.solid(r, [16, 10, 18]);
+        let face = rect(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0 - lip);
+        let (top, bot, shine, under, ink): (Rgb, Rgb, Rgb, Rgb, Rgb) = match (on, hot) {
+            (false, _) => ([52, 42, 56], [44, 36, 50], [64, 54, 70], [30, 24, 34], [120, 108, 118]),
+            (true, false) => ([98, 66, 64], [76, 50, 54], [134, 98, 86], [48, 30, 36], INK),
+            (true, true) => ([255, 204, 116], [232, 146, 70], [255, 236, 180], [150, 80, 40], [58, 28, 22]),
+        };
+        self.solid(rect(face.x, face.y + face.h, face.w, lip), under);
+        let a = |c: Rgb| [c[0], c[1], c[2], 255];
+        self.gradient(face, a(top), a(bot));
+        self.solid(rect(face.x, face.y, face.w, 2.0), shine);
+        let line = pt * 1.1;
+        let col = [ink[0], ink[1], ink[2], 255];
+        let w = self.width(label, pt);
+        let (x, y) = (face.x + (face.w - w) * 0.5, face.y + (face.h - line) * 0.5);
+        if hot && on {
+            // Dark letters on the lit face: no shadow, it would read as a blur.
+            self.text_plain(x, y, pt, label, col);
+        } else {
+            self.text_a(x, y, pt, label, col);
+        }
+        (h, c && on)
+    }
+    /// Text without the drop shadow.
+    pub fn text_plain(&mut self, x: f32, y: f32, pt: f32, t: &str, c: [u8; 4]) {
+        let at = self.at;
+        let (i, k) = self.font(pt);
+        let f = &at.fonts[i];
+        let (mut cx, y0) = ((x * self.s).round(), (y * self.s + f.ascent * k).round());
+        for ch in t.chars() {
+            let Some(g) = f.glyphs.get(&ch).or(f.glyphs.get(&'?')) else { continue };
+            if ch != ' ' {
+                let l = Look { color: c, ..Default::default() };
+                let (gw, gh) = (f32::from(g.spr.w) * k, f32::from(g.spr.h) * k);
+                self.out.rect(g.spr, cx + g.ox * k, y0 + g.oy * k, gw, gh, l);
+            }
+            cx += g.adv * k;
+        }
+    }
+    /// A soft round light, for glows behind titles and lanterns.
+    pub fn glow(&mut self, c: Vec2, r: f32, col: [u8; 4]) {
+        let s = self.at.soft;
+        self.sprite(s, rect(c.x - r, c.y - r, r * 2.0, r * 2.0), Look { color: col, ..Default::default() });
     }
     /// A small tick or cross.
     pub fn check(&mut self, x: f32, y: f32, ok: bool) {

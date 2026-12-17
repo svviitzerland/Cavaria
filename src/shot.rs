@@ -12,8 +12,9 @@ use crate::sim::game::{Cmd, Game};
 use crate::sim::player::Input;
 use crate::sim::songs::DeedKind;
 use crate::sim::world::PlaceKind;
-use crate::ui::menu::{Menu, Settings};
+use crate::ui::menu::{Menu, Settings, SlotInfo};
 use crate::ui::screens::Screen;
+use crate::ui::servers::Mode;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
 
@@ -575,7 +576,28 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
     let mut keys = Keys { mouse: win * 0.35, ..Default::default() };
-    if screen != "title" && screen != "worlds" {
+    // Screens before play: the title world behind, made from the shot's seed so it is repeatable.
+    let front = [
+        "title",
+        "worlds",
+        "newworld",
+        "loading",
+        "options",
+        "full",
+        "multiplayer",
+        "addserver",
+        "direct",
+        "connecting",
+        "joinfail",
+        "noservers",
+    ]
+    .contains(&screen);
+    if front {
+        c.game = crate::client::title_world(seed);
+        keys.mouse = vec2(4.0, 4.0);
+        c.state.slots = sample_slots(screen == "full");
+        c.state.servers = sample_servers(screen == "noservers");
+    } else {
         c.enter(g, None);
     }
     for _ in 0..90 {
@@ -691,9 +713,45 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "pause" => menu(&mut c, Menu::Pause),
         "settings" => menu(&mut c, Menu::Settings),
         "help" => menu(&mut c, Menu::Help),
-        "worlds" => menu(&mut c, Menu::Worlds),
         "new" => menu(&mut c, Menu::NewWorld),
         "ending" => menu(&mut c, Menu::Ending),
+        "worlds" | "full" => menu(&mut c, Menu::Worlds),
+        "options" => menu(&mut c, Menu::Settings),
+        "multiplayer" | "noservers" => {
+            c.state.sel = 1;
+            menu(&mut c, Menu::Multiplayer);
+        }
+        "addserver" | "direct" => {
+            menu(&mut c, Menu::Multiplayer);
+            let mode = if screen == "direct" { Mode::Direct } else { Mode::Add };
+            crate::ui::servers::open_form(&mut c.state, mode);
+            c.state.form.name = "Copper Hollow".into();
+            c.state.form.addr = "copper.example.net:77x".into();
+            c.state.player = "Bo Wick".into();
+            c.state.focus = Some(crate::ui::menu::Field::Address);
+            menu(&mut c, Menu::ServerForm);
+        }
+        "connecting" | "joinfail" => {
+            menu(&mut c, Menu::Multiplayer);
+            c.state.conn = crate::ui::servers::ConnView {
+                name: "Copper Hollow".into(),
+                addr: "copper.example.net:7777".into(),
+                t: 0.8,
+                error: (screen == "joinfail")
+                    .then(|| "Multiplayer server not available in this build.".into()),
+            };
+            menu(&mut c, Menu::Connecting);
+        }
+        "newworld" => {
+            c.state.new_world(0);
+            c.state.seed = "amber hearth".into();
+            menu(&mut c, Menu::NewWorld);
+        }
+        "loading" => {
+            let name = crate::sim::worldgen::preview(seed).name;
+            c.state.load = crate::ui::menu::LoadView { name, t: 1.2, ready: false, k: 0.55 };
+            menu(&mut c, Menu::Loading);
+        }
         _ => {}
     }
     if screen == "songs" {
@@ -815,12 +873,108 @@ fn craft_setup(c: &mut Client, screen: &str) {
     }
 }
 
+/// Servers to show in the list; the times are relative to now so the labels stay meaningful.
+fn sample_servers(empty: bool) -> crate::ui::servers::Servers {
+    use crate::ui::servers::{Server, Servers, now};
+    let t = now();
+    let one = |n: &str, a: &str, ago: u64| Server {
+        name: n.into(),
+        addr: a.into(),
+        last: if ago == 0 { 0 } else { t - ago },
+    };
+    let list = if empty {
+        vec![]
+    } else {
+        vec![
+            one("Copper Hollow", "copper.example.net:7777", 3 * 3600),
+            one("Friday Night Dig", "192.168.1.20:7777", 2 * 86_400),
+            one("Lantern Folk", "lantern.example.org:7800", 0),
+        ]
+    };
+    Servers { list }
+}
+
+/// Worlds to show in the list without touching any real saves.
+fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
+    let one = |seed: u64, day: u32, kin: u32, bells: u32| {
+        let land = crate::sim::worldgen::preview(seed);
+        Some(SlotInfo {
+            name: land.name.clone(),
+            detail: format!("Day {day}  ·  {kin} Kin  ·  {bells} of 5 bells"),
+            broken: false,
+            land: Some(land),
+            stamp: seed,
+        })
+    };
+    let mut v = vec![one(11, 14, 7, 2), one(4242, 3, 4, 0), None, None];
+    if full {
+        v[2] = one(90, 31, 12, 4);
+        v[3] = one(5, 1, 3, 0);
+    }
+    v
+}
+
 fn write_png(path: &str, px: &[u8], size: (u32, u32)) {
     if let Some(d) = std::path::Path::new(path).parent() {
         let _ = std::fs::create_dir_all(d);
     }
     image::save_buffer(path, px, size.0, size.1, image::ColorType::Rgba8).expect("write PNG");
     println!("{path}");
+}
+
+/// The wordmark and icon as PNGs: whole-number scales only, so every pixel stays square.
+fn logo(dir: &str) {
+    use crate::gfx::logo::{icon, icon_small, scaled, wordmark};
+    let mark = wordmark();
+    for k in [1, 2, 4, 8] {
+        let (px, w, h) = scaled(&mark, k);
+        write_png(&format!("{dir}/cavaria-logo@{k}x.png"), &px, (w, h));
+    }
+    let (big, small) = (icon(), icon_small());
+    for n in [16, 32, 64, 128, 256, 512] {
+        let (px, w, h) = if n == 16 { scaled(&small, 1) } else { scaled(&big, n / 32) };
+        write_png(&format!("{dir}/cavaria-icon-{n}.png"), &px, (w, h));
+    }
+    // A banner for link previews: night sky, the hearth's glow, the land, the word.
+    let (w, h) = (1280usize, 640usize);
+    let land = crate::sim::worldgen::preview(7);
+    let mut px = vec![0u8; w * h * 4];
+    let k = 6usize;
+    let (lw, lh) = (mark.w as usize * k, mark.h as usize * k);
+    let (lx, ly) = ((w - lw) / 2, (h - lh) / 2 - 60);
+    let n = land.ground.len();
+    let lo = land.ground.iter().map(|g| g.0).min().unwrap_or(0) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let t = y as f32 / h as f32;
+            let mut c = crate::gfx::canvas::mix([20, 12, 32], [46, 26, 44], t);
+            let d = ((x as f32 - w as f32 * 0.5) / 620.0).hypot((y as f32 - h as f32 * 0.42) / 300.0);
+            let glow = (1.0 - d).max(0.0).powi(2) * 0.55;
+            c = crate::gfx::canvas::mix(c, [255, 150, 70], glow);
+            // The land along the bottom, from a real seed, in two shades of night.
+            let i = (x * n / w).min(n - 1);
+            let ground = h as f32 - 120.0 + (land.ground[i].0 as f32 - lo) * 1.6;
+            let far = h as f32 - 180.0 + (land.ground[(i * 7 / 5 + n / 3) % n].0 as f32 - lo) * 1.6;
+            if (y as f32) > ground {
+                c = [18, 10, 22];
+            } else if (y as f32) > ground - 4.0 {
+                c = [44, 70, 44];
+            } else if (y as f32) > far {
+                c = crate::gfx::canvas::mix(c, [30, 18, 38], 0.75);
+            }
+            px[(y * w + x) * 4..][..4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+    }
+    let (lp, _, _) = scaled(&mark, k);
+    for y in 0..lh {
+        for x in 0..lw {
+            let s = &lp[(y * lw + x) * 4..][..4];
+            if s[3] > 0 {
+                px[((ly + y) * w + lx + x) * 4..][..4].copy_from_slice(s);
+            }
+        }
+    }
+    write_png(&format!("{dir}/cavaria-social.png"), &px, (w as u32, h as u32));
 }
 
 /// The application icon: the Cantor's bell and an echo, 32 art pixels scaled up.
@@ -1119,6 +1273,10 @@ pub fn main(args: &[String]) {
         .unwrap_or((1280, 720));
     if name == "icon" {
         icon(&out);
+        return;
+    }
+    if name == "logo" {
+        logo(args.get(1).map_or("docs/img/logo", |s| s.as_str()));
         return;
     }
     if name == "hold" {

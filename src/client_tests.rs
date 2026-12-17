@@ -4,7 +4,7 @@ use crate::client::{Client, Keys, parse_seed};
 use crate::sim::body::DT;
 use crate::sim::db::{Station, db, item, tile};
 use crate::sim::game::Game;
-use crate::ui::menu::{Menu, Settings};
+use crate::ui::menu::{Field, Menu, Settings};
 use crate::ui::screens::Screen;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
@@ -149,9 +149,16 @@ fn layout_survives_odd_windows() {
             k.end_frame();
         }
         c.panels.open = None;
-        for m in
-            [Menu::Title, Menu::Worlds, Menu::NewWorld, Menu::Pause, Menu::Settings, Menu::Help, Menu::Ending]
-        {
+        for m in [
+            Menu::Title,
+            Menu::Worlds,
+            Menu::NewWorld,
+            Menu::Loading,
+            Menu::Pause,
+            Menu::Settings,
+            Menu::Help,
+            Menu::Ending,
+        ] {
             c.menus = vec![m];
             c.update(DT, &k, win);
         }
@@ -199,25 +206,47 @@ fn click(c: &mut Client, k: &mut Keys, at: Vec2) {
     run(c, k, 1);
 }
 /// Where the New World dialog puts things, mirroring `menu::draw`.
-fn new_world_at(what: &str) -> Vec2 {
-    let (fx, fy) = (WIN.x * 0.5 - 280.0, WIN.y * 0.5 - 170.0);
+fn new_world_at(c: &Client, what: &str) -> Vec2 {
+    let tall = if c.state.carried.is_some() { 540.0 } else { 510.0 };
+    let (fx, fy) = (WIN.x * 0.5 - 330.0, (WIN.y * 0.5 - tall * 0.5).round());
+    let (name, seed) = (fy + 72.0 + 150.0 + 48.0, fy + 72.0 + 150.0 + 48.0 + 66.0);
     match what {
-        "field" => vec2(fx + 200.0, fy + 156.0),
-        "dice" => vec2(fx + 504.0, fy + 156.0),
-        _ => vec2(fx + 174.0, fy + 292.0),
+        "name" => vec2(fx + 300.0, name + 26.0),
+        "seed" => vec2(fx + 300.0, seed + 26.0),
+        "dice" => vec2(fx + 660.0 - 56.0, seed + 26.0),
+        _ => vec2(fx + 200.0, fy + tall - 50.0),
     }
+}
+/// Opens New World the way the title does.
+fn new_world(c: &mut Client) {
+    c.menus = vec![Menu::Title, Menu::NewWorld];
+    c.state.new_world(0);
+}
+/// Runs until the loading screen has stepped into the world.
+fn settle(c: &mut Client, k: &mut Keys) {
+    // The world is made on another thread: wait in real time, not just in frames.
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs() < 60 {
+        if c.menus.is_empty() {
+            return;
+        }
+        run(c, k, 1);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the world never finished loading: {:?}", c.menus);
 }
 
 #[test]
 fn the_seed_box_can_be_clicked_typed_in_and_started_with_enter() {
     let (mut c, mut k) = (client(), Keys::default());
-    c.menus = vec![Menu::Title, Menu::NewWorld];
-    c.state.focus = false;
+    new_world(&mut c);
+    c.state.seed.clear();
     k.text = "zz".into();
     run(&mut c, &mut k, 1);
-    assert_eq!(c.state.seed, "", "typing goes nowhere until the box is focused");
-    click(&mut c, &mut k, new_world_at("field"));
-    assert!(c.state.focus, "clicking the box focuses it");
+    assert_eq!(c.state.seed, "", "typing goes nowhere until a box is focused");
+    let at = new_world_at(&c, "seed");
+    click(&mut c, &mut k, at);
+    assert_eq!(c.state.focus, Some(Field::Seed), "clicking the box focuses it");
     k.text = "mossy".into();
     run(&mut c, &mut k, 1);
     press(&mut c, &mut k, KeyCode::Backspace);
@@ -229,29 +258,102 @@ fn the_seed_box_can_be_clicked_typed_in_and_started_with_enter() {
     assert_eq!(c.state.seed, "mossk");
     press(&mut c, &mut k, KeyCode::Backspace);
     press(&mut c, &mut k, KeyCode::Enter);
-    assert!(c.menus.is_empty(), "Enter begins the world");
+    assert_eq!(c.menus.last(), Some(&Menu::Loading), "Enter starts preparing the world");
+    settle(&mut c, &mut k);
     assert_eq!(c.game.world.seed, parse_seed("moss"));
     assert_eq!(c.state.seed, "", "the box is cleared for next time");
 }
 
 #[test]
+fn a_typed_name_names_the_world() {
+    let (mut c, mut k) = (client(), Keys::default());
+    new_world(&mut c);
+    let at = new_world_at(&c, "name");
+    click(&mut c, &mut k, at);
+    assert_eq!(c.state.focus, Some(Field::Name));
+    k.text = "Hollowmere".into();
+    run(&mut c, &mut k, 1);
+    press(&mut c, &mut k, KeyCode::Tab);
+    assert_eq!(c.state.focus, Some(Field::Seed), "Tab moves to the seed");
+    press(&mut c, &mut k, KeyCode::Enter);
+    settle(&mut c, &mut k);
+    assert_eq!(c.game.world.name, "Hollowmere");
+}
+
+#[test]
 fn the_dice_rolls_a_seed_and_begin_starts_it() {
     let (mut c, mut k) = (client(), Keys::default());
-    c.menus = vec![Menu::Title, Menu::NewWorld];
-    click(&mut c, &mut k, new_world_at("dice"));
+    new_world(&mut c);
+    c.state.seed.clear();
+    let at = new_world_at(&c, "dice");
+    click(&mut c, &mut k, at);
     let seed = c.state.seed.clone();
     assert!(!seed.is_empty(), "the dice fills in a seed");
-    click(&mut c, &mut k, new_world_at("begin"));
-    assert!(c.menus.is_empty(), "Begin starts the world");
+    assert_eq!(c.state.focus, None, "rolling does not grab the keyboard");
+    let at = new_world_at(&c, "begin");
+    click(&mut c, &mut k, at);
+    settle(&mut c, &mut k);
     assert_eq!(c.game.world.seed, parse_seed(&seed));
 }
 
 #[test]
 fn escape_leaves_the_new_world_dialog() {
     let (mut c, mut k) = (client(), Keys::default());
-    c.menus = vec![Menu::Title, Menu::NewWorld];
+    new_world(&mut c);
     press(&mut c, &mut k, KeyCode::Escape);
     assert_eq!(c.menus, vec![Menu::Title]);
+}
+
+/// The interface as drawn this frame, as bytes.
+fn ui(c: &Client) -> Vec<u8> {
+    bytemuck::cast_slice(&c.hud.0).to_vec()
+}
+
+#[test]
+fn nothing_blinks_on_the_new_world_screen_until_a_box_is_focused() {
+    let (mut c, mut k) = (client(), Keys { mouse: vec2(5.0, 5.0), ..Default::default() });
+    new_world(&mut c);
+    for seed in ["", "amber bell"] {
+        c.state.seed = seed.into();
+        run(&mut c, &mut k, 60);
+        let first = ui(&c);
+        for _ in 0..12 {
+            run(&mut c, &mut k, 10);
+            assert!(ui(&c) == first, "the screen changed on its own with seed {seed:?}");
+        }
+    }
+    // Focused, only the caret may come and go, and no faster than once a second.
+    c.state.focus = Some(Field::Seed);
+    let mut flips = 0;
+    let mut last = ui(&c);
+    for _ in 0..120 {
+        run(&mut c, &mut k, 1);
+        let now = ui(&c);
+        flips += u32::from(now != last);
+        last = now;
+    }
+    assert!((1..=5).contains(&flips), "the caret changed {flips} times in two seconds");
+}
+
+#[test]
+fn keys_alone_walk_the_title_menu() {
+    let (mut c, mut k) = (client(), Keys::default());
+    c.menus = vec![Menu::Title];
+    c.state.slots = vec![None; 4];
+    run(&mut c, &mut k, 1);
+    // Singleplayer, Multiplayer, Settings, Quit.
+    press(&mut c, &mut k, KeyCode::ArrowUp);
+    press(&mut c, &mut k, KeyCode::ArrowUp);
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::Settings));
+    press(&mut c, &mut k, KeyCode::Escape);
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::Worlds));
+    c.state.slots = vec![None; 4];
+    // The first slot is empty: Enter there opens New World with a rolled seed to look at.
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::NewWorld));
+    assert!(!c.state.seed.is_empty());
 }
 
 #[test]
@@ -344,4 +446,48 @@ fn the_map_stays_quick_with_many_regions() {
     let each = t.elapsed() / 10;
     eprintln!("map: first frame {first:?}, then {each:?} a frame");
     assert!(each.as_millis() < 30, "map frame {each:?} (first {first:?})");
+}
+
+#[test]
+fn adding_a_server_and_joining_it_reports_a_plain_error() {
+    let (mut c, mut k) = (client(), Keys { mouse: vec2(5.0, 5.0), ..Default::default() });
+    c.menus = vec![Menu::Title];
+    c.state.servers = crate::ui::servers::Servers::default();
+    c.state.player.clear();
+    run(&mut c, &mut k, 1);
+    // Title: Singleplayer, Multiplayer. Then the list is empty, so Add Server is first.
+    press(&mut c, &mut k, KeyCode::ArrowDown);
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::ServerForm));
+    assert_eq!(c.state.focus, Some(Field::ServerName));
+    k.text = "Copper".into();
+    run(&mut c, &mut k, 1);
+    press(&mut c, &mut k, KeyCode::Tab);
+    k.text = "copper.example:abc".into();
+    run(&mut c, &mut k, 1);
+    press(&mut c, &mut k, KeyCode::Tab);
+    k.text = "Bo".into();
+    run(&mut c, &mut k, 1);
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::ServerForm), "a bad port is not saved");
+    c.state.form.addr = "copper.example".into();
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
+    assert_eq!(c.state.servers.list[0].addr, "copper.example:7777", "the default port is added");
+    // Enter on the selected row joins it.
+    c.state.sel = 0;
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::Connecting));
+    assert_eq!(c.settings.player, "Bo", "the player name is kept");
+    let start = std::time::Instant::now();
+    while c.state.conn.error.is_none() && start.elapsed().as_secs() < 10 {
+        run(&mut c, &mut k, 1);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(c.state.conn.error.is_some(), "without a network the join fails with a message");
+    assert!(c.state.servers.list[0].last > 0, "joining remembers when");
+    press(&mut c, &mut k, KeyCode::Escape);
+    assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
 }

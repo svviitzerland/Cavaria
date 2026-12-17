@@ -20,4 +20,4 @@ A 2D mining and colony game in Rust (wgpu, winit). The multiplayer server lives 
 - Game data lives in `assets/data/*.ron`. Prefer data over code.
 - Check visuals with the headless shot tool: `cavaria shot <scenario> out.png <seed> 1280x720`, with `CAVARIA_DATA` pointing at a scratch folder. Never write to the real save folder.
 - Player-facing text (README, site, in-game) is short and plain. No em dashes, no semicolons, no flowery lines.
-- Record why in `docs/DECISIONS.md` and what changed in `CHANGELOG.md`.
+- Record why in `docs/DECISIONS.md`. No CHANGELOG until the first release.

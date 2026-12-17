@@ -14,11 +14,12 @@ use crate::sim::save;
 use crate::sim::songs::Song;
 use crate::ui::hints::Hints;
 use crate::ui::hud::{Feed, HudView, hud};
-use crate::ui::menu::{self, Act, Menu, MenuState, SLOTS, Settings, SlotInfo};
+use crate::ui::menu::{self, Act, Field, Menu, MenuState, Nav, SLOTS, Settings, SlotInfo};
 use crate::ui::pen::{Pen, Pointer, Rgb};
 use crate::ui::screens::{Panels, Screen};
 use glam::{Vec2, vec2};
 use std::collections::HashSet;
+use std::sync::mpsc;
 use winit::keyboard::KeyCode;
 
 /// Raw input gathered since the last frame.
@@ -69,6 +70,17 @@ impl Performance {
     }
 }
 
+/// A world being made or read on another thread, so the screen never freezes.
+struct Prep {
+    rx: mpsc::Receiver<Result<Game, String>>,
+    slot: usize,
+    game: Option<Game>,
+    t: f32,
+}
+
+/// The loading screen stays at least this long, so it reads as a moment and not a flicker.
+const LOAD_MIN: f32 = 0.9;
+
 pub struct Client {
     /// Presses seen on frames where the world did not step yet; kept for the next step.
     latch: Input,
@@ -105,10 +117,18 @@ pub struct Client {
     time: f32,
     wheel: f32,
     pub save_enabled: bool,
+    prep: Option<Prep>,
+    /// A multiplayer join in progress.
+    joining: Option<mpsc::Receiver<Result<(), String>>>,
+    /// Black over everything, 0 to 1: the game fades in from it.
+    fade: f32,
+    typed: f32,
+    mouse: Vec2,
 }
 
-fn title_world() -> Game {
-    let mut g = Game::new(clock_seed(), None);
+/// The living world behind the title screen.
+pub fn title_world(seed: u64) -> Game {
+    let mut g = Game::new(seed, None);
     g.time = 0.60;
     g.next_tide = u32::MAX;
     g
@@ -163,6 +183,13 @@ fn paste() -> String {
     String::new()
 }
 
+/// The seam to multiplayer: the network client is built on another branch and replaces this
+/// at merge. Blocking is fine, it runs on its own thread. Errors are shown to the player as is.
+fn connect(addr: &str, player: &str) -> Result<(), String> {
+    let _ = (addr, player);
+    Err("Multiplayer server not available in this build.".into())
+}
+
 /// Numbers are used as they are; anything else is hashed, so words work as seeds.
 pub fn parse_seed(s: &str) -> u64 {
     let s = s.trim();
@@ -176,7 +203,7 @@ pub fn parse_seed(s: &str) -> u64 {
 
 impl Client {
     pub fn new(audio: Audio, settings: Settings) -> Self {
-        let game = title_world();
+        let game = title_world(clock_seed());
         let cam = Camera::new(game.player.body.center() - vec2(0.0, 4.0));
         let mut c = Client {
             prev: game.player.body.pos,
@@ -210,7 +237,13 @@ impl Client {
             time: 0.0,
             wheel: 0.0,
             save_enabled: true,
+            prep: None,
+            joining: None,
+            fade: 1.0,
+            typed: -9.0,
+            mouse: Vec2::ZERO,
         };
+        c.state.player = c.settings.player.clone();
         c.apply_settings();
         c.refresh_slots();
         c
@@ -227,19 +260,32 @@ impl Client {
                 if !p.exists() {
                     return None;
                 }
+                let stamp = std::fs::metadata(&p)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
                 Some(match save::load(&p) {
                     Ok(g) => SlotInfo {
                         name: g.world.name.clone(),
                         detail: format!(
-                            "Day {} · {} Kin · {} of 5 bells · {} songs",
+                            "Day {}  ·  {} Kin  ·  {} of 5 bells",
                             g.day,
                             g.kin.len(),
                             g.rung.iter().filter(|r| **r).count(),
-                            g.songs.len()
                         ),
                         broken: false,
+                        // Old worlds were shaped differently: no picture rather than a wrong one.
+                        land: g.world.legacy.is_none().then(|| crate::sim::worldgen::preview(g.world.seed)),
+                        stamp,
                     },
-                    Err(e) => SlotInfo { name: "Unreadable save".into(), detail: e, broken: true },
+                    Err(e) => SlotInfo {
+                        name: "Unreadable save".into(),
+                        detail: e,
+                        broken: true,
+                        land: None,
+                        stamp,
+                    },
                 })
             })
             .collect();
@@ -295,6 +341,11 @@ impl Client {
         self.fps += (1.0 / dt.max(0.001) - self.fps) * 0.05;
         self.cam.zoom = self.zoom(win);
         let title = self.menus.first() == Some(&Menu::Title);
+        self.preparing(dt);
+        self.connecting(dt);
+        if self.prep.is_none() {
+            self.fade = (self.fade - dt / 0.7).max(0.0);
+        }
         self.hotkeys(keys, title);
 
         let aim = self.cam.to_world(keys.mouse, win);
@@ -389,48 +440,63 @@ impl Client {
     }
 
     fn hotkeys(&mut self, keys: &Keys, title: bool) {
-        const DIGITS: [KeyCode; 10] = [
-            KeyCode::Digit1,
-            KeyCode::Digit2,
-            KeyCode::Digit3,
-            KeyCode::Digit4,
-            KeyCode::Digit5,
-            KeyCode::Digit6,
-            KeyCode::Digit7,
-            KeyCode::Digit8,
-            KeyCode::Digit9,
-            KeyCode::Digit0,
-        ];
-        let enter = keys.took(KeyCode::Enter) || keys.took(KeyCode::NumpadEnter);
-        if self.menus.last() == Some(&Menu::NewWorld) {
-            if self.state.focus {
-                edit_text(&mut self.state.seed, keys, 24);
+        const DIGITS: [KeyCode; 10] =
+            [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Digit0];
+        use KeyCode::{
+            ArrowDown, ArrowUp, Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8,
+            Digit9, Enter, Escape, KeyB, KeyC, KeyE, KeyJ, KeyK, KeyL, KeyM, KeyS, KeyT, KeyW, NumpadEnter,
+            Tab,
+        };
+        let enter = keys.took(Enter) || keys.took(NumpadEnter);
+        let forms = [Menu::NewWorld, Menu::ServerForm];
+        let typing = self.menus.last().is_some_and(|m| forms.contains(m)) && self.state.focus.is_some();
+        // Letters belong to a focused text box; arrows always move the selection.
+        self.state.nav = Nav {
+            up: keys.took(ArrowUp) || !typing && keys.took(KeyW),
+            down: keys.took(ArrowDown) || !typing && keys.took(KeyS),
+            enter,
+            tab: keys.took(Tab),
+            moved: keys.mouse.distance(self.mouse) > 0.5,
+        };
+        self.mouse = keys.mouse;
+        if typing {
+            let st = &mut self.state;
+            let (s, max) = match st.focus {
+                Some(Field::Name) => (&mut st.name, 24),
+                Some(Field::ServerName) => (&mut st.form.name, 32),
+                Some(Field::Address) => (&mut st.form.addr, 64),
+                Some(Field::Player) => (&mut st.player, 16),
+                _ => (&mut st.seed, 24),
+            };
+            let before = s.len();
+            edit_text(s, keys, max);
+            if s.len() != before || !keys.text.is_empty() {
+                self.typed = self.time;
             }
-            if enter {
-                self.audio.click(true);
-                self.act(Act::Create { slot: self.state.slot, seed: self.state.seed.clone() });
-                return;
-            }
+        }
+        if self.menus.last() == Some(&Menu::Loading) {
+            return;
         }
         // A focused search box takes every key, so typing never opens panels.
         if self.menus.is_empty() && self.panels.typing() {
-            if keys.took(KeyCode::Escape) || enter {
+            if keys.took(Escape) || enter {
                 self.panels.focus = false;
             } else {
                 edit_text(&mut self.panels.search, keys, 30);
             }
             return;
         }
-        if keys.took(KeyCode::Escape) {
+        if keys.took(Escape) {
             if self.plan.take().is_some() {
                 self.drag = None;
             } else if self.panels.open.take().is_some() {
                 self.audio.click(false);
             } else if self.menus.len() > 1 || !title && !self.menus.is_empty() {
-                self.menus.pop();
-                self.settings.save();
+                self.audio.click(false);
+                self.act(Act::Back);
             } else if !title {
                 self.state.note.clear();
+                self.state.sel = 0;
                 self.menus.push(Menu::Pause);
                 self.save();
             }
@@ -439,12 +505,12 @@ impl Client {
             return;
         }
         let screens = [
-            (KeyCode::KeyC, Screen::Pack),
-            (KeyCode::KeyT, Screen::Songs),
-            (KeyCode::KeyK, Screen::Kin),
-            (KeyCode::KeyM, Screen::Map),
-            (KeyCode::KeyJ, Screen::Saga),
-            (KeyCode::KeyL, Screen::Almanac),
+            (KeyC, Screen::Pack),
+            (KeyT, Screen::Songs),
+            (KeyK, Screen::Kin),
+            (KeyM, Screen::Map),
+            (KeyJ, Screen::Saga),
+            (KeyL, Screen::Almanac),
         ];
         for (k, s) in screens {
             if keys.took(k) {
@@ -456,12 +522,12 @@ impl Client {
             }
         }
         if self.panels.open.is_some() {
-            if keys.took(KeyCode::KeyE) {
+            if keys.took(KeyE) {
                 self.panels.open = None;
             }
             return;
         }
-        if keys.took(KeyCode::KeyB) {
+        if keys.took(KeyB) {
             self.plan = if self.plan.is_some() { None } else { Some(MarkKind::Dig) };
             self.drag = None;
             self.audio.click(self.plan.is_some());
@@ -786,6 +852,7 @@ impl Client {
         let lyric = self.lyric();
         self.hud.0.clear();
         let mut pen = Pen::new(&self.atlas, &mut self.hud, win, s, pointer, self.time);
+        pen.typed = self.typed;
         let mut cmds = vec![];
         let mut act = None;
         // Panels cover the HUD; the pause menu leaves it visible behind.
@@ -814,9 +881,16 @@ impl Client {
         if self.menus.is_empty() {
             cmds = self.panels.draw(&mut pen, &self.game);
         } else if let Some(m) = self.menus.last() {
-            act = menu::draw(&mut pen, *m, &mut self.state, &mut self.settings, &self.game);
+            act = menu::draw(&mut pen, *m, &mut self.state, &mut self.settings, &self.game, title);
         }
         pen.finish();
+        if self.fade > 0.0 {
+            let a = (self.fade.clamp(0.0, 1.0) * 255.0) as u8;
+            pen.fill(crate::ui::pen::rect(0.0, 0.0, pen.w, pen.h), [6, 3, 10, a]);
+        }
+        if std::mem::take(&mut self.state.ticked) {
+            self.audio.hover();
+        }
         self.over = pen.over;
         let clicked = pen.clicked;
         if let Some(up) = clicked {
@@ -862,6 +936,84 @@ impl Client {
         }
     }
 
+    /// Watches a join attempt and puts its answer on the connecting screen.
+    fn connecting(&mut self, dt: f32) {
+        self.state.conn.t += dt;
+        if std::mem::take(&mut self.state.servers_changed) && self.save_enabled {
+            self.state.servers.save();
+        }
+        let Some(rx) = &self.joining else { return };
+        match rx.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => {}
+            // Joined: the network side takes over from here once it exists.
+            Ok(Ok(())) => self.joining = None,
+            Ok(Err(e)) => {
+                self.state.conn.error = Some(e);
+                self.joining = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.state.conn.error = Some("The connection attempt stopped.".into());
+                self.joining = None;
+            }
+        }
+    }
+
+    /// Starts making or reading a world on another thread and shows the loading screen.
+    fn prepare(
+        &mut self,
+        slot: usize,
+        name: String,
+        job: impl FnOnce() -> Result<Game, String> + Send + 'static,
+    ) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.state.load = menu::LoadView { name, ..Default::default() };
+        self.menus.push(Menu::Loading);
+        self.prep = Some(Prep { rx, slot, game: None, t: 0.0 });
+    }
+    /// Fills the bar while the world is made, then fades to black and steps in.
+    fn preparing(&mut self, dt: f32) {
+        let Some(p) = &mut self.prep else { return };
+        p.t += dt;
+        if p.game.is_none() {
+            match p.rx.try_recv() {
+                Ok(Ok(g)) => p.game = Some(g),
+                Err(mpsc::TryRecvError::Empty) => {}
+                failed => {
+                    let e = match failed {
+                        Ok(Err(e)) => e,
+                        _ => "the world could not be made".into(),
+                    };
+                    eprintln!("load: {e}");
+                    self.prep = None;
+                    self.menus.retain(|m| *m != Menu::Loading);
+                    self.state.note = format!("Could not open that world: {e}");
+                    return;
+                }
+            }
+        }
+        let l = &mut self.state.load;
+        (l.t, l.ready) = (p.t, p.game.is_some());
+        // Most of the bar fills by itself while waiting; the rest when the world is there.
+        let goal = if l.ready { 1.0 } else { 0.85 * (1.0 - (-p.t / 1.4).exp()) };
+        l.k = (l.k + (goal - l.k) * (dt * if l.ready { 9.0 } else { 3.0 }).min(1.0)).min(1.0);
+        if l.ready && l.k > 0.98 && p.t >= LOAD_MIN {
+            self.fade = (self.fade + dt / 0.3).min(1.0);
+            if self.fade >= 1.0
+                && let Some(Prep { slot, game: Some(g), .. }) = self.prep.take()
+            {
+                let fresh = g.stats.play_secs < 1.0 && g.day == 1;
+                self.enter(g, Some(slot));
+                if fresh {
+                    self.save();
+                    self.keep_carried();
+                }
+            }
+        }
+    }
+
     fn keep_carried(&self) {
         if self.save_enabled {
             self.state.save_carried();
@@ -874,26 +1026,57 @@ impl Client {
                 if m == Menu::Worlds {
                     self.refresh_slots();
                 }
-                if m == Menu::NewWorld {
-                    self.state.focus = true;
-                }
+                self.state.sel = 0;
                 self.menus.push(m);
             }
             Act::Back => {
-                self.menus.pop();
-                self.settings.save();
+                if self.menus.pop() == Some(Menu::Connecting) {
+                    // Cancelling just stops listening; the attempt ends on its own.
+                    self.joining = None;
+                }
+                self.state.sel = 0;
+                self.state.focus = None;
+                if self.save_enabled {
+                    self.settings.save();
+                }
             }
             Act::Resume => self.menus.clear(),
-            Act::Load(i) => match save::load(&save::slot(i)) {
-                Ok(g) => self.enter(g, Some(i)),
-                Err(e) => eprintln!("load: {e}"),
-            },
-            Act::Create { slot, seed } => {
-                let g = Game::new(parse_seed(&seed), self.state.carried.take());
+            Act::Join { name, addr, player } => {
+                self.settings.player.clone_from(&player);
+                self.state.servers.joined(&name, &addr, crate::ui::servers::now());
+                if self.save_enabled {
+                    self.settings.save();
+                    self.state.servers.save();
+                }
+                self.state.conn =
+                    crate::ui::servers::ConnView { name, addr: addr.clone(), ..Default::default() };
+                self.state.sel = 0;
+                self.menus.push(Menu::Connecting);
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(connect(&addr, &player));
+                });
+                self.joining = Some(rx);
+            }
+            Act::Load(i) => {
+                let name = self.state.slots.get(i).cloned().flatten().map_or(String::new(), |s| s.name);
+                self.prepare(i, name, move || save::load(&save::slot(i)));
+            }
+            Act::Create { slot, seed, name } => {
+                let carried = self.state.carried.take();
+                let seed = parse_seed(&seed);
+                let shown =
+                    if name.is_empty() { crate::sim::worldgen::preview(seed).name } else { name.clone() };
                 self.state.seed.clear();
-                self.enter(g, Some(slot));
-                self.save();
-                self.keep_carried();
+                self.state.name.clear();
+                self.state.focus = None;
+                self.prepare(slot, shown, move || {
+                    let mut g = Game::new(seed, carried);
+                    if !name.is_empty() {
+                        g.world.name = name;
+                    }
+                    Ok(g)
+                });
             }
             Act::Delete(i) => {
                 if let Err(e) = std::fs::remove_file(save::slot(i)) {
@@ -916,7 +1099,7 @@ impl Client {
             Act::ToTitle => {
                 self.save();
                 self.slot = None;
-                self.enter(title_world(), None);
+                self.enter(title_world(clock_seed()), None);
                 self.feed = Feed::default();
                 self.menus = vec![Menu::Title];
                 self.refresh_slots();

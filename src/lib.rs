@@ -1,4 +1,4 @@
-//! Cavaria: a 2D sandbox colony game about a mountain that listens.
+//! Cavaria: a 2D mining and colony game.
 pub mod app;
 pub mod audio;
 pub mod client;

@@ -1,5 +1,34 @@
-target/
-*.log
-/shots/
-.DS_Store
+# Build output
+/target/
 /dist/
+
+# Local cargo settings (per machine)
+/.cargo/
+
+# Screenshots and local data from the shot tool and test runs
+/shots/
+/.data/
+*.cav
+servers.ron
+settings.ron
+
+# Logs and crash dumps
+*.log
+*.profraw
+*.profdata
+flamegraph.svg
+perf.data*
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key

@@ -122,6 +122,45 @@ fn make(plan: World, r: i32) -> Made {
 }
 
 pub fn generate(seed: u64) -> World {
+    let mut w = head(seed);
+    let home = w.hearth.0.div_euclid(R);
+    for q in [home - 1, home + 1] {
+        prepare(&w, q);
+    }
+    for q in [home, home - 1, home + 1] {
+        w.ensure(q);
+    }
+    w
+}
+
+/// A glimpse of a seed for the New World screen: everything decided before any ground is made.
+#[derive(Clone, Debug)]
+pub struct Preview {
+    pub name: String,
+    pub climate: u8,
+    pub omen: Omen,
+    /// Ground level and country every `PREVIEW_STEP` tiles across the land around home.
+    pub ground: Vec<(i32, u8)>,
+}
+pub const PREVIEW_STEP: i32 = 4;
+pub const PREVIEW_SPAN: i32 = 520;
+
+/// Costs well under a millisecond: no regions are made.
+pub fn preview(seed: u64) -> Preview {
+    let w = head(seed);
+    let h = hills(&w);
+    let ground = (-PREVIEW_SPAN..=PREVIEW_SPAN)
+        .step_by(PREVIEW_STEP as usize)
+        .map(|dx| {
+            let x = w.hearth.0 + dx;
+            (height(&w, &h, x), w.climate_at(x))
+        })
+        .collect();
+    Preview { name: w.name, climate: w.climate, omen: w.omen, ground }
+}
+
+/// The name, climate, omen, layers and home of a mountain, with no ground yet.
+fn head(seed: u64) -> World {
     let mut w = World::empty(seed);
     let r = &mut Rng::new(seed);
     w.name = names::world(r);
@@ -144,13 +183,6 @@ pub fn generate(seed: u64) -> World {
     // Ground level under the Hearth, so every region agrees on where home is.
     let y = height(&w, &hills(&w), w.hearth.0);
     w.hearth.1 = y - 1;
-    let home = w.hearth.0.div_euclid(R);
-    for q in [home - 1, home + 1] {
-        prepare(&w, q);
-    }
-    for q in [home, home - 1, home + 1] {
-        w.ensure(q);
-    }
     w
 }
 

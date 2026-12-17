@@ -53,6 +53,8 @@ pub struct Atlas {
     pub held: Vec<Option<Spr>>,
     /// Soft cone of headlamp light, apex at the left middle.
     pub beam: Spr,
+    /// The Cavaria wordmark, for the title screen.
+    pub logo: Spr,
     pub fonts: Vec<Font>,
 }
 
@@ -78,6 +80,7 @@ impl Atlas {
             parts: HashMap::new(),
             held: vec![],
             beam: Spr::default(),
+            logo: Spr::default(),
             fonts: vec![],
         };
         let mut w = Canvas::new(4, 4);
@@ -92,6 +95,7 @@ impl Atlas {
             }
         }
         a.soft = a.add(&soft);
+        a.logo = a.add(&super::logo::wordmark());
         for (i, d) in db().tiles.iter().enumerate() {
             let t = i as TileId;
             let terrain = d.solid && !d.ore && t != tile::DOOR;

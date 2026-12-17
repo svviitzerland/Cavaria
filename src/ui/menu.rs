@@ -1,7 +1,10 @@
-//! Title screen, pause menu, settings, help and the ending.
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, TEAL, rect};
+//! Title screen, worlds, new world, loading, pause menu, settings, help and the ending.
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
+use super::servers::{self, ConnView, Form, Servers};
 use crate::sim::game::Game;
 use crate::sim::songs::Song;
+use crate::sim::worldgen::{Preview, preview};
+use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -17,6 +20,8 @@ pub struct Settings {
     pub fullscreen: bool,
     pub zoom: f32,
     pub fps: bool,
+    /// The name others see in multiplayer.
+    pub player: String,
     /// Key prompts that teach while playing.
     pub hints: bool,
 }
@@ -32,6 +37,7 @@ impl Default for Settings {
             fullscreen: false,
             zoom: 0.5,
             fps: false,
+            player: String::new(),
             hints: true,
         }
     }
@@ -57,6 +63,12 @@ pub enum Menu {
     Title,
     Worlds,
     NewWorld,
+    /// The world is being made or read on another thread.
+    Loading,
+    Multiplayer,
+    /// Add, edit or connect directly to a server.
+    ServerForm,
+    Connecting,
     Pause,
     Settings,
     Help,
@@ -69,6 +81,41 @@ pub struct SlotInfo {
     pub name: String,
     pub detail: String,
     pub broken: bool,
+    /// The surface around home, for the little picture.
+    pub land: Option<Preview>,
+    /// When it was last saved, in seconds; the newest is the one Continue opens.
+    pub stamp: u64,
+}
+
+/// Which text box has the keyboard on the New World screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Field {
+    Name,
+    Seed,
+    ServerName,
+    Address,
+    Player,
+}
+
+/// Keys the menus care about this frame, gathered by the client.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Nav {
+    pub up: bool,
+    pub down: bool,
+    pub enter: bool,
+    pub tab: bool,
+    /// The pointer moved: only then does hovering take the selection from the keys.
+    pub moved: bool,
+}
+
+/// How far along the world being prepared is, for the loading screen.
+#[derive(Clone, Default)]
+pub struct LoadView {
+    pub name: String,
+    pub t: f32,
+    pub ready: bool,
+    /// The bar as drawn: it eases towards the truth so it never jumps or stalls.
+    pub k: f32,
 }
 
 pub enum Act {
@@ -76,7 +123,17 @@ pub enum Act {
     Back,
     Resume,
     Load(usize),
-    Create { slot: usize, seed: String },
+    Create {
+        slot: usize,
+        seed: String,
+        name: String,
+    },
+    /// The one door to multiplayer: the client hands this to the network.
+    Join {
+        name: String,
+        addr: String,
+        player: String,
+    },
     Delete(usize),
     Settings,
     ExportSaga,
@@ -90,12 +147,29 @@ pub struct MenuState {
     pub slots: Vec<Option<SlotInfo>>,
     pub slot: usize,
     pub seed: String,
-    /// The seed box has the keyboard.
-    pub focus: bool,
+    pub name: String,
+    pub focus: Option<Field>,
     confirm: Option<usize>,
     pub carried: Option<Song>,
     pub note: String,
     scroll: f32,
+    /// The highlighted row of the open menu.
+    pub sel: usize,
+    pub nav: Nav,
+    /// The selection moved this frame: the client answers with a tick.
+    pub ticked: bool,
+    pub load: LoadView,
+    /// The seed the preview was made for, and the preview.
+    seen: Option<(String, Preview)>,
+    pub servers: Servers,
+    pub servers_changed: bool,
+    pub form: Form,
+    pub conn: ConnView,
+    /// The player name being typed; kept in the settings.
+    pub player: String,
+    pub(super) mscroll: f32,
+    /// When and on which server row the last click landed, for double-clicks.
+    pub(super) last_click: (f32, usize),
 }
 
 impl MenuState {
@@ -105,7 +179,7 @@ impl MenuState {
     /// A carried song waits on disk until a new world takes it.
     pub fn load() -> Self {
         let carried = std::fs::read_to_string(Self::carried_path()).ok().and_then(|s| ron::from_str(&s).ok());
-        Self { carried, ..Self::default() }
+        Self { carried, servers: Servers::load(), ..Self::default() }
     }
     pub fn save_carried(&self) {
         let p = Self::carried_path();
@@ -119,6 +193,31 @@ impl MenuState {
         if let Err(e) = done {
             eprintln!("could not save the carried song: {e}");
         }
+    }
+    /// The world Continue opens: the one played last.
+    pub fn last(&self) -> Option<usize> {
+        let ok = |(i, s): (usize, &Option<SlotInfo>)| s.as_ref().filter(|s| !s.broken).map(|s| (s.stamp, i));
+        self.slots.iter().enumerate().filter_map(ok).max().map(|(_, i)| i)
+    }
+    pub fn free_slot(&self) -> Option<usize> {
+        (0..SLOTS).find(|i| self.slots.get(*i).is_none_or(Option::is_none))
+    }
+    /// Gets the New World screen ready: a fresh rolled seed, so there is a world to look at.
+    pub fn new_world(&mut self, slot: usize) {
+        self.slot = slot;
+        self.seed = random_seed();
+        self.name.clear();
+        self.focus = None;
+    }
+    fn preview(&mut self) -> Option<&Preview> {
+        let seed = self.seed.trim();
+        if seed.is_empty() {
+            return None;
+        }
+        if self.seen.as_ref().is_none_or(|(s, _)| s != seed) {
+            self.seen = Some((seed.to_string(), preview(crate::client::parse_seed(seed))));
+        }
+        self.seen.as_ref().map(|(_, p)| p)
     }
 }
 
@@ -144,12 +243,16 @@ pub fn random_seed() -> String {
     format!("{} {}", A[(n & 15) as usize], B[(n >> 4 & 15) as usize])
 }
 
-/// A die face with `n` pips.
-fn die(p: &mut Pen, c: glam::Vec2, n: u32) {
-    let r = rect(c.x - 13.0, c.y - 13.0, 26.0, 26.0);
-    p.solid(r, INK);
-    p.border(r, 2.0, [190, 170, 150, 255]);
-    let at = |i: f32, j: f32| (c.x - 2.0 + i * 7.0, c.y - 2.0 + j * 7.0);
+/// A die face with `n` pips, `k` units to a pip.
+fn die(p: &mut Pen, c: Vec2, n: u32, hot: bool) {
+    let r = rect(c.x - 14.0, c.y - 14.0, 28.0, 28.0);
+    p.solid(r, [16, 10, 18]);
+    p.solid(r.inset(2.0), if hot { [255, 240, 214] } else { [226, 214, 196] });
+    p.solid(
+        rect(r.x + 2.0, r.y + r.h - 6.0, r.w - 4.0, 4.0),
+        if hot { [222, 196, 160] } else { [178, 164, 150] },
+    );
+    let at = |i: f32, j: f32| (c.x - 2.0 + i * 7.0, c.y - 3.0 + j * 7.0);
     let pips: &[(f32, f32)] = match n {
         1 => &[(0.0, 0.0)],
         2 => &[(-1.0, -1.0), (1.0, 1.0)],
@@ -160,7 +263,7 @@ fn die(p: &mut Pen, c: glam::Vec2, n: u32) {
     };
     for (i, j) in pips {
         let (x, y) = at(*i, *j);
-        p.solid(rect(x, y, 4.0, 4.0), [40, 28, 44]);
+        p.solid(rect(x, y, 4.0, 4.0), [58, 28, 34]);
     }
 }
 
@@ -184,138 +287,443 @@ pub const CONTROLS: [(&str, &str); 16] = [
     ("Esc", "Close, pause"),
 ];
 
-fn column(p: &mut Pen, y: f32, items: &[(&str, bool)]) -> Option<usize> {
+// ---- the look --------------------------------------------------------------------------------
+
+/// The wordmark, at a whole number of screen pixels per art pixel so it stays crisp.
+fn logo(p: &mut Pen, cx: f32, y: f32) -> f32 {
+    let spr = p.at.logo;
+    let k = ((p.w * p.s * 0.5) / f32::from(spr.w)).floor().clamp(2.0, 12.0);
+    let (w, h) = (f32::from(spr.w) * k / p.s, f32::from(spr.h) * k / p.s);
+    let x = ((cx - w * 0.5) * p.s).round() / p.s;
+    p.glow(vec2(cx, y + h * 0.5), w * 0.62, [255, 160, 70, 46]);
+    p.sprite(spr, rect(x, y, w, h), crate::gfx::renderer::Look::default());
+    y + h
+}
+
+/// The world behind the title: darkened top and bottom so the words stand out.
+fn veil(p: &mut Pen, deep: bool) {
+    let (w, h) = (p.w, p.h);
+    if deep {
+        p.fill(rect(0.0, 0.0, w, h), [10, 6, 16, 150]);
+    }
+    p.gradient(rect(0.0, 0.0, w, h * 0.32), [10, 6, 16, 170], [10, 6, 16, 0]);
+    p.gradient(rect(0.0, h * 0.55, w, h * 0.45), [10, 6, 16, 0], [10, 6, 16, 235]);
+}
+
+/// Pixel arrows either side of the selected row, pointing in.
+fn marks(p: &mut Pen, r: Rect) {
+    let y = (r.y + r.h * 0.5 - 2.0).round();
+    for (x, d) in [(r.x - 14.0, -1.0), (r.x + r.w + 14.0, 1.0)] {
+        for (i, s) in [2.0f32, 6.0, 10.0, 14.0].into_iter().enumerate() {
+            let xx = x + d * i as f32 * 3.0 - if d < 0.0 { 3.0 } else { 0.0 };
+            p.solid(rect(xx - 1.0, y - s * 0.5 - 1.0, 5.0, s + 2.0), [34, 16, 22]);
+        }
+        for (i, s) in [2.0f32, 6.0, 10.0, 14.0].into_iter().enumerate() {
+            let xx = x + d * i as f32 * 3.0 - if d < 0.0 { 3.0 } else { 0.0 };
+            p.solid(rect(xx, y - s * 0.5, 3.0, s), [255, 208, 120]);
+        }
+    }
+}
+
+/// A column of big buttons, driven by pointer and keys alike. Returns the chosen row.
+fn list(p: &mut Pen, st: &mut MenuState, cx: f32, y: f32, items: &[(&str, bool)]) -> Option<usize> {
+    let n = items.len();
+    st.sel = st.sel.min(n - 1);
+    step(st, n);
+    let w = items.iter().map(|t| p.width(t.0, 30.0)).fold(0.0, f32::max).max(240.0) + 80.0;
     let mut hit = None;
-    for (i, (n, on)) in items.iter().enumerate() {
-        if p.button(rect(p.w * 0.5 - 130.0, y + i as f32 * 48.0, 260.0, 40.0), n, *on) {
+    for (i, (t, on)) in items.iter().enumerate() {
+        let r = rect((cx - w * 0.5).round(), y + i as f32 * 60.0, w, 50.0);
+        let (h, c) = p.plate(r, t, 30.0, st.sel == i, *on);
+        hover(st, h, i);
+        if st.sel == i {
+            marks(p, r);
+        }
+        if c {
             hit = Some(i);
         }
     }
+    if st.nav.enter && hit.is_none() && items[st.sel].1 {
+        hit = Some(st.sel);
+        p.clicked = Some(true);
+    }
     hit
 }
+/// Up and down move the selection round `n` rows.
+pub(super) fn step(st: &mut MenuState, n: usize) {
+    if st.nav.up {
+        st.sel = (st.sel + n - 1) % n;
+        st.ticked = true;
+    }
+    if st.nav.down {
+        st.sel = (st.sel + 1) % n;
+        st.ticked = true;
+    }
+}
+pub(super) fn hover(st: &mut MenuState, h: bool, i: usize) {
+    if h && st.nav.moved && st.sel != i {
+        st.sel = i;
+        st.ticked = true;
+    }
+}
 
-pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Game) -> Option<Act> {
-    p.over = true;
-    let cx = p.w * 0.5;
-    match m {
-        Menu::Title => {
-            p.centered(cx, p.h * 0.16, 70.0, "CAVARIA", [255, 214, 130, 255]);
-            p.centered(
-                cx,
-                p.h * 0.16 + 76.0,
-                20.0,
-                "The mountain is listening. Give it something worth hearing.",
-                [244, 234, 214, 255],
-            );
-            let any = st.slots.iter().flatten().any(|s| !s.broken);
-            let label = if any { "Continue" } else { "Begin" };
-            match column(
-                p,
-                p.h * 0.46,
-                &[(label, true), ("Settings", true), ("How to play", true), ("Quit", true)],
-            ) {
-                Some(0) if any => return Some(Act::Go(Menu::Worlds)),
-                Some(0) => {
-                    st.slot = 0;
-                    return Some(Act::Go(Menu::NewWorld));
-                }
-                Some(1) => return Some(Act::Go(Menu::Settings)),
-                Some(2) => return Some(Act::Go(Menu::Help)),
-                Some(3) => return Some(Act::Quit),
-                _ => {}
+/// Sky and ground colours per surface country.
+fn country(c: u8) -> ([u8; 4], [u8; 4], Rgb, Option<Rgb>) {
+    match c {
+        1 => ([108, 126, 172, 255], [208, 214, 230, 255], [236, 242, 250], Some([50, 86, 80])),
+        2 => ([150, 112, 150, 255], [240, 190, 150, 255], [212, 108, 58], Some([150, 58, 40])),
+        3 => ([196, 146, 110, 255], [248, 216, 162, 255], [236, 198, 122], None),
+        _ => ([98, 144, 196, 255], [200, 218, 208, 255], [104, 174, 72], Some([42, 96, 56])),
+    }
+}
+
+/// The surface around home as a little painted strip: sky, hills, woods and the hearth's glow.
+/// `part` is how much of the land around home to show, 0 to 1.
+fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
+    p.solid(r, [16, 10, 18]);
+    let r = r.inset(2.0);
+    let (top, bottom, _, _) = country(v.climate);
+    p.gradient(r, top, bottom);
+    let all = v.ground.len();
+    let n = ((all as f32 * part) as usize).clamp(8, all);
+    let first = (all - n) / 2;
+    let ground = &v.ground[first..first + n];
+    // Smoothed a little: at this size single samples read as spikes.
+    let h: Vec<f32> = (0..n)
+        .map(|i| {
+            let w = (i.saturating_sub(2)..(i + 3).min(n)).map(|j| ground[j].0 as f32);
+            let c = w.clone().count() as f32;
+            w.sum::<f32>() / c
+        })
+        .collect();
+    let lo = h.iter().copied().fold(f32::MAX, f32::min);
+    let cw = r.w / n as f32;
+    let deep = (r.y + r.h * 0.84).round();
+    let k = r.h * 0.6 / 70.0;
+    let sy = |g: f32| (r.y + r.h * 0.42 + (g - lo) * k).round();
+    // Far hills first: the same land, raised and paled by distance.
+    let far: Rgb =
+        std::array::from_fn(|j| ((i32::from(top[j]) + i32::from(bottom[j]) * 2) / 3 - 34).max(0) as u8);
+    for i in 0..n {
+        let x0 = (r.x + i as f32 * cw).round();
+        let x1 = (r.x + (i + 1) as f32 * cw).round();
+        let y = sy(h[(i * 7 / 5 + n / 3) % n]) - r.h * 0.16;
+        p.solid(rect(x0, y, x1 - x0, deep - y), far);
+    }
+    for i in 0..n {
+        let x0 = (r.x + i as f32 * cw).round();
+        let x1 = (r.x + (i + 1) as f32 * cw).round();
+        let y = sy(h[i]);
+        let (_, _, cap, tree) = country(ground[i].1);
+        // A wood is a scatter of dark spires; the pattern comes from the seed, so it is stable.
+        let hsh = ((first + i) as u32 ^ (v.name.len() as u32 * 7)).wrapping_mul(2_654_435_761) >> 26;
+        if let Some(t) = tree
+            && hsh.is_multiple_of(5)
+        {
+            let th = (r.h * 0.07).max(4.0) + (hsh % 3) as f32 * 2.0;
+            let tw = (r.h * 0.035).max(2.0).round();
+            let tx = ((x0 + x1) * 0.5 - tw * 0.5).round();
+            p.solid(rect(tx, y - th, tw, th), t);
+            p.solid(rect(tx - tw * 0.5, y - th * 0.55, tw * 2.0, th * 0.45), t);
+        }
+        p.solid(rect(x0, y, x1 - x0, deep - y), [100, 66, 50]);
+        p.solid(rect(x0, y, x1 - x0, (r.h * 0.025).max(2.0).round()), cap);
+    }
+    p.solid(rect(r.x, deep, r.w, r.y + r.h - deep), [56, 42, 58]);
+    p.solid(rect(r.x, deep, r.w, 2.0), [76, 58, 74]);
+    let mid = n / 2;
+    let (hx, hy) = (r.x + (mid as f32 + 0.5) * cw, sy(h[mid]));
+    p.glow(vec2(hx, hy - 3.0), r.h * 0.2, [255, 170, 80, 210]);
+    p.solid(rect(hx - 2.0, hy - 4.0, 4.0, 4.0), [255, 236, 170]);
+}
+
+/// A cross for letting a world go.
+fn cross(p: &mut Pen, c: Vec2, col: Rgb) {
+    for i in 0..5 {
+        let d = i as f32 * 3.0 - 6.0;
+        p.solid(rect(c.x + d - 1.5, c.y + d - 1.5, 3.0, 3.0), col);
+        p.solid(rect(c.x - d - 1.5, c.y + d - 1.5, 3.0, 3.0), col);
+    }
+}
+
+/// A small hanging bell, swinging, for the loading screen.
+fn bell(p: &mut Pen, c: Vec2, u: f32, swing: f32) {
+    const ROWS: [f32; 9] = [2.0, 4.0, 6.0, 6.0, 6.0, 8.0, 8.0, 10.0, 12.0];
+    let shift = |j: usize| (swing * j as f32 * 0.35 * u).round();
+    for pass in 0..2 {
+        for (j, w) in ROWS.iter().enumerate() {
+            let x = c.x - w * u * 0.5 + shift(j);
+            let y = c.y + j as f32 * u;
+            if pass == 0 {
+                p.solid(rect(x - u, y - u, (w + 2.0) * u, u * 3.0), [34, 16, 22]);
+            } else {
+                let col = if j < 2 { [255, 230, 160] } else { [244 - j as u8 * 6, 176 - j as u8 * 8, 80] };
+                p.solid(rect(x, y, w * u, u), col);
+                p.solid(rect(x + u, y, u, u), [255, 240, 200]);
             }
         }
+    }
+    let cl = vec2(c.x + shift(9) + swing * u * 1.5, c.y + 9.0 * u);
+    p.solid(rect(cl.x - u * 1.5, cl.y - u * 0.5, u * 3.0, u * 3.0), [34, 16, 22]);
+    p.solid(rect(cl.x - u * 0.5, cl.y, u, u * 1.5), [255, 220, 150]);
+}
+
+pub fn draw(
+    p: &mut Pen,
+    m: Menu,
+    st: &mut MenuState,
+    set: &mut Settings,
+    g: &Game,
+    title: bool,
+) -> Option<Act> {
+    const STEPS: [&str; 4] = ["Making the land", "Placing ore", "Waking the Kin", "Lighting the fire"];
+    p.over = true;
+    let cx = p.w * 0.5;
+    if title {
+        veil(p, m != Menu::Title);
+    }
+    if m == Menu::Loading {
+        p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 14, 170]);
+    }
+    match m {
+        Menu::Title => {
+            let below = logo(p, cx, (p.h * 0.12).round());
+            p.centered(cx, below + 12.0, 30.0, "dig, build, lead your crew", [244, 226, 196, 235]);
+            let mut items = vec![
+                ("Singleplayer", Act::Go(Menu::Worlds)),
+                ("Multiplayer", Act::Go(Menu::Multiplayer)),
+                ("Settings", Act::Go(Menu::Settings)),
+                ("Quit", Act::Quit),
+            ];
+            let labels: Vec<(&str, bool)> = items.iter().map(|i| (i.0, true)).collect();
+            let y = (below + 76.0).max(p.h * 0.44);
+            if let Some(i) = list(p, st, cx, y, &labels) {
+                return Some(items.swap_remove(i).1);
+            }
+        }
+        Menu::Multiplayer => return servers::list(p, st),
+        Menu::ServerForm => return servers::form(p, st),
+        Menu::Connecting => return servers::connecting(p, st),
         Menu::Worlds => {
-            let f = rect(cx - 330.0, p.h * 0.5 - 220.0, 660.0, 440.0);
-            p.panel(f);
-            p.text(f.x + 24.0, f.y + 14.0, 40.0, "Mountains", GOLD);
+            let f = rect((cx - 380.0).round(), (p.h * 0.5 - 262.0).round(), 760.0, 524.0);
+            p.frame(f);
+            p.centered(cx, f.y + 18.0, 40.0, "Worlds", [255, 214, 130, 255]);
+            step(st, SLOTS + 1);
+            let mut go = None;
             for i in 0..SLOTS {
-                let y = f.y + 74.0 + i as f32 * 74.0;
-                let r = rect(f.x + 24.0, y, 612.0, 66.0);
-                p.fill(r, [36, 29, 52, 255]);
-                if let Some(s) = st.slots.get(i).cloned().flatten() {
-                    p.text(r.x + 16.0, r.y + 10.0, 20.0, &s.name, if s.broken { BAD } else { INK });
-                    p.text(r.x + 16.0, r.y + 32.0, 20.0, &s.detail, DIM);
-                    if p.button(rect(r.x + 380.0, r.y + 15.0, 110.0, 36.0), "Enter", !s.broken) {
-                        return Some(Act::Load(i));
+                let r = rect(f.x + 30.0, f.y + 74.0 + i as f32 * 90.0, f.w - 60.0, 80.0);
+                let hot = st.sel == i;
+                let slot = st.slots.get(i).cloned().flatten();
+                let del = rect(r.x + r.w - 52.0, r.y + 20.0, 40.0, 40.0);
+                let (dh, dc) = if slot.is_some() { p.hit(del) } else { (false, false) };
+                let (h, c) = p.hit(r);
+                hover(st, h, i);
+                let sure = st.confirm == Some(i);
+                p.solid(r, [16, 10, 18]);
+                let face = r.inset(2.0);
+                p.solid(face, if hot { [70, 48, 56] } else { [36, 26, 42] });
+                p.solid(rect(face.x, face.y, face.w, 2.0), if hot { [120, 86, 80] } else { [56, 42, 60] });
+                if hot {
+                    p.border(r, 2.0, [255, 208, 120, 255]);
+                }
+                if let Some(s) = &slot {
+                    let thumb = rect(r.x + 10.0, r.y + 10.0, 120.0, 60.0);
+                    match &s.land {
+                        Some(v) => land(p, thumb, v, 0.4),
+                        None => p.solid(thumb, [24, 17, 30]),
                     }
-                    let sure = st.confirm == Some(i);
-                    if p.button(
-                        rect(r.x + 498.0, r.y + 15.0, 102.0, 36.0),
-                        if sure { "Sure?" } else { "Delete" },
-                        true,
-                    ) {
-                        if sure {
+                    p.text(r.x + 148.0, r.y + 10.0, 30.0, &s.name, if s.broken { BAD } else { INK });
+                    p.text(r.x + 148.0, r.y + 46.0, 20.0, &p.clip(&s.detail, r.w - 220.0), DIM);
+                    if sure {
+                        let b = rect(r.x + r.w - 150.0, r.y + 18.0, 138.0, 44.0);
+                        let (_, yes) = p.plate(b, "Let it go", 20.0, true, true);
+                        if yes {
                             st.confirm = None;
                             return Some(Act::Delete(i));
                         }
+                    } else {
+                        p.solid(del, [16, 10, 18]);
+                        p.solid(del.inset(2.0), if dh { [120, 52, 48] } else { [52, 36, 48] });
+                        cross(p, del.center(), if dh { INK } else { [170, 140, 150] });
+                        if dh {
+                            p.tip("Delete this world", BAD);
+                        }
+                    }
+                    if dc && !sure {
                         st.confirm = Some(i);
+                    } else if c && !dc && !s.broken && !sure {
+                        go = Some(Act::Load(i));
+                    } else if c && !dc {
+                        st.confirm = None;
                     }
                 } else {
-                    p.text(r.x + 16.0, r.y + 22.0, 20.0, "An unheard mountain", DIM);
-                    if p.button(rect(r.x + 380.0, r.y + 15.0, 220.0, 36.0), "New world", true) {
-                        st.slot = i;
-                        return Some(Act::Go(Menu::NewWorld));
+                    let col = if hot { [255, 214, 140, 255] } else { [150, 132, 146, 255] };
+                    p.centered(r.x + r.w * 0.5, r.y + 24.0, 30.0, "+  New World", col);
+                    if c {
+                        st.new_world(i);
+                        go = Some(Act::Go(Menu::NewWorld));
                     }
                 }
             }
-            if p.button(rect(f.x + f.w - 144.0, f.y + f.h - 54.0, 120.0, 36.0), "Back", true) {
+            if !st.note.is_empty() {
+                p.centered(cx, f.y + f.h - 104.0, 20.0, &st.note.clone(), [255, 190, 150, 255]);
+            }
+            let back = rect(cx - 90.0, f.y + f.h - 72.0, 180.0, 50.0);
+            let (h, c) = p.plate(back, "Back", 30.0, st.sel == SLOTS, true);
+            hover(st, h, SLOTS);
+            if c {
                 return Some(Act::Back);
             }
+            if go.is_none() && st.nav.enter {
+                p.clicked = Some(true);
+                go = match st.slots.get(st.sel).cloned().flatten() {
+                    _ if st.sel == SLOTS => Some(Act::Back),
+                    Some(s) if !s.broken => Some(Act::Load(st.sel)),
+                    Some(_) => None,
+                    None => {
+                        st.new_world(st.sel);
+                        Some(Act::Go(Menu::NewWorld))
+                    }
+                };
+            }
+            if go.is_some() {
+                st.note.clear();
+                st.confirm = None;
+            }
+            return go;
         }
         Menu::NewWorld => {
-            let f = rect(cx - 280.0, p.h * 0.5 - 170.0, 560.0, 340.0);
-            p.panel(f);
-            p.text(f.x + 24.0, f.y + 14.0, 40.0, "A new mountain", GOLD);
-            p.para(f.x + 24.0, f.y + 62.0, 512.0, "Type a seed, or leave it empty and let chance decide. Every mountain has its own name, layers, climate and omen.", DIM);
-            p.text(f.x + 24.0, f.y + 112.0, 20.0, "Seed", INK);
-            let b = rect(f.x + 24.0, f.y + 136.0, 456.0, 40.0);
-            p.field(b, &st.seed, "chance (leave empty)", &mut st.focus);
-            let dice = rect(b.x + b.w + 8.0, b.y, 48.0, 40.0);
+            let tall = if st.carried.is_some() { 540.0 } else { 510.0 };
+            let f = rect((cx - 330.0).round(), (p.h * 0.5 - tall * 0.5).round(), 660.0, tall);
+            p.frame(f);
+            p.centered(cx, f.y + 18.0, 40.0, "New World", [255, 214, 130, 255]);
+            if st.nav.tab {
+                st.focus = match st.focus {
+                    None => Some(Field::Name),
+                    Some(Field::Name) => Some(Field::Seed),
+                    _ => None,
+                };
+            }
+            let strip = rect(f.x + 30.0, f.y + 72.0, f.w - 60.0, 150.0);
+            let pv = st.preview().cloned();
+            if let Some(v) = &pv {
+                land(p, strip, v, 1.0);
+            } else {
+                p.solid(strip, [16, 10, 18]);
+                p.gradient(strip.inset(2.0), [40, 30, 52, 255], [24, 17, 30, 255]);
+                p.centered(strip.x + strip.w * 0.5, strip.y + 52.0, 40.0, "?", [150, 132, 146, 255]);
+            }
+            let name = if st.name.trim().is_empty() {
+                pv.as_ref().map_or("A world left to chance".to_string(), |v| v.name.clone())
+            } else {
+                st.name.trim().to_string()
+            };
+            p.centered(cx, strip.y + 12.0, 40.0, &name, [255, 240, 210, 255]);
+            if let Some(v) = &pv {
+                let (o, t) = v.omen.text();
+                let line = format!("{}  ·  {o}", lore_climate(v.climate));
+                let w = p.width(&line, 20.0);
+                let at = rect(cx - w * 0.5, strip.y + strip.h + 8.0, w, 22.0);
+                p.text(at.x, at.y, 20.0, &line, [214, 196, 180]);
+                if p.hover(at) {
+                    p.tip(t, GOLD);
+                }
+            }
+            let lx = f.x + 34.0;
+            let fx = f.x + 130.0;
+            let mut on = [st.focus == Some(Field::Name), st.focus == Some(Field::Seed)];
+            let y0 = strip.y + strip.h + 48.0;
+            p.text(lx, y0 + 12.0, 30.0, "Name", INK);
+            let hint = pv.as_ref().map_or("", |v| v.name.as_str()).to_string();
+            p.field_pt(rect(fx, y0, f.x + f.w - 30.0 - fx, 52.0), &st.name, &hint, &mut on[0], 30.0);
+            let y1 = y0 + 66.0;
+            p.text(lx, y1 + 12.0, 30.0, "Seed", INK);
+            let dice = rect(f.x + f.w - 30.0 - 52.0, y1, 52.0, 52.0);
+            p.field_pt(rect(fx, y1, dice.x - 10.0 - fx, 52.0), &st.seed, "chance", &mut on[1], 30.0);
             let (h, c) = p.hit(dice);
-            p.fill(dice, if h { [66, 52, 82, 255] } else { [40, 34, 52, 255] });
-            p.border(dice, 2.0, if h { [255, 208, 120, 255] } else { [146, 110, 84, 255] });
-            die(p, dice.center(), if h { (p.time * 6.0) as u32 % 6 + 1 } else { 5 });
+            p.solid(dice, [16, 10, 18]);
+            p.solid(dice.inset(2.0), if h { [124, 84, 66] } else { [76, 50, 54] });
+            p.solid(
+                rect(dice.x + 2.0, dice.y + 2.0, dice.w - 4.0, 2.0),
+                if h { [200, 150, 110] } else { [124, 90, 80] },
+            );
+            // The face shows the seed's own number, so it only changes when the seed does.
+            let pips =
+                st.seed.bytes().fold(5u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b))) % 6 + 1;
+            die(p, dice.center(), pips, h);
             if h {
-                p.tip("Roll a random seed", GOLD);
+                p.tip("Roll a new seed", GOLD);
+            }
+            if p.p.click {
+                st.focus = if on[0] {
+                    Some(Field::Name)
+                } else if on[1] {
+                    Some(Field::Seed)
+                } else {
+                    None
+                };
             }
             if c {
                 st.seed = random_seed();
-                st.focus = true;
+                st.focus = None;
             }
-            p.text(f.x + 24.0, f.y + 182.0, 20.0, "Enter to begin · Esc to go back", DIM);
             if let Some(s) = &st.carried {
-                p.text(
-                    f.x + 24.0,
-                    f.y + 218.0,
-                    20.0,
-                    &format!("You bring a song with you: \"{}\"", s.title),
-                    s.theme.color(),
-                );
+                let t = format!("♪ You bring \"{}\"", s.title);
+                let c = s.theme.color();
+                p.centered(cx, y1 + 66.0, 20.0, &t, [c[0], c[1], c[2], 255]);
             }
-            if p.button(rect(f.x + 24.0, f.y + 270.0, 300.0, 44.0), "Begin", true) {
-                return Some(Act::Create { slot: st.slot, seed: st.seed.clone() });
-            }
-            if p.button(rect(f.x + 416.0, f.y + 270.0, 120.0, 44.0), "Back", true) {
+            let by = f.y + f.h - 78.0;
+            let begin = rect(f.x + 30.0, by, f.w - 60.0 - 170.0, 54.0);
+            let (_, go) = p.plate(begin, "Create World", 30.0, true, true);
+            let (_, back) =
+                p.plate(rect(f.x + f.w - 30.0 - 156.0, by, 156.0, 54.0), "Back", 30.0, false, true);
+            if back {
                 return Some(Act::Back);
             }
+            if go || st.nav.enter {
+                if !go {
+                    p.clicked = Some(true);
+                }
+                return Some(Act::Create {
+                    slot: st.slot,
+                    seed: st.seed.clone(),
+                    name: st.name.trim().to_string(),
+                });
+            }
+        }
+        Menu::Loading => {
+            let l = &st.load;
+            let c = vec2(cx, (p.h * 0.5 - 150.0).round());
+            p.glow(c + vec2(0.0, 30.0), 120.0, [255, 160, 70, 60]);
+            bell(p, c, 6.0, (l.t * 2.4).sin());
+            let pt = if p.width(&l.name, 70.0) < p.w - 80.0 { 70.0 } else { 40.0 };
+            p.centered(cx, c.y + 92.0, pt, &l.name, [255, 226, 160, 255]);
+            let bar = rect((cx - 220.0).round(), c.y + 190.0, 440.0, 20.0);
+            p.solid(bar, [16, 10, 18]);
+            p.solid(bar.inset(2.0), [40, 30, 46]);
+            let fill = rect(bar.x + 2.0, bar.y + 2.0, ((bar.w - 4.0) * l.k).round(), bar.h - 4.0);
+            p.solid(fill, [232, 152, 72]);
+            p.solid(rect(fill.x, fill.y, fill.w, 3.0), [255, 214, 140]);
+            let line = STEPS[((l.k * 4.0) as usize).min(3)];
+            p.centered(cx, bar.y + 34.0, 30.0, line, [214, 196, 184, 255]);
         }
         Menu::Pause => {
             p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 150]);
-            p.centered(cx, p.h * 0.18, 40.0, &g.world.name, [255, 214, 130, 255]);
+            p.centered(cx, p.h * 0.16, 40.0, &g.world.name, [255, 214, 130, 255]);
             let (o, t) = g.world.omen.text();
-            p.centered(cx, p.h * 0.18 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
+            p.centered(cx, p.h * 0.16 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
             let mut items = vec![
                 ("Resume", true),
                 ("How to play", true),
                 ("Settings", true),
-                ("Write the saga to a file", true),
+                ("Write the saga", true),
                 ("Save and leave", true),
             ];
             if g.ended {
-                items.push(("Choose a song to carry", true));
+                items.push(("Carry a song", true));
             }
-            match column(p, p.h * 0.36, &items) {
+            let y = (p.h * 0.32).round();
+            match list(p, st, cx, y, &items) {
                 Some(0) => return Some(Act::Resume),
                 Some(1) => return Some(Act::Go(Menu::Help)),
                 Some(2) => return Some(Act::Go(Menu::Settings)),
@@ -324,29 +732,57 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
                 Some(5) => return Some(Act::Go(Menu::Ending)),
                 _ => {}
             }
-            let y = p.h * 0.36 + 10.0 + items.len() as f32 * 48.0;
+            let y = y + 10.0 + items.len() as f32 * 60.0;
             for (i, l) in p.wrap(&st.note, p.w - 80.0, 20.0).iter().enumerate() {
                 p.centered(cx, y + i as f32 * 20.0, 20.0, l, [166, 224, 140, 255]);
             }
         }
         Menu::Settings => {
-            p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 150]);
-            let f = rect(cx - 300.0, p.h * 0.5 - 240.0, 600.0, 480.0);
-            p.panel(f);
-            p.text(f.x + 24.0, f.y + 14.0, 40.0, "Settings", GOLD);
+            if !title {
+                p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 150]);
+            }
+            let f = rect((cx - 320.0).round(), (p.h * 0.5 - 280.0).round(), 640.0, 560.0);
+            p.frame(f);
+            p.centered(cx, f.y + 18.0, 40.0, "Settings", [255, 214, 130, 255]);
             let mut ch = false;
-            let row = |i: f32| rect(f.x + 32.0, f.y + 74.0 + i * 36.0, 536.0, 26.0);
-            ch |= p.slider(row(0.0), "Volume", &mut set.master);
-            ch |= p.slider(row(1.0), "Sounds", &mut set.sfx);
-            ch |= p.slider(row(2.0), "Music and songs", &mut set.music);
-            ch |= p.slider(row(3.0), "View distance", &mut set.zoom);
-            ch |= p.slider(row(4.0), "Screen shake", &mut set.shake);
-            ch |= p.slider(row(5.0), "Colour drained by the Hush", &mut set.drain);
-            ch |= p.toggle(row(6.0), "Flashes", &mut set.flashes);
-            ch |= p.toggle(row(7.0), "Fullscreen", &mut set.fullscreen);
-            ch |= p.toggle(row(8.0), "Show frame rate", &mut set.fps);
-            ch |= p.toggle(row(9.0), "Hints while playing", &mut set.hints);
-            if p.button(rect(f.x + f.w - 150.0, f.y + f.h - 56.0, 120.0, 38.0), "Done", true) {
+            let x = f.x + 44.0;
+            let w = f.w - 88.0;
+            let head = |p: &mut Pen, y: f32, t: &str| {
+                p.text(x, y, 20.0, t, [214, 160, 110]);
+                p.solid(
+                    rect(x + p.width(t, 20.0) + 12.0, y + 11.0, w - p.width(t, 20.0) - 12.0, 2.0),
+                    [90, 64, 60],
+                );
+            };
+            let mut y = f.y + 76.0;
+            head(p, y, "SOUND");
+            y += 34.0;
+            for (l, v) in [("Volume", &mut set.master), ("Sounds", &mut set.sfx), ("Music", &mut set.music)] {
+                ch |= p.slider(rect(x, y, w, 26.0), l, v);
+                y += 36.0;
+            }
+            y += 10.0;
+            head(p, y, "SCREEN");
+            y += 34.0;
+            for (l, v) in [
+                ("View distance", &mut set.zoom),
+                ("Screen shake", &mut set.shake),
+                ("Hush colour drain", &mut set.drain),
+            ] {
+                ch |= p.slider(rect(x, y, w, 26.0), l, v);
+                y += 36.0;
+            }
+            for (l, v) in [
+                ("Flashes", &mut set.flashes),
+                ("Fullscreen", &mut set.fullscreen),
+                ("Frame rate", &mut set.fps),
+                ("Hints while playing", &mut set.hints),
+            ] {
+                ch |= p.toggle(rect(x, y, w, 26.0), l, v);
+                y += 36.0;
+            }
+            let (_, done) = p.plate(rect(cx - 90.0, f.y + f.h - 74.0, 180.0, 52.0), "Done", 30.0, true, true);
+            if done || st.nav.enter {
                 return Some(Act::Back);
             }
             if ch {
@@ -355,16 +791,16 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
         }
         Menu::Help => {
             p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 150]);
-            let f = rect(cx - 480.0, p.h * 0.5 - 290.0, 960.0, 580.0);
-            p.panel(f);
-            p.text(f.x + 24.0, f.y + 14.0, 40.0, "How to play", GOLD);
+            let f = rect(cx - 480.0, p.h * 0.5 - 296.0, 960.0, 592.0);
+            p.frame(f);
+            p.text(f.x + 30.0, f.y + 18.0, 40.0, "How to play", GOLD);
             for (i, (k, d)) in CONTROLS.iter().enumerate() {
-                let y = f.y + 68.0 + i as f32 * 24.0;
-                p.text(f.x + 24.0, y, 20.0, k, TEAL);
-                p.text(f.x + 180.0, y, 20.0, d, INK);
+                let y = f.y + 74.0 + i as f32 * 24.0;
+                p.text(f.x + 30.0, y, 20.0, k, TEAL);
+                p.text(f.x + 186.0, y, 20.0, d, INK);
             }
             let x = f.x + 580.0;
-            let mut y = f.y + 68.0;
+            let mut y = f.y + 74.0;
             for (h, t) in [
                 (
                     "First steps",
@@ -386,17 +822,19 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
                 ("Lost?", "The Almanac (L) answers everything else."),
             ] {
                 p.text(x, y, 20.0, h, GOLD);
-                y = p.para(x, y + 20.0, 356.0, t, INK) + 8.0;
+                y = p.para(x, y + 20.0, 350.0, t, INK) + 8.0;
             }
-            if p.button(rect(f.x + f.w - 150.0, f.y + f.h - 56.0, 120.0, 38.0), "Back", true) {
+            let (_, back) =
+                p.plate(rect(f.x + f.w - 196.0, f.y + f.h - 72.0, 166.0, 50.0), "Back", 30.0, true, true);
+            if back || st.nav.enter {
                 return Some(Act::Back);
             }
         }
         Menu::Ending => {
             p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 170]);
             let f = rect(cx - 400.0, p.h * 0.5 - 290.0, 800.0, 580.0);
-            p.panel(f);
-            p.centered(cx, f.y + 14.0, 40.0, "The mountain remembers", [255, 214, 130, 255]);
+            p.frame(f);
+            p.centered(cx, f.y + 16.0, 40.0, "The mountain remembers", [255, 214, 130, 255]);
             let s = &g.stats;
             p.para(f.x + 30.0, f.y + 66.0, 740.0, "The Heartbell rang, and one by one the others answered. Colour is coming back to the deep places. Somewhere above, the Kin are already arguing about the second verse.", INK);
             let line = format!(
@@ -456,4 +894,13 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
         }
     }
     None
+}
+
+fn lore_climate(c: u8) -> String {
+    let n = super::lore::climate_name(c);
+    let mut s = n.to_string();
+    if let Some(f) = s.get_mut(0..1) {
+        f.make_ascii_uppercase();
+    }
+    s
 }
