@@ -6,7 +6,7 @@ use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
 use crate::gfx::scene::{Camera, Frame, Overlay};
 use crate::sim::body::DT;
-use crate::sim::db::{Ai, ItemKind, item_def, tile_def};
+use crate::sim::db::{Ai, item_def, tile_def};
 use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
 use crate::sim::inv::HOTBAR;
 use crate::sim::player::{Input, REACH};
@@ -115,6 +115,51 @@ fn clock_seed() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64 >> 10)
 }
+/// Typing, Backspace and paste into a one-line text box.
+fn edit_text(s: &mut String, keys: &Keys, max: usize) {
+    use KeyCode::*;
+    let cmd = keys.any(&[SuperLeft, SuperRight, ControlLeft, ControlRight]);
+    let mut add = |t: &str| {
+        for c in t.chars().filter(|c| !c.is_control()) {
+            if s.chars().count() < max {
+                s.push(c);
+            }
+        }
+    };
+    if cmd {
+        if keys.took(KeyV) {
+            add(&paste());
+        }
+    } else {
+        add(&keys.text);
+    }
+    if keys.took(Backspace) {
+        if cmd {
+            s.clear();
+        } else {
+            s.pop();
+        }
+    }
+}
+/// The system clipboard as text, through the platform's own tool; empty if there is none.
+fn paste() -> String {
+    let tries: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+        &[("pbpaste", &[])]
+    } else if cfg!(windows) {
+        &[("powershell", &["-NoProfile", "-Command", "Get-Clipboard"])]
+    } else {
+        &[("wl-paste", &["-n"]), ("xclip", &["-selection", "clipboard", "-o"]), ("xsel", &["-b"])]
+    };
+    for (cmd, args) in tries {
+        if let Ok(o) = std::process::Command::new(cmd).args(*args).output()
+            && o.status.success()
+        {
+            return String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string();
+        }
+    }
+    String::new()
+}
+
 /// Numbers are used as they are; anything else is hashed, so words work as seeds.
 pub fn parse_seed(s: &str) -> u64 {
     let s = s.trim();
@@ -312,15 +357,25 @@ impl Client {
     }
 
     fn hotkeys(&mut self, keys: &Keys, title: bool) {
+        let enter = keys.took(KeyCode::Enter) || keys.took(KeyCode::NumpadEnter);
         if self.menus.last() == Some(&Menu::NewWorld) {
-            for c in keys.text.chars().filter(|c| !c.is_control()) {
-                if self.state.seed.chars().count() < 24 {
-                    self.state.seed.push(c);
-                }
+            if self.state.focus {
+                edit_text(&mut self.state.seed, keys, 24);
             }
-            if keys.took(KeyCode::Backspace) {
-                self.state.seed.pop();
+            if enter {
+                self.audio.click(true);
+                self.act(Act::Create { slot: self.state.slot, seed: self.state.seed.clone() });
+                return;
             }
+        }
+        // A focused search box takes every key, so typing never opens panels.
+        if self.menus.is_empty() && self.panels.typing() {
+            if keys.took(KeyCode::Escape) || enter {
+                self.panels.focus = false;
+            } else {
+                edit_text(&mut self.panels.search, keys, 30);
+            }
+            return;
         }
         if keys.took(KeyCode::Escape) {
             if self.plan.take().is_some() {
@@ -346,6 +401,7 @@ impl Client {
             (KeyCode::KeyK, Screen::Kin),
             (KeyCode::KeyM, Screen::Map),
             (KeyCode::KeyJ, Screen::Saga),
+            (KeyCode::KeyL, Screen::Almanac),
         ];
         for (k, s) in screens {
             if keys.took(k) {
@@ -467,7 +523,10 @@ impl Client {
                     }
                     self.feed.toast(title, body, color);
                 }
-                Fx::Got { id, n } => self.feed.got(id, n),
+                Fx::Got { id, n } => {
+                    self.feed.got(id, n);
+                    self.panels.seen.insert(id);
+                }
                 Fx::Open(p) => {
                     self.panels.show(match p {
                         Panel::Craft => Screen::Pack,
@@ -627,13 +686,15 @@ impl Client {
             }
             return ov;
         }
+        // Bare hands dig too: the first tree is felled with them.
+        if held.is_none_or(|s| item_def(s.id).kind.tool().is_some()) {
+            ov.target = g.dig_target(aim);
+        }
         if let Some(s) = held {
             let d = item_def(s.id);
             let near =
                 (vec2(t.0 as f32 + 0.5, t.1 as f32 + 0.5) - g.player.body.center()).length() < REACH + 2.0;
-            if matches!(d.kind, ItemKind::Pick { .. }) {
-                ov.target = g.dig_target(aim);
-            } else if let Some(id) = d.tile
+            if let Some(id) = d.tile
                 && near
             {
                 ov.ghost = Some((t.0, t.1, id, g.can_place(s.id, t.0, t.1, false)));
@@ -738,6 +799,9 @@ impl Client {
             Act::Go(m) => {
                 if m == Menu::Worlds {
                     self.refresh_slots();
+                }
+                if m == Menu::NewWorld {
+                    self.state.focus = true;
                 }
                 self.menus.push(m);
             }

@@ -303,6 +303,33 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             c.panels.show(Screen::Map);
         }
         "saga" => c.panels.show(Screen::Saga),
+        "almanac" | "items" | "creatures" | "places" | "dangers" | "controls" => {
+            c.panels.show(Screen::Almanac);
+            c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "controls"]
+                .iter()
+                .position(|n| *n == screen)
+                .unwrap_or(0);
+        }
+        "dig" => {
+            // Hold a shovel against the ground: the ring and the timing show.
+            c.game.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::SHOVEL_FLINT, n: 1 });
+            c.game.player.sel = 0;
+            keys.mouse = c.cam.to_screen(c.game.player.body.center() + vec2(1.2, 1.6), win);
+            keys.left = true;
+            for _ in 0..8 {
+                c.update(DT, &keys, win);
+            }
+        }
+        "newcomers" => {
+            c.panels.show(Screen::Kin);
+            c.panels.kin_tab = 1;
+        }
+        "raid" => {
+            c.game.begin_raid();
+            for _ in 0..60 * 12 {
+                c.update(DT, &keys, win);
+            }
+        }
         "bell" => c.panels.show(Screen::Bell),
         "travel" => c.panels.show(Screen::Travel),
         "plan" => keys.hit.push(KeyCode::KeyB),

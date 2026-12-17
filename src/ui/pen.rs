@@ -217,6 +217,10 @@ impl<'a> Pen<'a> {
     }
     pub fn button(&mut self, r: Rect, label: &str, on: bool) -> bool {
         let (h, c) = self.hit(r);
+        if c && !on {
+            // Disabled: swallow the click without the confirming sound.
+            self.clicked = None;
+        }
         let base: [u8; 4] = match (on, h) {
             (false, _) => [40, 34, 52, 255],
             (true, false) => [84, 58, 62, 255],
@@ -284,6 +288,80 @@ impl<'a> Pen<'a> {
             }
         }
         h
+    }
+    /// A one-line text box. Clicking it focuses it; clicking anywhere else lets go.
+    /// Typing is fed in by the client, which owns the keyboard.
+    pub fn field(&mut self, r: Rect, text: &str, hint: &str, focus: &mut bool) {
+        let (h, c) = self.hit(r);
+        if self.p.click {
+            *focus = c;
+        }
+        let bg = if *focus {
+            [20, 14, 32, 255]
+        } else if h {
+            [30, 23, 44, 255]
+        } else {
+            [14, 10, 24, 255]
+        };
+        self.fill(r, bg);
+        let e = if *focus {
+            [GOLD[0], GOLD[1], GOLD[2], 255]
+        } else if h {
+            [196, 150, 110, 255]
+        } else {
+            [146, 110, 84, 255]
+        };
+        self.border(r, 2.0, e);
+        let ty = r.y + (r.h - 22.0) * 0.5;
+        let room = r.w - 24.0;
+        // Long text scrolls so the end, where the caret is, stays in view.
+        let mut shown = text.to_string();
+        while self.width(&shown, 20.0) > room && !shown.is_empty() {
+            shown.remove(0);
+        }
+        let w = if text.is_empty() {
+            if !*focus || (self.time * 2.0).fract() >= 0.5 {
+                self.text(r.x + 12.0, ty, 20.0, hint, DIM);
+            }
+            0.0
+        } else {
+            self.text(r.x + 12.0, ty, 20.0, &shown, INK)
+        };
+        if *focus && (self.time * 2.0).fract() < 0.5 {
+            self.solid(rect(r.x + 13.0 + w, ty + 1.0, 2.0, 20.0), GOLD);
+        }
+    }
+    /// A small tick or cross.
+    pub fn check(&mut self, x: f32, y: f32, ok: bool) {
+        if ok {
+            for (dx, dy) in
+                [(0.0, 7.0), (2.0, 9.0), (4.0, 11.0), (6.0, 9.0), (8.0, 7.0), (10.0, 5.0), (12.0, 3.0)]
+            {
+                self.solid(rect(x + dx, y + dy, 3.0, 3.0), GOOD);
+            }
+        } else {
+            for i in 0..6 {
+                let d = i as f32 * 2.0;
+                self.solid(rect(x + 1.0 + d, y + 2.0 + d, 3.0, 3.0), BAD);
+                self.solid(rect(x + 11.0 - d, y + 2.0 + d, 3.0, 3.0), BAD);
+            }
+        }
+    }
+    /// A flat tab or filter chip. Returns true when clicked.
+    pub fn chip(&mut self, r: Rect, label: &str, on: bool) -> bool {
+        let (h, c) = self.hit(r);
+        let bg = if on {
+            [112, 76, 62, 250]
+        } else if h {
+            [66, 52, 82, 250]
+        } else {
+            [30, 24, 44, 240]
+        };
+        self.fill(r, bg);
+        self.border(r, 2.0, if on { [255, 208, 120, 255] } else { [86, 70, 92, 255] });
+        let col = if on { [255, 236, 200, 255] } else { [190, 178, 190, 255] };
+        self.centered(r.x + r.w * 0.5, r.y + (r.h - 22.0) * 0.5, 20.0, label, col);
+        c
     }
     pub fn tip(&mut self, t: impl Into<String>, c: Rgb) {
         self.tip.push((t.into(), c));

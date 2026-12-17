@@ -1,14 +1,16 @@
 //! Full panels: pack and crafting, songs, Kin, bells, travel, map and saga.
+use super::almanac::place_icon;
 use super::hud::{item_tip, note, theme_list};
+use super::lore;
 use super::pen::*;
 use crate::gfx::renderer::Look;
-use crate::sim::db::{Station, db, item_def, tile, tile_def};
+use crate::sim::db::{BiomeId, ItemId, biome_def, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Game};
 use crate::sim::inv::HOTBAR;
-use crate::sim::kin::{Role, SKILLS};
 use crate::sim::songs::{Song, Theme, preview};
-use crate::sim::world::{H, PlaceKind};
+use crate::sim::world::{H, PlaceKind, R};
 use glam::{Vec2, vec2};
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
@@ -19,20 +21,34 @@ pub enum Screen {
     Travel,
     Map,
     Saga,
+    Almanac,
 }
 
 #[derive(Default)]
 pub struct Panels {
     pub open: Option<Screen>,
-    scroll: [f32; 4],
+    pub(super) scroll: [f32; 4],
     /// Bag slot being carried by the pointer.
     carry: Option<usize>,
-    show_stores: bool,
-    all_recipes: bool,
+    pub(super) show_stores: bool,
     pub deeds: Vec<u32>,
     pub song: usize,
     pub kin: usize,
     map: MapView,
+    /// Items ever seen this session, so their recipes stay listed.
+    pub seen: HashSet<ItemId>,
+    /// Search text for recipes and the Almanac, and whether it has the keyboard.
+    pub search: String,
+    pub focus: bool,
+    /// Recipe filter, from `lore::CATS`.
+    pub(super) cat: usize,
+    /// Recipe shown in the detail box.
+    pub(super) pick: Option<usize>,
+    /// Kin panel page: 0 the colony, 1 newcomers.
+    pub kin_tab: u8,
+    /// Almanac page and the entry chosen on it.
+    pub page: usize,
+    pub(super) entry: usize,
 }
 
 #[derive(Default)]
@@ -40,8 +56,10 @@ struct MapView {
     center: Vec2,
     zoom: f32,
     drag: Option<Vec2>,
-    /// Runs of equal colour: x, y, length, colour.
+    /// Runs of equal colour: x, y, length, colour; sorted by row.
     runs: Vec<(i32, i32, i32, Rgb)>,
+    /// Country and cave names: x, y, text, whether it is a surface country.
+    labels: Vec<(i32, i32, String, bool)>,
     built: f32,
 }
 
@@ -53,9 +71,16 @@ impl Panels {
         self.map.built = -1.0;
         self.map.zoom = 0.0;
         self.deeds.clear();
+        self.focus = false;
+        self.search.clear();
+        self.entry = 0;
         if s == Screen::Songs {
             self.song = usize::MAX;
         }
+    }
+    /// A search box has the keyboard.
+    pub fn typing(&self) -> bool {
+        self.focus && matches!(self.open, Some(Screen::Pack | Screen::Almanac))
     }
     pub fn toggle(&mut self, s: Screen) {
         if self.open == Some(s) { self.open = None } else { self.show(s) }
@@ -74,14 +99,15 @@ impl Panels {
             Screen::Travel => self.travel(p, g, &mut out),
             Screen::Map => self.map(p, g),
             Screen::Saga => self.saga(p, g),
+            Screen::Almanac => self.almanac(p, g),
         }
         tabs(p, self);
         out
     }
 
     fn pack(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
-        let (w, h) = (1080.0f32.min(p.w - 40.0), 560.0);
-        let f = rect((p.w - w) * 0.5, (p.h - h) * 0.5, w, h);
+        let (w, h) = (1100.0f32.min(p.w - 40.0), 600.0f32.min(p.h - 70.0));
+        let f = rect((p.w - w) * 0.5, 58.0 + (p.h - 70.0 - h) * 0.5, w, h);
         p.panel(f);
         let left = f.x + 22.0;
         p.text(left, f.y + 14.0, 40.0, "Pack", GOLD);
@@ -137,29 +163,31 @@ impl Panels {
         p.text(left + 210.0, y + 46.0, 20.0, &format!("Health {:.0}", g.max_hp()), INK);
 
         let near = g.at_stores();
-        let b = rect(left, y + 88.0, 232.0, 32.0);
+        let b = rect(left, y + 80.0, 232.0, 32.0);
         if p.button(b, "Put materials in Stores", near) {
             out.push(Cmd::Deposit);
         }
-        let d = rect(left + 240.0, y + 88.0, 232.0, 32.0);
+        if p.hover(b) {
+            p.tip(
+                if near {
+                    "The Kin's Stores are within reach: crafting uses them too."
+                } else {
+                    "Stores are reachable near the Hearth and at Waystones."
+                },
+                INK,
+            );
+        }
+        let d = rect(left + 240.0, y + 80.0, 232.0, 32.0);
         if p.button(d, "Drop carried", self.carry.is_some())
             && let Some(i) = self.carry.take()
         {
             out.push(Cmd::DropSlot(i));
         }
-        let msg = if near {
-            "The Kin's Stores are within reach: crafting uses them too."
-        } else {
-            "Stores are reachable near the Hearth and at Waystones."
-        };
-        p.para(left, y + 130.0, 470.0, msg, DIM);
-        p.para(
-            left,
-            y + 176.0,
-            470.0,
-            "Click to carry and place. Right-click to wear. Number keys choose what you hold.",
-            DIM,
-        );
+        if p.hover(d) {
+            p.tip("Click to carry and place. Right-click to wear. Number keys choose what you hold.", INK);
+        }
+        let card = rect(left, y + 124.0, 472.0, f.y + f.h - 18.0 - (y + 124.0));
+        self.next_step(p, g, card);
         if let Some(i) = self.carry {
             if let Some(s) = g.player.bag.0[i] {
                 let at = p.p.at;
@@ -176,7 +204,7 @@ impl Panels {
             }
         }
 
-        let rx = left + 500.0;
+        let rx = left + 494.0;
         let rw = f.x + f.w - rx - 20.0;
         for (i, n) in ["Craft", "Stores"].into_iter().enumerate() {
             let on = self.show_stores == (i == 1);
@@ -199,9 +227,10 @@ impl Panels {
         if self.show_stores {
             self.stores(p, g, view, near, out);
         } else {
-            let r = rect(f.x + f.w - 190.0, f.y + 18.0, 170.0, 30.0);
-            if p.button(r, if self.all_recipes { "All recipes" } else { "Known recipes" }, true) {
-                self.all_recipes = !self.all_recipes;
+            let r = rect(rx + 232.0, f.y + 18.0, rw - 232.0, 32.0);
+            let before = self.search.clone();
+            p.field(r, &self.search, "Search recipes…", &mut self.focus);
+            if before != self.search {
                 self.scroll[0] = 0.0;
             }
             self.recipes(p, g, view, out);
@@ -233,75 +262,6 @@ impl Panels {
                 if p.p.click && near {
                     out.push(Cmd::Withdraw(id, if p.p.shift { 1 } else { item_def(id).stack }));
                 }
-            }
-        }
-    }
-
-    fn recipes(&mut self, p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
-        let mut list: Vec<(usize, bool, bool)> = (0..db().recipes.len())
-            .filter(|r| self.all_recipes || g.knows(*r))
-            .map(|r| (r, g.can_craft(r), g.station_ok(db().recipes[r].at)))
-            .collect();
-        list.sort_by_key(|(r, can, st)| (!(*can && *st), !*can, *r));
-        if list.is_empty() {
-            p.para(
-                v.x,
-                v.y + 10.0,
-                v.w,
-                "Nothing yet. Gather wood, fiber and stone, and ideas will follow.",
-                DIM,
-            );
-        }
-        let rh = 50.0;
-        let mut sc = self.scroll[0];
-        p.scroll(v, list.len() as f32 * rh, &mut sc);
-        self.scroll[0] = sc;
-        for (i, (r, can, st)) in list.into_iter().enumerate() {
-            let y = v.y + i as f32 * rh - sc;
-            if y < v.y - 1.0 || y + rh > v.y + v.h + 1.0 {
-                continue;
-            }
-            let rec = &db().recipes[r];
-            let row = rect(v.x, y, v.w - 10.0, rh - 4.0);
-            let ok = can && st;
-            let (h, c) = p.hit(row);
-            p.fill(row, if h { [70, 54, 78, 255] } else { [36, 29, 52, 255] });
-            let a = if ok { 255 } else { 110 };
-            let l = Look { color: [255, 255, 255, a], ..Default::default() };
-            p.sprite(p.at.items[rec.out as usize], rect(row.x + 8.0, row.y + 7.0, 32.0, 32.0), l);
-            let d = item_def(rec.out);
-            let name = if rec.n > 1 { format!("{} ×{}", d.label, rec.n) } else { d.label.clone() };
-            p.text(row.x + 50.0, row.y + 3.0, 20.0, &name, if ok { INK } else { DIM });
-            if rec.at != Station::Hand {
-                let s = rec.at.tile().map_or("", |t| tile_def(t).label.as_str());
-                p.text(row.x + 50.0, row.y + 22.0, 20.0, s, if st { GOOD } else { BAD });
-            }
-            // Ingredients from the right edge.
-            let mut x = row.x + row.w - 8.0;
-            for (id, n) in rec.needs.iter().rev() {
-                let have = g.have(*id);
-                let t = format!("{have}/{n}");
-                let tw = p.width(&t, 20.0);
-                p.text(x - tw, row.y + 12.0, 20.0, &t, if have >= *n { GOOD } else { BAD });
-                x -= tw + 28.0;
-                let ir = rect(x, row.y + 10.0, 24.0, 24.0);
-                p.sprite(p.at.items[*id as usize], ir, Look::default());
-                if p.hover(rect(x, row.y, 24.0 + tw, row.h)) {
-                    p.tip(item_def(*id).label.clone(), INK);
-                }
-                x -= 10.0;
-            }
-            if h && p.tip.is_empty() {
-                item_tip(p, rec.out);
-                if !st {
-                    let s = rec.at.tile().map_or("", |t| tile_def(t).label.as_str());
-                    p.tip(format!("Stand near a {s} to make this."), BAD);
-                } else if ok {
-                    p.tip("Click to make one. Shift for ten.", DIM);
-                }
-            }
-            if c {
-                out.push(Cmd::Craft(r, if p.p.shift { 10 } else { 1 }));
             }
         }
     }
@@ -466,121 +426,6 @@ impl Panels {
         }
     }
 
-    fn kin(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
-        let (w, h) = (1120.0f32.min(p.w - 40.0), 600.0);
-        let f = rect((p.w - w) * 0.5, (p.h - h) * 0.5, w, h);
-        p.panel(f);
-        p.text(f.x + 20.0, f.y + 12.0, 40.0, &format!("The Kin · {}", g.kin.len()), GOLD);
-        let food = g.food_days();
-        let beds = g.beds();
-        p.right(
-            f.x + f.w - 20.0,
-            f.y + 24.0,
-            20.0,
-            &format!("Food for {food:.1} days · beds: {beds} · marks: {}", g.marks.len()),
-            if food < 1.5 { BAD } else { INK },
-        );
-        let v = rect(f.x + 20.0, f.y + 64.0, 620.0, f.h - 84.0);
-        let mut sc = self.scroll[0];
-        p.scroll(v, g.kin.len() as f32 * 66.0, &mut sc);
-        self.scroll[0] = sc;
-        self.kin = self.kin.min(g.kin.len().saturating_sub(1));
-        for (i, k) in g.kin.iter().enumerate() {
-            let y = v.y + i as f32 * 66.0 - sc;
-            if y < v.y - 1.0 || y + 66.0 > v.y + v.h + 1.0 {
-                continue;
-            }
-            let r = rect(v.x, y, v.w - 10.0, 62.0);
-            let role = rect(r.x + r.w - 218.0, y + 15.0, 100.0, 32.0);
-            if p.button(role, k.role.label(), true) {
-                let n = (k.role as usize + 1) % Role::ALL.len();
-                out.push(Cmd::SetRole(k.id, Role::ALL[n]));
-                p.p.click = false;
-            }
-            let fol = rect(r.x + r.w - 110.0, y + 15.0, 102.0, 32.0);
-            if p.button(fol, if k.follow { "With you" } else { "Follow me" }, true) {
-                out.push(Cmd::Follow(k.id));
-                p.p.click = false;
-            }
-            let body = rect(r.x, r.y, r.w - 226.0, r.h);
-            let (h, c) = p.hit(body);
-            if c {
-                self.kin = i;
-            }
-            let sel = self.kin == i;
-            p.fill(
-                body,
-                if sel {
-                    [74, 54, 68, 255]
-                } else if h {
-                    [56, 44, 70, 255]
-                } else {
-                    [36, 29, 52, 255]
-                },
-            );
-            p.text(body.x + 12.0, y + 3.0, 20.0, &k.name, if k.follow { GOLD } else { INK });
-            let th = p.clip(&k.thought, 220.0);
-            p.text(body.x + 12.0, y + 22.0, 20.0, &th, DIM);
-            for (j, (val, col)) in [
-                (k.hp / k.max_hp(), [222, 84, 76]),
-                (k.food / 100.0, [226, 168, 84]),
-                (k.rest / 100.0, [110, 150, 226]),
-                (k.spirits / 100.0, [140, 210, 130]),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let b = rect(body.x + body.w - 140.0, y + 8.0 + j as f32 * 12.0, 128.0, 10.0);
-                p.bar(b, val, col);
-                if p.hover(b) {
-                    p.tip(format!("{} {:.0}%", ["Health", "Food", "Rest", "Spirits"][j], val * 100.0), INK);
-                }
-            }
-        }
-        let Some(k) = g.kin.get(self.kin) else { return };
-        let x = v.x + v.w + 16.0;
-        let dw = f.x + f.w - x - 20.0;
-        p.text(x, f.y + 64.0, 40.0, &k.name, INK);
-        let mut y =
-            p.para(x, f.y + 108.0, dw, &format!("With the Kin since day {}. {}", k.joined, k.thought), DIM)
-                + 8.0;
-        for t in k.traits {
-            let (n, d) = t.text();
-            p.text(x, y, 20.0, n, GOLD);
-            y = p.para(x, y + 18.0, dw, d, INK) + 4.0;
-        }
-        y += 6.0;
-        for (i, s) in SKILLS.iter().enumerate() {
-            let cx = x + (i % 2) as f32 * dw * 0.5;
-            let cy = y + (i / 2) as f32 * 22.0;
-            p.text(cx, cy, 20.0, s, DIM);
-            p.right(cx + dw * 0.5 - 24.0, cy, 20.0, &format!("{:.0}", k.skills[i].floor()), INK);
-        }
-        y += 74.0;
-        let name = |id: u32| g.kin.iter().find(|o| o.id == id).map(|o| o.name.clone());
-        let mut b: Vec<_> = k.bonds.iter().filter_map(|(i, v)| Some((name(*i)?, *v))).collect();
-        b.sort_by_key(|(_, v)| -v.abs());
-        for (n, v) in b.into_iter().take(3) {
-            let (t, c) = match v {
-                30.. => ("Dear friend of", GOOD),
-                8..=29 => ("Friendly with", INK),
-                -7..=7 => ("Knows", DIM),
-                _ => ("Holds a grudge against", BAD),
-            };
-            p.text(x, y, 20.0, &format!("{t} {n}"), c);
-            y += 20.0;
-        }
-        y += 8.0;
-        p.text(x, y, 20.0, "Remembers", GOLD);
-        y += 20.0;
-        for (d, m) in k.memories.iter().rev() {
-            if y > f.y + f.h - 46.0 {
-                break;
-            }
-            y = p.para(x, y, dw, &format!("Day {d}: {m}"), INK);
-        }
-    }
-
     fn travel(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
         let f = rect((p.w - 520.0) * 0.5, (p.h - 460.0) * 0.5, 520.0, 460.0);
         p.panel(f);
@@ -619,10 +464,20 @@ impl Panels {
         if m.built < 0.0 {
             m.built = 1.0;
             m.runs.clear();
+            m.labels.clear();
             // Every region ever visited, folded away or not, in runs of one colour.
-            let mut px: Vec<(i32, i32, Rgb)> = vec![];
+            let runs = &mut m.runs;
+            let layers = g.world.layers.len();
+            // Per region: highest ground seen, and how much of each layer has been seen.
+            let mut seen: Vec<(i32, i32, Vec<u32>)> = vec![];
             for r in g.world.known_regions() {
+                let mut top = i32::MAX;
+                let mut per = vec![0u32; layers];
                 g.world.survey(r, |x, y, t, wall, (l, lava), sky| {
+                    if !sky {
+                        top = top.min(y);
+                        per[g.world.layer_index(y)] += 1;
+                    }
                     let c = if l > 30 {
                         if lava { [240, 120, 40] } else { [58, 116, 168] }
                     } else if t != tile::AIR {
@@ -634,16 +489,54 @@ impl Panels {
                     } else {
                         [20, 16, 34]
                     };
-                    px.push((y, x, c));
+                    // Tiles come row by row, so runs are joined as they arrive.
+                    match runs.last_mut() {
+                        Some(r) if r.1 == y && r.0 + r.2 == x && r.3 == c => r.2 += 1,
+                        _ => runs.push((x, y, 1, c)),
+                    }
                 });
+                seen.push((r, top, per));
             }
-            px.sort_unstable_by_key(|p| (p.0, p.1));
-            for (y, x, c) in px {
-                match m.runs.last_mut() {
-                    Some(r) if r.1 == y && r.0 + r.2 == x && r.3 == c => r.2 += 1,
-                    _ => m.runs.push((x, y, 1, c)),
+            // Name each country once along the surface, and each cave layer once per stretch.
+            let mid = |r: i32| r * R + R / 2;
+            let mut last: Option<(String, i32, i32, i32)> = None;
+            let flush = |l: &mut Option<(String, i32, i32, i32)>, out: &mut Vec<(i32, i32, String, bool)>| {
+                if let Some((n, a, b, y)) = l.take() {
+                    out.push(((a + b) / 2, y, n, true));
+                }
+            };
+            for (r, top, _) in seen.iter().filter(|s| s.1 < i32::MAX) {
+                let n = format!("The {}", lore::climate_name(g.world.climate_at(mid(*r))));
+                match &mut last {
+                    Some((ln, _, b, y)) if *ln == n && *b + R == mid(*r) => {
+                        *b = mid(*r);
+                        *y = (*y).min(*top);
+                    }
+                    _ => {
+                        flush(&mut last, &mut m.labels);
+                        last = Some((n, mid(*r), mid(*r), *top));
+                    }
                 }
             }
+            flush(&mut last, &mut m.labels);
+            for (li, l) in g.world.layers.iter().enumerate().skip(1) {
+                let y = (l.top + l.bottom) / 2;
+                let mut prev: Option<(i32, BiomeId)> = None;
+                for (r, _, per) in &seen {
+                    if per.get(li).copied().unwrap_or(0) < 40 {
+                        prev = None;
+                        continue;
+                    }
+                    let b = g.world.biome_at(mid(*r), y);
+                    if prev.is_some_and(|p| p.1 == b && p.0 + 1 == *r) {
+                        prev = Some((*r, b));
+                        continue;
+                    }
+                    prev = Some((*r, b));
+                    m.labels.push((mid(*r), y, biome_def(b).label.clone(), false));
+                }
+            }
+            m.runs.sort_unstable_by_key(|r| (r.1, r.0));
         }
         if m.zoom == 0.0 {
             m.zoom = 4.0;
@@ -669,8 +562,12 @@ impl Panels {
         let tl = m.center - vec2(i.w, i.h) * 0.5 / z;
         let to = |v: Vec2| c + (v - m.center) * z;
         let (y0, y1) = (tl.y.floor() as i32, (tl.y + i.h / z) as i32);
-        for (x, y, n, col) in &m.runs {
-            if *y < y0 || *y > y1 {
+        let (x0, x1) = (tl.x.floor() as i32, (tl.x + i.w / z) as i32 + 1);
+        // Rows are sorted, so only the visible band is walked.
+        let a = m.runs.partition_point(|r| r.1 < y0);
+        let b = m.runs.partition_point(|r| r.1 <= y1);
+        for (x, y, n, col) in &m.runs[a..b] {
+            if x + n < x0 || *x > x1 {
                 continue;
             }
             let a = to(vec2(*x as f32, *y as f32));
@@ -681,17 +578,38 @@ impl Panels {
                 p.solid(rect(ax, ay, bx - ax, by - ay), *col);
             }
         }
+        for (x, y, t, top) in &m.labels {
+            let a = to(vec2(*x as f32, *y as f32 - if *top { 8.0 } else { 0.0 }));
+            let w = p.width(t, 20.0);
+            if i.inset(24.0).has(a) && a.x - w * 0.5 > i.x && a.x + w * 0.5 < i.x + i.w {
+                let c = if *top { [255, 236, 190, 200] } else { [214, 204, 230, 150] };
+                p.centered(a.x, a.y - 10.0, 20.0, t, c);
+            }
+        }
+        let mut hovered = None;
         for q in g.world.places.iter().filter(|q| q.found) {
             let a = to(vec2(q.x as f32, q.y as f32));
             if !i.inset(20.0).has(a) {
                 continue;
             }
-            let bell = matches!(q.kind, PlaceKind::Bell | PlaceKind::Heartbell);
-            let r = if bell { 5.0 } else { 3.0 };
-            p.solid(rect(a.x - r, a.y - r, r * 2.0, r * 2.0), if bell { GOLD } else { TEAL });
-            if z > 2.4 || p.p.at.distance(a) < 12.0 {
-                p.centered(a.x, a.y + 6.0, 20.0, &q.name, [244, 234, 214, 230]);
+            let big = matches!(
+                q.kind,
+                PlaceKind::Bell | PlaceKind::Heartbell | PlaceKind::Hold | PlaceKind::Warren
+            );
+            place_icon(p, a, q.kind, if big { 2.0 } else { 1.5 });
+            let w = p.width(&q.name, 20.0) * 0.5;
+            let room = a.y > i.y + 80.0 && a.y < i.y + i.h - 66.0 && a.x - w > i.x && a.x + w < i.x + i.w;
+            if p.p.at.distance(a) < 12.0 {
+                hovered = Some(q);
+            } else if room && (z > 2.4 || big && z > 1.4) {
+                p.centered(a.x, a.y + 10.0, 20.0, &q.name, [244, 234, 214, 220]);
             }
+        }
+        if let Some(q) = hovered {
+            let (k, t) = lore::place_text(q.kind);
+            p.tip(q.name.clone(), GOLD);
+            p.tip(k, lore::place_color(q.kind));
+            p.tip(t, INK);
         }
         for k in &g.kin {
             let a = to(k.body.pos);
@@ -712,7 +630,39 @@ impl Panels {
         let (omen, text) = g.world.omen.text();
         p.text(f.x + 16.0, f.y + 10.0, 40.0, &g.world.name, GOLD);
         p.text(f.x + 16.0, f.y + 52.0, 20.0, &format!("{omen}: {text}"), INK);
-        p.text(f.x + 16.0, f.y + f.h - 30.0, 20.0, "Drag to move, scroll to zoom. Green dots are Kin.", DIM);
+        p.text(
+            f.x + 16.0,
+            f.y + f.h - 30.0,
+            20.0,
+            "Drag to move, scroll to zoom. Green dots are Kin. Point at a place for its story.",
+            DIM,
+        );
+        // Legend.
+        let mut x = f.x + f.w - 16.0;
+        for k in [
+            PlaceKind::Hearth,
+            PlaceKind::Bell,
+            PlaceKind::Hold,
+            PlaceKind::Warren,
+            PlaceKind::Hut,
+            PlaceKind::Lake,
+            PlaceKind::Vault,
+            PlaceKind::Gallery,
+        ] {
+            let n = lore::place_text(k).0;
+            let n = if k == PlaceKind::Gallery {
+                "Other"
+            } else if k == PlaceKind::Warren {
+                "Warren"
+            } else {
+                n
+            };
+            let w = p.width(n, 20.0);
+            x -= w;
+            p.text(x, f.y + f.h - 30.0, 20.0, n, INK);
+            place_icon(p, vec2(x - 12.0, f.y + f.h - 19.0), k, 1.5);
+            x -= 34.0;
+        }
     }
 
     fn saga(&mut self, p: &mut Pen, g: &Game) {
@@ -756,8 +706,9 @@ fn tabs(p: &mut Pen, s: &mut Panels) {
         (Screen::Kin, "Kin  K"),
         (Screen::Map, "Map  M"),
         (Screen::Saga, "Saga  J"),
+        (Screen::Almanac, "Almanac  L"),
     ];
-    let mut x = (p.w - 5.0 * 112.0) * 0.5;
+    let mut x = (p.w - all.len() as f32 * 112.0) * 0.5;
     for (k, n) in all {
         let r = rect(x, 16.0, 104.0, 32.0);
         let on = s.open == Some(k);

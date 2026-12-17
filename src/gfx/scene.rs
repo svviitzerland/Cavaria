@@ -80,7 +80,7 @@ impl Default for Overlay {
     }
 }
 
-const HAIR: [[u8; 3]; 7] = [
+pub const HAIR: [[u8; 3]; 7] = [
     [214, 120, 62],
     [92, 62, 56],
     [232, 196, 120],
@@ -89,7 +89,7 @@ const HAIR: [[u8; 3]; 7] = [
     [172, 74, 66],
     [128, 92, 60],
 ];
-const CLOTH: [[u8; 3]; 8] = [
+pub const CLOTH: [[u8; 3]; 8] = [
     [196, 84, 78],
     [88, 136, 186],
     [126, 160, 92],
@@ -658,7 +658,7 @@ impl Frame {
             ang + strike - std::f32::consts::FRAC_PI_2
         } else if air {
             -0.9
-        } else if matches!(held, Some((_, ItemKind::Pick { .. } | ItemKind::Blade { .. }))) {
+        } else if matches!(held, Some((_, k)) if k.tool().is_some() || matches!(k, ItemKind::Blade { .. })) {
             -0.75 - ph.sin() * run * 0.35
         } else {
             -ph.sin() * run * 0.8 - 0.25
@@ -679,7 +679,10 @@ impl Frame {
             let s = at.items[id as usize];
             let a = arm + std::f32::consts::FRAC_PI_2;
             match kind {
-                ItemKind::Pick { .. } | ItemKind::Blade { .. } => {
+                ItemKind::Pick { .. }
+                | ItemKind::Axe { .. }
+                | ItemKind::Shovel { .. }
+                | ItemKind::Blade { .. } => {
                     let a = if swing > 0.0 { a } else { -0.95 - ph.sin() * run * 0.12 };
                     r.tool(s, hand, a, 5.0);
                 }
