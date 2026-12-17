@@ -275,7 +275,7 @@ fn die(p: &mut Pen, c: Vec2, n: u32, hot: bool) {
 }
 
 /// Keys and what they do, shown in How to play and the Almanac.
-pub const CONTROLS: [(&str, &str); 17] = [
+pub const CONTROLS: [(&str, &str); 18] = [
     ("A D, W S", "Move; climb any wall by holding towards it"),
     ("Space", "Jump. From a wall, jump away"),
     ("Left mouse", "Dig, chop, strike, place what you hold"),
@@ -293,6 +293,7 @@ pub const CONTROLS: [(&str, &str); 17] = [
     ("Double-tap A/D", "Dash, with the right charm"),
     ("Shift", "Dash. Shift-click: make ten, take one"),
     ("Esc", "Close, pause"),
+    ("F3", "Show the frame rate"),
 ];
 
 // ---- the look --------------------------------------------------------------------------------

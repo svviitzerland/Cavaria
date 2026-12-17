@@ -117,6 +117,29 @@ The owner found the purple panels unattractive, and on the Kin panel the Lead bu
 - **Cache-busting.** Visitors with an old `site.css` saw new pages unstyled. `pages.py` now adds `?v=<hash>` to every css and js link, and site.js loads `id.js` with its hash too.
 - **Not signed yet.** Signing needs paid certificates. The site says how to open the Mac app the first time.
 
+## Kin who make their own way (0.3)
+The owner wants the Kin smarter than any colony game's helpers. The last pass left them stuck at the edge of what they could walk to: wood ran out on seed 3 with trees in sight, felled wood lay where it fell, and two helpers stood on one tile.
+
+- **Platforms, not magic.** A route search may lay platforms where there is no floor: across a gap at floor level, or one under the feet to climb a step at a time. Each must hold where it goes, on rock or on the one before. A Kin only looks for such a way when no plain one exists, lays the first platform, then thinks again and finds the way one platform shorter. So it lays as few as it needs: over a six-wide gap it lays one or two and jumps the rest. Platforms come from the Stores, or are knocked up from wood on the spot. Up to 24 for one way, searches capped at 4000 tiles. On seed 3 two platforms open the whole east hill.
+- **The job is kept.** While a Kin makes its way to a job, nobody else takes it, and it tries that job first next time. A Kin's own claim never blocks itself.
+- **No two on one tile.** A work spot someone stands on, or is walking to, is not offered to anyone else.
+- **Nothing left to rot.** A Kin picks up what lies within ten tiles before anything else, so the wood of a far tree comes home. Drops the Lantern bearer just dug are left for them for 40 s unless they walk away or fall. Fetching now reaches 120 tiles from home, and a drop that cannot be reached is left for a while.
+- **Through rock to lit ore.** Ore one to three blocks behind the face of a lit tunnel is dug through to, only through stone, dirt and clay, never next to water. Only where a torch is up, since the dark is where Kin die. When ore is there but too hard for the tools they have, they ask for a better tool and make it.
+- **Never through lava for a job.** A work route that wades through lava is refused, so they bridge it instead or leave it.
+- **Safety.** Fighters pick the most hurt foe in reach, so they bring things down together. A Kin under 40% health away from home goes to the fire, where they mend faster.
+- **Beds.** When Kin outnumber beds, one is made and put down near the Hearth, under a roof if there is room.
+- **Measured** with `balance_of_colony` (12 days, idle player): idle 45/41/54/43% before, 25/37/42/38% after on seeds 1-4. Hands-on work 138-146 s per Kin-hour before, 157-208 after. Wood in the Stores at the end 0/48/13/13 before, 171/312/136/314 after. Trees felled 48/56/34/56 before, 66/82/56/94 after. Coal reached 60+ on seeds 1 and 3. One death on seed 2 (day 8, a Clapperwing) now that the colony makes a pick and digs the marked shaft into the caves. Before, nobody could dig it.
+- **Route tables use a small local hasher.** The same routes, about a fifth less time per step.
+## Lighter on laptops
+The owner asked for more frames and less battery, with nothing looking worse. Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a storm and a flooded pit) and `cavaria shot perf mem`. The bench prints checksums of the world after 3600 ticks and of the mixed sound, so a faster build is shown to play and sound the same.
+
+- **The CPU side of a frame was already small.** About 0.4 ms at 1280x720 and 2560x1440 alike, since the world is drawn at art resolution and only the last pass runs at window size. The light flood was 90% of the scene build. It now works row by row in buffers kept between frames: light 0.21 to 0.13 ms, frame build 0.41 to 0.29 ms. Every test shot is pixel-identical.
+- **The window loop no longer spins.** It ran in `Poll` mode and asked for a redraw on every pass, so whenever no frame was drawn (minimised, covered) the loop could run flat out. Frames are now asked for one at a time and the loop sleeps in between. Out of focus the game draws 30 frames a second; when the window cannot be seen it draws nothing and steps the world 10 times a second so music and the colony carry on. In focus nothing changes: vsync sets the pace.
+- **The integrated GPU is preferred.** The game needs little GPU, and waking a laptop's discrete GPU costs battery. `WGPU_POWER_PREF=high` picks the fast one.
+- **The atlas keeps only the rows it uses.** The 2048 square sheet is half empty, so CPU and GPU copies are 16 MB each instead of 32, and the game frees the CPU copy once the GPU has it. Peak footprint in the memory bench 269 to 220 MB. Most of what is left is the graphics driver's own, which appears with the first frame whatever the window size.
+- **The mixer works out filters and pans once per voice,** not once per sample, and the sound thread no longer allocates for every buffer. 48 held voices 3.5% to 2.4% of a core, with the same samples out.
+- **F3 shows the frame rate** and the CPU time of a frame, anywhere. It is the same switch as "Frame rate" in Settings.
+- **Not changed.** Fat LTO with one codegen unit gave no gain beyond noise, so the release profile stays. `panic = "abort"` would turn a failed world load into a crash. The simulation costs about 0.03 ms a tick on average; its spikes are Kin route searches, left to the Kin work.
 ## One way to join a server
 The owner found Add Server and Direct Connect confusing. They did nearly the same thing: Direct Connect joined, and the join then saved the server anyway.
 
@@ -135,6 +158,16 @@ The owner asked why the downloads were zip and tar files. From the next release 
 - **Old links keep working.** The site and the download page know the old names too, and use whichever the newest release has.
 - **The site guesses the Mac chip.** Chrome and Edge say the architecture. Other browsers name the graphics chip (Apple M2, or Intel or AMD graphics). Safari only says "Apple GPU", so there the download page asks, with one line on how to tell. The home button shows the guessed chip with a small Apple silicon or Intel switch under it. The README keeps three buttons and adds one line with both Mac links.
 
+## Arrivals
+The owner wanted people to appear in a fun way instead of just being there.
+
+- **Each arrival has its own moment.** The Cantor drops from the sky as an ember with a flip, lands on one knee and one fist, then stands. A guest does the same with a trail in their colour and their name. A newcomer Kin drops in a speckled pod that bounces, wobbles, cracks, and they pop out with dizzy stars. Someone cut from a Silk Cocoon makes it wobble and burst, then shakes like a wet dog. Taking the Lantern is a small hop.
+- **The body never moves.** The sim keeps the person on the spot where they land and only holds their controls (or the Kin brain) for a moment. The fall is drawn, not simulated, so it can not pass through tiles or break them. The fall starts at most 14 tiles up and always below the first solid tile over the head, so under a roof it is short.
+- **One event, one timeline.** `Fx::Arrive` carries the place, the start height, the fall time and any wait. Each screen draws, sounds and shakes from it on the same clock, so guests see what the host sees. The arrival state is `#[serde(skip)]` in `Ext`: loading mid-landing just shows them standing.
+- **Short.** About 1 to 1.3 s. The Cantor can move from 0.08 s after landing, and running off cuts the stand-up short.
+- **Gentle on the senses.** Flashes off removes the white-hot flash and dims sparks. Screen shake follows the setting and fades with distance. Sounds are quiet synth and clip layers with delays.
+- **`Game::arrive(kin_id, style)` is the one hook.** New worlds call `arrive_start`. Respawn, invites, newcomers, cocoons and passing the Lantern call it. A network join calls it with the guest's Kin id and `Style::Guest`.
+
 ## Playing together over thin links (protocol 2)
 The owner played on a v0.1.0 server in Singapore from Indonesia. It cost 40 KB/s per player, felt laggy, kicked him as "too slow to keep up" after a hiccup, said his own name was taken when he came back, and saved every two minutes with nobody on.
 
@@ -145,4 +178,5 @@ The owner played on a v0.1.0 server in Singapore from Indonesia. It cost 40 KB/s
 - **Backpressure, not kicks.** A player who falls behind is skipped for a step or two instead of let go; missed ground goes whole when they catch up.
 - **An empty server sleeps.** No ticks, no timers, no saves unless something changed. Every wake-up comes from the event queue.
 - **Players look like players.** Name tags in a player colour, and in the Kin panel a Player badge with "Tesbro, digging" instead of jobs, orders and "Idle". Orders to a Kin someone steers are refused by `Game::allowed`.
+- **One colour per player.** Name tags, the Kin panel and the landing trail all use `guest_color` of the Kin, so a player is the same colour everywhere. A fresh join drops in for everyone, a reconnect only hops: a dropped link should not replay the big entrance.
 - **Versions read plainly.** The greeting's protocol is read the way every version writes it, so a v0.1.0 client is told "Server is v0.2.0, you have v0.1.0." rather than "sent nonsense".

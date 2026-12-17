@@ -1933,7 +1933,7 @@ const TEAL: Rgb = [42, 138, 142];
 
 /// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Cantor,
 /// `g_` and `pg_` are worn garb laid over them.
-pub const PARTS: [&str; 39] = [
+pub const PARTS: [&str; 43] = [
     "k_head",
     "k_head_soot",
     "k_hair",
@@ -1973,7 +1973,50 @@ pub const PARTS: [&str; 39] = [
     "pg_plate",
     "pg_mantle",
     "k_glove",
+    "egg",
+    "egg_crack",
+    "egg_hi",
+    "egg_lo",
 ];
+
+/// The pod a newcomer arrives in: a speckled egg, whole, cracked, or as its two halves.
+fn egg(name: &str) -> Canvas {
+    let mut c = Canvas::new(16, 16);
+    c.oval(8.0, 9.2, 5.4, 6.6, [242, 232, 210]);
+    for (x, y, r, col) in [
+        (6.0, 6.0, 1.1, [204, 156, 112]),
+        (10.4, 9.4, 1.3, [128, 178, 136]),
+        (6.4, 12.4, 0.9, [204, 156, 112]),
+        (10.0, 4.6, 0.7, [128, 178, 136]),
+        (9.0, 13.0, 0.7, [204, 156, 112]),
+    ] {
+        c.oval(x, y, r, r, col);
+    }
+    let mut c = c.finish(2.0, true);
+    // The zigzag where the shell splits.
+    let zig = |x: i32| 9 + if (x / 2) % 2 == 0 { -1 } else { 1 };
+    match name {
+        "egg_crack" => {
+            for x in 4..13 {
+                if c.rgba[(zig(x) * 16 + x) as usize][3] > 0 {
+                    c.px(x, zig(x), [96, 72, 64]);
+                }
+            }
+        }
+        "egg_hi" | "egg_lo" => {
+            let top = name == "egg_hi";
+            for y in 0..16 {
+                for x in 0..16 {
+                    if (y < zig(x)) != top {
+                        c.erase(x, y);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    c
+}
 
 /// Clips a hat's crown so it sits on the brow instead of covering the face.
 fn clip_below(c: &mut Canvas, y0: i32) {
@@ -1985,6 +2028,9 @@ fn clip_below(c: &mut Canvas, y0: i32) {
 }
 
 pub fn part(name: &str) -> Canvas {
+    if name.starts_with("egg") {
+        return egg(name);
+    }
     let mut c = Canvas::new(16, 16);
     match name {
         // Kin heads are drawn round the centre of a 16 px cell; the face looks right.

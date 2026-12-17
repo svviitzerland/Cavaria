@@ -113,6 +113,10 @@ pub struct Client {
     saved: f32,
     ending: f32,
     fps: f32,
+    /// CPU time of the last frame in milliseconds, set by the window loop.
+    pub work_ms: f32,
+    /// `work_ms` eased, for the readout.
+    work: f32,
     /// The pointer was over the interface last frame.
     over: bool,
     time: f32,
@@ -233,6 +237,8 @@ impl Client {
             saved: 0.0,
             ending: 0.0,
             fps: 60.0,
+            work_ms: 0.0,
+            work: 0.0,
             over: false,
             time: 0.0,
             wheel: 0.0,
@@ -255,6 +261,7 @@ impl Client {
         let s = &self.settings;
         self.audio.volumes(s.master, s.sfx, s.music);
         self.fx.shake_scale = s.shake;
+        self.fx.flashes = s.flashes;
     }
     fn refresh_slots(&mut self) {
         self.state.slots = (0..SLOTS)
@@ -316,6 +323,10 @@ impl Client {
             let w = &self.game.world;
             let (o, t) = w.omen.text();
             self.feed.banner = Some((w.name.clone(), format!("{o}. {t}"), [255, 214, 130], 0.0));
+            // A new world opens with the Cantor dropping in, once the screen has faded up.
+            if slot.is_some() {
+                self.game.arrive_start(0.6);
+            }
         }
     }
     pub fn save(&mut self) {
@@ -463,6 +474,7 @@ impl Client {
         self.time += dt;
         self.poll_join();
         self.fps += (1.0 / dt.max(0.001) - self.fps) * 0.05;
+        self.work += (self.work_ms - self.work) * 0.05;
         self.cam.zoom = self.zoom(win);
         let title = self.menus.first() == Some(&Menu::Title);
         self.preparing(dt);
@@ -601,6 +613,13 @@ impl Client {
             edit_text(s, keys, max);
             if s.len() != before || !keys.text.is_empty() {
                 self.typed = self.time;
+            }
+        }
+        // F3 shows or hides the frame rate, anywhere.
+        if keys.took(KeyCode::F3) {
+            self.settings.fps = !self.settings.fps;
+            if self.save_enabled {
+                self.settings.save();
             }
         }
         if self.menus.last() == Some(&Menu::Loading) {
@@ -771,6 +790,7 @@ impl Client {
     fn drain_fx(&mut self) {
         let ear = self.game.player.body.center();
         self.audio.ear = ear;
+        self.fx.ear = Some(ear);
         for f in std::mem::take(&mut self.game.fx) {
             if self.menus.is_empty() {
                 self.audio.handle(&f);
@@ -1000,7 +1020,7 @@ impl Client {
                 plan: self.plan,
                 lyric,
                 words: &self.fx.words,
-                fps: self.settings.fps.then_some(self.fps),
+                fps: self.settings.fps.then_some((self.fps, self.work)),
                 net: self
                     .net
                     .as_ref()
@@ -1062,9 +1082,8 @@ impl Client {
         }
         let aim = self.cam.to_world(mouse, win);
         let ov = self.overlay(aim, title);
-        let (g, map) =
-            self.frame.build(&mut self.game, &self.atlas, &mut self.cam, &self.fx, &ov, win, pos, dt);
-        gpu.frame(&g, &map, [&self.frame.world, &self.frame.glow, &self.hud], out);
+        let g = self.frame.build(&mut self.game, &self.atlas, &mut self.cam, &self.fx, &ov, win, pos, dt);
+        gpu.frame(&g, &self.frame.light.map, [&self.frame.world, &self.frame.glow, &self.hud], out);
         self.ambient();
     }
     fn ambient(&mut self) {

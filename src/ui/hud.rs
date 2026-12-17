@@ -375,7 +375,8 @@ pub struct HudView<'a> {
     pub plan: Option<MarkKind>,
     pub lyric: Option<(String, Rgb)>,
     pub words: &'a [crate::gfx::fx::Word],
-    pub fps: Option<f32>,
+    /// Frames a second and CPU milliseconds a frame, when the readout is on.
+    pub fps: Option<(f32, f32)>,
     /// Playing together: the round trip in milliseconds, and whether the link is being redone.
     pub net: Option<(Option<u32>, bool)>,
 }
@@ -520,8 +521,8 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         );
     }
     let mut y = p.h - 30.0;
-    if let Some(f) = v.fps {
-        p.text(16.0, y, 20.0, &format!("{f:.0} fps"), DIM);
+    if let Some((f, ms)) = v.fps {
+        p.text(16.0, y, 20.0, &format!("{f:.0} fps   {ms:.1} ms"), DIM);
         y -= 22.0;
     }
     if let Some((ping, again)) = v.net {

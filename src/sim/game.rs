@@ -67,15 +67,53 @@ pub enum Panel {
 /// Everything the simulation tells the outside world.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Fx {
-    Strike { at: Vec2, tile: TileId, flow: u32, mine: bool },
-    Break { at: Vec2, tile: TileId, flow: u32, mine: bool },
-    Placed { at: Vec2, tile: TileId },
-    Ring { at: Vec2, r: f32, color: [f32; 3], ping: bool },
-    Burst { at: Vec2, color: [u8; 3], n: u32, up: f32 },
-    Number { at: Vec2, v: i32, color: [u8; 3] },
-    Say { at: Vec2, text: String, color: [u8; 3] },
-    Toast { title: String, body: String, color: [u8; 3] },
-    Got { id: ItemId, n: u32 },
+    Strike {
+        at: Vec2,
+        tile: TileId,
+        flow: u32,
+        mine: bool,
+    },
+    Break {
+        at: Vec2,
+        tile: TileId,
+        flow: u32,
+        mine: bool,
+    },
+    Placed {
+        at: Vec2,
+        tile: TileId,
+    },
+    Ring {
+        at: Vec2,
+        r: f32,
+        color: [f32; 3],
+        ping: bool,
+    },
+    Burst {
+        at: Vec2,
+        color: [u8; 3],
+        n: u32,
+        up: f32,
+    },
+    Number {
+        at: Vec2,
+        v: i32,
+        color: [u8; 3],
+    },
+    Say {
+        at: Vec2,
+        text: String,
+        color: [u8; 3],
+    },
+    Toast {
+        title: String,
+        body: String,
+        color: [u8; 3],
+    },
+    Got {
+        id: ItemId,
+        n: u32,
+    },
     Shake(f32),
     Stop(f32),
     Sound(Sfx, Vec2),
@@ -84,6 +122,18 @@ pub enum Fx {
     SongStop,
     Morning,
     Ending,
+    /// Someone appears: see arrive.rs. `top` is the feet height the fall starts from, `fall`
+    /// its seconds, `wait` the delay before it begins, `tag` a name to pop up on landing.
+    Arrive {
+        id: u32,
+        style: super::arrive::Style,
+        at: Vec2,
+        top: f32,
+        fall: f32,
+        wait: f32,
+        color: [u8; 3],
+        tag: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -418,7 +468,12 @@ impl Game {
                 self.open_chest(x, y);
                 self.camp_chest(x, y);
             }
-            tile::CAGE => self.free_captive(x, y),
+            tile::CAGE => {
+                self.free_captive(x, y);
+                if let Some(id) = self.kin.last().map(|k| k.id) {
+                    self.arrive(id, super::arrive::Style::Cocoon);
+                }
+            }
             _ => {
                 if let Some(i) = d.item {
                     let mut n = d.n;
@@ -694,8 +749,21 @@ impl Game {
             }
             Cmd::Give(id) => self.give(id),
             Cmd::TakeGear(id, slot) => self.take_gear(id, slot),
-            Cmd::Invite(i) => self.invite(i),
-            Cmd::Take(id) => self.take_lantern(id),
+            Cmd::Invite(i) => {
+                let n = self.kin.len();
+                self.invite(i);
+                if self.kin.len() > n
+                    && let Some(id) = self.kin.last().map(|k| k.id)
+                {
+                    self.arrive(id, super::arrive::Style::Pod);
+                }
+            }
+            Cmd::Take(id) => {
+                self.take_lantern(id);
+                if self.ext.me.as_ref().is_some_and(|m| m.id == id) {
+                    self.arrive(id, super::arrive::Style::Hop);
+                }
+            }
             Cmd::Rally => {
                 self.ext.rally = !self.ext.rally;
                 for k in &mut self.kin {
@@ -800,6 +868,7 @@ impl Game {
         }
         self.player_tick(input);
         self.kin_tick();
+        self.arrivals_tick();
         self.mobs_tick();
         self.shots_tick();
         self.drops_tick();
