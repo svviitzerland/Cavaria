@@ -116,3 +116,14 @@ The owner found the purple panels unattractive, and on the Kin panel the Lead bu
 - **One link per system for the README.** GitHub cannot detect a system, so the README buttons point at `download.html?os=...`, which finds the newest build and starts the download.
 - **Cache-busting.** Visitors with an old `site.css` saw new pages unstyled. `pages.py` now adds `?v=<hash>` to every css and js link, and site.js loads `id.js` with its hash too.
 - **Not signed yet.** Signing needs paid certificates. The site says how to open the Mac app the first time.
+
+## Lighter on laptops
+The owner asked for more frames and less battery, with nothing looking worse. Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a storm and a flooded pit) and `cavaria shot perf mem`. The bench prints checksums of the world after 3600 ticks and of the mixed sound, so a faster build is shown to play and sound the same.
+
+- **The CPU side of a frame was already small.** About 0.4 ms at 1280x720 and 2560x1440 alike, since the world is drawn at art resolution and only the last pass runs at window size. The light flood was 90% of the scene build. It now works row by row in buffers kept between frames: light 0.21 to 0.13 ms, frame build 0.41 to 0.29 ms. Every test shot is pixel-identical.
+- **The window loop no longer spins.** It ran in `Poll` mode and asked for a redraw on every pass, so whenever no frame was drawn (minimised, covered) the loop could run flat out. Frames are now asked for one at a time and the loop sleeps in between. Out of focus the game draws 30 frames a second; when the window cannot be seen it draws nothing and steps the world 10 times a second so music and the colony carry on. In focus nothing changes: vsync sets the pace.
+- **The integrated GPU is preferred.** The game needs little GPU, and waking a laptop's discrete GPU costs battery. `WGPU_POWER_PREF=high` picks the fast one.
+- **The atlas keeps only the rows it uses.** The 2048 square sheet is half empty, so CPU and GPU copies are 16 MB each instead of 32, and the game frees the CPU copy once the GPU has it. Peak footprint in the memory bench 269 to 220 MB. Most of what is left is the graphics driver's own, which appears with the first frame whatever the window size.
+- **The mixer works out filters and pans once per voice,** not once per sample, and the sound thread no longer allocates for every buffer. 48 held voices 3.5% to 2.4% of a core, with the same samples out.
+- **F3 shows the frame rate** and the CPU time of a frame, anywhere. It is the same switch as "Frame rate" in Settings.
+- **Not changed.** Fat LTO with one codegen unit gave no gain beyond noise, so the release profile stays. `panic = "abort"` would turn a failed world load into a crash. The simulation costs about 0.03 ms a tick on average; its spikes are Kin route searches, left to the Kin work.
