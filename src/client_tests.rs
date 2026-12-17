@@ -29,6 +29,17 @@ fn press(c: &mut Client, k: &mut Keys, key: KeyCode) {
 }
 
 #[test]
+fn f3_shows_and_hides_the_frame_rate_even_in_menus() {
+    let (mut c, mut k) = (client(), Keys::default());
+    assert!(!c.settings.fps);
+    press(&mut c, &mut k, KeyCode::F3);
+    assert!(c.settings.fps, "F3 turns the readout on");
+    c.menus.push(Menu::Pause);
+    press(&mut c, &mut k, KeyCode::F3);
+    assert!(!c.settings.fps, "and off again, from the pause menu too");
+}
+
+#[test]
 fn keys_open_and_close_every_panel() {
     let (mut c, mut k) = (client(), Keys::default());
     for (key, s) in [

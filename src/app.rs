@@ -5,11 +5,11 @@ use crate::gfx::renderer::Gpu;
 use crate::ui::menu::Settings;
 use glam::vec2;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use wgpu::CurrentSurfaceTexture as Cst;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Fullscreen, Window, WindowId};
@@ -30,7 +30,16 @@ struct App {
     smoke: Option<f32>,
     /// Processing time of each frame, in milliseconds.
     work: Vec<f32>,
+    /// Minimised or fully covered: the world goes on but nothing is drawn.
+    hidden: bool,
+    /// Another window has the keyboard: frames come at a gentler pace.
+    focused: bool,
 }
+
+/// Frame pace while the player is in another window. The world still moves, just less often.
+const AWAY: Duration = Duration::from_micros(33_333);
+/// Update pace while nothing can be seen: enough for music and the world to carry on.
+const HIDDEN: Duration = Duration::from_millis(100);
 
 impl App {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
@@ -41,8 +50,10 @@ impl App {
         let window = Arc::new(el.create_window(attr).map_err(|e| e.to_string())?);
         let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = inst.create_surface(window.clone()).map_err(|e| e.to_string())?;
+        // The game asks little of the GPU, so a laptop's integrated one is enough and saves the
+        // battery. WGPU_POWER_PREF=high picks the discrete one.
         let opts = wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
+            power_preference: wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower),
             compatible_surface: Some(&surface),
             ..Default::default()
         };
@@ -88,9 +99,10 @@ impl App {
             }
             Cst::Outdated | Cst::Lost => l.surface.configure(&l.gpu.device, &l.config),
             // Hidden or busy: try again shortly without spinning.
-            _ => std::thread::sleep(std::time::Duration::from_millis(30)),
+            _ => std::thread::sleep(Duration::from_millis(30)),
         }
-        l.window.request_redraw();
+        self.client.work_ms = start.elapsed().as_secs_f32() * 1000.0;
+        self.schedule(el);
         if let Some(s) = &mut self.smoke {
             self.work.push(start.elapsed().as_secs_f32() * 1000.0);
             *s -= dt;
@@ -109,9 +121,51 @@ impl App {
             }
         }
     }
+
+    /// Asks for the next frame: straight away (the display's vsync sets the pace), or later when
+    /// the window is out of sight or out of focus, so the event loop sleeps in between.
+    fn schedule(&mut self, el: &ActiveEventLoop) {
+        let Some(l) = &self.live else { return };
+        let wait = if self.hidden {
+            Some(HIDDEN)
+        } else if !self.focused && self.smoke.is_none() {
+            Some(AWAY)
+        } else {
+            None
+        };
+        if let Some(w) = wait {
+            el.set_control_flow(ControlFlow::WaitUntil(self.last + w));
+        } else {
+            el.set_control_flow(ControlFlow::Wait);
+            l.window.request_redraw();
+        }
+    }
+    /// A step of the world with nothing drawn, while the window cannot be seen.
+    fn unseen(&mut self, el: &ActiveEventLoop) {
+        let Some(l) = &self.live else { return };
+        let dt = self.last.elapsed().as_secs_f32();
+        self.last = Instant::now();
+        let win = vec2(l.config.width as f32, l.config.height as f32);
+        self.client.update(dt, &self.keys, win);
+        self.keys.end_frame();
+        if self.client.quit {
+            el.exit();
+            return;
+        }
+        self.schedule(el);
+    }
 }
 
 impl ApplicationHandler for App {
+    fn new_events(&mut self, el: &ActiveEventLoop, cause: StartCause) {
+        if let StartCause::ResumeTimeReached { .. } = cause {
+            if self.hidden {
+                self.unseen(el);
+            } else if let Some(l) = &self.live {
+                l.window.request_redraw();
+            }
+        }
+    }
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.live.is_none() {
             if let Err(e) = self.open(el) {
@@ -119,6 +173,7 @@ impl ApplicationHandler for App {
                 el.exit();
             }
             self.last = Instant::now();
+            self.schedule(el);
         }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
@@ -131,12 +186,21 @@ impl ApplicationHandler for App {
                 if let Some(l) = &mut self.live {
                     (l.config.width, l.config.height) = (s.width.max(1), s.height.max(1));
                     l.surface.configure(&l.gpu.device, &l.config);
+                    l.window.request_redraw();
                 }
             }
-            WindowEvent::Focused(false) => {
-                // Keys released elsewhere would otherwise stick.
-                self.keys.held.clear();
-                (self.keys.left, self.keys.right) = (false, false);
+            WindowEvent::Focused(on) => {
+                if !on {
+                    // Keys released elsewhere would otherwise stick.
+                    self.keys.held.clear();
+                    (self.keys.left, self.keys.right) = (false, false);
+                }
+                self.focused = on;
+                self.schedule(el);
+            }
+            WindowEvent::Occluded(hidden) => {
+                self.hidden = hidden;
+                self.schedule(el);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.keys.mouse = vec2(position.x as f32, position.y as f32);
@@ -180,17 +244,14 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
-    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
-        if let Some(l) = &self.live {
-            l.window.request_redraw();
-        }
-    }
 }
 
 /// Opens the window. `connect` is a server address and player name to join straight away.
 pub fn run(smoke: Option<f32>, connect: Option<(String, String)>) -> Result<(), String> {
     let el = EventLoop::new().map_err(|e| e.to_string())?;
-    el.set_control_flow(ControlFlow::Poll);
+    // Frames are asked for one at a time (see `schedule`), so between them the loop sleeps
+    // instead of spinning.
+    el.set_control_flow(ControlFlow::Wait);
     let mut client = Client::new(Audio::new(), Settings::load());
     if smoke.is_some() {
         client.save_enabled = false;
@@ -207,6 +268,8 @@ pub fn run(smoke: Option<f32>, connect: Option<(String, String)>) -> Result<(), 
         full: false,
         smoke,
         work: vec![],
+        hidden: false,
+        focused: true,
     };
     el.run_app(&mut app).map_err(|e| e.to_string())
 }

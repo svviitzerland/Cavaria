@@ -113,6 +113,10 @@ pub struct Client {
     saved: f32,
     ending: f32,
     fps: f32,
+    /// CPU time of the last frame in milliseconds, set by the window loop.
+    pub work_ms: f32,
+    /// `work_ms` eased, for the readout.
+    work: f32,
     /// The pointer was over the interface last frame.
     over: bool,
     time: f32,
@@ -231,6 +235,8 @@ impl Client {
             saved: 0.0,
             ending: 0.0,
             fps: 60.0,
+            work_ms: 0.0,
+            work: 0.0,
             over: false,
             time: 0.0,
             wheel: 0.0,
@@ -448,6 +454,7 @@ impl Client {
         self.time += dt;
         self.poll_join();
         self.fps += (1.0 / dt.max(0.001) - self.fps) * 0.05;
+        self.work += (self.work_ms - self.work) * 0.05;
         self.cam.zoom = self.zoom(win);
         let title = self.menus.first() == Some(&Menu::Title);
         self.preparing(dt);
@@ -583,6 +590,13 @@ impl Client {
             edit_text(s, keys, max);
             if s.len() != before || !keys.text.is_empty() {
                 self.typed = self.time;
+            }
+        }
+        // F3 shows or hides the frame rate, anywhere.
+        if keys.took(KeyCode::F3) {
+            self.settings.fps = !self.settings.fps;
+            if self.save_enabled {
+                self.settings.save();
             }
         }
         if self.menus.last() == Some(&Menu::Loading) {
@@ -982,7 +996,7 @@ impl Client {
                 plan: self.plan,
                 lyric,
                 words: &self.fx.words,
-                fps: self.settings.fps.then_some(self.fps),
+                fps: self.settings.fps.then_some((self.fps, self.work)),
             };
             if !self.menus.is_empty() {
                 pen.p = Pointer { at: vec2(-99.0, -99.0), ..Default::default() };

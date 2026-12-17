@@ -677,6 +677,14 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             c.panels.show(Screen::Map);
         }
         "saga" => c.panels.show(Screen::Saga),
+        // The F3 readout in the corner.
+        "fps" => {
+            c.settings.fps = true;
+            c.work_ms = 0.6;
+            for _ in 0..120 {
+                c.update(DT, &keys, win);
+            }
+        }
         "almanac" | "items" | "creatures" | "places" | "dangers" | "controls" => {
             c.panels.show(Screen::Almanac);
             c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "controls"]
