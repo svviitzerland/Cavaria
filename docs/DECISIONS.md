@@ -83,3 +83,4 @@ The README and site shots were plain captures: the crew in a row on flat ground,
 - **Action over catalogue.** One beast mid-fight (the Moth Regent at night) instead of all four in a line; a night raid at the door instead of shades on open ground; a felled pine mid-fall in falling snow. Fewer pictures, each with one clear focus: the README shows the hero and six.
 - **No tool advice.** Hovering or striking a block says what it is, how long it takes, or that it is too hard. It never names the tool to use. The owner wants players to find that out themselves.
 - **Kin orders are a stepper.** "Ask the Kin" sits under the make button with - and + around the count. The old - button used a minus sign the pixel font lacks, so it showed as "?".
+- **Version on the title.** A small "v0.1.0 · Alpha" tag sits in the bottom right of the title screen. It comes from Cargo.toml, so it is always right, and it helps with bug reports and with joining a friend on the same build.

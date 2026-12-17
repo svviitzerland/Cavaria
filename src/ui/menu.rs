@@ -503,6 +503,7 @@ pub fn draw(
             ];
             let labels: Vec<(&str, bool)> = items.iter().map(|i| (i.0, true)).collect();
             let y = (below + 76.0).max(p.h * 0.44);
+            version_tag(p);
             if let Some(i) = list(p, st, cx, y, &labels) {
                 return Some(items.swap_remove(i).1);
             }
@@ -900,6 +901,26 @@ fn lore_climate(c: u8) -> String {
         f.make_ascii_uppercase();
     }
     s
+}
+
+/// The build's version in the bottom right of the title: small and quiet, there to be read when
+/// someone needs it (a bug report, joining a friend) and otherwise out of the way.
+fn version_tag(p: &mut Pen) {
+    const PT: f32 = 20.0;
+    let v = concat!("v", env!("CARGO_PKG_VERSION"));
+    let stage = "Alpha";
+    let gap = 10.0;
+    let w = 16.0 + p.width(v, PT) + gap + 2.0 + gap + p.width(stage, PT) + 16.0;
+    let h = 34.0;
+    let r = rect(p.w - w - 18.0, p.h - h - 16.0, w, h);
+    p.fill(r, [16, 10, 8, 150]);
+    p.fill(rect(r.x, r.y, 3.0, r.h), [255, 196, 110, 220]);
+    p.border(r, 1.0, [255, 214, 150, 60]);
+    let ty = r.y + (h - PT) * 0.5 - 1.0;
+    let x = r.x + 16.0 + p.text(r.x + 16.0, ty, PT, v, [244, 230, 204]);
+    let dot = x + gap;
+    p.fill(rect(dot, r.y + h * 0.5 - 1.0, 2.0, 2.0), [255, 214, 150, 160]);
+    p.text_a(dot + 2.0 + gap, ty, PT, stage, [255, 196, 110, 210]);
 }
 
 #[cfg(test)]
