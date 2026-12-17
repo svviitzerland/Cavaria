@@ -83,3 +83,12 @@ The README and site shots were plain captures: the crew in a row on flat ground,
 - **Action over catalogue.** One beast mid-fight (the Moth Regent at night) instead of all four in a line; a night raid at the door instead of shades on open ground; a felled pine mid-fall in falling snow. Fewer pictures, each with one clear focus: the README shows the hero and six.
 - **No tool advice.** Hovering or striking a block says what it is, how long it takes, or that it is too hard. It never names the tool to use. The owner wants players to find that out themselves.
 - **Kin orders are a stepper.** "Ask the Kin" sits under the make button with - and + around the count. The old - button used a minus sign the pixel font lacks, so it showed as "?".
+
+## One look for the panels
+The owner found the purple panels unattractive, and on the Kin panel the Lead button was hidden behind the detail pane.
+
+- **Walnut and hearth gold.** Every in-game panel, tooltip, hint tag and menu frame now takes its colours from `src/ui/theme.rs`: dark walnut boards in a bronze rim, parchment text, hearth gold for what is chosen and for the main button, teal for the Kin, a muted red for danger. It suits a warm mining colony and the wood of the station views. Panels ask `Pen` for a panel, title, card, row, tab, chip, button or primary button instead of filling their own RGB.
+- **Stations keep their own surface.** Crafting by hand sits on the plain panel. A station draws its own bench, brick or tile, with its own accent. The Loom's cloth is now indigo instead of purple.
+- **The Kin row is laid out from the right.** Lead and Follow are placed from the row's right edge, the five job toggles to their left, and the name and status get what is left and are shortened. Nothing can slide under the detail pane at any window size. The layout lives in `KinLayout`, which the click test uses too.
+- **Job toggles read at a glance.** Each job shows its tool. Off is dark and faded, on is lit, with one to three pips for its priority.
+- **Fewer words.** Titles are one size, help lines are shorter, traits are names with the rest on hover, and the colony's food, beds and marked jobs sit in the header.
