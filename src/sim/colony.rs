@@ -57,6 +57,18 @@ pub struct Gear {
     pub scaffold: Option<(i32, i32)>,
     #[serde(skip)]
     pub goal: Option<(i32, i32)>,
+    /// How the last look at a creature turned out: what to do, when it was judged, and which.
+    #[serde(skip)]
+    pub stance: Option<(super::threat::Stance, u64, u32)>,
+    /// Was due to think, but the tick's budget was spent: thinks on the next tick.
+    #[serde(skip)]
+    pub due: bool,
+    /// Thinks in a row stopped at the search ceiling. After a few, the next goes uncut.
+    #[serde(skip)]
+    pub cuts: u8,
+    /// The dig under way was asked for (a mark, or digging out when walled in).
+    #[serde(skip)]
+    pub ordered: bool,
 }
 impl Role {
     pub fn jobs(self) -> [u8; 5] {
@@ -125,6 +137,9 @@ pub struct Ext {
     pub work: Vec<(u16, u32)>,
     /// Blocks raiders broke near home, to be put back: x, y, tile.
     pub repairs: Vec<(i32, i32, super::db::TileId)>,
+    /// Blocks and saplings players put down, which no Kin takes unasked.
+    pub placed: std::collections::BTreeSet<P>,
+    pub planted: std::collections::BTreeSet<P>,
     #[serde(skip)]
     pub brain: super::brain::Brain,
     /// People landing right now (arrive.rs); never saved.

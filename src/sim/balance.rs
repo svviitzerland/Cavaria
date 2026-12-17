@@ -189,6 +189,30 @@ fn balance_of_ore() {
     assert!(!db().recipes.is_empty());
 }
 
+/// A new world with the basic village an idle player would lay out: a workbench, a kitchen,
+/// three beds and a row of planters with a handful of seed.
+fn village(seed: u64) -> Game {
+    let mut g = Game::new(seed, None);
+    let (hx, hy) = g.world.hearth;
+    for (dx, t) in
+        [(-8, tile::WORKBENCH), (7, tile::KITCHEN), (10, tile::BED), (13, tile::BED), (-12, tile::BED)]
+    {
+        for k in 0..3 {
+            g.world.put(hx + dx + 1 - k, hy, tile::AIR);
+            g.world.put(hx + dx + 1 - k, hy + 1, tile::STONE);
+        }
+        g.world.set(hx + dx, hy, t);
+    }
+    for x in hx - 22..hx - 14 {
+        for y in hy - 3..=hy {
+            g.world.put(x, y, tile::AIR);
+        }
+        g.world.put(x, hy + 1, tile::FARMSOIL);
+    }
+    g.stores.add(item::BARLEY, 6);
+    g
+}
+
 /// Twelve days with an idle Cantor who only builds a basic village, counting Kin-seconds spent idle and every reason a Kin gave for it.
 /// Also the Kin-seconds spent at hands-on work, at the spot rather than walking to it.
 type Watched = (Game, f32, f32, f32, std::collections::BTreeMap<String, u32>, f32);
@@ -204,25 +228,8 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
     let mut awake = 0.0;
     let mut worked = 0.0;
     let mut why = std::collections::BTreeMap::new();
-    let mut g = Game::new(seed, None);
+    let mut g = village(seed);
     let (hx, hy) = g.world.hearth;
-    for (dx, t) in
-        [(-8, tile::WORKBENCH), (7, tile::KITCHEN), (10, tile::BED), (13, tile::BED), (-12, tile::BED)]
-    {
-        for k in 0..3 {
-            g.world.put(hx + dx + 1 - k, hy, tile::AIR);
-            g.world.put(hx + dx + 1 - k, hy + 1, tile::STONE);
-        }
-        g.world.set(hx + dx, hy, t);
-    }
-    // A row of planters and a handful of seed, as anyone settling in would lay out.
-    for x in hx - 22..hx - 14 {
-        for y in hy - 3..=hy {
-            g.world.put(x, y, tile::AIR);
-        }
-        g.world.put(x, hy + 1, tile::FARMSOIL);
-    }
-    g.stores.add(item::BARLEY, 6);
     for d in 0..days {
         // One marked shaft a day keeps the diggers busy.
         g.command(Cmd::Mark(
@@ -565,6 +572,9 @@ impl Bot {
         // Pacing only: raids and the Hush are measured elsewhere.
         g.next_tide = 9999;
         g.ext.next_raid = 9999;
+        if std::env::var_os("BOT_NOKIN").is_some() {
+            g.kin.clear();
+        }
         Bot { g, secs: 0.0, log: vec![], lifts: 0, deaths: 0, armed: None, built: vec![] }
     }
     fn mark(&mut self, what: &'static str) {
@@ -662,6 +672,15 @@ impl Bot {
                 b.ground,
                 b.wall,
                 self.g.player.held().map(|s| item_name(s.id))
+            );
+        }
+        if std::env::var_os("BOT_TRACE").is_some_and(|v| v == "4") && self.g.tick.is_multiple_of(120) {
+            let k: Vec<_> = self.g.kin.iter().map(|k| format!("{:?} {}", k.task, k.thought)).collect();
+            println!(
+                "    {:.0}s wood bag {} stores {} | {k:?}",
+                self.secs,
+                self.g.player.bag.count(item::WOOD),
+                self.g.stores.get(item::WOOD)
             );
         }
         if !dead && self.g.player.dead > 0.0 {
@@ -1169,6 +1188,9 @@ fn progress(seed: u64) -> Bot {
 impl Bot {
     /// Gathers raw materials the way a player would: trees, veins, grass.
     fn get(&mut self, id: ItemId, n: u32) {
+        if std::env::var_os("BOT_TRACE").is_some() {
+            println!("  get {} {n} (have {}) at {:.0}s", item_name(id), self.have(id), self.secs);
+        }
         match id {
             item::WOOD => self.wood_until(n),
             item::STONE => self.mine(tile::STONE, id, n),
@@ -1344,4 +1366,90 @@ fn debug_colony_tasks() {
         b.dark.len(),
         b.soil.len()
     );
+}
+
+/// Times the whole simulation with a large colony: `KIN=30 DAYS=2 cargo test --release
+/// bench_kin -- --ignored --nocapture`. Prints ticks per second, milliseconds per tick at the
+/// median, the 99th centile and the worst, and the route tiles searched per tick and second.
+#[test]
+#[ignore = "a manual benchmark"]
+fn bench_kin_thinking() {
+    let var = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
+    for n in [15, 30] {
+        let n = var("KIN", 0).max(n) as usize;
+        let mut g = village(var("SEED", 2));
+        g.next_tide = 9999;
+        let (hx, hy) = g.world.hearth;
+        while g.kin.len() < n {
+            let at = vec2(hx as f32 + (g.kin.len() % 9) as f32 - 4.0, hy as f32);
+            g.spawn_kin(at);
+        }
+        g.stores.add(item::BREAD, 2000);
+        let ticks = (var("DAYS", 2) as f32 * super::game::DAY_SECS / DT) as usize;
+        let mut times = Vec::with_capacity(ticks);
+        let mut nodes = Vec::with_capacity(ticks);
+        let start = std::time::Instant::now();
+        for d in 0..ticks {
+            if d % (super::game::DAY_SECS / DT) as usize == 0 {
+                let y = hy + 1 + (d / 3600) as i32 * 2;
+                g.command(Cmd::Mark(super::game::MarkKind::Dig, (hx + 18, y), (hx + 20, y + 2)));
+            }
+            let before = g.ext.brain.nodes.get();
+            let t = std::time::Instant::now();
+            g.step(&Input::default());
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+            nodes.push(g.ext.brain.nodes.get() - before);
+            g.fx.clear();
+        }
+        let secs = start.elapsed().as_secs_f64();
+        times.sort_by(f64::total_cmp);
+        let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
+        let game_secs = ticks as f64 * f64::from(DT);
+        let total: u64 = nodes.iter().sum();
+        let b = &g.ext.brain;
+        println!(
+            "{} Kin: {:.0} ticks/s; ms per tick p50 {:.3} p99 {:.3} max {:.3}; route tiles {:.0}/tick avg, {} worst, {:.0}/s; \
+             thinks {:.1}/s, waited {} times; {} Kin left",
+            n,
+            ticks as f64 / secs,
+            at(0.5),
+            at(0.99),
+            at(1.0),
+            total as f64 / ticks as f64,
+            nodes.iter().max().unwrap_or(&0),
+            total as f64 / game_secs,
+            b.thinks as f64 / game_secs,
+            b.waits,
+            g.kin.len()
+        );
+        let heap: usize = g
+            .kin
+            .iter()
+            .map(|k| {
+                k.route.capacity() * 8
+                    + k.carry.capacity() * size_of::<Stack>()
+                    + k.memories.iter().map(|m| m.1.capacity() + 32).sum::<usize>()
+                    + k.bonds.capacity() * 8
+                    + k.ties.capacity() * 12
+                    + k.name.capacity()
+                    + k.thought.capacity()
+                    + k.gear.stuck.capacity()
+            })
+            .sum();
+        println!(
+            "  memory: {} bytes per Kin plus {} on the heap on average; the survey lists {} tiles",
+            size_of::<super::kin::Kin>(),
+            heap / g.kin.len().max(1),
+            b.trees.len()
+                + b.grass.len()
+                + b.ripe.len()
+                + b.ore.len()
+                + b.buried.len()
+                + b.faces.len()
+                + b.dark.len()
+        );
+        if var("KIN", 0) > 0 {
+            break;
+        }
+    }
 }

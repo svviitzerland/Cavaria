@@ -979,7 +979,7 @@ fn free_kin_help_a_mining_bearer_and_bring_food_when_hurt() {
     let mut said = String::new();
     for _ in 0..(25.0 / DT) as usize {
         if g.tick.is_multiple_of(60) {
-            g.ext.brain.struck = Some(((x + 14, y), tile::COAL, g.tick));
+            g.ext.brain.note_strike((x + 14, y), tile::COAL, g.tick);
         }
         g.step(&Input::default());
         g.fx.clear();
@@ -1338,4 +1338,346 @@ fn kin_bridge_lava_rather_than_wade_through_it() {
     assert_eq!(g.world.get(rock.0, rock.1), tile::AIR, "never got there: {:?} {}", k.task, k.thought);
     assert!(!laid.is_empty(), "crossed without a bridge");
     assert!(k.hp >= hp, "got burnt: {} of {hp}", k.hp);
+}
+
+// ---- what Kin never do, and how they judge a fight ---------------------------------------------
+
+/// A lit, sealed room in the sky with one Kin in it and a pick for them.
+fn quiet_room(g: &mut Game) -> (i32, i32) {
+    g.next_tide = 99;
+    g.ext.next_raid = 99;
+    g.time = 0.3;
+    alone(g, &[0]);
+    let (x, y) = room(g, 30, -30, 24);
+    g.world.set(x + 12, y - 4, tile::TORCH);
+    let k = &mut g.kin[0];
+    k.gear.jobs = [0; 5];
+    k.gear.tool = Some(item::PICK_FLINT);
+    k.food = 100.0;
+    k.rest = 100.0;
+    stand(g, 0, x + 2, y);
+    g.stores.add(item::BREAD, 400);
+    (x, y)
+}
+
+#[test]
+fn kin_never_dig_under_a_player_or_what_people_made() {
+    use super::manners::{Never, made, wild};
+    let mut g = Game::new(7, None);
+    let (x, y) = quiet_room(&mut g);
+    let rock = (x + 8, y + 1);
+    assert_eq!(g.may_dig(rock, None, false), Ok(()));
+    // Someone stands on it.
+    g.player.teleport(vec2(rock.0 as f32 + 0.5, rock.1 as f32));
+    assert_eq!(g.may_dig(rock, None, true), Err(Never::UnderPlayer), "even when marked");
+    g.player.teleport(vec2(x as f32 + 20.5, (y + 1) as f32));
+    // Someone strikes it.
+    g.ext.brain.note_strike(rock, tile::STONE, g.tick);
+    assert_eq!(g.may_dig(rock, None, true), Err(Never::Striking));
+    g.ext.brain.strikes.clear();
+    // People's work: planks, doors, ladders, platforms, torches, beds.
+    for t in [
+        tile::PLANKS,
+        tile::BRICK,
+        tile::DOOR,
+        tile::LADDER,
+        tile::PLATFORM,
+        tile::TORCH,
+        tile::BED,
+        tile::FARMSOIL,
+    ] {
+        assert!(made(t) && !wild(t), "{t} counts as made");
+    }
+    for t in [tile::STONE, tile::DIRT, tile::CLAY, tile::COAL, tile::COPPER] {
+        assert!(wild(t), "{t} counts as the mountain's own");
+    }
+    g.world.set(rock.0, rock.1, tile::BRICK);
+    assert_eq!(g.may_dig(rock, None, false), Err(Never::Built));
+    assert_eq!(g.may_dig(rock, None, true), Ok(()), "a mark is an order");
+    // A plain block a player put down is theirs too.
+    g.world.set(rock.0, rock.1, tile::STONE);
+    g.note_placed(item::STONE, rock.0, rock.1);
+    assert_eq!(g.may_dig(rock, None, false), Err(Never::Placed));
+    g.ext.placed.clear();
+    // The floor under a forge.
+    g.world.set(rock.0, rock.1 - 1, tile::FORGE);
+    assert_eq!(g.may_dig(rock, None, false), Err(Never::Holds));
+    g.world.set(rock.0, rock.1 - 1, tile::AIR);
+    // Planned for building, or holding a plan up.
+    g.marks.insert(
+        (rock.0, rock.1 - 1),
+        super::kin::MarkEntry { mark: super::kin::Mark::Build(item::PLANKS), by: 0, retry: 0 },
+    );
+    assert_eq!(g.may_dig(rock, None, true), Err(Never::Planned));
+    g.marks.clear();
+    // Liquid behind it: water only when asked, lava never.
+    g.world.set(rock.0, rock.1 + 1, tile::AIR);
+    g.world.set_liquid(rock.0, rock.1 + 1, 200, false);
+    assert_eq!(g.may_dig(rock, None, false), Err(Never::Water));
+    assert_eq!(g.may_dig(rock, None, true), Ok(()));
+    g.world.set_liquid(rock.0, rock.1 + 1, 200, true);
+    assert_eq!(g.may_dig(rock, None, true), Err(Never::Lava), "lava, even when marked");
+    // The floor over a drop, dug from on top of it.
+    g.world.set_liquid(rock.0, rock.1 + 1, 0, false);
+    assert_eq!(g.may_dig(rock, Some((rock.0, rock.1 - 1)), true), Err(Never::Drop));
+    assert_eq!(g.may_dig(rock, Some((rock.0 - 1, rock.1 - 1)), true), Ok(()), "from the side is fine");
+}
+
+#[test]
+fn kin_leave_dark_caves_and_planted_trees_alone() {
+    use super::manners::Never;
+    let mut g = Game::new(7, None);
+    let (hx, hy) = g.world.hearth;
+    // A block of rock deep down with a dark hollow behind it.
+    let (x, y) = (hx + 40, hy + 30);
+    for tx in x - 8..x + 8 {
+        for ty in y - 8..y + 8 {
+            g.world.set(tx, ty, tile::STONE);
+            g.world.set_liquid(tx, ty, 0, false);
+        }
+    }
+    g.world.set(x + 1, y, tile::AIR);
+    g.player.teleport(vec2(hx as f32, hy as f32));
+    assert_eq!(g.may_dig((x, y), Some((x - 1, y)), false), Err(Never::Dark));
+    assert_eq!(g.may_dig((x, y), Some((x - 1, y)), true), Ok(()), "unless a player asks");
+    g.world.set(x + 2, y, tile::TORCH);
+    assert_eq!(g.may_dig((x, y), Some((x - 1, y)), false), Ok(()), "lit now");
+    // A sapling a player planted grows into a tree that nobody fells unasked.
+    let (sx, sy) = (hx + 30, g.world.surface_at(hx + 30) - 1);
+    g.note_placed(item::SAPLING, sx, sy);
+    for d in 0..4 {
+        g.world.set(sx, sy - d, tile::TRUNK);
+    }
+    assert_eq!(g.may_chop((sx, sy - 2), false), Err(Never::Planted));
+    assert_eq!(g.may_chop((sx, sy - 2), true), Ok(()));
+}
+
+#[test]
+fn kin_spend_only_what_the_player_can_spare() {
+    let mut g = Game::new(7, None);
+    let keep = super::manners::kin_data().keep(item::STONE);
+    g.stores.take(item::STONE, 9999);
+    g.stores.add(item::STONE, keep + 9);
+    let axe = [(item::STONE, 10)];
+    assert!(!g.may_spend(&axe, 1), "would dig into the player's stone");
+    g.stores.add(item::STONE, 1);
+    assert!(g.may_spend(&axe, 1));
+    // A station order of the player's holds its share back too.
+    let r = db_recipe(item::PICK_FLINT);
+    g.ext.work.push((r as u16, 1));
+    assert!(!g.may_spend(&axe, 1), "the player's order needs that stone");
+}
+
+fn db_recipe(out: super::db::ItemId) -> usize {
+    super::db::db().recipes.iter().position(|r| r.out == out).expect("a recipe")
+}
+
+#[test]
+fn kin_fight_what_they_can_beat_and_run_from_what_they_cannot() {
+    use super::threat::Stance;
+    let mut g = Game::new(7, None);
+    let (x, y) = quiet_room(&mut g);
+    g.player.teleport(vec2(x as f32 - 40.0, (y + 1) as f32));
+    stand(&mut g, 0, x + 6, y);
+    g.kin[0].traits = [super::kin::Trait::Cheerful, super::kin::Trait::GreenThumb];
+    let at = |dx: f32| vec2(x as f32 + 6.5 + dx, (y + 1) as f32);
+    // One small biter: fight.
+    let m = g.spawn_mob(super::db::creature("gloamling"), at(3.0), false);
+    assert_eq!(g.judge(0, m), Stance::Fight);
+    // A pack of shardbacks: run for the fire.
+    g.mobs.clear();
+    for k in 0..4 {
+        g.spawn_mob(super::db::creature("shardback"), at(3.0 + k as f32), false);
+    }
+    assert_eq!(g.judge(0, 0), Stance::Flee);
+    // With a bow, against something slower: keep away and shoot.
+    g.kin[0].gear.weapon = Some(item::BOW_WOOD);
+    assert_eq!(g.judge(0, 0), Stance::Kite);
+    g.kin[0].gear.weapon = None;
+    // A great beast: never alone.
+    g.mobs.clear();
+    let b = g.spawn_mob(super::db::creature("thunderhog"), at(4.0), false);
+    assert_eq!(g.judge(0, b), Stance::Flee, "alone against a boss");
+    // With a player and friends beside them, together.
+    g.player.teleport(at(-1.0));
+    for i in [1, 2] {
+        stand(&mut g, i, x + 5 + i as i32, y);
+        g.kin[i].role = Role::Helper;
+        g.kin[i].traits = [super::kin::Trait::Cheerful, super::kin::Trait::GreenThumb];
+    }
+    assert_eq!(g.judge(0, b), Stance::Fight, "in a band with the player");
+    // Passive things are no foes until angered.
+    g.mobs.clear();
+    let moth = g.spawn_mob(super::db::creature("duskmoth"), at(2.0), false);
+    assert!(!super::threat::hostile(&g.mobs[moth]));
+    g.mobs[moth].anger = 5.0;
+    assert!(super::threat::hostile(&g.mobs[moth]));
+}
+
+#[test]
+fn a_kin_that_cannot_win_runs_and_calls_for_help() {
+    let mut g = Game::new(7, None);
+    let (x, y) = quiet_room(&mut g);
+    stand(&mut g, 0, x + 12, y);
+    for k in 0..3 {
+        g.spawn_mob(
+            super::db::creature("shardback"),
+            vec2(x as f32 + 17.5 + k as f32, (y + 1) as f32),
+            false,
+        );
+    }
+    let gap = |g: &Game| g.kin[0].body.center().distance(g.mobs[0].body.center());
+    let before = gap(&g);
+    run(&mut g, 1.5, &Input::default());
+    assert!(gap(&g) > before, "stood against three shardbacks: {}", g.kin[0].thought);
+    assert!(g.ext.brain.alarm.is_some(), "no call for help");
+}
+
+#[test]
+fn a_free_kin_mines_stone_beside_a_player_but_never_their_block() {
+    let mut g = Game::new(7, None);
+    let (x, y) = quiet_room(&mut g);
+    // A stone wall at the end of the room the player is cutting into.
+    for ty in y - 4..=y {
+        for tx in x + 16..x + 22 {
+            g.world.set(tx, ty, tile::STONE);
+        }
+    }
+    let struck = (x + 16, y);
+    g.player.teleport(vec2(x as f32 + 15.5, (y + 1) as f32));
+    g.keep_world();
+    let mut dug = vec![];
+    for _ in 0..(25.0 / DT) as usize {
+        if g.tick.is_multiple_of(30) {
+            g.ext.brain.note_strike(struck, tile::STONE, g.tick);
+        }
+        let before: Vec<_> = (y - 4..=y).flat_map(|ty| (x + 16..x + 22).map(move |tx| (tx, ty))).collect();
+        let was: Vec<_> = before.iter().map(|p| g.world.get(p.0, p.1)).collect();
+        g.step(&Input::default());
+        g.fx.clear();
+        g.player.hp = g.max_hp();
+        for (p, t) in before.iter().zip(was) {
+            if t == tile::STONE && g.world.get(p.0, p.1) == tile::AIR {
+                dug.push(*p);
+            }
+        }
+    }
+    assert!(!dug.is_empty(), "nobody helped: {:?} {}", g.kin[0].task, g.kin[0].thought);
+    assert!(!dug.contains(&struck), "took the player's own block");
+    assert_eq!(g.world.get(struck.0, struck.1), tile::STONE);
+}
+
+#[test]
+fn kin_dig_a_marked_shaft_a_step_at_a_time_and_never_drop_into_a_cave() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    // A one-wide shaft marked straight down through the floor, which is two thick over open air.
+    for tx in x + 6..=x + 12 {
+        g.world.set(tx, y + 4, tile::STONE);
+        g.world.set(tx, y + 5, tile::STONE);
+    }
+    let shaft = (x + 9, y + 1);
+    g.command(Cmd::Mark(MarkKind::Dig, shaft, (x + 9, y + 5)));
+    let hp = g.kin[0].hp;
+    run(&mut g, 30.0, &Input::default());
+    let k = &g.kin[0];
+    assert!(k.hp >= hp && !k.memories.iter().any(|m| m.1.contains("Fell")), "fell: {:?}", k.memories);
+    assert_eq!(g.world.get(x + 9, y + 4), tile::AIR, "never got down: {} {:?}", k.thought, k.gear.stuck);
+    // The last block over the drop is left for someone to dig from the side.
+    assert_eq!(g.world.get(x + 9, y + 5), tile::STONE, "took the floor over the drop from on top of it");
+}
+
+#[test]
+fn kin_make_a_better_pick_when_the_stores_can_spare_it() {
+    let mut g = Game::new(7, None);
+    quiet_room(&mut g);
+    let (x, y) = g.world.hearth;
+    for (dx, t) in [(-8, tile::WORKBENCH), (7, tile::FORGE)] {
+        for k in 0..3 {
+            g.world.put(x + dx + 1 - k, y, tile::AIR);
+            g.world.put(x + dx + 1 - k, y + 1, tile::STONE);
+        }
+        g.world.set(x + dx, y, t);
+    }
+    stand(&mut g, 0, x + 2, y);
+    g.ext.brain.surveyed = 0;
+    g.survey();
+    g.kin[0].gear.tool = None;
+    g.stores.add(item::PICK_FLINT, 1);
+    g.stores.add(item::WOOD, 40);
+    let keep = super::manners::kin_data().keep(item::COPPER_BAR);
+    g.stores.add(item::COPPER_BAR, keep + 3);
+    let from = g.kin[0].tile();
+    assert!(!g.upgrade_tools(0, from), "would spend the player's copper: {:?}", g.kin[0].task);
+    g.stores.add(item::COPPER_BAR, 8);
+    assert!(g.upgrade_tools(0, from), "no better pick");
+    let pick = db_recipe(item::PICK_COPPER) as u16;
+    assert_eq!(g.kin[0].task, Task::Cook(pick));
+    run(&mut g, 12.0, &Input::default());
+    assert_eq!(g.stores.get(item::PICK_COPPER), 1, "{:?} {}", g.kin[0].task, g.kin[0].thought);
+    assert!(g.stores.get(item::COPPER_BAR) >= keep, "dipped under the player's floor");
+    // Copper ore and coal to spare: bars are smelted first.
+    g.stores.add(item::COPPER_ORE, 60);
+    g.stores.add(item::COAL, 40);
+    g.stores.take(item::PICK_COPPER, 1);
+    g.stores.take(item::COPPER_BAR, 99);
+    stand(&mut g, 0, x + 2, y);
+    let from = g.kin[0].tile();
+    assert!(g.upgrade_tools(0, from));
+    assert_eq!(g.kin[0].task, Task::Cook(db_recipe(item::COPPER_BAR) as u16));
+}
+
+#[test]
+fn in_a_raid_the_able_hold_the_door_and_the_hurt_shelter() {
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    g.time = 0.3;
+    alone(&mut g, &[0, 1]);
+    let (hx, hy) = g.world.hearth;
+    g.world.set(hx + 6, hy, tile::DOOR);
+    for i in [0, 1] {
+        stand(&mut g, i, hx - 2 + i as i32, hy);
+        let k = &mut g.kin[i];
+        k.role = Role::Helper;
+        k.traits = [super::kin::Trait::Cheerful, super::kin::Trait::GreenThumb];
+        k.food = 100.0;
+        k.rest = 100.0;
+    }
+    g.kin[0].gear.weapon = Some(item::BLADE_COPPER);
+    g.kin[1].hp = 10.0;
+    g.begin_raid();
+    run(&mut g, 6.0, &Input::default());
+    assert_eq!(g.kin[0].gear.aid, super::brain::Aid::Defend, "{:?} {}", g.kin[0].task, g.kin[0].thought);
+    assert_ne!(g.kin[0].task, Task::Fireside);
+    assert_eq!(g.kin[1].task, Task::Fireside, "the hurt one: {}", g.kin[1].thought);
+}
+
+#[test]
+fn routes_give_creatures_room_and_lava_holds_nobody_up() {
+    let mut g = Game::new(7, None);
+    let (x, y) = quiet_room(&mut g);
+    // A shelf high above the floor, with a ladder at each end, gives a second way along.
+    for tx in x + 3..=x + 17 {
+        g.world.set(tx, y - 7, tile::PLATFORM);
+    }
+    for ty in y - 7..=y {
+        g.world.set(x + 3, ty, tile::LADDER);
+        g.world.set(x + 17, ty, tile::LADDER);
+    }
+    let goal = (x + 18, y);
+    let plain = super::path::find(&g.world, (x + 2, y), goal, 4000, |p| p == goal).expect("a way");
+    let foe = [(x + 10, y)];
+    let rules = super::path::Rules { max: 4000, avoid: &foe, ..Default::default() };
+    let round =
+        super::path::route(&g.world, (x + 2, y), goal, &rules, |p, _| p == goal).expect("a way round").0;
+    let near = |r: &[(i32, i32)]| {
+        r.iter().filter(|p| (p.0 - foe[0].0).abs().max((p.1 - foe[0].1).abs()) < 2).count()
+    };
+    assert!(near(&round) < near(&plain), "walked past it: {round:?}");
+    // Deep lava is no floor.
+    g.world.set_liquid(x + 6, y, 255, true);
+    assert!(!super::path::holds(&g.world, x + 6, y - 1) || g.world.solid(x + 6, y));
+    assert!(!super::path::deep_water(&g.world, x + 6, y));
+    let through = super::path::find(&g.world, (x + 2, y), goal, 4000, |p| p == goal);
+    assert!(through.is_none_or(|r| !r.contains(&(x + 6, y))), "waded through lava");
 }
