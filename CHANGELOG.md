@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+### World
+- Endless: the land is made from the seed in 200-tile regions as you travel, prepared in the background and folded away when far; no edges
+- Four surface countries (green wood, snow, red wood, dunes) and sister biomes underground; huts, Dimmer warrens and the Holds of other clans
+- Painted parallax backdrop per country, rock walls underground, rain, snow, sand haze, fog, wind and lightning
+- Trees are cut at the base and fall whole, with stumps, logs along their length and leaves; lightning can fell them too
+### Play
+- Tool classes: picks, axes and shovels, each with its own materials; hands are slow and cannot mine stone; dig times differ per material and tier
+- Dimmer raids from day 2 in the afternoon: thieves rob the Stores and flee; Madam Snuff leads every third raid
+- Five other clans: trade, favours, hiring, trust, allies who help in raids, market days
+- Fishing with bite timing, crates and old maps; four great beasts called with lures, each in its own country
+- Special nights (Kiln Moon, Wickwake); fire pots; Bolt Posts; many new items, blocks, furniture and food
+### The Kin
+- Job priorities per Kin, gear (tool, weapon, garb), reasons when idle, rally to the Hearth
+- Newcomers to invite once there are beds, food and room
+- Miner look by role, held tools, headlamps
+### Interface
+- Working seed field; Kin command centre; crafting guidance with what is missing and where to get it; the Almanac (L)
+- Forecasts for raids and tides, dig progress and tool hints
+### Sound
+- Real recordings for digging, breaking, steps, trees, water and weather; ambience by place, time and weather; no more notes when digging
+### Fixes
+- Jumps and clicks were lost on 120 Hz screens
+- Saves from 0.1 open; the old world becomes the middle of the endless one
+
 ## 0.1.0 (unreleased)
 ### World
 - Procedural 400 x 640 mountains: 3 climates, 6 omens, layers drawn from 6 biomes, then the Hush

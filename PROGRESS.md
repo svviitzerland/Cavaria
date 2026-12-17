@@ -1,5 +1,5 @@
 # Progress
-**Current milestone:** M1 to M6 implemented; version 0.1.0 ready for people to play.
+**Current milestone:** 0.2, the overhaul after the first play: endless world, tools, trees, raids, clans, fishing, beasts, new art, real sound, Kin control.
 
 **Done**
 - M1 renderer, lighting, client, HUD, panels, audio, saves, headless screenshots and benchmark
@@ -8,6 +8,8 @@
 - M4 all biomes, creatures, five Wardens, gear tiers, the Listener, ending
 - M5 feuds with reasons, reconciliations, vigils, stars, pedlars, lone walks, saga export, carried song
 - M6 menus, settings, help, map, goals with hints, balance bots, packaging, docs
+
+- 0.2 endless regions, save v2/v3, tool classes, falling trees, raids, clans, nature, miner art, backdrop, weather, recordings, Almanac, Kin command centre
 
 **Next (needs people, not code)**
 - Play by hand: feel of jumping, digging rhythm and combat; first-session clarity

@@ -7,7 +7,8 @@ A 2D sandbox about digging, building and looking after a small singing people. W
 - **Sound is physical.** Every strike rings. *Call* into the dark and ore sings back through the rock, but noise also wakes creatures, loosens ceilings and stirs the deep.
 - **Your stories are your tech tree.** Rescues, records, feuds and foolish accidents become *Deeds*. Weave them at the Hearth into real songs, with lyrics and a melody, that give powers and ring the bells that open each layer.
 - **The Kin** have names, traits, friendships and memories. They dig what you mark, build what you plan, and follow you down.
-- **Every mountain differs:** layers drawn from six biomes, three climates, six omens, and one song carried over from your last world.
+- **Every mountain differs, and none ends.** The land is made from the seed as you travel: green wood, snow, red wood and dunes, other clans in their Holds, Dimmer warrens, sister caves underground. Six biomes, six omens, and one song carried over from your last world.
+- **A miner's life.** Picks for stone, axes for wood, shovels for earth; hands are slow and cannot mine stone. Trees fall whole. The Dimmers come to steal your light, and four great beasts answer the right lure in the right country.
 
 ## Play
 Needs [Rust](https://rustup.rs) 1.95 or newer and a GPU with Metal, Vulkan or DirectX 12.
@@ -24,10 +25,10 @@ On macOS, `scripts/package-macos.sh` builds `dist/Cavaria.app`.
 | Left mouse | Dig, strike, place |
 | Right mouse | Use things, background walls |
 | Q | Call |
-| E | Use: Hearth, stations, bells, Kin |
+| E | Use: Hearth, stations, bells, Kin, other clans |
 | H (hold) | Homeward Hymn: go home, or travel from home |
 | B | Plan digging and building for the Kin |
-| C T K M J | Pack, songs, Kin, map, saga |
+| C T K M J L | Pack, songs, Kin, map, saga, Almanac |
 | 1 to 0, wheel | Choose what you hold |
 
 Saves, settings and exported sagas live in `~/Library/Application Support/Cavaria` (macOS), `~/.local/share/cavaria` (Linux) or `%APPDATA%\Cavaria` (Windows). Set `CAVARIA_DATA` to use another folder.
