@@ -19,4 +19,5 @@ pub mod shot;
 pub mod sim;
 #[cfg(feature = "client")]
 pub mod ui;
+#[cfg(feature = "client")]
 pub mod wiki;
