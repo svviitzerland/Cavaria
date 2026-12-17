@@ -243,6 +243,9 @@ mod tests {
             l.tick(&Input { aim, ..Default::default() }, 0);
         }
         assert!(l.client.player.swing == 0.0, "the arm comes to rest: {}", l.client.player.swing);
+        // Drawn once: as the player, never also as a Kin among the others.
+        let me = l.client.ext.me.as_ref().map(|k| k.id);
+        assert!(me.is_some() && l.client.kin.iter().all(|k| Some(k.id) != me), "the guest is drawn twice");
     }
 
     #[test]

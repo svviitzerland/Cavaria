@@ -150,6 +150,42 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                 s.run(g, DT * 1.01, &i);
             }
         }
+        // A guest's own screen, through a real server step and client (`net::loopback`), with
+        // 100 ms of lag each way: digging with a pick, caught mid-blow. The pick stays its size,
+        // the block cracks, and the spark flies as on a player's screen alone.
+        "guest_dig" => {
+            use crate::net::loopback::Loopback;
+            let mut l = Loopback::new(g.world.seed);
+            l.lag = 6;
+            l.server.time = 0.3;
+            let i = l.guest();
+            l.server.ext.guests[i].player.bag.0[0] =
+                Some(crate::sim::inv::Stack { id: item::PICK_FLINT, n: 1 });
+            // Out on plain ground, away from the fire's glow.
+            let x = l.server.world.hearth.0 + 14;
+            let y = l.server.world.surface_at(x);
+            l.server.ext.guests[i].player.teleport(vec2(x as f32 + 0.5, y as f32));
+            for _ in 0..40 {
+                l.tick(&Input::default(), 0);
+            }
+            let c = l.client.player.body.center();
+            let dig = Input { main: true, aim: c + vec2(1.2, 1.4), ..Default::default() };
+            for t in 0..400 {
+                l.tick(&dig, 0);
+                for f in std::mem::take(&mut l.client.fx) {
+                    s.fx.handle(&f);
+                }
+                s.fx.tick(&l.client.world);
+                s.cam.follow(l.client.player.body.center(), dig.aim, DT);
+                let p = l.client.player.swing;
+                if t > 150 && p > 0.55 && p < 0.75 && l.client.world.damage.values().any(|d| *d > 0.4) {
+                    break;
+                }
+            }
+            *g = l.client;
+            s.cam.zoom *= 2.5;
+            s.cam.pos = g.player.body.center();
+        }
         "together" => {
             // Two friends join: each steers a Kin of their own, one digging, one walking off.
             g.time = 0.3;
