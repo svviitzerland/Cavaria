@@ -157,3 +157,30 @@ The owner asked why the downloads were zip and tar files. From the next release 
 - **`SHA256SUMS`** sits next to the files so a download can be checked.
 - **Old links keep working.** The site and the download page know the old names too, and use whichever the newest release has.
 - **The site guesses the Mac chip.** Chrome and Edge say the architecture. Other browsers name the graphics chip (Apple M2, or Intel or AMD graphics). Safari only says "Apple GPU", so there the download page asks, with one line on how to tell. The home button shows the guessed chip with a small Apple silicon or Intel switch under it. The README keeps three buttons and adds one line with both Mac links.
+
+## Kin who help, and know what not to do
+The owner asked for Kin that are real help: lend a hand to a player at work nearby, fight only what they can beat, use the workstations, and never do what they should not. And lighter on the CPU, for the game and the server.
+
+- **One list of what Kin never do** (`src/sim/manners.rs`). Always: dig under a player or the block a player is striking, open lava, dig the floor they stand on over a drop, or dig a spot planned for building. Unless a player marked it: dig what people made or put down, the floor under a workbench, bed or torch, next to water, or into a dark cave. Never fell a tree a player planted unless asked. Each refusal leaves a short reason in the Kin panel. Every rule has a test.
+- **Helping any player, not just the host.** A free Kin goes to the newest block a player struck within 24 tiles. It mines the same ore or a free face beside them, never their block and never within two tiles of them, chops a tree, or lights the dark. At most two per player. A player's own drops are left to them for 40 s within 12 tiles, as before. Longer starved the Stores the player crafts from.
+- **Fights by the square law.** Strength is total damage per second times total health, for both sides (Lanchester). Kin fight when theirs is at least 1.5 times the foe's (1.0 if Brave, 2.5 if Timid, doubled under 30% health). With a bow against something slower they keep away and shoot. Otherwise they run home and call for help, and up to three healthy Kin come. Bosses only with a player there and three or more on our side. Moths, boars and grazers are left alone unless angered. The numbers are in `assets/data/kin.ron`.
+- **At home they hold.** During a tide or a raid, and near the fire, Kin strike what reaches them but do not leave the fire to chase. Chasing cost all five Kin on seed 1 in the first try.
+- **Raids.** Able Kin with a weapon go to a door on the raid side, or four tiles out from the Hearth, at most four. The hurt and the timid go to the fire.
+- **Priorities that change.** Food first when the larder is under six days, torches before dusk, then repairs, tools, beds, lighting, preserving, better tools, stock, more farm plots, saplings. Kin make a better pick or axe at the forge when the Stores can spare the bars, smelting them first.
+- **What Kin spend.** Stock lines (now with stone and copper ore) and keep floors are data. Kin never spend below a keep floor, nor what a player's station order needs. This fixed the seed 9 regression: Kin had been using the coal and stone the player left in the Stores.
+- **Routes.** Lava holds nobody up and is never walked through. A dug route never takes the floor under its own feet over a drop, so digging down is a stair. Routes cost more near hostile creatures, 40 per tile within 5.
+- **Thinking within a budget.** Searches count their route tiles. A tile costs about 0.25 µs (48,000 tiles took 12 ms). New thinks stop once a tick has used 6,000 tiles. One think may use 12,000 (about 3 ms) before it is cut short and tried again next tick. After three cuts in a row one runs to the end, so nobody waits for ever. A work spot no route reached is skipped for 30 s by Kin from the same 8 by 8 area. Marked spots are not skipped, since building can open a way. Fleeing, kiting and getting out of lava are never cut.
+- **Measured.** `bench_kin_thinking` (ignored test, a day with 15 and 30 Kin). "Before" is this work without the ceiling and the skip memory: the bench is new, so it has no older figures.
+
+  | | 15 Kin before | 15 Kin after | 30 Kin before | 30 Kin after |
+  |---|---|---|---|---|
+  | Ticks per second | 123,900 | 152,400 | 94,000 | 112,900 |
+  | ms per tick p50 / p99 | 0.004 / 0.013 | 0.003 / 0.026 | 0.004 / 0.043 | 0.004 / 0.040 |
+  | Worst tick, ms | 12.8 | 7.8 | 13.4 | 5.7 |
+  | Worst route tiles in a tick | 48,634 | 18,356 | 48,231 | 18,100 |
+  | Route tiles per second | 903 | 586 | 1,284 | 928 |
+
+  At 60 ticks a second, 30 Kin cost about 0.5 ms of each second of play. The worst tick dropped from most of a frame (16.7 ms) to a third of one.
+- **The colony** (`balance_of_colony`, 12 days, idle player, seeds 1 to 4): idle 25/37/42/38% before, 16/32/36/34% after. No deaths, against one on seed 2 before. Work per Kin-hour 208/194/157/190 s before, 230/196/173/199 s after.
+- **The bot** (`balance_of_progress`): seed 9 forge 793 s to 647 s and silver pick 2,246 s to 1,833 s. Seed 5 silver pick 2,106 s to 1,927 s, and its two drownings are gone. Seed 21 got slower (silver pick 1,637 s to 2,043 s, one fall). The bot is chaotic: any change to what Kin do moves its whole run, and seed 21 without Kin takes 2,269 s.
+- **Not done.** There is no tool wear and no storage limit in the game, so "worn tools" became "better tools" and there is nothing to do about full storage. Kin do not fish or mark ore for the player yet.
