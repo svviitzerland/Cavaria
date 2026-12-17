@@ -620,7 +620,7 @@ mod tests {
                 let all = s.verses.concat().join(" ") + &s.title;
                 assert!(!all.contains('{'), "{all}");
             }
-            assert!(!d.summary().is_empty());
+            assert_ne!(d.summary(), "");
         }
     }
     #[test]

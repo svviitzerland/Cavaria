@@ -353,7 +353,7 @@ fn keys_alone_walk_the_title_menu() {
     // The first slot is empty: Enter there opens New World with a rolled seed to look at.
     press(&mut c, &mut k, KeyCode::Enter);
     assert_eq!(c.menus.last(), Some(&Menu::NewWorld));
-    assert!(!c.state.seed.is_empty());
+    assert_ne!(c.state.seed, "");
 }
 
 #[test]

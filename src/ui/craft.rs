@@ -451,7 +451,7 @@ impl Panels {
             let picks: Vec<usize> =
                 (0..db().recipes.len()).filter(|r| db().recipes[*r].at == s).take(4).collect();
             let n = picks.len() as f32;
-            let x0 = c.x + (c.w - n * 26.0 + 4.0) * 0.5;
+            let x0 = c.x + f32::midpoint(c.w - n * 26.0, 4.0);
             for (i, r) in picks.into_iter().enumerate() {
                 let look = if have && self.lead(g, r) { tinted(200) } else { ghost() };
                 let ir = rect(x0 + i as f32 * 26.0, c.y + c.h - 34.0, 22.0, 22.0);
@@ -761,7 +761,7 @@ impl Panels {
         let squash = if busy && beat < 0.15 { 8.0 * (1.0 - beat / 0.15) } else { 0.0 };
         let size = 96.0 * (1.0 + pop * 0.3);
         let ic = rect(
-            cx - (size + squash) * 0.5,
+            cx - f32::midpoint(size, squash),
             spot.y + 26.0 + (96.0 - size) + squash,
             size + squash,
             size - squash,
@@ -806,7 +806,7 @@ impl Panels {
         let n = rec.needs.len() as f32;
         let sw = 70.0;
         let gap = 16.0;
-        let x0 = cx - (n * sw + (n - 1.0) * gap) * 0.5;
+        let x0 = cx - f32::midpoint(n * sw, (n - 1.0) * gap);
         let y = spot.y + spot.h + 46.0;
         let times = self.times(g, r);
         for (i, (id, need)) in rec.needs.iter().enumerate() {
@@ -852,7 +852,7 @@ impl Panels {
         let most = can_times(g, r);
         let opts = [("×1".to_string(), 0u8), ("×5".to_string(), 1), (format!("Max {most}"), 2)];
         let bw = 96.0;
-        let bx = cx - (3.0 * bw + 2.0 * 8.0) * 0.5;
+        let bx = cx - f32::midpoint(3.0 * bw, 2.0 * 8.0);
         for (i, (l, q)) in opts.iter().enumerate() {
             if p.chip(rect(bx + i as f32 * (bw + 8.0), y, bw, 30.0), l, self.qty == *q) {
                 self.qty = *q;

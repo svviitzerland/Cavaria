@@ -260,7 +260,7 @@ impl Synth {
     /// Fills interleaved stereo samples.
     pub fn render(&mut self, out: &mut [f32]) {
         let dt = 1.0 / self.rate;
-        for frame in out.chunks_exact_mut(2) {
+        for frame in out.as_chunks_mut::<2>().0 {
             let (mut l, mut r, mut send) = (0.0f32, 0.0f32, 0.0f32);
             for a in &mut self.live {
                 a.t += dt;

@@ -100,7 +100,7 @@ jobs:
             os: windows-latest
             targets: ""
           - name: macos
-            os: macos-14
+            os: macos-latest
             targets: aarch64-apple-darwin,x86_64-apple-darwin
           # The oldest supported Ubuntu, so the binary runs on older glibc too.
           - name: linux

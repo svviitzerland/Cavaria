@@ -135,7 +135,7 @@ fn kin_fill_station_orders_from_the_stores() {
     }
     run(&mut g, 90.0, &Input::default());
     assert_eq!(g.stores.get(item::DOOR), 2, "{:?}", g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>());
-    assert!(g.ext.work.is_empty());
+    assert_eq!(g.ext.work, [] as [(u16, u32); 0]);
     // Kin now also make and use planks for their own chores, so the planks left are not checked.
 }
 
@@ -266,7 +266,7 @@ fn a_fallen_kin_can_be_lost_and_is_mourned() {
     run(&mut g, 100.0, &Input::default());
     assert_eq!(g.kin.len(), 2);
     assert!(g.deeds.iter().any(|d| d.kind == DeedKind::Death));
-    assert!(!g.world.find_all(tile::GRAVE).is_empty());
+    assert_ne!(g.world.find_all(tile::GRAVE), [] as [(i32, i32); 0]);
     assert!(g.saga().contains("died."));
 }
 

@@ -428,7 +428,7 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
         {
             let th = (r.h * 0.07).max(4.0) + (hsh % 3) as f32 * 2.0;
             let tw = (r.h * 0.035).max(2.0).round();
-            let tx = ((x0 + x1) * 0.5 - tw * 0.5).round();
+            let tx = (f32::midpoint(x0, x1) - tw * 0.5).round();
             p.solid(rect(tx, y - th, tw, th), t);
             p.solid(rect(tx - tw * 0.5, y - th * 0.55, tw * 2.0, th * 0.45), t);
         }

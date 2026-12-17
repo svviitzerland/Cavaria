@@ -167,7 +167,7 @@ fn open(rx: Receiver<Msg>) -> Option<cpal::Stream> {
     let err = |e| eprintln!("audio: {e}");
     let spread = move |s: &[f32], f: usize, c: usize| match c {
         0 | 1 if ch > 1 => s[f * 2 + c],
-        0 => (s[f * 2] + s[f * 2 + 1]) * 0.5,
+        0 => f32::midpoint(s[f * 2], s[f * 2 + 1]),
         _ => 0.0,
     };
     let stream = match fmt {

@@ -436,7 +436,7 @@ fn materials_strike_alike() {
                 Fx::Strike { at, tile, flow, mine }
             });
             let out = bounce(&take_log(&mut a), 1.0);
-            let mono: Vec<f32> = out.chunks(2).map(|f| (f[0] + f[1]) * 0.5).collect();
+            let mono: Vec<f32> = out.chunks(2).map(|f| f32::midpoint(f[0], f[1])).collect();
             let db = 20.0 * loudest(&adpcm::Clip { rate: 48000, data: mono }).log10();
             levels.push((name, broke, db));
         }
