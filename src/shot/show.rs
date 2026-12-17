@@ -741,7 +741,7 @@ fn house(g: &mut Game, x0: i32, x1: i32, y: i32, storey: i32, floors: i32) -> Ve
         g.world.put(x, roof, tile::PLANKS);
     }
     // A stepped roof.
-    for k in 0..3 {
+    for k in 0..2 {
         for x in x0 - 1 + k * 2..=x1 + 1 - k * 2 {
             g.world.put(x, roof - 1 - k, tile::ROOF);
         }
@@ -835,56 +835,50 @@ fn home(g: &mut Game, s: &mut Studio) {
     let y = top - 1;
     ground(g, hx - 30, hx + 50, top, 10, 30);
     g.world.put(hx, y, tile::HEARTH);
-    let (h0, h1) = (hx + 6, hx + 23);
+    let (h0, h1) = (hx + 6, hx + 19);
     let rows = house(g, h0, h1, y, 3, 2);
     let up = rows[1];
-    // Downstairs: kitchen, table, workbench, forge. Upstairs: beds, books, a chest.
-    for (dx, t) in [
-        (2, tile::KITCHEN),
-        (5, tile::BARREL),
-        (7, tile::TABLE),
-        (9, tile::CHAIR),
-        (11, tile::WORKBENCH),
-        (14, tile::FORGE),
-    ] {
+    // Downstairs: kitchen, table, workbench, stores. Upstairs: beds, books, a clock.
+    for (dx, t) in [(1, tile::KITCHEN), (4, tile::TABLE), (9, tile::WORKBENCH), (12, tile::BARREL)] {
         g.world.put(h0 + dx, y, t);
     }
     for (dx, t) in [
-        (2, tile::BED),
-        (5, tile::BED),
-        (8, tile::RUG),
-        (9, tile::RUG),
-        (11, tile::BOOKCASE),
-        (13, tile::CLOCK),
+        (1, tile::BED),
+        (4, tile::BED),
+        (6, tile::RUG),
+        (7, tile::RUG),
+        (9, tile::BOOKCASE),
+        (11, tile::CLOCK),
     ] {
         g.world.put(h0 + dx, up, t);
     }
     for (dx, yy, t) in [
-        (4, y - 2, tile::PAPERLAMP),
-        (12, y - 2, tile::PAPERLAMP),
-        (8, up - 2, tile::PAPERLAMP),
-        (14, up - 1, tile::PAINTING),
+        (3, y - 2, tile::PAPERLAMP),
+        (10, y - 2, tile::PAPERLAMP),
+        (7, up - 2, tile::PAPERLAMP),
+        (12, up - 1, tile::PAINTING),
         (3, up - 1, tile::SHELF),
+        (12, y - 1, tile::SHELF),
     ] {
         g.world.put(h0 + dx, yy, t);
     }
     for yy in up + 1..=y {
-        g.world.put(h0 + 16, yy, tile::LADDER);
+        g.world.put(h0 + 7, yy, tile::LADDER);
     }
     g.world.put(h1 + 2, y, tile::LAMPPOST);
     crate::sim::worldgen::grow_tree(&mut g.world, h1 + 5, y, 6);
     crate::sim::worldgen::grow_tree(&mut g.world, h0 - 4, y, 7);
     let x = h0 as f32;
     let actors = [
-        actor(x + 4.0, y, -1, Role::Helper, 31).task(Task::Cook(item::STEW)),
-        actor(x + 9.4, y, -1, Role::Grower, 45).task(Task::Eat),
-        actor(x + 10.6, y, 1, Role::Builder, 57)
-            .task(Task::Build((h0 + 11, y)))
+        actor(x + 3.3, y, -1, Role::Helper, 31).task(Task::Cook(item::STEW)),
+        actor(x + 6.0, y, -1, Role::Grower, 45).task(Task::Eat),
+        actor(x + 11.6, y, -1, Role::Builder, 57)
+            .task(Task::Build((h0 + 10, y)))
             .tool(HAMMER_COPPER)
             .swing(1.2),
-        actor(x + 2.8, up, 1, Role::Digger, 61).asleep(),
-        actor(x + 12.0, up, -1, Role::Helper, 73).walking(),
-        actor(x + 16.5, y - 2, 1, Role::Digger, 87).climbing(),
+        actor(x + 4.8, up, -1, Role::Digger, 61).asleep(),
+        actor(x + 10.4, up, -1, Role::Helper, 73).walking(),
+        actor(x + 7.5, y - 2, 1, Role::Digger, 87).climbing(),
     ];
     cast(g, &actors);
     g.player.teleport(vec2(hx as f32 + 2.0, top as f32));
@@ -892,8 +886,8 @@ fn home(g: &mut Game, s: &mut Studio) {
     g.time = g.night_start() + 0.03;
     sky(g, 0.0, 0.2, 0.0);
     g.keep_world();
-    s.cam.zoom = 5.0;
-    s.cam.pos = vec2(x + 8.5, (up - 1) as f32 + 0.2);
+    s.cam.zoom = 6.0;
+    s.cam.pos = vec2(x + 6.5, y as f32 - 3.4);
     let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
     roll(g, s, 2.0, &actors, &idle);
 }
