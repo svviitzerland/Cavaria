@@ -23,6 +23,8 @@ pub fn tag_style(tag: &str) -> (&'static str, Rgb) {
         "carry" => ("Carry", [200, 190, 160]),
         "farm" => ("Farm", GOOD),
         "cook" => ("Cook", [255, 170, 100]),
+        "make" => ("Make", [236, 200, 120]),
+        "light" => ("Light", [255, 214, 130]),
         "eat" => ("Eat", [255, 190, 120]),
         "sing" => ("Sing", TEAL),
         "chat" => ("Chat", [214, 190, 240]),

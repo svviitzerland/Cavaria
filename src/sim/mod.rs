@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod balance;
 pub mod body;
+pub mod brain;
 pub mod clans;
 pub mod colony;
 pub mod db;

@@ -872,17 +872,26 @@ impl Game {
         }
         for (x, y, t) in std::mem::take(&mut self.world.popped) {
             let at = tile_center(x, y);
-            if t == tile::OBSIDIAN {
-                self.fx_at(Sfx::Splash, at);
-                self.fx.push(Fx::Burst { at, color: [230, 230, 240], n: 10, up: 4.0 });
-            } else {
-                self.fx.push(Fx::Break { at, tile: t, flow: 0, mine: false });
-                if t == tile::LEAVES {
-                    if self.rng.chance(0.06) {
-                        self.drop_item(at, item::SAPLING, 1);
+            match t {
+                tile::OBSIDIAN => {
+                    self.fx_at(Sfx::Splash, at);
+                    self.fx.push(Fx::Burst { at, color: [230, 230, 240], n: 10, up: 4.0 });
+                }
+                // A chest or urn that loses its floor spills what it held.
+                tile::CHEST => {
+                    self.open_chest(x, y);
+                    self.camp_chest(x, y);
+                }
+                tile::URN => self.loot(at, 0),
+                _ => {
+                    self.fx.push(Fx::Break { at, tile: t, flow: 0, mine: false });
+                    if t == tile::LEAVES {
+                        if self.rng.chance(0.06) {
+                            self.drop_item(at, item::SAPLING, 1);
+                        }
+                    } else if let Some(i) = tile_def(t).item {
+                        self.drop_item(at, i, 1);
                     }
-                } else if let Some(i) = tile_def(t).item {
-                    self.drop_item(at, i, 1);
                 }
             }
         }

@@ -31,6 +31,15 @@ pub struct Gear {
     /// Why the last job could not be done.
     #[serde(skip)]
     pub stuck: String,
+    /// Seconds with the head under water.
+    #[serde(skip)]
+    pub under: f32,
+    /// Tiles fallen since last holding on, while following a route.
+    #[serde(skip)]
+    pub fall: u8,
+    /// Standing somewhere unlit, as last checked.
+    #[serde(skip)]
+    pub dark: bool,
 }
 impl Role {
     pub fn jobs(self) -> [u8; 5] {
@@ -94,6 +103,10 @@ pub struct Ext {
     pub turrets: Vec<(P, f32)>,
     /// Orders left at stations for the Kin: recipe index and how many more to make.
     pub work: Vec<(u16, u32)>,
+    /// Blocks raiders broke near home, to be put back: x, y, tile.
+    pub repairs: Vec<(i32, i32, super::db::TileId)>,
+    #[serde(skip)]
+    pub brain: super::brain::Brain,
 }
 
 /// What a bed still lacks to be a home.
@@ -117,6 +130,10 @@ impl Home {
         v.join(" and ")
     }
 }
+
+/// Fresh food that goes off; the Kin cook it into something that keeps.
+pub const SPOILS: [ItemId; 6] =
+    [item::BERRY, item::RAW_MEAT, item::MUSHROOM, item::DEEPFISH, item::TROUT, item::MUDCAT];
 
 /// Food value a newcomer is welcomed with.
 pub const WELCOME: f32 = 15.0;
@@ -277,7 +294,7 @@ impl Game {
 
     /// Fresh food goes off overnight: a sixth of it each dawn. Cooked food keeps.
     pub(super) fn spoil(&mut self) {
-        for it in [item::BERRY, item::RAW_MEAT, item::MUSHROOM, item::DEEPFISH, item::TROUT, item::MUDCAT] {
+        for it in SPOILS {
             let n = self.stores.get(it) / 6;
             self.stores.take(it, n);
         }
@@ -444,6 +461,12 @@ impl Game {
     /// Plain words for what a Kin is doing, and an icon-sized tag for it.
     pub fn doing(&self, k: &Kin) -> (String, &'static str) {
         let there = k.route.len() > k.step;
+        if k.downed <= 0.0
+            && !k.asleep
+            && let Some(w) = self.chore_words(k.task, there)
+        {
+            return w;
+        }
         let what = |p: P| tile_def(self.world.get(p.0, p.1)).label.to_lowercase();
         if k.downed > 0.0 {
             return ("Down! Needs help".into(), "!");
@@ -477,6 +500,9 @@ impl Game {
             Task::Sleep => ("Going to bed".into(), "z"),
             Task::Fireside if self.tide.is_some() => ("Singing against the Hush".into(), "sing"),
             Task::Fireside if self.ext.raid.is_some() => ("Sheltering at the Hearth".into(), "guard"),
+            Task::Fireside if !self.is_night() && self.time < self.night_start() - 0.06 => {
+                ("Practising songs at the fire".into(), "sing")
+            }
             Task::Fireside => ("Sitting at the fire".into(), "sing"),
             Task::Chat(id) => {
                 let n = self.kin.iter().find(|o| o.id == id).map_or("someone", |o| short(&o.name));
@@ -714,6 +740,7 @@ impl Game {
                 let broke = *hurt >= tile_def(t).hard;
                 let at = tile_center(tx, ty);
                 if broke {
+                    self.note_repair(tx, ty, t);
                     self.break_tile(tx, ty, 0, false);
                 } else {
                     self.fx.push(Fx::Strike { at, tile: t, flow: 0, mine: false });
@@ -736,8 +763,9 @@ impl Game {
             for x in -2..=2i32 {
                 let (tx, ty) = (at.x.floor() as i32 + x, at.y.floor() as i32 + y);
                 let d = tile_def(self.world.get(tx, ty));
-                if x * x + y * y <= 4 && d.hard >= 0.0 && d.hard < 4.0 && self.world.get(tx, ty) != tile::AIR
-                {
+                let t = self.world.get(tx, ty);
+                if x * x + y * y <= 4 && d.hard >= 0.0 && d.hard < 4.0 && t != tile::AIR {
+                    self.note_repair(tx, ty, t);
                     self.break_tile(tx, ty, 0, false);
                 }
             }

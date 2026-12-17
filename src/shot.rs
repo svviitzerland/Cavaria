@@ -646,6 +646,15 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "pack" => c.panels.show(Screen::Pack),
         "songs" => c.panels.show(Screen::Songs),
         "kin" => c.panels.show(Screen::Kin),
+        // The colony left alone for a few minutes: what each Kin took on, and why.
+        "busy" => {
+            c.game.time = 0.08;
+            keys.mouse = vec2(win.x - 4.0, win.y - 4.0);
+            for _ in 0..60 * 100 {
+                c.update(DT, &keys, win);
+            }
+            c.panels.show(Screen::Kin);
+        }
         "map" => {
             c.game.world.reveal_all();
             c.game.world.places.iter_mut().for_each(|p| p.found = true);

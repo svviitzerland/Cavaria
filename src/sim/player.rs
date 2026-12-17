@@ -975,7 +975,11 @@ impl Game {
         if d.solid && t != tile::DOOR {
             let c = tile_center(x, y) + vec2(0.0, 0.5);
             let b = Body::new(c, 0.98, 0.98);
-            if b.overlaps(&self.player.body) || self.mobs.iter().any(|m| m.body.overlaps(&b)) {
+            // Never inside anybody: you, a Kin (standing or fallen) or a creature.
+            if b.overlaps(&self.player.body)
+                || self.kin.iter().any(|k| k.body.overlaps(&b))
+                || self.mobs.iter().any(|m| m.body.overlaps(&b))
+            {
                 return false;
             }
         }

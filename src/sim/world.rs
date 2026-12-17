@@ -594,11 +594,19 @@ impl World {
     /// Can an object with the given needs stay at x, y?
     pub fn supported(&self, x: i32, y: i32, t: TileId) -> bool {
         let d = tile_def(t);
+        let door = |t: TileId| matches!(t, tile::DOOR | tile::DOOR_OPEN);
         let below =
             self.solid(x, y + 1) || (d.frail || t == tile::TORCH) && tile_def(self.get(x, y + 1)).platform;
         match d.needs {
             Needs::Nothing => true,
             Needs::Below if t == tile::CACTUS && self.get(x, y + 1) == tile::CACTUS => true,
+            // A doorway of stacked doors stands on its lowest door, open or shut.
+            Needs::Below if door(t) && door(self.get(x, y + 1)) => true,
+            // Wide things (beds, stations) need more than a single post under their middle.
+            Needs::Below if d.wide => {
+                let held = |x: i32| self.solid(x, y + 1) || tile_def(self.get(x, y + 1)).platform;
+                held(x) && (held(x - 1) || held(x + 1))
+            }
             Needs::Below => below || tile_def(self.get(x, y + 1)).platform,
             Needs::Above => self.solid(x, y - 1),
             Needs::Any => {

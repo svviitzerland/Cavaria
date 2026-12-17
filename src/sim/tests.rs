@@ -136,7 +136,7 @@ fn kin_fill_station_orders_from_the_stores() {
     run(&mut g, 90.0, &Input::default());
     assert_eq!(g.stores.get(item::DOOR), 2, "{:?}", g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>());
     assert!(g.ext.work.is_empty());
-    assert_eq!(g.stores.get(item::PLANKS), 40 - 12);
+    // Kin now also make and use planks for their own chores, so the planks left are not checked.
 }
 
 #[test]
@@ -452,4 +452,358 @@ fn a_fallen_bearer_hands_the_lantern_on() {
     assert!(g.player.dead <= 0.0 && g.player.hp > 0.0);
     let fallen = g.kin.iter().find(|k| k.id == me).expect("the fallen lies among the Kin");
     assert!(fallen.downed > 0.0, "and waits to be carried home");
+}
+
+// ---- 0.2 logic audit: one test per case, see docs/REVIEWS.md ------------------------------------
+
+/// An open room of air over a stone floor, out of the way of home. Returns the floor row's y - 1
+/// (the row people stand in) and the left x.
+fn room(g: &mut Game, dx: i32, dy: i32, w: i32) -> (i32, i32) {
+    let (hx, hy) = g.world.hearth;
+    let (x0, y) = (hx + dx, hy + dy);
+    for x in x0 - 2..x0 + w + 2 {
+        for ty in y - 8..=y {
+            g.world.set(x, ty, tile::AIR);
+            g.world.set_liquid(x, ty, 0, false);
+        }
+        for ty in y + 1..y + 4 {
+            g.world.set(x, ty, tile::STONE);
+        }
+    }
+    (x0, y)
+}
+fn stand(g: &mut Game, i: usize, x: i32, y: i32) {
+    let k = &mut g.kin[i];
+    k.body.pos = vec2(x as f32 + 0.5, (y + 1) as f32);
+    k.body.was = k.body.pos;
+    k.body.vel = vec2(0.0, 0.0);
+    k.reset_task();
+}
+/// Everyone but Kin `keep` is sent far away and told to stay put.
+fn alone(g: &mut Game, keep: &[usize]) {
+    let (hx, _) = g.world.hearth;
+    for i in 0..g.kin.len() {
+        if !keep.contains(&i) {
+            let x = hx - 40 - i as i32 * 3;
+            let (_, y) = room(g, x - hx, -30, 2);
+            stand(g, i, x, y);
+            g.kin[i].gear.jobs = [0; 5];
+            g.kin[i].role = Role::Guard;
+        }
+    }
+}
+
+#[test]
+fn audit_objects_drop_when_their_floor_is_dug() {
+    let mut g = Game::new(7, None);
+    g.kin.clear();
+    let (x, y) = room(&mut g, 30, -30, 16);
+    for (dx, t) in
+        [(0, tile::TORCH), (2, tile::SAPLING), (4, tile::DOOR), (6, tile::CHEST), (8, tile::BERRYBUSH)]
+    {
+        g.world.set(x + dx, y, t);
+    }
+    run(&mut g, 0.5, &Input::default());
+    assert_eq!(g.world.get(x + 4, y), tile::DOOR, "standing things stand");
+    g.drops.clear();
+    for dx in [0, 2, 4, 6, 8] {
+        g.world.set(x + dx, y + 1, tile::AIR);
+    }
+    run(&mut g, 1.0, &Input::default());
+    for dx in [0, 2, 4, 6, 8] {
+        assert_eq!(g.world.get(x + dx, y), tile::AIR, "something floats at +{dx}");
+    }
+    let has = |g: &Game, id| g.drops.iter().any(|d| d.id == id);
+    assert!(has(&g, item::TORCH) && has(&g, item::SAPLING) && has(&g, item::DOOR), "{:?}", g.drops.len());
+    // The chest spills its loot rather than vanishing with it.
+    assert!(g.drops.len() >= 6, "only {} drops: the chest kept its loot", g.drops.len());
+}
+
+#[test]
+fn audit_beds_need_more_than_one_post() {
+    let mut g = Game::new(7, None);
+    g.kin.clear();
+    let (x, y) = room(&mut g, 30, -30, 8);
+    g.world.set(x + 3, y, tile::BED);
+    run(&mut g, 0.5, &Input::default());
+    g.world.set(x + 2, y + 1, tile::AIR);
+    run(&mut g, 0.5, &Input::default());
+    assert_eq!(g.world.get(x + 3, y), tile::BED, "one side is enough");
+    g.world.set(x + 4, y + 1, tile::AIR);
+    run(&mut g, 0.5, &Input::default());
+    assert_eq!(g.world.get(x + 3, y), tile::AIR, "a bed hangs over a hole on both sides");
+    assert!(g.drops.iter().any(|d| d.id == item::BED));
+}
+
+#[test]
+fn audit_stacked_doors_survive_opening() {
+    let mut g = Game::new(7, None);
+    g.kin.clear();
+    let (x, y) = room(&mut g, 30, -30, 6);
+    g.world.set(x + 2, y, tile::DOOR);
+    g.world.set(x + 2, y - 1, tile::DOOR);
+    g.toggle_door(x + 2, y);
+    run(&mut g, 0.5, &Input::default());
+    assert_eq!(g.world.get(x + 2, y - 1), tile::DOOR_OPEN, "the upper door fell off its hinges");
+    g.toggle_door(x + 2, y);
+    run(&mut g, 0.5, &Input::default());
+    assert_eq!(g.world.get(x + 2, y - 1), tile::DOOR);
+}
+
+#[test]
+fn audit_nobody_is_built_into() {
+    let mut g = Game::new(7, None);
+    let (x, y) = room(&mut g, 30, -30, 6);
+    stand(&mut g, 0, x + 2, y);
+    assert!(!g.can_place(item::STONE, x + 2, y, false), "a block inside a Kin");
+    assert!(g.can_place(item::STONE, x + 4, y, false));
+    let m = g.spawn_mob(super::db::creature("dimmer"), vec2(x as f32 + 4.5, (y + 1) as f32), false);
+    g.mobs[m].body.vel = vec2(0.0, 0.0);
+    assert!(!g.can_place(item::STONE, x + 4, y, false), "a block inside a creature");
+}
+
+#[test]
+fn audit_sand_buries_and_kin_climb_out() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 6);
+    stand(&mut g, 0, x + 2, y);
+    let hp = g.kin[0].hp;
+    // A column of sand lets go above their head.
+    for d in 2..6 {
+        g.world.set(x + 2, y - d, tile::SAND);
+    }
+    run(&mut g, 3.0, &Input::default());
+    let (kx, ky) = g.kin[0].tile();
+    assert!(!g.world.solid(kx, ky), "buried at {:?}", (kx, ky));
+    assert!(g.kin[0].hp < hp, "sand landing on a head should hurt a little");
+}
+
+#[test]
+fn audit_a_walled_in_kin_digs_out() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0]);
+    let (hx, hy) = g.world.hearth;
+    let (x, y) = (hx + 14, hy + 9);
+    for tx in x - 4..=x + 4 {
+        for ty in y - 4..=y + 4 {
+            g.world.set(tx, ty, tile::DIRT);
+        }
+    }
+    g.world.set(x, y, tile::AIR);
+    stand(&mut g, 0, x, y);
+    g.kin[0].food = 20.0; // hungry, so they want to go home
+    run(&mut g, 90.0, &Input::default());
+    let dug = (x - 4..=x + 4).flat_map(|tx| (y - 4..=y + 4).map(move |ty| (tx, ty)));
+    let dug = dug.filter(|p| g.world.get(p.0, p.1) == tile::AIR).count();
+    assert!(dug > 3, "dug {dug} tiles; thought: {}", g.kin[0].thought);
+    let t = g.kin[0].tile();
+    assert!(super::path::reach(&g.world, t, 400) >= 400, "still sealed in: {}", g.kin[0].thought);
+}
+
+#[test]
+fn audit_lava_hurts_whoever_stands_in_it_and_they_flee() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 12);
+    // A shallow pit that lava seeps into, with someone standing in it.
+    for tx in [x + 1, x + 2] {
+        g.world.set(tx, y + 1, tile::AIR);
+        g.world.set_liquid(tx, y + 1, 60, true);
+    }
+    stand(&mut g, 0, x + 2, y + 1);
+    g.kin[0].wait = 99.0; // not thinking of anything else
+    let hp = g.kin[0].hp;
+    run(&mut g, 3.0, &Input::default());
+    assert!(g.kin[0].hp < hp, "standing still in lava did no harm");
+    let (kx, ky) = g.kin[0].tile();
+    assert!(
+        !g.world.liquid(kx, ky).1 || g.world.liquid(kx, ky).0 == 0,
+        "still in the lava at {:?}",
+        (kx, ky)
+    );
+    assert!(g.kin[0].downed <= 0.0, "burned down before getting out");
+}
+
+#[test]
+fn audit_kin_come_up_for_air() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 6);
+    for tx in x..x + 6 {
+        for ty in y - 4..=y {
+            g.world.set_liquid(tx, ty, 100, false);
+        }
+    }
+    stand(&mut g, 0, x + 2, y);
+    g.kin[0].wait = 99.0;
+    run(&mut g, 20.0, &Input::default());
+    assert!(!g.kin[0].body.head_under(&g.world), "still under water: {}", g.kin[0].thought);
+    assert!(g.kin[0].downed <= 0.0);
+}
+
+#[test]
+fn audit_the_fallen_fall_and_a_busy_friend_comes() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0, 1]);
+    let (x, y) = room(&mut g, 30, -30, 14);
+    stand(&mut g, 0, x + 2, y);
+    stand(&mut g, 1, x + 10, y);
+    g.kin[1].gear.jobs = Role::Helper.jobs();
+    g.kin[1].role = Role::Helper;
+    g.hurt_kin(0, 999.0, "Test.");
+    // Dig the floor away: a downed body does not hang in the air.
+    for d in 1..=3 {
+        g.world.set(x + 2, y + d, tile::AIR);
+    }
+    g.world.set(x + 2, y + 4, tile::STONE);
+    // The friend is busy with a long chore.
+    g.kin[1].task = Task::Fireside;
+    g.kin[1].route = vec![];
+    run(&mut g, 2.0, &Input::default());
+    assert!(g.kin[0].body.pos.y > (y + 2) as f32, "the fallen hang in the air");
+    run(&mut g, 30.0, &Input::default());
+    assert!(g.kin[0].downed <= 0.0, "nobody came: {:?} {}", g.kin[1].task, g.kin[1].thought);
+}
+
+#[test]
+fn audit_doors_open_for_kin_and_close_behind() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 12);
+    for ty in y - 8..=y {
+        g.world.set(x + 6, ty, tile::STONE);
+    }
+    g.world.set(x + 6, y, tile::DOOR);
+    stand(&mut g, 0, x + 2, y);
+    let r = super::path::find(&g.world, (x + 2, y), (x + 9, y), 2000, |p| p == (x + 9, y))
+        .expect("through the door");
+    assert!(r.contains(&(x + 6, y)), "went around the door: {r:?}");
+    g.kin[0].route = r;
+    g.kin[0].task = Task::Walk;
+    run(&mut g, 4.0, &Input::default());
+    assert!(g.kin[0].tile().0 >= x + 8, "stuck at {:?}", g.kin[0].tile());
+    assert_eq!(g.world.get(x + 6, y), tile::DOOR, "left the door open");
+    // A door is never shut on someone standing in it.
+    stand(&mut g, 0, x + 6, y);
+    g.world.put(x + 6, y, tile::DOOR_OPEN);
+    assert!(g.tile_taken((x + 6, y)));
+}
+
+#[test]
+fn audit_ladders_are_climbed_and_long_drops_avoided() {
+    let mut g = Game::new(7, None);
+    g.kin.clear();
+    // A free-standing ladder to a ledge, with nothing else to hold.
+    let (x, y) = room(&mut g, 30, -40, 20);
+    for ty in y - 8..y - 5 {
+        for tx in x - 2..x + 22 {
+            g.world.set(tx, ty, tile::AIR);
+        }
+    }
+    for tx in x + 8..x + 14 {
+        g.world.set(tx, y - 5, tile::PLATFORM);
+    }
+    for ty in y - 5..=y {
+        g.world.set(x + 7, ty, tile::LADDER);
+    }
+    let top = (x + 10, y - 6);
+    let r = super::path::find(&g.world, (x + 2, y), top, 4000, |p| p == top).expect("up the ladder");
+    assert!(r.iter().any(|p| p.0 == x + 7 && p.1 < y - 2), "{r:?}");
+    // Coming down from a high ledge they take a wall, not the long drop.
+    let (x, y) = room(&mut g, 60, -40, 20);
+    for ty in y - 12..y {
+        g.world.set(x + 13, ty, tile::STONE);
+    }
+    for tx in x + 2..x + 12 {
+        g.world.set(tx, y - 11, tile::STONE);
+    }
+    let r = super::path::find(&g.world, (x + 4, y - 12), (x + 4, y), 6000, |p| p == (x + 4, y))
+        .expect("a way down");
+    let free = r.iter().filter(|p| !super::path::footing(&g.world, p.0, p.1)).count();
+    assert!(free <= 6, "fell {free} tiles: {r:?}");
+}
+
+#[test]
+fn audit_lava_burns_drops_and_chests_spill() {
+    let mut g = Game::new(7, None);
+    g.kin.clear();
+    let (x, y) = room(&mut g, 30, -30, 8);
+    g.world.set_liquid(x + 2, y, 100, true);
+    g.drops.clear();
+    g.drop_item(vec2(x as f32 + 2.5, y as f32 + 0.5), item::WOOD, 3);
+    run(&mut g, 1.0, &Input::default());
+    assert!(g.drops.is_empty(), "wood floats on lava");
+    g.world.set(x + 5, y, tile::CHEST);
+    g.break_tile(x + 5, y, 0, true);
+    assert!(g.drops.len() >= 3, "a broken chest gives its loot");
+}
+
+#[test]
+fn audit_a_felled_tree_misses_its_feller() {
+    let mut g = Game::new(5, None);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 24);
+    for ty in y - 14..y - 8 {
+        for tx in x - 2..x + 26 {
+            g.world.set(tx, ty, tile::AIR);
+        }
+    }
+    super::worldgen::grow_tree(&mut g.world, x + 10, y, 7);
+    stand(&mut g, 0, x + 9, y);
+    g.stores.add(item::AXE_FLINT, 1);
+    let hp = g.kin[0].hp;
+    g.kin[0].task = Task::Chop((x + 10, y));
+    for _ in 0..60 * 20 {
+        g.step(&Input::default());
+        if g.ext.felled > 0 && g.ext.trees.is_empty() {
+            break;
+        }
+    }
+    assert!(g.ext.felled > 0, "the tree stands: {}", g.kin[0].thought);
+    assert!(g.kin[0].hp >= hp, "the feller was struck: {:?} at {:?}", g.kin[0].memories, g.kin[0].tile());
+}
+
+#[test]
+fn audit_kin_make_their_own_axe() {
+    let mut g = Game::new(3, None);
+    let (hx, hy) = g.world.hearth;
+    for k in 0..3 {
+        g.world.put(hx - 9 + k, hy, tile::AIR);
+        g.world.put(hx - 9 + k, hy + 1, tile::STONE);
+    }
+    g.world.set(hx - 8, hy, tile::WORKBENCH);
+    run(&mut g, 600.0, &Input::default());
+    let axe = g
+        .stores
+        .iter()
+        .any(|(i, _)| super::db::item_def(i).kind.tool().is_some_and(|t| t.0 == super::db::Tool::Axe));
+    assert!(axe, "no axe after a day: {:?}", g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>());
+    assert!(
+        g.deeds.iter().any(|d| d.kind == DeedKind::Craft) || g.chronicle.iter().any(|c| c.1.contains("Axe"))
+    );
+}
+
+#[test]
+fn audit_dark_tunnels_near_home_get_torches() {
+    let mut g = Game::new(3, None);
+    let (hx, hy) = g.world.hearth;
+    // A tunnel under home, well away from any light.
+    let (x, y) = (hx + 25, hy + 12);
+    for tx in x - 12..x {
+        for ty in y - 1..=y {
+            g.world.set(tx, ty, tile::AIR);
+        }
+        g.world.set(tx, y + 1, tile::STONE);
+    }
+    for ty in hy - 3..=y {
+        g.world.set(x, ty, tile::AIR);
+        g.world.set(x + 1, ty, tile::STONE);
+    }
+    g.stores.add(item::TORCH, 6);
+    g.time = 0.1;
+    run(&mut g, 120.0, &Input::default());
+    let lit = (x - 12..=x).any(|tx| (y - 1..=y).any(|ty| g.world.get(tx, ty) == tile::TORCH));
+    assert!(lit, "the tunnel is still dark; dark spots {:?}", g.ext.brain.dark);
+    assert!(g.lit(x - 6, y));
 }

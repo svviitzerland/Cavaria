@@ -219,19 +219,19 @@ impl Kin {
     fn carried(&self) -> u32 {
         self.carry.iter().map(|s| s.n).sum()
     }
-    fn pocket(&mut self, id: ItemId, n: u32) {
+    pub(super) fn pocket(&mut self, id: ItemId, n: u32) {
         match self.carry.iter_mut().find(|s| s.id == id) {
             Some(s) => s.n += n,
             None => self.carry.push(Stack { id, n }),
         }
     }
-    fn go(&mut self, route: Vec<P>, task: Task) {
+    pub(super) fn go(&mut self, route: Vec<P>, task: Task) {
         self.route = route;
         self.step = 0;
         self.work = 0.0;
         self.task = task;
     }
-    fn arrived(&self) -> bool {
+    pub(super) fn arrived(&self) -> bool {
         self.step >= self.route.len()
     }
 }
@@ -477,13 +477,20 @@ impl Game {
 
     pub(super) fn kin_tick(&mut self) {
         let mut dead = None;
+        self.rescue_call();
         for i in 0..self.kin.len() {
             self.kin_needs(i);
+            self.kin_unstick(i);
+            self.kin_hazards(i);
             if self.kin[i].downed > 0.0 {
-                self.kin[i].downed -= DT;
+                // Still subject to the ground: the fallen fall, and lava finishes quickly.
+                let lava =
+                    self.kin[i].body.lava || self.world.liquid(self.kin[i].tile().0, self.kin[i].tile().1).1;
+                self.kin[i].downed -= DT * if lava { 6.0 } else { 1.0 };
                 if self.kin[i].downed <= 0.0 {
                     dead = Some(i);
                 }
+                self.kin_move(i);
                 continue;
             }
             if !self.kin_fight(i) {
@@ -511,6 +518,14 @@ impl Game {
     }
 
     fn kin_needs(&mut self, i: usize) {
+        if (self.tick + i as u64 * 11).is_multiple_of(60) {
+            let (x, y) = self.kin[i].tile();
+            let dark = !self.lit(x, y);
+            if dark && !self.kin[i].gear.dark && self.kin[i].has(Trait::Timid) {
+                self.kin[i].think("Too dark. Who is there? Nobody? Good.");
+            }
+            self.kin[i].gear.dark = dark;
+        }
         let hearth = self.powers.of(Theme::Hearth);
         let cheer = self.kin.iter().any(|k| k.has(Trait::Cheerful));
         let k = &mut self.kin[i];
@@ -550,6 +565,16 @@ impl Game {
         }
         if k.muted > 0.0 {
             target -= 20.0;
+        }
+        // The dark is the oldest fear; the brave mind it least.
+        if k.gear.dark && !k.asleep {
+            target -= if k.has(Trait::Timid) {
+                25.0
+            } else if k.has(Trait::Brave) {
+                0.0
+            } else {
+                8.0
+            };
         }
         let rate = if k.has(Trait::Cheerful) && k.spirits < target { 0.5 } else { 0.22 };
         k.spirits += (target.clamp(0.0, 100.0) - k.spirits).signum() * rate * DT;
@@ -731,6 +756,10 @@ impl Game {
                 return;
             }
         }
+        // A larder nearly empty comes before any order.
+        if self.food_days() < 2.0 && self.kin[i].role != Role::Guard && self.job_forage(i, from) {
+            return;
+        }
         if self.find_job(i, from) {
             self.kin[i].gear.stuck.clear();
             return;
@@ -747,11 +776,27 @@ impl Game {
             self.kin[i].gear.stuck.clone()
         };
         self.kin[i].gear.stuck = why;
+        // Nothing asked of them: see to what the colony lacks.
+        if self.kin_chores(i, from) {
+            // Busy after all: "nothing to do" no longer holds.
+            if self.kin[i].gear.stuck.starts_with("no ") {
+                self.kin[i].gear.stuck.clear();
+            }
+            return;
+        }
         if self.kin[i].carried() > 0 && self.walk_home(i, from, Task::Deposit, "Putting things away.") {
             return;
         }
         // Nothing they were asked for: tidy up and fill the larder rather than stand about.
         if self.kin[i].role != Role::Guard && (self.job_fetch(i, from) || self.job_forage(i, from)) {
+            return;
+        }
+        // Free time. Most of it goes on practising the songs at the Hearth, which the colony
+        // needs anyway; the rest on friends and a stroll.
+        if self.kin[i].role != Role::Guard
+            && self.rng.chance(0.7)
+            && self.walk_home(i, from, Task::Fireside, "Nothing needs doing. Time to practise.")
+        {
             return;
         }
         self.idle(i, from);
@@ -789,7 +834,7 @@ impl Game {
     fn exposed(&self, x: i32, y: i32) -> bool {
         [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| !self.world.solid(x + a, y + b))
     }
-    fn route_beside(&self, from: P, t: P, max: usize) -> Option<Vec<P>> {
+    pub(super) fn route_beside(&self, from: P, t: P, max: usize) -> Option<Vec<P>> {
         path::find(&self.world, from, t, max, |p| {
             (p.0 - t.0).abs() <= 1
                 && (p.1 - t.1).abs() <= 1
@@ -799,7 +844,7 @@ impl Game {
                 && (p.1 >= t.1 || self.world.wall(p.0, p.1) != 0 || self.world.solid(p.0, t.1 + 1) || p.0 != t.0)
         })
     }
-    fn walk_home(&mut self, i: usize, from: P, task: Task, thought: &str) -> bool {
+    pub(super) fn walk_home(&mut self, i: usize, from: P, task: Task, thought: &str) -> bool {
         let h = self.world.hearth;
         let off = (self.kin[i].id % 9) as i32 - 4;
         let goal = (h.0 + off, h.1);
@@ -811,6 +856,9 @@ impl Game {
             self.kin[i].go(r, task);
             true
         } else {
+            if self.dig_out(i, from, goal) {
+                return true;
+            }
             // Never strand anyone: after a while the Hearth calls them home.
             let k = &mut self.kin[i];
             k.think("I cannot find the way home.");
@@ -911,6 +959,7 @@ impl Game {
                     }
                     let tool = self.kin_tool(i, d.tool);
                     if !d.power(tool).1 {
+                        self.want_tool(d.tool, d.tier);
                         let why = if d.tier > tool.map_or(0, |t| t.2) {
                             format!("{} needs a better {}", d.label, d.tool.label().trim_start_matches("a "))
                         } else {
@@ -985,22 +1034,17 @@ impl Game {
     }
 
     fn job_grow(&mut self, i: usize, from: P) -> bool {
-        let ripe = self.near_home(from, 60, |w, x, y| {
-            let m = w.meta(x, y);
-            match w.get(x, y) {
-                tile::BARLEY => m >= 3,
-                tile::BERRYBUSH => m == 0,
-                tile::MUSHROOM | tile::GLOWCAP => true,
-                _ => false,
-            }
-        });
-        if let Some(p) = ripe
-            && self.food_days() < 12.0
-            && let Some(r) = self.route_beside(from, p, 4000)
+        if self.food_days() < super::brain::LARDER_DAYS
+            && let Some(p) = self.ripe_near(from)
         {
-            self.kin[i].think("This one is ready. And this one. And mine.");
-            self.kin[i].go(r, Task::Gather(p));
-            return true;
+            match self.route_beside(from, p, 4000) {
+                Some(r) => {
+                    self.kin[i].think("This one is ready. And this one. And mine.");
+                    self.kin[i].go(r, Task::Gather(p));
+                    return true;
+                }
+                None => self.ext.brain.skip.push((p, self.tick + 1800)),
+            }
         }
         if self.stores.get(item::BARLEY) > 0 {
             let soil = self
@@ -1018,17 +1062,14 @@ impl Game {
 
     /// Picks whatever is ripe near home when the larder is not full, whatever their jobs say.
     fn job_forage(&mut self, i: usize, from: P) -> bool {
-        if self.food_days() > 12.0 {
+        if self.food_days() > super::brain::LARDER_DAYS {
             return false;
         }
-        let ripe = self.near_home(from, 60, |w, x, y| match w.get(x, y) {
-            tile::BARLEY => w.meta(x, y) >= 3,
-            tile::BERRYBUSH => w.meta(x, y) == 0,
-            tile::MUSHROOM => true,
-            _ => false,
-        });
-        let Some(p) = ripe else { return false };
-        let Some(r) = self.route_beside(from, p, 4000) else { return false };
+        let Some(p) = self.ripe_near(from) else { return false };
+        let Some(r) = self.route_beside(from, p, 4000) else {
+            self.ext.brain.skip.push((p, self.tick + 1800));
+            return false;
+        };
         self.kin[i].think("Nobody asked, but somebody has to.");
         self.kin[i].go(r, Task::Gather(p));
         true
@@ -1082,25 +1123,15 @@ impl Game {
         }
         // Nobody fells a tree with their fists for long: an axe of their own, or one in the Stores.
         if self.kin_tool(i, Tool::Axe).is_none_or(|t| t.0 != Tool::Axe) {
+            self.want_tool(Tool::Axe, 0);
             self.kin[i].gear.stuck = "trees need an axe: give me one, or put one in the Stores".into();
             return false;
         }
-        let Some(p) = self.near_home(from, 80, |w, x, y| {
-            w.get(x, y) == tile::TRUNK && w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK
-        }) else {
-            return false;
-        };
-        if self.ext.trees.len() > 1 {
-            return false;
-        }
-        let Some(r) = self.route_beside(from, p, 5000) else { return false };
-        self.kin[i].think("Sorry, tree.");
-        self.kin[i].go(r, Task::Chop(p));
-        true
+        self.fell_near(i, from)
     }
 
     /// Wood and anything else lying about near home gets carried in.
-    fn job_fetch(&mut self, i: usize, from: P) -> bool {
+    pub(super) fn job_fetch(&mut self, i: usize, from: P) -> bool {
         let (hx, hy) = self.world.hearth;
         let taken: Vec<P> = self
             .kin
@@ -1163,6 +1194,9 @@ impl Game {
         let r = path::find(&self.world, from, goal, 6000, |p| {
             (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::footing(&self.world, p.0, p.1)
         });
+        if r.is_none() && self.dig_out(i, from, h) {
+            return;
+        }
         let k = &mut self.kin[i];
         k.think(t);
         match r {
@@ -1185,7 +1219,7 @@ impl Game {
         if k.arrived() {
             // Settle: fall if nothing holds us, otherwise rest on the tile.
             k.climbing = false;
-            if path::rests(w, x, y, !k.asleep) {
+            if path::rests(w, x, y, !k.asleep && k.downed <= 0.0) {
                 let floor = (y + 1) as f32;
                 let d = floor - k.body.pos.y;
                 k.body.pos.y += d.clamp(-6.0 * DT, 10.0 * DT);
@@ -1194,7 +1228,7 @@ impl Game {
                     k.climbing = true;
                 }
             } else {
-                if k.asleep {
+                if k.asleep && k.downed <= 0.0 {
                     // The ground went: nobody sleeps through that.
                     k.asleep = false;
                     k.reset_task();
@@ -1246,14 +1280,22 @@ impl Game {
         }
         k.walk += m * 0.8;
         k.body.vel = d.normalize_or_zero() * v;
+        let mut shut = None;
+        let mut landed = 0;
         if d.length() <= m {
             k.body.pos = target;
             k.step += 1;
+            // A long drop along the way still hurts at the bottom.
+            if falling {
+                k.gear.fall = k.gear.fall.saturating_add(1);
+            } else if path::footing(w, next.0, next.1) {
+                landed = std::mem::take(&mut k.gear.fall);
+            }
             // Close doors behind us.
             if k.step >= 2 {
                 let p = k.route[k.step - 2];
                 if w.get(p.0, p.1) == tile::DOOR_OPEN {
-                    w.put(p.0, p.1, tile::DOOR);
+                    shut = Some(p);
                 }
             }
         } else {
@@ -1262,13 +1304,20 @@ impl Game {
         let (a, lava) = w.liquid(x, y);
         let was = k.body.wet;
         k.body.wet = a > 40 && !lava;
+        k.body.lava = a > 20 && lava;
         if k.body.wet && !was && k.has(Trait::Clumsy) && self.rng.chance(0.15) {
             let (n, at) = (k.name.clone(), k.body.center());
             self.fx_at(Sfx::Splash, at);
             self.record(DeedKind::Swim, &n, "", "", 0);
         }
-        if a > 20 && lava && self.tick.is_multiple_of(20) {
-            self.hurt_kin(i, 20.0, "Walked into lava.");
+        // Never on someone still in the doorway.
+        if let Some(p) = shut
+            && !self.tile_taken(p)
+        {
+            self.world.put(p.0, p.1, tile::DOOR);
+        }
+        if landed > 8 {
+            self.hurt_kin(i, f32::from(landed - 8) * 6.0, "Fell a long way.");
         }
     }
 
@@ -1328,6 +1377,11 @@ impl Game {
                 let k = &mut self.kin[i];
                 k.train(0, 0.06);
                 k.reset_task();
+                // Stand clear until it is down, rather than walk under it.
+                if t == tile::TRUNK {
+                    k.wait = 3.5;
+                    k.think("Timber!");
+                }
                 if k.has(Trait::Clumsy) && self.rng.chance(0.01) {
                     let name = self.kin[i].name.clone();
                     if self.world.loosen(p.0, p.1, 7) > 0 {
@@ -1409,19 +1463,25 @@ impl Game {
                     return;
                 }
                 let r = &db().recipes[j as usize];
-                if r.needs.iter().all(|(it, n)| self.stores.get(*it) >= *n) {
+                // Made where the recipe says: at its station, or anywhere for handwork.
+                let (kx, ky) = self.kin[i].tile();
+                let here = r.at.tile().is_none_or(|t| {
+                    (ky - 2..=ky + 2).any(|y| (kx - 2..=kx + 2).any(|x| self.world.get(x, y) == t))
+                });
+                if here && r.needs.iter().all(|(it, n)| self.stores.get(*it) >= *n) {
                     for (it, n) in &r.needs {
                         self.stores.take(*it, *n);
                     }
-                    let food = r.at == Station::Kitchen;
-                    let extra = u32::from(food && self.rng.chance(self.kin[i].skills[3] * 0.06));
+                    let cook = r.at == Station::Kitchen;
+                    let extra = u32::from(cook && self.rng.chance(self.kin[i].skills[3] * 0.06));
                     self.stores.add(r.out, r.n + extra);
                     if let Some(o) = self.ext.work.iter_mut().find(|o| o.0 == j) {
                         o.1 -= 1;
                     }
                     self.ext.work.retain(|o| o.1 > 0);
-                    self.kin[i].train(3, 0.2);
+                    self.kin[i].train(if cook { 3 } else { 1 }, 0.2);
                     self.fx_at(Sfx::Craft, at);
+                    self.kin_made(i, r.out);
                 }
                 self.kin[i].reset_task();
             }
