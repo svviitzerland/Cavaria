@@ -313,6 +313,67 @@ impl Game {
         self.player.set_motion(&m);
     }
 
+    /// A client's guess at its own blows, ahead of the server, for feel only: the swing runs
+    /// down and starts again as `use_held` would, and a blow on ground shows its spark, sound
+    /// and crack at once. `cd` is the client's own copy of the swing timer. Nothing breaks here
+    /// and nothing is taken; the server's word on the ground and the pack follows. Returns the
+    /// effects shown, so the server's copies of them can be left out when they come.
+    pub fn predict_work(&mut self, input: &Input, cd: &mut f32) -> Vec<Fx> {
+        let p = &mut self.player;
+        p.swing = (p.swing - DT * 5.5).max(0.0);
+        *cd -= DT;
+        if p.dead > 0.0 || !input.main || *cd > 0.0 || input.use_hit || input.alt_hit || self.landing() {
+            return vec![];
+        }
+        let at = self.player.body.center();
+        let kind = self.player.held().map(|s| item_def(s.id).kind.clone());
+        let (tool, rate) = match &kind {
+            None | Some(ItemKind::Material | ItemKind::Ammo) => (None, None),
+            Some(k @ (ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. })) => {
+                (k.tool(), None)
+            }
+            Some(ItemKind::Blade { rate, .. }) => (None, Some(*rate)),
+            Some(ItemKind::Throw(_)) => {
+                *cd = 0.45;
+                self.player.swing = 1.0;
+                let f = Fx::Sound(Sfx::Swing, at);
+                self.fx.push(f.clone());
+                return vec![f];
+            }
+            Some(ItemKind::Rod(_)) => {
+                if input.main_hit && self.ext.nature.line.is_none() {
+                    self.player.swing = 1.0;
+                }
+                return vec![];
+            }
+            _ => return vec![],
+        };
+        *cd = rate.map_or_else(|| 1.0 / (SWINGS * self.dig_speed()), |r| 1.0 / r);
+        self.player.swing = 1.0;
+        let target = self.dig_target(input.aim);
+        let mut out = vec![];
+        // A blade always swishes; a tool only when it meets nothing.
+        if rate.is_some() || target.is_none() {
+            out.push(Fx::Sound(Sfx::Swing, at));
+        }
+        if let Some((x, y)) = target {
+            let t = self.world.get(x, y);
+            let d = tile_def(t);
+            let (power, ok) = d.power(tool);
+            let c = tile_center(x, y);
+            if ok {
+                // The crack grows at once, but the block is left for the server to break.
+                let dmg = self.world.damage.entry((x, y)).or_insert(0.0);
+                *dmg = (*dmg + power / rate.unwrap_or(SWINGS)).min(d.hard * 0.999);
+                out.push(Fx::Strike { at: c, tile: t, flow: self.player.flow, mine: true });
+            } else if rate.is_none() {
+                out.push(Fx::Strike { at: c, tile: tile::STILLSTONE, flow: 0, mine: true });
+            }
+        }
+        self.fx.extend(out.iter().cloned());
+        out
+    }
+
     fn movement(&mut self, input: &Input) {
         let mischief = self.powers.of(Theme::Mischief);
         let p = &mut self.player;
@@ -1280,9 +1341,8 @@ impl Game {
                 self.hurt_kin(i, 28.0, "Stood too close to a Thunderpot.");
             }
         }
-        if self.player.body.center().distance(at) < r {
-            self.hurt_player(30.0, at, "Stood too close to a Thunderpot.");
-        }
+        let near = |p: &Player| p.body.center().distance(at) < r;
+        self.hurt_people(near, 30.0, at, "Stood too close to a Thunderpot.");
         self.fx.push(Fx::Burst { at, color: [255, 190, 90], n: 60, up: 8.0 });
         self.fx.push(Fx::Ring { at, r: r * 5.0, color: [1.0, 0.6, 0.3], ping: true });
         self.fx.push(Fx::Shake(1.0));

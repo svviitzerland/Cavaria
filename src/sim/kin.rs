@@ -442,7 +442,9 @@ impl Game {
         let at = self.player.body.pos;
         let mut dx = -0.8;
         let mut came = vec![];
-        for k in self.kin.iter_mut().filter(|k| k.follow && k.downed <= 0.0) {
+        // Only those who keep up with whoever travelled.
+        let mine: Vec<u32> = self.kin.iter().filter(|k| self.leads_now(k.id)).map(|k| k.id).collect();
+        for k in self.kin.iter_mut().filter(|k| k.follow && k.downed <= 0.0 && mine.contains(&k.id)) {
             k.body.pos = at + vec2(dx, 0.0);
             if !k.body.fits(&self.world) {
                 k.body.pos = at;
@@ -684,10 +686,12 @@ impl Game {
     }
 
     fn kin_follow_check(&mut self, i: usize) {
-        if !self.kin[i].follow || self.player.dead > 0.0 {
+        if !self.kin[i].follow {
             return;
         }
-        let me = self.player.body.tile();
+        // Whoever they follow: the first Lantern, or the guest who asked them along.
+        let Some(pos) = self.leader_of(self.kin[i].id) else { return };
+        let me = (pos.x.floor() as i32, (pos.y - 0.1).floor() as i32);
         let p = self.kin[i].tile();
         let d = (me.0 - p.0).abs().max((me.1 - p.1).abs());
         // However far, they walk: a follower is never carried across the mountain. Someone who

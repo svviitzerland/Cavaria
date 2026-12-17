@@ -174,11 +174,12 @@ impl Game {
     pub(super) fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
         let mut best = None;
         let mut bd = max;
-        if self.player.dead <= 0.0 {
-            let d = self.player.body.center().distance(at);
+        // Every player, the first Lantern or a guest, is fair game alike.
+        for p in self.players() {
+            let d = p.distance(at);
             if d < bd {
                 bd = d;
-                best = Some((self.player.body.center(), None));
+                best = Some((p, None));
             }
         }
         for (i, k) in self.kin.iter().enumerate() {
@@ -193,7 +194,7 @@ impl Game {
 
     pub(super) fn mobs_tick(&mut self) {
         let noises = std::mem::take(&mut self.noises);
-        let me = self.player.body.center();
+        let people = self.players();
         for i in 0..self.mobs.len() {
             self.mob_sense(i, &noises);
             self.mob_think(i);
@@ -202,7 +203,8 @@ impl Game {
         self.noises = noises;
         let hearth = tile_center(self.world.hearth.0, self.world.hearth.1);
         self.mobs.retain(|m| {
-            let far = m.body.pos.distance(me) > 62.0;
+            // Creatures stay while anyone is about, not only the first Lantern.
+            let far = people.iter().all(|p| m.body.pos.distance(*p) > 62.0);
             m.hp > 0.0 && (m.raider && m.body.pos.distance(hearth) < 200.0 || !far)
         });
         if self.tick.is_multiple_of(45) {
@@ -619,9 +621,12 @@ impl Game {
             self.fx.push(Fx::Burst { at: foot, color: [170, 150, 140], n: 30, up: 5.0 });
             self.fx_at(Sfx::Boom, foot);
             self.noise(foot, 1.2, false);
-            let p = self.player.body.pos;
-            if p.distance(foot) < 5.0 && self.player.body.ground {
-                self.hurt_player(dmg * 0.8, foot, "Flattened by a Warden.");
+            for who in self.persons() {
+                self.as_person(who, |g| {
+                    if g.player.body.pos.distance(foot) < 5.0 && g.player.body.ground {
+                        g.hurt_player(dmg * 0.8, foot, "Flattened by a Warden.");
+                    }
+                });
             }
         }
     }
@@ -635,12 +640,19 @@ impl Game {
         }
         let (b, c) = (m.body.clone(), m.body.center());
         let label = &d.label;
-        if self.player.dead <= 0.0 && b.overlaps(&self.player.body) {
-            let before = self.player.hp;
-            let art = if label.starts_with("The ") || label == "Silence" { "" } else { "a " };
-            self.hurt_player(d.dmg, c, &format!("Killed by {art}{label}."));
-            if self.player.hp < before && d.ai == Ai::Hush {
-                self.mobs[i].body.vel = (c - self.player.body.center()).normalize_or_zero() * 9.0;
+        let art = if label.starts_with("The ") || label == "Silence" { "" } else { "a " };
+        let (dmg, hush, cause) = (d.dmg, d.ai == Ai::Hush, format!("Killed by {art}{label}."));
+        for who in self.persons() {
+            let back = self.as_person(who, |g| {
+                if !b.overlaps(&g.player.body) {
+                    return None;
+                }
+                let before = g.player.hp;
+                g.hurt_player(dmg, c, &cause);
+                (g.player.hp < before && hush).then(|| (c - g.player.body.center()).normalize_or_zero())
+            });
+            if let Some(dir) = back {
+                self.mobs[i].body.vel = dir * 9.0;
             }
         }
         if !(self.tick + u64::from(self.mobs[i].id)).is_multiple_of(40) {
@@ -708,9 +720,18 @@ impl Game {
                     }
                 }
             } else {
-                if self.player.dead <= 0.0 && self.player.body.dist_to_box(pos) < 0.25 {
-                    self.hurt_player(dmg, pos - vel * 0.05, "Struck from a distance.");
-                    hit = true;
+                for who in self.persons() {
+                    let struck = self.as_person(who, |g| {
+                        let near = g.player.body.dist_to_box(pos) < 0.25;
+                        if near {
+                            g.hurt_player(dmg, pos - vel * 0.05, "Struck from a distance.");
+                        }
+                        near
+                    });
+                    if struck {
+                        hit = true;
+                        break;
+                    }
                 }
                 if let Some(k) =
                     self.kin.iter().position(|k| k.downed <= 0.0 && k.body.dist_to_box(pos) < 0.2)
@@ -751,10 +772,12 @@ impl Game {
     }
 
     fn try_spawn(&mut self) {
-        if self.siege.is_some() || self.player.dead > 0.0 {
+        // Each player in turn has creatures come about them.
+        let people = self.players();
+        if self.siege.is_some() || people.is_empty() {
             return;
         }
-        let me = self.player.body.center();
+        let me = people[(self.tick / 45) as usize % people.len()];
         let biome = self.world.biome_at(me.x as i32, me.y as i32);
         let night = self.is_night();
         let plenty = if self.world.omen == Omen::Plenty { 1.4 } else { 1.0 };
@@ -766,7 +789,7 @@ impl Game {
         // Kiln Moons crowd the hill and Wickwake empties it.
         let crowd = self.spawn_scale(biome == BiomeId::Surface);
         let cap = (base * plenty * crowd * (1.0 + self.stir / 120.0)) as usize;
-        if self.mobs.iter().filter(|m| !m.raider).count() >= cap {
+        if self.mobs.iter().filter(|m| !m.raider && m.body.pos.distance(me) < 62.0).count() >= cap {
             return;
         }
         for _ in 0..10 {

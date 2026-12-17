@@ -153,6 +153,15 @@ pub struct Ext {
     /// People landing right now (arrive.rs); never saved.
     #[serde(skip)]
     pub arrivals: Vec<super::arrive::Arriving>,
+    /// The guest (by peer) whose turn the world is running right now, if any (`as_person`).
+    #[serde(skip)]
+    pub acting: Option<u32>,
+    /// Effects that belong to one person, as ranges of `Game::fx`, for a server to route.
+    #[serde(skip)]
+    pub owned: Vec<(std::ops::Range<usize>, super::guests::Who)>,
+    /// Following Kin who keep up with a guest rather than the first Lantern: Kin id, peer.
+    #[serde(skip)]
+    pub leads: Vec<(u32, u32)>,
 }
 
 /// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.

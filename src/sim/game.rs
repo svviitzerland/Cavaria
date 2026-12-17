@@ -3,7 +3,7 @@ use super::body::DT;
 use super::colony::Ext;
 use super::db::{Charm, ItemId, ItemKind, Station, TileId, db, item, item_def, tile, tile_def};
 use super::director::{Director, Goals, Tide};
-use super::inv::Stores;
+use super::inv::{Bag, Stores};
 use super::kin::{Kin, MarkEntry, Role};
 use super::mobs::{Mob, Shot};
 use super::player::{Input, Player};
@@ -709,6 +709,7 @@ impl Game {
                 }
             }
             Cmd::Follow(id) => {
+                self.ext.leads.retain(|l| l.0 != id);
                 let n = self.kin.iter().filter(|k| k.follow).count();
                 if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
                     if k.follow || n < 3 {
@@ -867,7 +868,8 @@ impl Game {
             self.day += 1;
             self.new_day();
         }
-        self.player_tick(input);
+        self.ext.owned.clear();
+        self.as_person(None, |g| g.player_tick(input));
         self.kin_tick();
         self.arrivals_tick();
         self.mobs_tick();
@@ -925,9 +927,12 @@ impl Game {
                 self.fx.push(Fx::Burst { at, color: tile_def(t).color, n: 2, up: 1.0 });
             }
             // Falling ground hurts whoever is under it.
-            if self.player.body.dist_to_box(at) < 0.3 && self.world.meta(x, y) == 1 && t == tile::RUBBLE {
-                self.hurt_player(9.0, at, "Crushed by falling rubble.");
-                self.director.crushed = true;
+            if self.world.meta(x, y) == 1 && t == tile::RUBBLE {
+                let under = |p: &Player| p.body.dist_to_box(at) < 0.3;
+                if self.player.dead <= 0.0 && under(&self.player) {
+                    self.director.crushed = true;
+                }
+                self.hurt_people(under, 9.0, at, "Crushed by falling rubble.");
             }
             for i in 0..self.kin.len() {
                 if self.kin[i].body.dist_to_box(at) < 0.3 && t == tile::RUBBLE {
@@ -968,20 +973,34 @@ impl Game {
     }
 
     fn drops_tick(&mut self) {
-        let p = self.player.body.center();
-        let alive = self.player.dead <= 0.0;
-        let reach = if self.player.charm(Charm::Magnet) { 9.0 } else { 3.0 };
+        // Everyone playing draws in what lies near them, each with their own pack and charms.
+        let people: Vec<(Option<usize>, Vec2, f32, Bag)> = self
+            .persons()
+            .into_iter()
+            .map(|w| {
+                let p = match w {
+                    None => &self.player,
+                    Some(i) => &self.ext.guests[i].player,
+                };
+                let reach = if p.charm(Charm::Magnet) { 9.0 } else { 3.0 };
+                (w, p.body.center(), reach, p.bag.clone())
+            })
+            .collect();
         let mut got = vec![];
         for (i, d) in self.drops.iter_mut().enumerate() {
             d.age += DT;
-            let to = p - d.body.center();
-            let dist = to.length();
-            let pull = alive && d.age > 0.35 && dist < reach && self.player.bag.has_room(d.id);
-            if pull {
+            let c = d.body.center();
+            let to = people
+                .iter()
+                .filter(|p| d.age > 0.35 && p.1.distance(c) < p.2 && p.3.has_room(d.id))
+                .min_by(|a, b| a.1.distance(c).total_cmp(&b.1.distance(c)));
+            let pull = to.is_some();
+            if let Some((who, p, ..)) = to {
+                let to = *p - c;
                 d.body.vel += to.normalize_or_zero() * 160.0 * DT;
                 d.body.vel = d.body.vel.clamp_length_max(16.0);
-                if dist < 0.75 {
-                    got.push(i);
+                if to.length() < 0.75 {
+                    got.push((i, *who));
                 }
             } else {
                 d.body.vel.y += super::body::GRAVITY * DT * if d.body.wet { 0.2 } else { 1.0 };
@@ -993,12 +1012,17 @@ impl Game {
                 d.age = 1e9;
             }
         }
-        for i in got.into_iter().rev() {
+        // Highest index first, so the ones still to come keep their places.
+        got.sort_by_key(|g| std::cmp::Reverse(g.0));
+        for (i, who) in got {
             let d = self.drops.swap_remove(i);
-            let left = self.player.bag.add(d.id, d.n);
-            self.fx.push(Fx::Got { id: d.id, n: d.n - left });
-            self.fx_at(Sfx::Pickup, p);
-            self.drop_item(d.body.pos, d.id, left);
+            self.as_person(who, |g| {
+                let p = g.player.body.center();
+                let left = g.player.bag.add(d.id, d.n);
+                g.fx.push(Fx::Got { id: d.id, n: d.n - left });
+                g.fx_at(Sfx::Pickup, p);
+                g.drop_item(d.body.pos, d.id, left);
+            });
         }
         self.drops.retain(|d| d.age < 600.0);
     }

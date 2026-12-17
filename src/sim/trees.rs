@@ -62,6 +62,23 @@ impl Game {
         self.fx.push(Fx::Shake(0.12));
     }
 
+    /// A copy of the world that is not stepped (a player's, see `net::remote`) swings its
+    /// falling trees on its own, the same way, between the server's word on which are falling,
+    /// and holds them where they land until the server says they are down.
+    pub fn trees_sway(&mut self) {
+        for t in &mut self.ext.trees {
+            let hit = (2..=t.h + 1).any(|k| {
+                let p = t.point(0.0, k as f32);
+                self.world.solid(p.x.floor() as i32, p.y.floor() as i32)
+            });
+            if hit && t.ang > 0.25 || t.ang > 2.4 {
+                continue;
+            }
+            t.vel += (0.10 + 3.4 * t.ang.sin()) * DT;
+            t.ang += t.vel * DT;
+        }
+    }
+
     pub(super) fn trees_tick(&mut self) {
         let mut down = vec![];
         for (i, t) in self.ext.trees.iter_mut().enumerate() {
@@ -92,9 +109,21 @@ impl Game {
         }
         let near = |b: &super::body::Body| (2..=t.h).any(|k| b.dist_to_box(t.point(0.0, k as f32)) < 0.35);
         let mut struck = vec![];
-        if !t.struck.contains(&0) && self.player.dead <= 0.0 && near(&self.player.body) {
-            struck.push(0);
-            self.hurt_player(18.0, t.at, "Did not shout \"timber\".");
+        // Players are struck once each: 0 for the first Lantern, 1 + i for guest i.
+        for who in self.persons() {
+            let mark = who.map_or(0, |i| u32::MAX - i as u32);
+            if !t.struck.contains(&mark) {
+                let hit = self.as_person(who, |g| {
+                    let hit = near(&g.player.body);
+                    if hit {
+                        g.hurt_player(18.0, t.at, "Did not shout \"timber\".");
+                    }
+                    hit
+                });
+                if hit {
+                    struck.push(mark);
+                }
+            }
         }
         for k in 0..self.kin.len() {
             let id = self.kin[k].id;

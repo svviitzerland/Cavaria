@@ -1748,3 +1748,115 @@ fn routes_give_creatures_room_and_lava_holds_nobody_up() {
     let through = super::path::find(&g.world, (x + 2, y), goal, 4000, |p| p == goal);
     assert!(through.is_none_or(|r| !r.contains(&(x + 6, y))), "waded through lava");
 }
+
+/// A guest at work far from the first Lantern is helped, fed and followed as the Lantern would be.
+#[test]
+fn free_kin_help_a_mining_guest_feed_them_and_follow_them() {
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    let gi = g.add_guest(9);
+    alone(&mut g, &[0, 1]);
+    let (x, y) = room(&mut g, 30, -30, 20);
+    for ty in y - 3..=y {
+        for tx in x + 14..x + 17 {
+            g.world.set(tx, ty, tile::COAL);
+        }
+    }
+    // The first Lantern stays home; the guest works the seam.
+    g.ext.guests[gi].player.teleport(vec2(x as f32 + 13.5, (y + 1) as f32));
+    g.ext.guests[gi].player.bag.0[0] = Some(super::inv::Stack { id: item::PICK_FLINT, n: 1 });
+    g.ext.guests[gi].player.sel = 0;
+    g.keep_world();
+    for (i, at) in [(0, x + 2), (1, x + 4)] {
+        stand(&mut g, i, at, y);
+        g.kin[i].gear.jobs = [0; 5];
+        g.kin[i].gear.tool = Some(item::PICK_FLINT);
+    }
+    let coal = |g: &Game| {
+        (y - 3..=y)
+            .flat_map(|ty| (x + 14..x + 17).map(move |tx| (tx, ty)))
+            .filter(|p| g.world.get(p.0, p.1) == tile::COAL)
+            .count()
+    };
+    let before = coal(&g);
+    g.stores.add(item::BREAD, 200);
+    // The guest strikes the seam now and then, through their own controls.
+    let aim = vec2(x as f32 + 14.5, y as f32 + 0.5);
+    for _ in 0..(25.0 / DT) as usize {
+        let swing = g.tick.is_multiple_of(60);
+        let input = Input { main: swing, main_hit: swing, aim, ..Default::default() };
+        g.step_with(&Input::default(), &[input]);
+        g.fx.clear();
+    }
+    assert!(
+        coal(&g) + 3 <= before,
+        "nobody helped the guest mine: {} of {before} left; {:?} {} / {:?} {}; guest at {}",
+        coal(&g),
+        g.kin[0].task,
+        g.kin[0].thought,
+        g.kin[1].task,
+        g.kin[1].thought,
+        g.ext.guests[gi].player.body.pos
+    );
+    // Hurt: food comes to the guest, into their own pack.
+    stand(&mut g, 0, x + 2, y);
+    stand(&mut g, 1, x + 4, y);
+    for k in &mut g.kin {
+        k.carry.clear();
+    }
+    let bread = |g: &Game| g.ext.guests[gi].player.bag.count(item::BREAD);
+    let had = bread(&g);
+    for _ in 0..(12.0 / DT) as usize {
+        g.ext.guests[gi].player.hp = 20.0;
+        g.step_with(&Input::default(), &[Input::default()]);
+        g.fx.clear();
+    }
+    assert!(bread(&g) > had, "no food came to the guest: {:?} {}", g.kin[0].task, g.kin[0].thought);
+    // Told to follow by the guest, a Kin keeps up with the guest, not the first Lantern.
+    let id = g.kin[0].id;
+    g.guest_command(gi, Cmd::Follow(id));
+    assert!(g.kin[0].follow);
+    g.ext.guests[gi].player.teleport(vec2((x + 18) as f32 + 0.5, (y + 1) as f32));
+    stand(&mut g, 0, x + 1, y);
+    for _ in 0..(8.0 / DT) as usize {
+        g.step_with(&Input::default(), &[Input::default()]);
+        g.fx.clear();
+    }
+    let k = g.kin.iter().find(|k| k.id == id).unwrap();
+    let to_guest = k.body.pos.distance(g.ext.guests[gi].player.body.pos);
+    assert!(to_guest < 4.0, "the follower stayed {to_guest} away from the guest");
+}
+
+/// Creatures go for a guest as they would for the first Lantern, and what hurts a guest is
+/// theirs to see.
+#[test]
+fn creatures_hunt_and_hurt_a_guest() {
+    use super::guests::Who;
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    let gi = g.add_guest(9);
+    alone(&mut g, &[]);
+    let (x, y) = room(&mut g, 30, -30, 20);
+    g.ext.guests[gi].player.teleport(vec2(x as f32 + 10.5, (y + 1) as f32));
+    g.ext.guests[gi].player.invuln = 0.0;
+    g.keep_world();
+    g.mobs.clear();
+    let m = g.spawn_mob(super::db::creature("marrowmite"), vec2(x as f32 + 4.5, (y + 1) as f32), false);
+    let id = g.mobs[m].id;
+    let hp = g.ext.guests[gi].player.hp;
+    let mut hurt_seen = false;
+    for _ in 0..(10.0 / DT) as usize {
+        let owned = g.step_with(&Input::default(), &[Input::default()]);
+        for (r, who) in owned {
+            hurt_seen |= who == Who::Guest(9)
+                && g.fx[r].iter().any(|f| matches!(f, super::game::Fx::Sound(super::game::Sfx::Hurt, _)));
+        }
+        g.fx.clear();
+        if g.ext.guests[gi].player.hp < hp {
+            break;
+        }
+    }
+    assert!(g.mobs.iter().any(|m| m.id == id), "the creature stayed though the first Lantern is far");
+    assert!(g.ext.guests[gi].player.hp < hp, "the creature never reached the guest");
+    assert!(hurt_seen, "the guest's hurt was not marked as theirs");
+}

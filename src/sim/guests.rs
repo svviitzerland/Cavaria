@@ -22,6 +22,21 @@ pub struct Guest {
     pub peer: u32,
     pub me: Option<Kin>,
     pub player: Player,
+    /// Their own fishing line, which `Nature` holds while their turn runs.
+    #[serde(skip)]
+    pub line: Option<super::nature::Line>,
+    #[serde(skip)]
+    pub floating: bool,
+    #[serde(skip)]
+    pub flight: f32,
+}
+
+/// Whose effect something is: the first Lantern's, or a guest's by peer. Effects of nobody in
+/// particular (the world's) have no `Who`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    Host,
+    Guest(u32),
 }
 
 /// Someone playing, as the others are told: the Kin they steer, their name and their colour
@@ -55,6 +70,93 @@ impl Game {
         let g = &mut self.ext.guests[i];
         std::mem::swap(&mut self.player, &mut g.player);
         std::mem::swap(&mut self.ext.me, &mut g.me);
+        let n = &mut self.ext.nature;
+        std::mem::swap(&mut n.line, &mut g.line);
+        std::mem::swap(&mut n.floating, &mut g.floating);
+        std::mem::swap(&mut n.flight, &mut g.flight);
+    }
+
+    /// Everyone playing who can be hurt or helped right now: `None` for the first Lantern,
+    /// `Some(i)` for guest `i`.
+    pub fn persons(&self) -> Vec<Option<usize>> {
+        let mut v = vec![];
+        if self.player.dead <= 0.0 {
+            v.push(None);
+        }
+        let live = |g: &Guest| g.me.is_some() && g.player.dead <= 0.0;
+        v.extend((0..self.ext.guests.len()).filter(|i| live(&self.ext.guests[*i])).map(Some));
+        v
+    }
+
+    /// Runs `f` with person `who` (see `persons`) as `player`, and marks the effects it made as
+    /// theirs, so a server shows that person their own hurt, pickups and words.
+    pub fn as_person<T>(&mut self, who: Option<usize>, f: impl FnOnce(&mut Game) -> T) -> T {
+        let from = self.fx.len();
+        let Some(i) = who else {
+            let out = f(self);
+            self.ext.owned.push((from..self.fx.len(), Who::Host));
+            return out;
+        };
+        let peer = self.ext.guests[i].peer;
+        self.swap_guest(i);
+        let was = self.ext.acting.replace(peer);
+        let out = f(self);
+        self.ext.acting = was;
+        self.swap_guest(i);
+        self.ext.owned.push((from..self.fx.len(), Who::Guest(peer)));
+        out
+    }
+
+    /// The person Kin `id` follows, if they are about: the guest who asked them, or else the
+    /// first Lantern. Gives where they stand.
+    pub fn leader_of(&self, id: u32) -> Option<glam::Vec2> {
+        let peer = self.ext.leads.iter().find(|l| l.0 == id).map(|l| l.1);
+        let p = match peer.and_then(|p| self.guest_index(p)) {
+            Some(i) => &self.ext.guests[i].player,
+            None => &self.player,
+        };
+        (p.dead <= 0.0).then_some(p.body.pos)
+    }
+    /// Whether Kin `id` keeps up with the person whose turn it is (`ext.acting`).
+    pub fn leads_now(&self, id: u32) -> bool {
+        let peer = self.ext.leads.iter().find(|l| l.0 == id).map(|l| l.1);
+        peer.filter(|p| self.guest_index(*p).is_some()) == self.ext.acting
+    }
+
+    /// Person `who` (see `persons`) and their greatest health.
+    pub fn person(&self, who: Option<usize>) -> (&Player, f32) {
+        let p = match who {
+            None => &self.player,
+            Some(i) => &self.ext.guests[i].player,
+        };
+        let vigor = if p.charm(super::db::Charm::Vigor) { 40.0 } else { 0.0 };
+        let own = if self.player.charm(super::db::Charm::Vigor) { 40.0 } else { 0.0 };
+        (p, self.max_hp() - own + vigor)
+    }
+
+    /// Hurts everyone playing for whom `hit` holds, each as themselves.
+    pub fn hurt_people(&mut self, hit: impl Fn(&Player) -> bool, dmg: f32, from: glam::Vec2, cause: &str) {
+        for who in self.persons() {
+            self.as_person(who, |g| {
+                if hit(&g.player) {
+                    g.hurt_player(dmg, from, cause);
+                }
+            });
+        }
+    }
+
+    /// The person nearest `at` within `r` tiles, as `persons` names them.
+    pub fn person_near(&self, at: glam::Vec2, r: f32) -> Option<Option<usize>> {
+        let pos = |w: &Option<usize>| match w {
+            None => self.player.body.center(),
+            Some(i) => self.ext.guests[*i].player.body.center(),
+        };
+        self.persons()
+            .into_iter()
+            .map(|w| (pos(&w).distance(at), w))
+            .filter(|(d, _)| *d < r)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|p| p.1)
     }
 
     /// Hands a Kin to a newly arrived person: someone idle near the Hearth if there is anyone,
@@ -89,7 +191,7 @@ impl Game {
         super::colony::unpack(&mut player, &mut me, &mut self.ext.packs, &mut self.stores, false);
         let at = player.body.center();
         let name = me.name.clone();
-        self.ext.guests.push(Guest { peer, me: Some(me), player });
+        self.ext.guests.push(Guest { peer, me: Some(me), player, line: None, floating: false, flight: 0.0 });
         self.fx.push(Fx::Ring { at, r: 5.0, color: [1.0, 0.8, 0.45], ping: false });
         self.fx_at(Sfx::Pickup, at);
         self.toast(
@@ -103,6 +205,8 @@ impl Game {
     /// Someone left: their Kin goes back to the colony, keeping what they carried.
     pub fn drop_guest(&mut self, i: usize) {
         let g = self.ext.guests.remove(i);
+        // Whoever kept up with them goes back to following the first Lantern.
+        self.ext.leads.retain(|l| l.1 != g.peer);
         let mut p = g.player;
         if let Some(mut k) = g.me {
             super::colony::stow(&mut p, &mut k, &mut self.ext.packs, &mut self.stores);
@@ -134,33 +238,43 @@ impl Game {
         }
     }
 
-    /// One tick for the whole world, then each guest's own controls. Returns, for each guest,
-    /// the range of `fx` that belongs to them alone (panels they opened, things they picked up).
-    pub fn step_with(&mut self, host: &Input, guests: &[Input]) -> Vec<Range<usize>> {
+    /// One tick for the whole world, then each guest's own controls. Returns the ranges of `fx`
+    /// that belong to one person (what they did, what hurt them, what they picked up); the rest
+    /// belongs to the world.
+    pub fn step_with(&mut self, host: &Input, guests: &[Input]) -> Vec<(Range<usize>, Who)> {
         self.step(host);
-        let mut own = vec![];
         for (i, input) in guests.iter().enumerate().take(self.ext.guests.len()) {
-            let from = self.fx.len();
-            self.swap_guest(i);
-            self.player_tick(input);
-            self.pick_up();
-            if self.tick.is_multiple_of(15) {
-                self.discover();
-            }
-            self.swap_guest(i);
-            own.push(from..self.fx.len());
+            self.as_person(Some(i), |g| {
+                g.player_tick(input);
+                if g.player.dead <= 0.0 {
+                    g.line_tick();
+                }
+                if g.tick.is_multiple_of(15) {
+                    g.discover();
+                }
+            });
         }
-        own
+        std::mem::take(&mut self.ext.owned)
     }
 
     /// A command from guest `i`, applied to their own pack and person. Returns their fx.
     pub fn guest_command(&mut self, i: usize, c: Cmd) -> Range<usize> {
         let from = self.fx.len();
-        self.swap_guest(i);
-        if self.allowed(&c) {
-            self.command(c);
+        let peer = self.ext.guests[i].peer;
+        let follow = if let Cmd::Follow(id) = c { Some(id) } else { None };
+        self.as_person(Some(i), |g| {
+            if g.allowed(&c) {
+                g.command(c);
+            }
+        });
+        self.ext.owned.pop();
+        // A Kin told to follow keeps up with whoever told them.
+        if let Some(id) = follow {
+            self.ext.leads.retain(|l| l.0 != id);
+            if self.kin.iter().any(|k| k.id == id && k.follow) {
+                self.ext.leads.push((id, peer));
+            }
         }
-        self.swap_guest(i);
         from..self.fx.len()
     }
 
@@ -217,29 +331,6 @@ impl Game {
             Cmd::Take(id) => {
                 self.kin.iter().any(|k| k.id == *id && k.downed <= 0.0) && self.seat(*id).is_none()
             }
-        }
-    }
-
-    /// A guest has no magnet for drops; whatever they stand on they pick up.
-    fn pick_up(&mut self) {
-        if self.player.dead > 0.0 {
-            return;
-        }
-        let p = self.player.body.center();
-        let mut i = 0;
-        while i < self.drops.len() {
-            let d = &self.drops[i];
-            if d.age > 0.35 && d.body.center().distance(p) < 1.1 && self.player.bag.has_room(d.id) {
-                let d = self.drops.swap_remove(i);
-                let left = self.player.bag.add(d.id, d.n);
-                self.fx.push(Fx::Got { id: d.id, n: d.n - left });
-                self.fx_at(Sfx::Pickup, p);
-                if left > 0 {
-                    self.drop_item(d.body.pos, d.id, left);
-                }
-                continue;
-            }
-            i += 1;
         }
     }
 

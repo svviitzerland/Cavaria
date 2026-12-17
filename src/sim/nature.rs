@@ -4,7 +4,7 @@ use super::body::{Body, DT, GRAVITY, Move};
 use super::db::{Ai, BiomeId, ItemId, ItemKind, Trick, creature, db, item, item_def, tile};
 use super::game::{DAY_SECS, Fx, Game, Sfx, tile_center};
 use super::mobs::{Mob, Shot, ShotKind};
-use super::player::Input;
+use super::player::{Input, Player};
 use super::rng::hash2;
 use super::world::{FULL, PlaceKind, R};
 use glam::{Vec2, vec2};
@@ -27,7 +27,7 @@ pub struct Weather {
 }
 
 /// A fishing line in the water.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     pub bobber: Vec2,
     pub vel: Vec2,
@@ -478,7 +478,7 @@ impl Game {
         (self.rng.range(5.0, 25.0) / p).max(1.2)
     }
 
-    fn line_tick(&mut self) {
+    pub(super) fn line_tick(&mut self) {
         let Some(mut line) = self.ext.nature.line else { return };
         let me = self.player.body.center();
         let rod = self.rod_power();
@@ -830,10 +830,11 @@ impl Game {
         self.fx.push(Fx::Burst { at, color: [170, 150, 130], n: (r * 4.0) as u32, up: 4.0 });
         self.fx.push(Fx::Shake(0.25 + r * 0.06));
         self.fx_at(Sfx::Boom, at);
-        let p = &self.player.body;
-        if p.ground && (p.pos.x - at.x).abs() < r && (p.pos.y - at.y).abs() < 2.5 {
-            self.hurt_player(dmg, at, cause);
-        }
+        let on = |p: &Player| {
+            let b = &p.body;
+            b.ground && (b.pos.x - at.x).abs() < r && (b.pos.y - at.y).abs() < 2.5
+        };
+        self.hurt_people(on, dmg, at, cause);
         for k in 0..self.kin.len() {
             let b = &self.kin[k].body;
             if b.ground && (b.pos.x - at.x).abs() < r && (b.pos.y - at.y).abs() < 2.5 {
@@ -1283,10 +1284,9 @@ impl Game {
         if let Some(at) = erupt {
             self.fx.push(Fx::Burst { at, color: [222, 196, 140], n: 60, up: 12.0 });
             self.fx.push(Fx::Shake(0.7));
-            let p = self.player.body.pos;
-            if (p.x - at.x).abs() < d.w * 0.5 + 1.0 && (p.y - at.y).abs() < 3.0 {
-                self.hurt_player(d.dmg * 1.1, at + vec2(0.0, 2.0), "Swallowed by the Dune Maw.");
-            }
+            let w = d.w * 0.5 + 1.0;
+            let over = |p: &Player| (p.body.pos.x - at.x).abs() < w && (p.body.pos.y - at.y).abs() < 3.0;
+            self.hurt_people(over, d.dmg * 1.1, at + vec2(0.0, 2.0), "Swallowed by the Dune Maw.");
         }
         if blind {
             self.ext.nature.blind = 5.0;
@@ -1373,9 +1373,7 @@ impl Game {
                         self.mobs[i].burn = self.mobs[i].burn.max(3.0);
                     }
                 }
-                if self.player.dead <= 0.0 && self.player.body.dist_to_box(f.at) < 0.45 {
-                    self.hurt_player(5.0, f.at, "Stood in the fire.");
-                }
+                self.hurt_people(|p| p.body.dist_to_box(f.at) < 0.45, 5.0, f.at, "Stood in the fire.");
                 for i in 0..self.kin.len() {
                     if self.kin[i].downed <= 0.0 && self.kin[i].body.dist_to_box(f.at) < 0.45 {
                         self.hurt_kin(i, 4.0, "Caught in a fire.");

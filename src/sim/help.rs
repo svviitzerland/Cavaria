@@ -64,9 +64,11 @@ impl Game {
         if brave && self.aiding(Aid::Defend) < 3 && self.player_threatened(at) {
             return self.go_to_player(i, from, me, Aid::Defend, "Hold on, I'm coming!");
         }
-        // Food goes to the Lantern bearer: whoever joined carries their own.
-        let host = self.player.body.tile();
-        let hurt = self.player.dead <= 0.0 && self.player.hp < self.max_hp() * 0.5 && me == host;
+        // Food goes to whoever is hurt, the first Lantern or a guest alike.
+        let hurt = self.persons().into_iter().any(|w| {
+            let (p, max) = self.person(w);
+            p.body.tile() == me && p.hp < max * 0.5
+        });
         if hurt
             && self.aiding(Aid::Feed) == 0
             && let Some((it, _)) = self.best_food()
@@ -79,16 +81,18 @@ impl Game {
         false
     }
 
-    /// Hands over the food a Kin brought, if the Lantern bearer is in reach.
+    /// Hands over the food a Kin brought to whoever is nearest, if anyone is in reach.
     pub(super) fn hand_food(&mut self, i: usize) {
-        if self.kin[i].body.pos.distance(self.player.body.pos) > 3.5 {
-            return;
-        }
+        let Some(who) = self.person_near(self.kin[i].body.pos, 3.5) else { return };
         let carry = std::mem::take(&mut self.kin[i].carry);
         let mut gave = false;
         for s in carry {
             let food = matches!(item_def(s.id).kind, super::db::ItemKind::Food { .. });
-            let left = if food { self.player.bag.add(s.id, s.n) } else { s.n };
+            let bag = match who {
+                None => &mut self.player.bag,
+                Some(g) => &mut self.ext.guests[g].player.bag,
+            };
+            let left = if food { bag.add(s.id, s.n) } else { s.n };
             gave |= left < s.n;
             if left > 0 {
                 self.kin[i].pocket(s.id, left);
@@ -147,26 +151,24 @@ impl Game {
         started
     }
 
-    /// With nothing to do at home, a free Kin or two go along with the Lantern bearer when they
-    /// are out, to be at hand for the next seam, tree or dark corner.
+    /// With nothing to do at home, a free Kin or two go along with a player who is out, the
+    /// first Lantern or a guest, to be at hand for the next seam, tree or dark corner.
     pub(super) fn keep_company(&mut self, i: usize, from: P) -> bool {
-        if self.player.dead > 0.0 {
+        if self.kin[i].role == Role::Guard || self.aiding(Aid::Company) >= kin_data().helpers {
             return false;
         }
-        let me = self.player.body.tile();
         let r = kin_data().help_range * 2;
         let (hx, hy) = self.world.hearth;
-        let away = (me.0 - hx).abs() > 14 || (me.1 - hy).abs() > 6;
-        let far = (me.0 - from.0).abs() > r || (me.1 - from.1).abs() > r;
-        let close = (me.0 - from.0).abs() <= 6 && (me.1 - from.1).abs() <= 4;
-        if !away
-            || far
-            || close
-            || self.kin[i].role == Role::Guard
-            || self.aiding(Aid::Company) >= kin_data().helpers
-        {
-            return false;
-        }
+        let out = |me: &P| {
+            let away = (me.0 - hx).abs() > 14 || (me.1 - hy).abs() > 6;
+            let far = (me.0 - from.0).abs() > r || (me.1 - from.1).abs() > r;
+            let close = (me.0 - from.0).abs() <= 6 && (me.1 - from.1).abs() <= 4;
+            away && !far && !close
+        };
+        let mut people: Vec<P> = self.persons().into_iter().map(|w| self.person(w).0.body.tile()).collect();
+        people.retain(out);
+        people.sort_by_key(|me| (me.0 - from.0).abs() + (me.1 - from.1).abs());
+        let Some(me) = people.first().copied() else { return false };
         self.go_to_player(i, from, me, Aid::Company, "I'll come along.")
     }
 
