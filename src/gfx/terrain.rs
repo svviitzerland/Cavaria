@@ -1,7 +1,12 @@
 //! Terrain sheets. Each material is a 64 px seamless texture in five edge shapes, so any
 //! arrangement of tiles gets rounded, outlined, organic borders.
 use super::canvas::{Canvas, Rgb, mix, ramp, tile_cells, tile_noise};
-use crate::sim::db::tile::*;
+use crate::sim::db::tile::{
+    AMBER, AMBERROCK, BRICK, BULWARK, CHIMESTONE, CHOIRSTONE, CLAY, COAL, COPPERPLATE, DIRT, EMBERGLASS,
+    EMBERROCK, FARMSOIL, FROSTSTONE, GARNET, GLASS, GRANITE, GRASS, HEARTSONG, HUSHSTONE, ICE, MOSSLOAM,
+    OBSIDIAN, PLANKS, POLISHED, QUARTZ, ROOF, RUBBLE, SAND, SANDBRICK, SANDSTONE, SAPPHIRE, SNOW, STILLSTONE,
+    STONE, WOKENSTONE,
+};
 use crate::sim::db::{TileId, tile_def};
 use crate::sim::rng::hash2;
 
@@ -19,8 +24,8 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
         DIRT | GRASS | FARMSOIL => {
             let (d, _, v) = cells(9, 3);
             let pebble = d < 0.20 && v > 0.80;
-            let base =
-                1.35 + n(8, 1) * 1.1 + (grain > 0.9) as i32 as f32 * 0.7 - (grain < 0.1) as i32 as f32 * 0.7;
+            let base = 1.35 + n(8, 1) * 1.1 + i32::from(grain > 0.9) as f32 * 0.7
+                - i32::from(grain < 0.1) as f32 * 0.7;
             if pebble {
                 (3.1 - d * 3.0, 1.4, 0, Some([150, 128, 116]))
             } else {
@@ -29,7 +34,7 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
         }
         STONE | RUBBLE => {
             let c = if t == STONE { 7 } else { 11 };
-            let (d1, d2, v) = cells(c, t as i32);
+            let (d1, d2, v) = cells(c, i32::from(t));
             let seam = d2 - d1;
             if seam < 0.09 {
                 (0.5, 0.0, 0, None)
@@ -49,21 +54,21 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
         SAND => {
             let b = ((fy * 1.2 + n(5, 4) * 14.0) / 3.0).sin();
             (
-                2.0 + b * 0.35 + (grain > 0.93) as i32 as f32 * 1.2 - (grain < 0.05) as i32 as f32,
+                2.0 + b * 0.35 + i32::from(grain > 0.93) as f32 * 1.2 - i32::from(grain < 0.05) as f32,
                 b * 0.35,
                 0,
                 None,
             )
         }
         SNOW => (
-            2.5 + n(6, 5) * 0.9 - n(12, 8) * 0.8 + (grain > 0.985) as i32 as f32 * 2.0,
+            2.5 + n(6, 5) * 0.9 - n(12, 8) * 0.8 + i32::from(grain > 0.985) as f32 * 2.0,
             n(8, 5) * 1.6,
             0,
             None,
         ),
         ICE => {
             let s = ((fx + fy) * std::f32::consts::TAU / 32.0 + n(4, 2) * 3.0).sin();
-            (2.0 + (s > 0.86) as i32 as f32 * 1.8 + n(5, 1) * 0.5, s * 0.5, 14, None)
+            (2.0 + i32::from(s > 0.86) as f32 * 1.8 + n(5, 1) * 0.5, s * 0.5, 14, None)
         }
         PLANKS => {
             let row = y / 8;
@@ -73,7 +78,7 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             if edge || joint {
                 (0.4, 0.0, 0, None)
             } else {
-                (2.0 + g * 0.45 + (y % 8 == 0) as i32 as f32 * 0.9, 1.0, 0, None)
+                (2.0 + g * 0.45 + i32::from(y % 8 == 0) as f32 * 0.9, 1.0, 0, None)
             }
         }
         BRICK => {
@@ -83,12 +88,12 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             if y % 8 == 7 || bx == 15 {
                 (0.5, 0.0, 0, None)
             } else {
-                let hi = (y % 8 == 0 || bx == 0) as i32 as f32 * 0.9;
+                let hi = i32::from(y % 8 == 0 || bx == 0) as f32 * 0.9;
                 (1.6 + v * 0.8 + hi + n(16, 4) * 0.4, 1.3, 0, None)
             }
         }
         CHIMESTONE | OBSIDIAN => {
-            let (d1, d2, v) = cells(if t == OBSIDIAN { 6 } else { 5 }, t as i32);
+            let (d1, d2, v) = cells(if t == OBSIDIAN { 6 } else { 5 }, i32::from(t));
             let facet = (v * std::f32::consts::TAU + d1 * 2.0).sin();
             let seam = d2 - d1 < 0.07;
             let glint = d1 < 0.10 && v > 0.5;
@@ -161,7 +166,7 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             let frame = lx == 0 || ly == 0 || lx == 15 || ly == 15;
             let glint = (lx + ly == 10 || lx + ly == 12) && lx > 2 && ly > 2 && lx < 10;
             if frame {
-                (2.6 + (lx == 0 || ly == 0) as i32 as f32 * 1.0, 1.0, 0, None)
+                (2.6 + i32::from(lx == 0 || ly == 0) as f32 * 1.0, 1.0, 0, None)
             } else if glint {
                 (4.0, 0.6, 30, None)
             } else {
@@ -181,7 +186,7 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
                 (1.0, 0.6, 0, None)
             } else {
                 (
-                    1.9 + v * 0.6 + (ly == 0) as i32 as f32 * 0.9 - ly as f32 * 0.12,
+                    1.9 + v * 0.6 + i32::from(ly == 0) as f32 * 0.9 - ly as f32 * 0.12,
                     1.4 - ly as f32 * 0.15,
                     0,
                     None,
@@ -211,7 +216,10 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
                 } else {
                     let sheen = ((lx - ly) as f32).abs() < 2.0 && lx < 10;
                     (
-                        tone * 0.6 + 0.9 + if sheen { 1.0 } else { 0.0 } + (lx == 0 || ly == 0) as i32 as f32,
+                        tone * 0.6
+                            + 0.9
+                            + if sheen { 1.0 } else { 0.0 }
+                            + i32::from(lx == 0 || ly == 0) as f32,
                         1.0,
                         0,
                         None,
@@ -225,7 +233,8 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             let shade = (hash2(layer as i32, 4) & 255) as f32 / 255.0;
             let seam = ((fy + n(4, 6) * 6.0) % 8.0) < 1.0;
             (
-                1.1 + shade * 1.7 + b * 0.3 - seam as i32 as f32 * 0.6 + (grain > 0.95) as i32 as f32 * 0.6,
+                1.1 + shade * 1.7 + b * 0.3 - i32::from(seam) as f32 * 0.6
+                    + i32::from(grain > 0.95) as f32 * 0.6,
                 b * 0.4 + 1.0,
                 0,
                 None,
@@ -238,9 +247,9 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             if y % 8 == 7 || bx == 15 {
                 (0.6, 0.0, 0, None)
             } else {
-                let hi = (y % 8 == 0 || bx == 0) as i32 as f32 * 0.9;
-                let band = ((fy / 2.0 + n(4, 2) * 3.0).sin() > 0.7) as i32 as f32 * 0.35;
-                (1.7 + v * 0.5 + hi - band + (grain > 0.95) as i32 as f32 * 0.4, 1.3, 0, None)
+                let hi = i32::from(y % 8 == 0 || bx == 0) as f32 * 0.9;
+                let band = i32::from((fy / 2.0 + n(4, 2) * 3.0).sin() > 0.7) as f32 * 0.35;
+                (1.7 + v * 0.5 + hi - band + i32::from(grain > 0.95) as f32 * 0.4, 1.3, 0, None)
             }
         }
         BULWARK => {
@@ -266,7 +275,7 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
                 (0.3, 0.0, 0, None)
             } else {
                 let g = ((fx * 0.4 + (y / 8 * 7) as f32).sin() * 1.3 + ly as f32 * 1.3).sin();
-                (1.5 + g * 0.35 + (ly == 0) as i32 as f32 * 0.8, 1.0, 0, None)
+                (1.5 + g * 0.35 + i32::from(ly == 0) as f32 * 0.8, 1.0, 0, None)
             }
         }
         COPPERPLATE => {
@@ -280,8 +289,8 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             } else if patina {
                 (2.2, 1.2, 0, Some([92, 168, 140]))
             } else {
-                let hi = (lx == 0 || ly == 0) as i32 as f32 * 1.0;
-                (1.8 + n(16, 9) * 0.5 + hi + ((lx + ly) % 7 == 0) as i32 as f32 * 0.3, 1.2, 0, None)
+                let hi = i32::from(lx == 0 || ly == 0) as f32 * 1.0;
+                (1.8 + n(16, 9) * 0.5 + hi + i32::from((lx + ly) % 7 == 0) as f32 * 0.3, 1.2, 0, None)
             }
         }
         _ => {
@@ -378,7 +387,7 @@ pub fn ore(t: TileId, variant: i32) -> Canvas {
     };
     let n = 4 + variant % 2;
     for k in 0..n {
-        let h = hash2(variant * 7 + k, t as i32 * 3);
+        let h = hash2(variant * 7 + k, i32::from(t) * 3);
         let a = k as f32 / n as f32 * std::f32::consts::TAU + variant as f32;
         let r = if k == 0 { 0.0 } else { 4.6 };
         let (x, y) = (8.0 + a.cos() * r, 8.0 + a.sin() * r);
@@ -420,7 +429,7 @@ pub fn fringe(variant: i32, climate: u8, deep: bool) -> Canvas {
     let mut c = Canvas::new(16, 12);
     for x in 0..16 {
         let h = hash2(x + variant * 16, 5);
-        let up = 1 + (h % 4) as i32 - (climate == 1) as i32;
+        let up = 1 + (h % 4) as i32 - i32::from(climate == 1);
         // Dry dune grass grows in sparse tufts.
         if climate == 3 && !deep && h.is_multiple_of(3) {
             continue;

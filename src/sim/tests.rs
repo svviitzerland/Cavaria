@@ -25,7 +25,7 @@ fn simulation_is_deterministic_and_saves_round_trip() {
     assert!(bytes.len() < 1_000_000, "{}", bytes.len());
     let mut b = save::decode(&bytes).unwrap();
     assert_eq!(a.player.body.pos, b.player.body.pos);
-    assert!(a.world.parts().regions == b.world.parts().regions);
+    assert_eq!(a.world.parts().regions, b.world.parts().regions);
     let mut c = Game::new(42, None);
     run(&mut c, 20.0, &i);
     assert_eq!(a.player.body.pos, c.player.body.pos);
@@ -293,7 +293,7 @@ fn step_cost_stays_small() {
 
 /// `CAVARIA_OLD_SAVE=path cargo test old_saves -- --ignored` checks a save from the first release.
 #[test]
-#[ignore]
+#[ignore = "needs the local save copies in the scratchpad"]
 fn old_saves_open_and_grow() {
     let Some(p) = std::env::var_os("CAVARIA_OLD_SAVE") else { return };
     let mut g = save::load(std::path::Path::new(&p)).expect("an old save opens");
@@ -343,8 +343,8 @@ fn colony_extras_survive_new_fields() {
     let named = ron::to_string(&g.ext).unwrap().replace("fished:3,", "");
     let back: super::colony::Ext = ron::from_str(&named).unwrap();
     assert_eq!((back.felled, back.nature.fished), (7, 0));
-    let b = super::save::encode(&g);
-    let h = super::save::decode(&b).unwrap();
+    let b = save::encode(&g);
+    let h = save::decode(&b).unwrap();
     assert_eq!((h.ext.felled, h.ext.nature.fished), (7, 3));
 }
 
@@ -363,7 +363,7 @@ fn a_sleeper_falls_and_wakes_when_the_floor_is_dug_away() {
     k.body.was = k.body.pos;
     k.route.clear();
     k.step = 0;
-    k.task = super::kin::Task::Sleep;
+    k.task = Task::Sleep;
     k.asleep = true;
     run(&mut g, 1.0, &Input::default());
     assert!(g.kin[0].asleep, "should be sleeping on firm ground");

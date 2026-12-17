@@ -49,7 +49,7 @@ const SHARE: f32 = (R * H) as f32 / (OLD_W * OLD_H) as f32;
 fn start(plan: World, r: i32) -> Gen {
     let seed = plan.seed;
     let s = (seed ^ (seed >> 32)) as i32;
-    let mix = (r as i64 as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let mix = (i64::from(r) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     Gen {
         w: plan,
         r,
@@ -169,9 +169,9 @@ fn height(w: &World, hills: &FastNoiseLite, x: i32) -> i32 {
     let h = 60.0 + hills.get_noise_2d(x as f32, 0.0) * 34.0 * d;
     let h = match w.legacy {
         Some((_, e)) if (OLD_W..OLD_W + 60).contains(&x) => {
-            e as f32 + (h - e as f32) * (x - OLD_W) as f32 / 60.0
+            f32::from(e) + (h - f32::from(e)) * (x - OLD_W) as f32 / 60.0
         }
-        Some((e, _)) if (-60..0).contains(&x) => e as f32 + (h - e as f32) * -x as f32 / 60.0,
+        Some((e, _)) if (-60..0).contains(&x) => f32::from(e) + (h - f32::from(e)) * -x as f32 / 60.0,
         _ => h,
     };
     h.clamp(20.0, 110.0) as i32
@@ -880,7 +880,7 @@ impl Gen {
                     self.w.put_wall(x, yy, 0);
                 }
             }
-            for yy in y..top.max(y) + 1 {
+            for yy in y..=top.max(y) {
                 if !self.w.solid(x, yy) {
                     self.w.put(x, yy, tile::DIRT);
                 }
@@ -918,7 +918,7 @@ pub fn grow_tree(w: &mut World, x: i32, base: i32, h: i32) {
         for dx in -3..=3i32 {
             let inside = if cold {
                 // A fir: narrow at the tip, skirts below.
-                dy >= -2 && dx.abs() <= (dy + 3) / 2 && dy < h - 2
+                dy >= -2 && dx.abs() <= i32::midpoint(dy, 3) && dy < h - 2
             } else {
                 let wide = 2.2 + h as f32 * 0.13;
                 (dx as f32 / wide).powi(2) + (dy as f32 / 2.3).powi(2) <= 1.05
@@ -948,8 +948,8 @@ mod tests {
     #[test]
     fn worlds_are_deterministic_varied_and_complete() {
         let a = generate(7);
-        assert!(a.parts().regions == generate(7).parts().regions);
-        assert!(a.parts().regions != generate(8).parts().regions);
+        assert_eq!(a.parts().regions, generate(7).parts().regions);
+        assert_ne!(a.parts().regions, generate(8).parts().regions);
         for seed in 1..9 {
             let w = generate(seed);
             assert_eq!(count(&w, tile::BELL), 5, "seed {seed}");
@@ -959,7 +959,7 @@ mod tests {
             for x in -R..R * 2 {
                 for y in 130..H {
                     all += 1;
-                    air += !w.solid(x, y) as i32;
+                    air += i32::from(!w.solid(x, y));
                 }
             }
             let frac = air as f32 / all as f32;

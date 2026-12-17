@@ -202,15 +202,12 @@ impl Kin {
         self.bonds.iter().find(|b| b.0 == id).map_or(0, |b| b.1)
     }
     pub fn add_bond(&mut self, id: u32, d: i32) -> i32 {
-        match self.bonds.iter_mut().find(|b| b.0 == id) {
-            Some(b) => {
-                b.1 = (b.1 + d).clamp(-100, 100);
-                b.1
-            }
-            None => {
-                self.bonds.push((id, d));
-                d
-            }
+        if let Some(b) = self.bonds.iter_mut().find(|b| b.0 == id) {
+            b.1 = (b.1 + d).clamp(-100, 100);
+            b.1
+        } else {
+            self.bonds.push((id, d));
+            d
         }
     }
     pub fn remember(&mut self, day: u32, what: impl Into<String>) {
@@ -491,7 +488,7 @@ impl Game {
             }
             if !self.kin_fight(i) {
                 let idle = matches!(self.kin[i].task, Task::Idle);
-                let phase = (self.tick + self.kin[i].id as u64 * 7).is_multiple_of(20);
+                let phase = (self.tick + u64::from(self.kin[i].id) * 7).is_multiple_of(20);
                 if idle && phase && self.kin[i].wait <= 0.0 {
                     self.kin_decide(i);
                 }
@@ -577,7 +574,7 @@ impl Game {
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((j, dist)) = foe else { return false };
         let valor = self.powers.of(Theme::Valor);
-        let tier = self.best_tier as f32;
+        let tier = f32::from(self.best_tier);
         let k = &mut self.kin[i];
         k.asleep = false;
         let coward = k.has(Trait::Timid) || k.hp < k.max_hp() * 0.3 && !k.has(Trait::Brave);
@@ -646,7 +643,7 @@ impl Game {
         }
         let stale = self.kin[i].route.last().is_none_or(|g| (g.0 - me.0).abs() + (g.1 - me.1).abs() > 6);
         let busy = !matches!(self.kin[i].task, Task::Idle | Task::Walk);
-        if d > 4 && (!busy && stale || d > 12) && (self.tick + self.kin[i].id as u64).is_multiple_of(15) {
+        if d > 4 && (!busy && stale || d > 12) && (self.tick + u64::from(self.kin[i].id)).is_multiple_of(15) {
             let route = path::find(&self.world, p, me, 2500, |q| {
                 (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::footing(&self.world, q.0, q.1)
             });
@@ -809,25 +806,22 @@ impl Game {
         let r = path::find(&self.world, from, goal, 9000, |p| {
             (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 2 && path::footing(&self.world, p.0, p.1)
         });
-        match r {
-            Some(r) => {
-                self.kin[i].think(thought);
-                self.kin[i].go(r, task);
-                true
+        if let Some(r) = r {
+            self.kin[i].think(thought);
+            self.kin[i].go(r, task);
+            true
+        } else {
+            // Never strand anyone: after a while the Hearth calls them home.
+            let k = &mut self.kin[i];
+            k.think("I cannot find the way home.");
+            k.work += 1.0;
+            k.wait = 2.0;
+            if k.work > 5.0 {
+                k.body.pos = vec2(h.0 as f32 + 0.5, h.1 as f32 + 1.0);
+                k.reset_task();
+                self.fx_at(Sfx::Hymn, vec2(h.0 as f32, h.1 as f32));
             }
-            None => {
-                // Never strand anyone: after a while the Hearth calls them home.
-                let k = &mut self.kin[i];
-                k.think("I cannot find the way home.");
-                k.work += 1.0;
-                k.wait = 2.0;
-                if k.work > 5.0 {
-                    k.body.pos = vec2(h.0 as f32 + 0.5, h.1 as f32 + 1.0);
-                    k.reset_task();
-                    self.fx_at(Sfx::Hymn, vec2(h.0 as f32, h.1 as f32));
-                }
-                false
-            }
+            false
         }
     }
 
@@ -1211,7 +1205,7 @@ impl Game {
                 k.body.vel.y = (k.body.vel.y + GRAVITY * DT).min(24.0);
                 k.body.vel.x = 0.0;
                 let before = k.body.vel.y;
-                k.body.step(w, Default::default());
+                k.body.step(w, super::body::Move::default());
                 if k.body.landed > 19.0 {
                     let name = k.name.clone();
                     self.hurt_kin(i, (before - 17.0) * 3.0, "Fell a long way.");
@@ -1371,7 +1365,7 @@ impl Game {
                 if work < 0.8 {
                     return;
                 }
-                let green = self.kin[i].has(Trait::GreenThumb) as u32;
+                let green = u32::from(self.kin[i].has(Trait::GreenThumb));
                 let (it, n) = match self.world.get(p.0, p.1) {
                     tile::BARLEY if self.world.meta(p.0, p.1) >= 3 => {
                         self.world.set_meta(p.0, p.1, 0);
@@ -1420,7 +1414,7 @@ impl Game {
                         self.stores.take(*it, *n);
                     }
                     let food = r.at == Station::Kitchen;
-                    let extra = (food && self.rng.chance(self.kin[i].skills[3] * 0.06)) as u32;
+                    let extra = u32::from(food && self.rng.chance(self.kin[i].skills[3] * 0.06));
                     self.stores.add(r.out, r.n + extra);
                     if let Some(o) = self.ext.work.iter_mut().find(|o| o.0 == j) {
                         o.1 -= 1;
@@ -1498,7 +1492,7 @@ impl Game {
                 self.kin[i].spirits = (self.kin[i].spirits + DT * 0.8).min(100.0);
                 if self.kin[i].muted > 0.0 {
                     self.kin[i].muted -= DT * 4.0;
-                } else if (self.tick + self.kin[i].id as u64 * 13).is_multiple_of(170) {
+                } else if (self.tick + u64::from(self.kin[i].id) * 13).is_multiple_of(170) {
                     self.fx_at(Sfx::Hum, at);
                     self.fx.push(Fx::Ring { at, r: 2.5, color: [1.0, 0.8, 0.5], ping: false });
                     self.kin[i].train(5, 0.05);
@@ -1641,7 +1635,7 @@ impl Game {
             }
         };
         add(self.marks.is_empty(), "I could dig something, if something were marked.".into());
-        add(!self.stats.placed.contains(&super::db::tile::KITCHEN), "If we had a kitchen...".into());
+        add(!self.stats.placed.contains(&tile::KITCHEN), "If we had a kitchen...".into());
         add(k.bed.is_none(), "The ground is fine. I love the ground.".into());
         add(k.food < 35.0, "I could eat a shardback. Shell and all.".into());
         add(k.rest < 30.0, "Five minutes. Just five minutes.".into());

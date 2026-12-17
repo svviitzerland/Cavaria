@@ -21,7 +21,11 @@ fn click(c: &mut Client, k: &mut Keys, x: f32, y: f32) {
 fn a_world_survives_leaving_and_returning() {
     let dir = std::env::temp_dir().join(format!("cavaria-test-{}", std::process::id()));
     // SAFETY: this is the only test in this process and no threads are running yet.
-    unsafe { std::env::set_var("CAVARIA_DATA", &dir) };
+    // SAFETY: set once, before any thread of this test binary reads the environment.
+    #[allow(unsafe_code)]
+    unsafe {
+        std::env::set_var("CAVARIA_DATA", &dir);
+    }
     let win = vec2(1280.0, 720.0);
     let mut c = Client::new(Audio::recorder(), Settings::load());
     let mut k = Keys::default();

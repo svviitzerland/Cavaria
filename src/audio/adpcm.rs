@@ -81,8 +81,8 @@ fn blocks(w: &Wav) -> Vec<i16> {
         if blk.len() < 4 {
             break;
         }
-        let mut pred = i16::from_le_bytes([blk[0], blk[1]]) as i32;
-        let mut idx = (blk[2] as i32).clamp(0, 88);
+        let mut pred = i32::from(i16::from_le_bytes([blk[0], blk[1]]));
+        let mut idx = i32::from(blk[2]).clamp(0, 88);
         out.push(pred as i16);
         for &byte in &blk[4..] {
             for code in [byte & 0x0f, byte >> 4] {
@@ -125,7 +125,7 @@ pub fn decode(b: &[u8]) -> Result<Clip, String> {
         }
         s.truncate(n);
     }
-    Ok(Clip { rate: w.rate, data: s.into_iter().map(|v| v as f32 / 32768.0).collect() })
+    Ok(Clip { rate: w.rate, data: s.into_iter().map(|v| f32::from(v) / 32768.0).collect() })
 }
 
 #[cfg(test)]
@@ -138,13 +138,13 @@ mod tests {
         let mut data = vec![];
         let mut idx = 0i32;
         for part in src.chunks(per) {
-            let mut pred = part[0] as i32;
+            let mut pred = i32::from(part[0]);
             data.extend_from_slice(&part[0].to_le_bytes());
             data.extend_from_slice(&[idx as u8, 0]);
             let mut codes = vec![];
             for &x in &part[1..] {
                 let step = STEPS[idx as usize];
-                let mut d = x as i32 - pred;
+                let mut d = i32::from(x) - pred;
                 let mut code = 0u8;
                 if d < 0 {
                     code = 8;
@@ -197,7 +197,7 @@ mod tests {
             .iter()
             .zip(&src)
             .skip(40)
-            .map(|(a, b)| (a * 32768.0 - *b as f32).abs())
+            .map(|(a, b)| (a * 32768.0 - f32::from(*b)).abs())
             .fold(0.0, f32::max);
         assert!(err < 900.0, "decoded close to the source (max error {err})");
     }

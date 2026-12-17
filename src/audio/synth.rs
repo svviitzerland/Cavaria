@@ -335,7 +335,7 @@ impl Synth {
                 }
                 let fr = (a.pos - i as f64) as f32;
                 let raw = c.data[i] + (c.data[i + 1] - c.data[i]) * fr;
-                a.pos += c.rate as f64 / self.rate as f64 * a.s.rate as f64;
+                a.pos += f64::from(c.rate) / f64::from(self.rate) * f64::from(a.s.rate);
                 if a.dying {
                     a.amp -= dt / 0.015;
                 }
@@ -364,7 +364,7 @@ impl Synth {
                 let g = a.gain * self.sfx * 0.75;
                 l += read(a.pos) * g;
                 r += read(a.pos + (n / 2) as f64) * g;
-                a.pos = (a.pos + c.rate as f64 / self.rate as f64) % n as f64;
+                a.pos = (a.pos + f64::from(c.rate) / f64::from(self.rate)) % n as f64;
             }
             // Feedback delay network with a Householder mix.
             self.space_now += (self.space - self.space_now) * dt * 1.5;

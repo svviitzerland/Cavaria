@@ -2,6 +2,7 @@
 //! lives where. Everything is worked out from the data files, so it never drifts from the rules.
 use crate::sim::db::{BiomeId, ItemId, ItemKind, Station, Tool, biome_def, db, item, item_def, tile_def};
 use crate::sim::world::PlaceKind;
+use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 /// Recipe and pack filters, in the order shown.
@@ -91,6 +92,10 @@ fn ore_homes(t: u8) -> Vec<&'static str> {
 }
 
 fn build_sources(id: ItemId) -> Vec<String> {
+    use crate::sim::db::item::{
+        BARLEY, BOW_LARK, CHARM_LARK, CHARM_PLAIT, CHARM_REED, CRATE, EMBERLING, FALCHION_BRASS, GLOWFIN,
+        MUDCAT, OLD_BOOT, OLD_MAP, PAPERLAMP, TROUT,
+    };
     let d = db();
     let mut out = vec![];
     let own = d.recipes.iter().any(|r| r.out == id);
@@ -120,7 +125,7 @@ fn build_sources(id: ItemId) -> Vec<String> {
         if def.ore {
             let homes = ore_homes(t as u8);
             if !homes.is_empty() {
-                s += &format!(". Found in {}", homes.join(", "));
+                let _ = write!(s, ". Found in {}", homes.join(", "));
             }
         }
         out.push(s);
@@ -141,7 +146,6 @@ fn build_sources(id: ItemId) -> Vec<String> {
         out.push(format!("Made {}: {}", station_name(r.at), needs_text(&r.needs)));
     }
     // Everything else comes from places the data does not describe.
-    use crate::sim::db::item::*;
     let extra = match id {
         BARLEY => Some("Harvest ripe barley; plant seeds on Farm Soil near the Hearth"),
         TROUT | MUDCAT | GLOWFIN | OLD_BOOT | CRATE | OLD_MAP => {
@@ -210,7 +214,7 @@ pub fn tool_lines(t: Tool, tier: u8) -> [String; 2] {
             format!("For earth, sand, snow and rubble: {}", well(Tool::Shovel)),
             "Slow on wood. Useless on stone and ore.".into(),
         ],
-        Tool::Hand => ["".into(), "".into()],
+        Tool::Hand => [String::new(), String::new()],
     }
 }
 

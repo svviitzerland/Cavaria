@@ -120,7 +120,7 @@ fn clock_seed() -> u64 {
 }
 /// Typing, Backspace and paste into a one-line text box.
 fn edit_text(s: &mut String, keys: &Keys, max: usize) {
-    use KeyCode::*;
+    use KeyCode::{Backspace, ControlLeft, ControlRight, KeyV, SuperLeft, SuperRight};
     let cmd = keys.any(&[SuperLeft, SuperRight, ControlLeft, ControlRight]);
     let mut add = |t: &str| {
         for c in t.chars().filter(|c| !c.is_control()) {
@@ -170,7 +170,7 @@ pub fn parse_seed(s: &str) -> u64 {
         return clock_seed() % 1_000_000_000;
     }
     s.parse().unwrap_or_else(|_| {
-        s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+        s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
     })
 }
 
@@ -389,6 +389,18 @@ impl Client {
     }
 
     fn hotkeys(&mut self, keys: &Keys, title: bool) {
+        const DIGITS: [KeyCode; 10] = [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+            KeyCode::Digit0,
+        ];
         let enter = keys.took(KeyCode::Enter) || keys.took(KeyCode::NumpadEnter);
         if self.menus.last() == Some(&Menu::NewWorld) {
             if self.state.focus {
@@ -454,18 +466,6 @@ impl Client {
             self.drag = None;
             self.audio.click(self.plan.is_some());
         }
-        const DIGITS: [KeyCode; 10] = [
-            KeyCode::Digit1,
-            KeyCode::Digit2,
-            KeyCode::Digit3,
-            KeyCode::Digit4,
-            KeyCode::Digit5,
-            KeyCode::Digit6,
-            KeyCode::Digit7,
-            KeyCode::Digit8,
-            KeyCode::Digit9,
-            KeyCode::Digit0,
-        ];
         for (i, k) in DIGITS.into_iter().enumerate() {
             if keys.took(k) {
                 match (&mut self.plan, i) {
@@ -487,10 +487,13 @@ impl Client {
     }
 
     fn input(&mut self, k: &Keys, aim: Vec2, free: bool) -> Input {
-        use KeyCode::*;
+        use KeyCode::{
+            ArrowDown, ArrowLeft, ArrowRight, ArrowUp, KeyA, KeyD, KeyE, KeyH, KeyQ, KeyS, KeyW, ShiftLeft,
+            Space,
+        };
         let left = k.any(&[KeyA, ArrowLeft]);
         let right = k.any(&[KeyD, ArrowRight]);
-        let x = right as i32 as f32 - left as i32 as f32;
+        let x = i32::from(right) as f32 - i32::from(left) as f32;
         let mut dash = 0;
         for (hit, d) in [(k.took(KeyA) || k.took(ArrowLeft), -1), (k.took(KeyD) || k.took(ArrowRight), 1)] {
             if hit {
@@ -501,7 +504,7 @@ impl Client {
             }
         }
         if k.took(ShiftLeft) {
-            dash = if x != 0.0 { x as i8 } else { self.game.player.facing };
+            dash = if x == 0.0 { self.game.player.facing } else { x as i8 };
         }
         let act = free && self.plan.is_none();
         self.hints.seen.jumped |= k.took(Space);
@@ -686,7 +689,7 @@ impl Client {
         for y in ty - 4..=ty + 4 {
             for x in tx - 6..=tx + 6 {
                 let (l, lava) = g.world.liquid(x, y);
-                wet += (l > 0 && !lava) as u32;
+                wet += u32::from(l > 0 && !lava);
             }
         }
         let (hx, hy) = g.world.hearth;

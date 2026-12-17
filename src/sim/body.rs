@@ -95,10 +95,7 @@ impl Body {
         for _ in 0..n as i32 {
             if s.x != 0.0 {
                 let p = self.pos + vec2(s.x, 0.0);
-                if !self.blocked(w, p) {
-                    self.pos = p;
-                    // Follow one-tile steps down so slopes feel smooth.
-                } else {
+                if self.blocked(w, p) {
                     let up = vec2(p.x, (self.pos.y - 0.01).floor() - 0.001);
                     let can_step = m.step_up && (was_ground || self.ground) && self.pos.y - up.y < 1.1;
                     if can_step && !self.blocked(w, up) && !self.blocked(w, vec2(self.pos.x, up.y)) {
@@ -117,6 +114,9 @@ impl Body {
                             self.pos = flush;
                         }
                     }
+                } else {
+                    self.pos = p;
+                    // Follow one-tile steps down so slopes feel smooth.
                 }
             }
             if s.y != 0.0 && !self.ground {
@@ -164,7 +164,7 @@ impl Body {
     pub fn head_under(&self, w: &World) -> bool {
         let y = self.pos.y - self.h * 0.85;
         let (l, lava) = w.liquid(self.pos.x.floor() as i32, y.floor() as i32);
-        !lava && l as f32 / 100.0 > 1.0 - y.rem_euclid(1.0)
+        !lava && f32::from(l) / 100.0 > 1.0 - y.rem_euclid(1.0)
     }
     pub fn on_rope(&self, w: &World) -> bool {
         let c = self.center();

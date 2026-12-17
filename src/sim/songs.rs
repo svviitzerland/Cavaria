@@ -1,6 +1,7 @@
 //! Deeds, the songs woven from them, and the powers songs give.
 use super::rng::Rng;
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum Theme {
@@ -77,7 +78,11 @@ pub enum DeedKind {
 }
 impl DeedKind {
     pub fn theme(self) -> Theme {
-        use DeedKind::*;
+        use DeedKind::{
+            BadMushroom, Bell, Bomb, CantorFell, CaveIn, Craft, Death, Depth, Downed, Feast, Friends,
+            GreatDig, Home, Listener, Memory, Newcomer, Place, Quake, Quarrel, Raid, Rescue, Riches, Slain,
+            Swim, Tide, Tumble, Warden,
+        };
         match self {
             Depth | Riches | GreatDig | Craft => Theme::Delving,
             Slain | Warden | Tide | Rescue | Raid => Theme::Valor,
@@ -88,7 +93,11 @@ impl DeedKind {
         }
     }
     pub fn weight(self) -> u32 {
-        use DeedKind::*;
+        use DeedKind::{
+            BadMushroom, Bell, Bomb, CantorFell, CaveIn, Craft, Death, Depth, Downed, Feast, Friends,
+            GreatDig, Home, Listener, Memory, Newcomer, Place, Quake, Quarrel, Raid, Rescue, Riches, Slain,
+            Swim, Tide, Tumble, Warden,
+        };
         match self {
             Tumble | Swim | BadMushroom | Quarrel | Friends | Craft => 1,
             Depth | Riches | GreatDig | Place | Slain | Home | CaveIn | Bomb | Downed | Newcomer | Quake => 2,
@@ -97,7 +106,11 @@ impl DeedKind {
         }
     }
     pub fn title(self) -> &'static str {
-        use DeedKind::*;
+        use DeedKind::{
+            BadMushroom, Bell, Bomb, CantorFell, CaveIn, Craft, Death, Depth, Downed, Feast, Friends,
+            GreatDig, Home, Listener, Memory, Newcomer, Place, Quake, Quarrel, Raid, Rescue, Riches, Slain,
+            Swim, Tide, Tumble, Warden,
+        };
         match self {
             Depth => "Deeper Than Before",
             Riches => "A Rich Vein",
@@ -130,7 +143,11 @@ impl DeedKind {
     }
     /// Couplets with {who}, {what}, {where}, {n}.
     fn verses(self) -> &'static [&'static str] {
-        use DeedKind::*;
+        use DeedKind::{
+            BadMushroom, Bell, Bomb, CantorFell, CaveIn, Craft, Death, Depth, Downed, Feast, Friends,
+            GreatDig, Home, Listener, Memory, Newcomer, Place, Quake, Quarrel, Raid, Rescue, Riches, Slain,
+            Swim, Tide, Tumble, Warden,
+        };
         match self {
             Depth => &[
                 "{who} went down past {n} fathoms, further than the lanterns go,|and the dark leaned in to listen to the hammer down below.",
@@ -264,7 +281,11 @@ impl Deed {
     }
     /// One-line account for the chronicle and the deed cards.
     pub fn summary(&self) -> String {
-        use DeedKind::*;
+        use DeedKind::{
+            BadMushroom, Bell, Bomb, CantorFell, CaveIn, Craft, Death, Depth, Downed, Feast, Friends,
+            GreatDig, Home, Listener, Memory, Newcomer, Place, Quake, Quarrel, Raid, Rescue, Riches, Slain,
+            Swim, Tide, Tumble, Warden,
+        };
         let (w, t, p, n) = (&self.who, &self.what, &self.place, self.n);
         match self.kind {
             Depth => format!("{w} reached {n} fathoms."),
@@ -447,7 +468,7 @@ pub fn weave(deeds: &[&Deed], singer: &str, skill: u32, day: u32, rng: &mut Rng)
         if !bonus.is_empty() {
             bonus += "; ";
         }
-        bonus += &format!("{} sings it well, +{extra}", short(singer));
+        let _ = write!(bonus, "{} sings it well, +{extra}", short(singer));
     }
     Some(Song {
         title: rng.pick(t).replace("{}", hero),
@@ -455,7 +476,7 @@ pub fn weave(deeds: &[&Deed], singer: &str, skill: u32, day: u32, rng: &mut Rng)
         power: p.power + extra,
         verses,
         chorus: [chorus.0.into(), chorus.1.into()],
-        seed: ((rng.u32() as u64) << 32) | rng.u32() as u64,
+        seed: (u64::from(rng.u32()) << 32) | u64::from(rng.u32()),
         singer: singer.into(),
         bonus,
         day,
@@ -516,7 +537,7 @@ pub fn melody(seed: u64, line: usize, chorus: bool) -> Vec<Note> {
         for (i, len) in rh.iter().enumerate() {
             let last = bar == 3 && i == rh.len() - 1;
             if last {
-                deg = if line % 2 == 1 { 0 } else { 1 };
+                deg = i32::from(line % 2 != 1);
             } else {
                 let step = *r.pick(&[-2, -1, -1, 0, 1, 1, 2, 3]);
                 deg = (deg + step).clamp(-2, 9);

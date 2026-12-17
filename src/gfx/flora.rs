@@ -87,7 +87,7 @@ pub fn bark(climate: u8, stage: i32, v: i32) -> Canvas {
                     fissure = true;
                 }
             }
-            let knot = hash2(v + climate as i32 * 3, y / 3).is_multiple_of(11) && (u + 0.2).abs() < 0.3;
+            let knot = hash2(v + i32::from(climate) * 3, y / 3).is_multiple_of(11) && (u + 0.2).abs() < 0.3;
             let tone = if u > 0.72 {
                 0
             } else if fissure || knot {
@@ -179,7 +179,7 @@ fn leaf_tones(climate: u8) -> [Rgb; 4] {
 /// tile so neighbours melt together. Snow country grows drooping fir tiers capped with snow.
 pub fn leaf_cluster(climate: u8, v: i32, top: bool) -> Canvas {
     let t = leaf_tones(climate);
-    let h = |k: i32| hash2(v * 31 + k + top as i32 * 500, 17 + climate as i32);
+    let h = |k: i32| hash2(v * 31 + k + i32::from(top) * 500, 17 + i32::from(climate));
     let mut c = Canvas::new(30, 30);
     if climate == 1 {
         let snow: Rgb = [228, 236, 246];
@@ -365,7 +365,7 @@ impl Frame {
         if k == 0 && w.get(x, y + 1) != tile::STUMP {
             // Spread only onto level ground beside the trunk: never out over a drop or into a step.
             let level = |dx: i32| w.solid(x + dx, y + 1) && !w.solid(x + dx, y);
-            let sides = level(-1) as usize | (level(1) as usize) << 1;
+            let sides = usize::from(level(-1)) | usize::from(level(1)) << 1;
             let r = fl.roots[climate][(hash2(x, 7) % 2) as usize][sides];
             self.world.rect(r, cx - 16.0, floor - 7.0, 32.0, 8.0, Look::default());
         }

@@ -3,13 +3,14 @@
 use super::hud::{forecast, item_tip};
 use super::lore::{self, CATS, PLACE_KINDS, category, place_color, place_text, sources};
 use super::menu::CONTROLS;
-use super::pen::*;
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
 use crate::sim::db::{Ai, BiomeId, CreatureDef, ItemId, ItemKind, Trick, When, db, item_def};
 use crate::sim::game::Game;
 use crate::sim::world::PlaceKind;
 use glam::Vec2;
+use std::fmt::Write as _;
 
 pub const PAGES: [&str; 6] = ["Getting Started", "Items", "Creatures", "Places", "Dangers", "Controls"];
 
@@ -124,7 +125,7 @@ fn habitat(c: &CreatureDef) -> String {
         let mut s = lore::biome_names(&c.biomes);
         if c.biomes.contains(&BiomeId::Surface) && !c.climates.is_empty() {
             let cl: Vec<&str> = c.climates.iter().map(|c| lore::climate_name(*c)).collect();
-            s += &format!(" (the {})", cl.join(" and the "));
+            let _ = write!(s, " (the {})", cl.join(" and the "));
         }
         return s + when;
     }
@@ -182,7 +183,7 @@ impl Panels {
             3 => self.places(p, g, v),
             4 => {
                 let live: Vec<(String, Rgb)> = forecast(g).into_iter().map(|(t, c, _)| (t, c)).collect();
-                self.doc(p, v, &DANGERS, &live)
+                self.doc(p, v, &DANGERS, &live);
             }
             _ => {
                 p.text(v.x, v.y, 30.0, "Controls", GOLD);

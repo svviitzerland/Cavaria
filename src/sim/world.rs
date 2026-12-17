@@ -261,7 +261,7 @@ impl World {
         Some((g, (y * R + x - r * R) as usize))
     }
     pub fn is_hot(&self, r: i32) -> bool {
-        self.hot.get((r - self.base) as usize).is_some_and(|g| g.is_some())
+        self.hot.get((r - self.base) as usize).is_some_and(Option::is_some)
     }
     /// Regions in memory, west to east.
     pub fn hot_regions(&self) -> Vec<i32> {
@@ -398,7 +398,7 @@ impl World {
         for (i, _) in g.explored.iter().enumerate().filter(|(_, e)| **e > 0) {
             let l = g.liq[i];
             let (x, y) = (r * R + i as i32 % R, i as i32 / R);
-            let sky = y <= g.surface[(x - r * R) as usize] as i32;
+            let sky = y <= i32::from(g.surface[(x - r * R) as usize]);
             f(x, y, g.fg[i], g.bg[i], (l & 0x7f, l & LAVA_BIT != 0), sky);
         }
     }
@@ -550,7 +550,7 @@ impl World {
         self.layers.iter().position(|l| y < l.bottom).unwrap_or(self.layers.len() - 1)
     }
     pub fn surface_at(&self, x: i32) -> i32 {
-        self.at(x, 0).map_or(60, |(g, i)| g.surface[i] as i32)
+        self.at(x, 0).map_or(60, |(g, i)| i32::from(g.surface[i]))
     }
     /// 0 at the surface, 1 at the bottom of the world.
     pub fn depth01(&self, y: f32) -> f32 {
@@ -757,7 +757,7 @@ mod tests {
         w
     }
     fn total(w: &World) -> u32 {
-        (11..20).flat_map(|x| (15..30).map(move |y| (x, y))).map(|(x, y)| w.liquid(x, y).0 as u32).sum()
+        (11..20).flat_map(|x| (15..30).map(move |y| (x, y))).map(|(x, y)| u32::from(w.liquid(x, y).0)).sum()
     }
 
     #[test]
@@ -770,7 +770,7 @@ mod tests {
         for t in 0..3000 {
             w.step(t);
         }
-        let (a, b) = (w.liquid(11, 29).0 as i32, w.liquid(19, 29).0 as i32);
+        let (a, b) = (i32::from(w.liquid(11, 29).0), i32::from(w.liquid(19, 29).0));
         assert!((a - b).abs() <= 12, "{a} {b}");
         assert!(total(&w) > 560, "{}", total(&w));
         assert_eq!(w.active_count(), 0, "liquid must come to rest");

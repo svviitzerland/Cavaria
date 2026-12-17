@@ -337,7 +337,7 @@ impl Game {
             place: place.into(),
             n,
             day: self.day,
-            weight: kind.weight() + late as u32,
+            weight: kind.weight() + u32::from(late),
         };
         let theme = d.theme();
         self.chronicle.push((self.day, d.summary(), theme));
@@ -444,7 +444,7 @@ impl Game {
         let ores =
             [item::COPPER_ORE, item::SILVER_ORE, item::DEEPSTEEL_ORE, item::EMBERGLASS, item::HEARTSONG];
         let mult = if tier > 0 { 2 } else { 1 };
-        let rolls = if tier > 0 { 3 } else { 1 + self.rng.chance(self.luck()) as i32 };
+        let rolls = if tier > 0 { 3 } else { 1 + i32::from(self.rng.chance(self.luck())) };
         for _ in 0..rolls {
             let pool: [(ItemId, i32); 9] = [
                 (ores[l], 2),
@@ -556,7 +556,7 @@ impl Game {
             w.push((r as u16, 0));
             w.len() - 1
         });
-        w[i].1 = (w[i].1 as i64 + n as i64).clamp(0, 999) as u32;
+        w[i].1 = (i64::from(w[i].1) + i64::from(n)).clamp(0, 999) as u32;
         w.retain(|o| o.1 > 0);
     }
     pub fn note_crafted(&mut self, id: ItemId) {
@@ -594,7 +594,7 @@ impl Game {
             }
             Cmd::DropSlot(i) => {
                 if let Some(s) = self.player.bag.0[i].take() {
-                    let dir = self.player.facing as f32;
+                    let dir = f32::from(self.player.facing);
                     self.drop_item(at, s.id, s.n);
                     if let Some(d) = self.drops.last_mut() {
                         d.body.vel = vec2(dir * 9.0, -4.0);
@@ -731,7 +731,7 @@ impl Game {
                 if self.player.charms.contains(&Some(s.id)) {
                     return;
                 }
-                let slot = self.player.charms.iter().position(|c| c.is_none()).unwrap_or(0);
+                let slot = self.player.charms.iter().position(Option::is_none).unwrap_or(0);
                 let old = self.player.charms[slot].replace(s.id);
                 self.player.bag.0[i] = old.map(|id| super::inv::Stack { id, n: 1 });
             }
@@ -871,20 +871,17 @@ impl Game {
         }
         for (x, y, t) in std::mem::take(&mut self.world.popped) {
             let at = tile_center(x, y);
-            match t {
-                tile::OBSIDIAN => {
-                    self.fx_at(Sfx::Splash, at);
-                    self.fx.push(Fx::Burst { at, color: [230, 230, 240], n: 10, up: 4.0 });
-                }
-                _ => {
-                    self.fx.push(Fx::Break { at, tile: t, flow: 0, mine: false });
-                    if t == tile::LEAVES {
-                        if self.rng.chance(0.06) {
-                            self.drop_item(at, item::SAPLING, 1);
-                        }
-                    } else if let Some(i) = tile_def(t).item {
-                        self.drop_item(at, i, 1);
+            if t == tile::OBSIDIAN {
+                self.fx_at(Sfx::Splash, at);
+                self.fx.push(Fx::Burst { at, color: [230, 230, 240], n: 10, up: 4.0 });
+            } else {
+                self.fx.push(Fx::Break { at, tile: t, flow: 0, mine: false });
+                if t == tile::LEAVES {
+                    if self.rng.chance(0.06) {
+                        self.drop_item(at, item::SAPLING, 1);
                     }
+                } else if let Some(i) = tile_def(t).item {
+                    self.drop_item(at, i, 1);
                 }
             }
         }

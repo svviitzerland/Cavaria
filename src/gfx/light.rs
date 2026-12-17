@@ -64,9 +64,9 @@ impl Light {
                     0.895
                 };
                 self.pass[k] = [p, p.powf(1.414)];
-                solid[k] = d.opaque as u8 as f32;
+                solid[k] = f32::from(u8::from(d.opaque));
                 let open = y <= w.surface_at(x) + 3 && w.wall(x, y) == 0;
-                tiles[k] = [(liq as f32 * 2.55) as u8, lava as u8 * 255, open as u8 * 255, 0];
+                tiles[k] = [(f32::from(liq) * 2.55) as u8, u8::from(lava) * 255, u8::from(open) * 255, 0];
                 let mut c = [0.0f32; 3];
                 if open && !d.opaque && y <= w.surface_at(x) + 1 {
                     c = sky;

@@ -71,7 +71,7 @@ impl Atlas {
             fringe: vec![],
             objects: vec![],
             leaves: Default::default(),
-            flora: Default::default(),
+            flora: super::flora::FloraArt::default(),
             cracks: Default::default(),
             items: vec![],
             mobs: vec![],

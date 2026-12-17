@@ -1,7 +1,7 @@
 //! What is always on screen while playing.
 use super::kin::{tag_pill, tag_style};
 use super::lore;
-use super::pen::*;
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, rect};
 use crate::gfx::renderer::Look;
 use crate::gfx::scene::Camera;
 use crate::sim::db::{
@@ -40,7 +40,7 @@ impl AlertKind {
         {
             return AlertKind::Danger;
         }
-        let lower = body.chars().next().is_some_and(|c| c.is_lowercase());
+        let lower = body.chars().next().is_some_and(char::is_lowercase);
         if lower
             || has(&[
                 "kin",
@@ -116,7 +116,7 @@ impl Alert {
         };
         // "Goal reached / Fell a tree" reads better as just the goal, ticked.
         let (title, body) = if t == "goal reached" { (body.clone(), String::new()) } else { (title, body) };
-        let lower = body.chars().next().is_some_and(|c| c.is_lowercase());
+        let lower = body.chars().next().is_some_and(char::is_lowercase);
         let (title, sub) = if lower {
             // "Bo Wick" + "woke up happy" is one sentence.
             (format!("{title} {}", body.trim_end_matches('.')), String::new())
@@ -237,7 +237,7 @@ pub fn item_tip(p: &mut Pen, id: ItemId) {
     match &d.kind {
         ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. } => {}
         ItemKind::Blade { dmg, rate, .. } => {
-            p.tip(format!("{dmg:.0} damage · {rate:.1} swings a second"), TEAL)
+            p.tip(format!("{dmg:.0} damage · {rate:.1} swings a second"), TEAL);
         }
         ItemKind::Bow { dmg, .. } => p.tip(format!("{dmg:.0} damage · needs arrows"), TEAL),
         ItemKind::Horn { dmg, .. } => p.tip(format!("{dmg:.0} damage through walls · very loud"), TEAL),
@@ -275,7 +275,7 @@ pub fn item_tip(p: &mut Pen, id: ItemId) {
                 p.tip(format!("{} for {} s", buff_text(*buff), *secs as i32), GOOD);
             }
         }
-        _ => {}
+        ItemKind::Material => {}
     }
     if !d.desc.is_empty() {
         p.tip(d.desc.clone(), INK);
@@ -498,7 +498,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         // A sung line is a subtitle, not a shout: modest size, the theme only tinting cream text.
         let w = p.width(l, 24.0).min(p.w - 40.0);
         p.fill(rect((p.w - w) * 0.5 - 14.0, y + 8.0, w + 28.0, 32.0), [14, 10, 24, 110]);
-        let ink = |a: u8, b: u8| ((a as u16 * 2 + b as u16) / 3) as u8;
+        let ink = |a: u8, b: u8| ((u16::from(a) * 2 + u16::from(b)) / 3) as u8;
         let tint = [ink(244, c[0]), ink(234, c[1]), ink(214, c[2]), 235];
         p.centered(p.w * 0.5, y + 12.0, 24.0, l, tint);
     }
@@ -951,7 +951,7 @@ fn alerts(p: &mut Pen, f: &Feed, top: f32) {
             let pulse = (p.time * 5.0).sin() * 0.5 + 0.5;
             p.fill(rect(b.x - 3.0, b.y - 3.0, 36.0, 36.0), with_a(c, al * 0.35 * pulse));
         }
-        let dark = c.map(|v| (v as f32 * 0.28) as u8);
+        let dark = c.map(|v| (f32::from(v) * 0.28) as u8);
         p.fill(b, with_a(dark, al * 0.95));
         p.border(b, 2.0, with_a(c, al));
         p.icon(a.icon, b.x + 6.0, b.y + 6.0, 18.0, with_a(c.map(|v| v.saturating_add(30)), al));
@@ -1008,7 +1008,7 @@ fn kin_tags(p: &mut Pen, v: &HudView) {
             }
             taken.push(r);
             tag_pill(p, r.x, r.y, tag, 200);
-            if matches!(k.task, Task::Chat(_)) && (v.g.tick / 40 + k.id as u64).is_multiple_of(3) {
+            if matches!(k.task, Task::Chat(_)) && (v.g.tick / 40 + u64::from(k.id)).is_multiple_of(3) {
                 p.centered(r.x + w + 8.0, r.y - 2.0, 20.0, "♪", [255, 226, 170, 220]);
             }
         }

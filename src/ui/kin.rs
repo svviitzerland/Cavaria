@@ -1,7 +1,7 @@
 //! The Kin panel: the colony's command centre. Who is doing what and why, their jobs, roles and
 //! gear, a rally call, and the people on the road who would like to join.
 use super::hud::item_tip;
-use super::pen::*;
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
 use crate::gfx::scene::{CLOTH, HAIR, HATS, SKIN};
@@ -37,7 +37,7 @@ pub fn tag_pill(p: &mut Pen, x: f32, y: f32, tag: &str, alpha: u8) -> f32 {
         return 0.0;
     }
     let w = p.width(t, 20.0) + 12.0;
-    p.fill(rect(x, y, w, 20.0), [20, 14, 32, (alpha as f32 * 0.85) as u8]);
+    p.fill(rect(x, y, w, 20.0), [20, 14, 32, (f32::from(alpha) * 0.85) as u8]);
     p.fill(rect(x, y, 3.0, 20.0), [c[0], c[1], c[2], alpha]);
     p.text_a(x + 7.0, y - 1.0, 20.0, t, [c[0], c[1], c[2], alpha]);
     w
@@ -55,7 +55,11 @@ pub fn portrait(p: &mut Pen, r: Rect, look: u32, role: Role, grey: bool) {
     let accent = CLOTH[(h >> 21 & 7) as usize];
     let t = |c: [u8; 3]| {
         let c = if grey {
-            [(c[0] as u16 + 120) as u8 / 2, (c[1] as u16 + 120) as u8 / 2, (c[2] as u16 + 134) as u8 / 2]
+            [
+                (u16::from(c[0]) + 120) as u8 / 2,
+                (u16::from(c[1]) + 120) as u8 / 2,
+                (u16::from(c[2]) + 134) as u8 / 2,
+            ]
         } else {
             c
         };
@@ -69,7 +73,7 @@ pub fn portrait(p: &mut Pen, r: Rect, look: u32, role: Role, grey: bool) {
     );
     let head = rect(r.x + 1.0 * k, r.y + 1.5 * k, 14.0 * k, 14.0 * k);
     let part = |n: &str| p.at.parts[n];
-    let soot = role == Role::Digger || h >> 24 & 3 == 0;
+    let soot = role == Role::Digger || (h >> 24).trailing_zeros() >= 2;
     let face = part(if soot { "k_head_soot" } else { "k_head" });
     p.sprite(face, head, t(skin));
     p.sprite(part("k_hair"), head, t(hair));
@@ -104,8 +108,8 @@ fn pips(p: &mut Pen, r: Rect, v: u8, hot: bool) {
     };
     let bx = r.x + r.w * 0.5 - 11.0;
     for i in 0..3u8 {
-        let h = 6.0 + i as f32 * 5.0;
-        let b = rect(bx + i as f32 * 8.0, r.y + r.h - 8.0 - h, 6.0, h);
+        let h = 6.0 + f32::from(i) * 5.0;
+        let b = rect(bx + f32::from(i) * 8.0, r.y + r.h - 8.0 - h, 6.0, h);
         if i < v {
             p.solid(b, col);
         } else {
@@ -343,22 +347,19 @@ impl Panels {
         for (i, (n, it)) in gear.iter().enumerate() {
             let s = rect(x + i as f32 * 52.0, y, 44.0, 44.0);
             if p.slot(s, it.map(|i| (i, 1)), false, false) {
-                match it {
-                    Some(id) => {
-                        item_tip(p, *id);
-                        p.tip("Click to take it back.", GOOD);
-                        if p.p.click {
-                            out.push(Cmd::TakeGear(k.id, i as u8));
-                            p.clicked = Some(true);
-                        }
+                if let Some(id) = it {
+                    item_tip(p, *id);
+                    p.tip("Click to take it back.", GOOD);
+                    if p.p.click {
+                        out.push(Cmd::TakeGear(k.id, i as u8));
+                        p.clicked = Some(true);
                     }
-                    None => {
-                        p.tip(format!("No {}", n.to_lowercase()), GOLD);
-                        p.tip(
-                            "Hold one and click Give. Kin work and fight much better with the right things.",
-                            INK,
-                        );
-                    }
+                } else {
+                    p.tip(format!("No {}", n.to_lowercase()), GOLD);
+                    p.tip(
+                        "Hold one and click Give. Kin work and fight much better with the right things.",
+                        INK,
+                    );
                 }
             }
         }

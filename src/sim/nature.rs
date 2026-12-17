@@ -289,7 +289,8 @@ impl Game {
                         self.world.set_liquid(x, y, (a + 8).min(FULL), false);
                         self.world.wake(x, y);
                     } else if !self.world.solid(x, y - 1)
-                        && self.world.solid(x - 1, y - 1) as u8 + self.world.solid(x + 1, y - 1) as u8 > 0
+                        && u8::from(self.world.solid(x - 1, y - 1)) + u8::from(self.world.solid(x + 1, y - 1))
+                            > 0
                         && s < 3
                     {
                         self.world.set_liquid(x, y - 1, 6, false);
@@ -352,7 +353,7 @@ impl Game {
         let at = self.player.body.center();
         let Some(line) = self.ext.nature.line else {
             // Cast in an arc toward the cursor.
-            let hand = at + vec2(self.player.facing as f32 * 0.5, -0.4);
+            let hand = at + vec2(f32::from(self.player.facing) * 0.5, -0.4);
             let to = input.aim - hand;
             let v = to.normalize_or_zero() * (7.0 + to.length() * 1.1).min(20.0) + vec2(0.0, -5.0);
             self.ext.nature.line = Some(Line { bobber: hand, vel: v, wait: 99.0, lava: false });
@@ -532,7 +533,7 @@ impl Game {
             self.say(line.bobber - vec2(0.0, 1.0), "It got away", [200, 210, 230]);
             line.wait = self.bite_wait(line.bobber, line.lava);
         }
-        let level = y as f32 + 1.0 - a as f32 / FULL as f32;
+        let level = y as f32 + 1.0 - f32::from(a) / f32::from(FULL);
         let dip = if line.wait < 0.0 { 0.35 } else { 0.0 };
         let bob = (self.tick as f32 * 0.08).sin() * 0.05;
         line.bobber.y = level + 0.05 + bob + dip;
@@ -563,7 +564,7 @@ impl Game {
         let luck = self.luck();
         self.fx_at(Sfx::Chest, at);
         self.fx.push(Fx::Ring { at, r: 5.0, color: [0.6, 0.85, 1.0], ping: false });
-        let rolls = 2 + self.rng.chance(luck) as i32;
+        let rolls = 2 + i32::from(self.rng.chance(luck));
         for _ in 0..rolls {
             self.loot(at, 0);
         }
@@ -623,19 +624,16 @@ impl Game {
         });
         let at = self.player.body.center();
         self.fx_at(Sfx::Whisper, at);
-        match ready.or_else(|| far.iter().copied().find(|r| !known.contains(r))) {
-            Some(r) => {
-                if !known.contains(&r) {
-                    super::worldgen::prepare(&self.world, r);
-                }
-                self.ext.nature.map = Some((r, if known.contains(&r) { 0.0 } else { 1.5 }));
-                self.say(at - vec2(0.0, 1.6), "Reading the map...", [230, 210, 170]);
-                true
+        if let Some(r) = ready.or_else(|| far.iter().copied().find(|r| !known.contains(r))) {
+            if !known.contains(&r) {
+                super::worldgen::prepare(&self.world, r);
             }
-            None => {
-                self.toast("Old Map", "Everywhere it shows, you have already been.", [210, 190, 150]);
-                false
-            }
+            self.ext.nature.map = Some((r, if known.contains(&r) { 0.0 } else { 1.5 }));
+            self.say(at - vec2(0.0, 1.6), "Reading the map...", [230, 210, 170]);
+            true
+        } else {
+            self.toast("Old Map", "Everywhere it shows, you have already been.", [210, 190, 150]);
+            false
         }
     }
 
@@ -812,13 +810,12 @@ impl Game {
     // ---- great beasts --------------------------------------------------------------------------
 
     fn mind(&mut self, id: u32) -> Mind {
-        match self.ext.nature.minds.iter().find(|m| m.id == id) {
-            Some(m) => *m,
-            None => {
-                let m = Mind { id, act: 0, n: 0 };
-                self.ext.nature.minds.push(m);
-                m
-            }
+        if let Some(m) = self.ext.nature.minds.iter().find(|m| m.id == id) {
+            *m
+        } else {
+            let m = Mind { id, act: 0, n: 0 };
+            self.ext.nature.minds.push(m);
+            m
         }
     }
     fn set_mind(&mut self, m: Mind) {
@@ -884,7 +881,7 @@ impl Game {
                         if to.x.abs() > 0.5 {
                             m.facing = to.x.signum() as i8;
                         }
-                        walk_on(m, m.facing as f32 * d.speed * 0.5 * rage, 0.08);
+                        walk_on(m, f32::from(m.facing) * d.speed * 0.5 * rage, 0.08);
                         if m.body.ground && m.body.wall != 0 {
                             m.body.vel.y = -16.0;
                         }
@@ -902,7 +899,12 @@ impl Game {
                         }
                         // Pawing the ground.
                         if tick.is_multiple_of(8) {
-                            bursts.push((foot - vec2(m.facing as f32 * 0.8, 0.1), [160, 130, 100], 4, 3.0));
+                            bursts.push((
+                                foot - vec2(f32::from(m.facing) * 0.8, 0.1),
+                                [160, 130, 100],
+                                4,
+                                3.0,
+                            ));
                         }
                         if m.cd <= 0.0 {
                             m.phase = ACT;
@@ -928,7 +930,7 @@ impl Game {
                         }
                     }
                     ACT => {
-                        walk_on(m, m.facing as f32 * d.speed * 3.0, 0.3);
+                        walk_on(m, f32::from(m.facing) * d.speed * 3.0, 0.3);
                         if tick.is_multiple_of(18) && m.body.ground {
                             waves.push((foot, 2.6, d.dmg * 0.45));
                         }
@@ -937,7 +939,7 @@ impl Game {
                             m.phase = DIZZY;
                             m.cd = 2.6;
                             m.stun = 2.6;
-                            m.body.vel = vec2(-m.facing as f32 * 4.0, -5.0);
+                            m.body.vel = vec2(f32::from(-m.facing) * 4.0, -5.0);
                             waves.push((foot, 3.0, d.dmg * 0.4));
                         } else if m.cd <= 0.0 {
                             m.phase = REST;
@@ -1001,7 +1003,7 @@ impl Game {
                         walk_on(m, 0.0, 0.2);
                         if mind.act == BREATH && tick.is_multiple_of(5) {
                             bursts.push((
-                                c + vec2(m.facing as f32 * d.w * 0.5, -0.3),
+                                c + vec2(f32::from(m.facing) * d.w * 0.5, -0.3),
                                 [210, 235, 255],
                                 3,
                                 1.0,
@@ -1028,7 +1030,7 @@ impl Game {
                         walk_on(m, if mind.act == LEAP { m.body.vel.x } else { 0.0 }, 0.2);
                         if mind.act == BREATH && tick.is_multiple_of(5) {
                             let a = dir.to_angle() + (m.t * 9.0).sin() * 0.35;
-                            let mouth = c + vec2(m.facing as f32 * d.w * 0.5, -0.3);
+                            let mouth = c + vec2(f32::from(m.facing) * d.w * 0.5, -0.3);
                             shots.push((ShotKind::Note, Vec2::from_angle(a) * 13.0, d.dmg * 0.45, 1.1));
                             bursts.push((mouth, [220, 240, 255], 2, 1.0));
                         }
@@ -1057,7 +1059,7 @@ impl Game {
                         if to.x.abs() > 0.5 {
                             m.facing = to.x.signum() as i8;
                         }
-                        walk_on(m, m.facing as f32 * d.speed * 0.25, 0.06);
+                        walk_on(m, f32::from(m.facing) * d.speed * 0.25, 0.06);
                         if m.cd <= 0.0 && dist < 26.0 {
                             mind.n += 1;
                             if mind.n.is_multiple_of(3) {
@@ -1141,16 +1143,16 @@ impl Game {
                     RISE => {
                         // Straight up through the ground, then a leap clear of it.
                         let free = m.body.fits(w);
-                        if !free {
-                            step.no_clip = true;
-                            m.body.vel = vec2(0.0, -22.0);
-                            mind.act = 1;
-                        } else {
+                        if free {
                             if mind.act == 1 {
                                 m.body.vel.y = -12.0;
                                 mind.act = 0;
                             }
                             m.body.vel.y += GRAVITY * DT;
+                        } else {
+                            step.no_clip = true;
+                            m.body.vel = vec2(0.0, -22.0);
+                            mind.act = 1;
                         }
                         if free && m.body.landed > 4.0 || m.cd <= 0.0 {
                             m.phase = REST;
@@ -1240,14 +1242,14 @@ impl Game {
                     }
                     DIZZY => {
                         // The dawn sends her home.
-                        m.body.vel += (vec2(m.facing as f32 * 4.0, -9.0) - m.body.vel) * 0.05;
+                        m.body.vel += (vec2(f32::from(m.facing) * 4.0, -9.0) - m.body.vel) * 0.05;
                         if m.cd <= 0.0 {
                             leave = true;
                         }
                     }
                     _ => {
                         // Winded, she sinks into reach.
-                        let want = (to - vec2(m.facing as f32 * 1.5, 0.4)) * 2.5;
+                        let want = (to - vec2(f32::from(m.facing) * 1.5, 0.4)) * 2.5;
                         m.body.vel += (want.clamp_length_max(6.0) - m.body.vel) * 0.08;
                         if m.cd <= 0.0 {
                             m.phase = WALK;
@@ -1435,45 +1437,32 @@ impl Game {
         n.night_slain = 0;
         n.star_done = false;
         let me = self.player.body.center();
-        match kind {
-            Night::Kiln => {
-                self.toast(
-                    "The Kiln Moon",
-                    "The moon has the colour of a forge mouth. Everything with teeth is out tonight, and carrying something.",
-                    [255, 110, 70],
-                );
-                self.fx_at(Sfx::Gong, me);
+        if kind == Night::Kiln {
+            self.toast(
+                "The Kiln Moon",
+                "The moon has the colour of a forge mouth. Everything with teeth is out tonight, and carrying something.",
+                [255, 110, 70],
+            );
+            self.fx_at(Sfx::Gong, me);
+        } else {
+            self.toast(
+                "Wickwake",
+                "Old lights rise from where singers once stood. Nothing will hunt tonight.",
+                [190, 220, 255],
+            );
+            self.fx_at(Sfx::Hymn, me);
+            let day = self.day;
+            for k in &mut self.kin {
+                k.spirits = (k.spirits + 20.0).min(100.0);
+                k.remember(day, "We watched the old lights rise.");
             }
-            _ => {
-                self.toast(
-                    "Wickwake",
-                    "Old lights rise from where singers once stood. Nothing will hunt tonight.",
-                    [190, 220, 255],
-                );
-                self.fx_at(Sfx::Hymn, me);
-                let day = self.day;
-                for k in &mut self.kin {
-                    k.spirits = (k.spirits + 20.0).min(100.0);
-                    k.remember(day, "We watched the old lights rise.");
-                }
-                // The hunters on the hill go quiet and fade.
-                for m in &mut self.mobs {
-                    let d = m.def();
-                    let up = m.body.pos.y < self.world.surface_at(m.body.pos.x as i32) as f32 + 6.0;
-                    if up
-                        && !m.raider
-                        && !d.boss
-                        && d.dmg > 0.0
-                        && matches!(d.ai, Ai::Walk | Ai::Hop | Ai::Fly)
-                    {
-                        m.hp = 0.0;
-                        self.fx.push(Fx::Burst {
-                            at: m.body.center(),
-                            color: [190, 220, 255],
-                            n: 12,
-                            up: 3.0,
-                        });
-                    }
+            // The hunters on the hill go quiet and fade.
+            for m in &mut self.mobs {
+                let d = m.def();
+                let up = m.body.pos.y < self.world.surface_at(m.body.pos.x as i32) as f32 + 6.0;
+                if up && !m.raider && !d.boss && d.dmg > 0.0 && matches!(d.ai, Ai::Walk | Ai::Hop | Ai::Fly) {
+                    m.hp = 0.0;
+                    self.fx.push(Fx::Burst { at: m.body.center(), color: [190, 220, 255], n: 12, up: 3.0 });
                 }
             }
         }

@@ -80,7 +80,7 @@ impl Game {
         }
         for i in down.into_iter().rev() {
             let t = self.ext.trees.remove(i);
-            self.tree_lands(t);
+            self.tree_lands(&t);
         }
     }
 
@@ -113,7 +113,7 @@ impl Game {
         self.ext.trees[i].struck.extend(struck);
     }
 
-    fn tree_lands(&mut self, t: Falling) {
+    fn tree_lands(&mut self, t: &Falling) {
         let mid = t.point(0.0, t.h as f32 * 0.6);
         self.fx_at(Sfx::TreeFall, mid);
         self.fx.push(Fx::Shake(0.25 + t.h as f32 * 0.03));

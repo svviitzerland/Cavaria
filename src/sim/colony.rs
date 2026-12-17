@@ -147,9 +147,9 @@ impl Game {
             me.role = Role::Digger;
             me.gear.jobs = Role::Digger.jobs();
             if self.player.name != "The Cantor" {
-                me.name = self.player.name.clone();
+                me.name.clone_from(&self.player.name);
             }
-            self.player.name = me.name.clone();
+            self.player.name.clone_from(&me.name);
             self.ext.me = Some(me);
         }
         let (w, h) = super::kin::BODY;
@@ -262,7 +262,7 @@ impl Game {
         self.player.facing = new.facing;
         self.player.climbing = false;
         self.player.dead = 0.0;
-        self.player.name = new.name.clone();
+        self.player.name.clone_from(&new.name);
         self.ext.me = Some(new);
         self.player.hp = self.max_hp() * share;
         self.player.invuln = self.player.invuln.max(0.5);
@@ -464,10 +464,9 @@ impl Game {
             Task::Fetch(_) => ("Picking up what lies about".into(), "carry"),
             Task::Gather(_) => ("Harvesting".into(), "farm"),
             Task::Plant(_) => ("Planting barley".into(), "farm"),
-            Task::Cook(j) if super::db::db().recipes[j as usize].at != super::db::Station::Kitchen => (
-                format!("Making {}", super::db::item_def(super::db::db().recipes[j as usize].out).label),
-                "build",
-            ),
+            Task::Cook(j) if super::db::db().recipes[j as usize].at != super::db::Station::Kitchen => {
+                (format!("Making {}", item_def(super::db::db().recipes[j as usize].out).label), "build")
+            }
             Task::Cook(_) => ("Cooking".into(), "cook"),
             Task::Deposit => ("Bringing things to the Stores".into(), "carry"),
             Task::Eat => ("Going to eat".into(), "eat"),
@@ -553,7 +552,7 @@ impl Game {
             let i = self.raider("madam_snuff", hx + side * 50);
             self.mobs[i].hp *= 1.0 + self.ext.snuff as f32 * 0.8;
         }
-        self.ext.raid = Some(Raid { left: 110.0, total: size + captain as u32, captain });
+        self.ext.raid = Some(Raid { left: 110.0, total: size + u32::from(captain), captain });
         self.ext.next_raid = self.day + 3;
         let way = if side < 0 { "west" } else { "east" };
         let title = if captain { "Madam Snuff is coming" } else { "Dimmers!" };
@@ -682,7 +681,7 @@ impl Game {
         m.mind = if blocked { m.mind.max(0.0) + DT * 2.0 } else { (m.mind - DT).max(0.0) };
         if m.body.ground
             && free
-            && (blocked && m.mind < 3.0 || to.y < -2.5 && (self.tick + id as u64).is_multiple_of(70))
+            && (blocked && m.mind < 3.0 || to.y < -2.5 && (self.tick + u64::from(id)).is_multiple_of(70))
         {
             m.body.vel.y = -14.5;
         }
@@ -693,7 +692,7 @@ impl Game {
         let (stuck, cd) = (m.mind > 1.2, m.cd);
         if stuck && cd <= 0.0 && free {
             let (x, y) = m.body.tile();
-            let dir = m.facing as i32;
+            let dir = i32::from(m.facing);
             m.cd = 0.55;
             if kind == "dimmer_sapper" {
                 m.cd = 4.0;
@@ -724,7 +723,7 @@ impl Game {
             self.shots.push(Shot::new(ShotKind::Spit, c - vec2(0.0, 0.3), v, d.dmg, false));
             self.fx_at(Sfx::Swing, c);
         }
-        if (self.tick + id as u64).is_multiple_of(25) {
+        if (self.tick + u64::from(id)).is_multiple_of(25) {
             self.snuff(c);
         }
     }
@@ -754,7 +753,7 @@ impl Game {
 
     /// Bolt Posts shoot whatever means harm, with arrows from the Stores.
     pub(super) fn turrets_tick(&mut self) {
-        let power = 9.0 + self.best_tier as f32 * 5.0;
+        let power = 9.0 + f32::from(self.best_tier) * 5.0;
         for i in 0..self.ext.turrets.len() {
             let (p, cd) = self.ext.turrets[i];
             self.ext.turrets[i].1 = (cd - DT).max(0.0);

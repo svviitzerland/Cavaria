@@ -1,6 +1,6 @@
 //! The panel of a Hold of another clan: trade, favours, hiring, and how things stand with everyone.
 use super::hud::item_tip;
-use super::pen::*;
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, TEAL, rect};
 use crate::gfx::renderer::Look;
 use crate::sim::clans::{Ask, CLANS, ClanCmd, Hold, STEPS, TIERS, tier};
 use crate::sim::db::{ItemId, item_def};

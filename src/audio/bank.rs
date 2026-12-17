@@ -114,7 +114,7 @@ impl Bank {
         for (gi, (_, takes, level)) in FILES.iter().enumerate() {
             let g = G::ALL[gi];
             b.ranges.push((b.clips.len() as u16, takes.len() as u16));
-            for (name, bytes) in takes.iter() {
+            for (name, bytes) in *takes {
                 let mut c = decode(bytes).unwrap_or_else(|e| panic!("assets/sounds/{name}.wav: {e}"));
                 let have = if g.is_loop() { rms(&c.data) } else { loudest(&c) };
                 let k = if g.is_loop() { LOOP_REF } else { EFFECT_REF } * level / have.max(1e-4);

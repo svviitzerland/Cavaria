@@ -22,7 +22,9 @@ pub struct Canvas {
 }
 
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).clamp(0.0, 255.0) as u8)
+    std::array::from_fn(|i| {
+        (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).clamp(0.0, 255.0) as u8
+    })
 }
 /// Five tones from shadow to highlight. Shadows drift to violet, highlights to warm light.
 pub fn ramp(c: Rgb) -> [Rgb; 5] {

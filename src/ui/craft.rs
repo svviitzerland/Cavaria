@@ -3,7 +3,7 @@
 //! ingredient slots, a short working moment, and orders the Kin fill from the Stores.
 use super::hud::item_tip;
 use super::lore::{CATS, category, sources};
-use super::pen::*;
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::screens::{Panels, Screen};
 use crate::gfx::renderer::Look;
 use crate::sim::db::{ItemId, ItemKind, Station, TileId, db, item, item_def, tile, tile_def};
@@ -738,9 +738,7 @@ impl Panels {
         );
         let mut k = 0.0;
         if let Some(m) = &mut self.making {
-            if m.r != r {
-                self.making = None;
-            } else {
+            if m.r == r {
                 // NaN starts now; a negative start began that long ago (for pictures).
                 if m.start.is_nan() {
                     m.start = t;
@@ -748,6 +746,8 @@ impl Panels {
                     m.start += t;
                 }
                 k = ((t - m.start) / WORK_SECS).clamp(0.0, 1.0);
+            } else {
+                self.making = None;
             }
         }
         let pop = match self.pop {
@@ -774,9 +774,9 @@ impl Panels {
             // Built up from below, a band with every blow, over its own faint ghost.
             p.sprite(spr, ic, Look { color: [255, 255, 255, 50], ..Default::default() });
             let done = ((k * BEATS).floor() + 1.0).min(BEATS) / BEATS;
-            let rows = ((spr.h as f32 * done).round() as u16).max(1);
+            let rows = ((f32::from(spr.h) * done).round() as u16).max(1);
             let top = spr.h - rows;
-            let fy = ic.y + ic.h * top as f32 / spr.h as f32;
+            let fy = ic.y + ic.h * f32::from(top) / f32::from(spr.h);
             let l = Look { white: 0.6 * (1.0 - beat), ..Default::default() };
             p.sprite(spr.sub(0, top, spr.w, rows), rect(ic.x, fy, ic.w, ic.y + ic.h - fy), l);
             self.work_anim(p, s, ic, t, k);

@@ -239,7 +239,14 @@ pub fn value(id: ItemId) -> u32 {
     V.get_or_init(values).get(id as usize).copied().unwrap_or(1)
 }
 fn raw(id: ItemId) -> Option<u32> {
-    use item::*;
+    use item::{
+        AMBER, AMBERROCK, BARLEY, BERRY, BONE, CACTUS_FRUIT, CHIMESTONE, CHITIN, CHOIRSTONE, CLAY, COAL,
+        COPPER_ORE, DEEPFISH, DEEPSTEEL_ORE, DIRT, EMBERBLOOM, EMBERGLASS, EMBERLING, EMBERROCK, FIBER,
+        FROSTSTONE, GARNET, GLOWCAP, GLOWDUST, GLOWFIN, GRANITE, HEARTSONG, HIDE, HUSHSILK, HUSHSTONE, ICE,
+        MAW_TOOTH, MOSSLOAM, MUDCAT, MUSHROOM, OBSIDIAN, OLD_BOOT, PAPERLAMP, QUARTZ, RAG, RAW_MEAT,
+        REGENT_SCALE, RIME_FANG, SAND, SANDSTONE, SAPLING, SAPPHIRE, SILK, SILVER_ORE, SNOW, SNUFF_CAP,
+        STONE, TROUT, TUSK, WOOD,
+    };
     Some(match id {
         DIRT | SAND | SNOW | STONE | OLD_BOOT => 1,
         CLAY | ICE | MOSSLOAM | SANDSTONE | FIBER | BERRY | BARLEY | RAG | CACTUS_FRUIT | SAPLING => 2,
@@ -270,9 +277,9 @@ fn fallback(id: ItemId) -> u32 {
         ItemKind::Place(_) => 20.0,
         ItemKind::Material => 6.0,
         ItemKind::Food { heal, nourish, .. } => (heal * 0.4 + nourish * 3.0).max(2.0),
-        ItemKind::Pick { power, tier, .. } => 20.0 + power * 20.0 + *tier as f32 * 25.0,
+        ItemKind::Pick { power, tier, .. } => 20.0 + power * 20.0 + f32::from(*tier) * 25.0,
         ItemKind::Axe { power, tier } | ItemKind::Shovel { power, tier } => {
-            15.0 + power * 15.0 + *tier as f32 * 20.0
+            15.0 + power * 15.0 + f32::from(*tier) * 20.0
         }
         ItemKind::Blade { dmg, rate, .. } => dmg * rate * 2.5,
         ItemKind::Bow { dmg, rate, .. } => dmg * rate * 3.0,
@@ -666,7 +673,7 @@ impl Game {
             (hold.place, hold.clan as usize, hold.x)
         };
         let d = &CLANS[clan];
-        let t = self.ext.clans.tier(clan) as u32;
+        let t = u32::from(self.ext.clans.tier(clan));
         let roll = self.rng.int(0, 100);
         let taken = |g: &Game, f: &dyn Fn(&Ask) -> bool| g.ext.clans.requests.iter().any(|r| f(&r.ask));
         let warren = self
@@ -700,7 +707,7 @@ impl Game {
             Ask::Beast(_) => (260, 28),
         };
         // Paid in what they make: something they would sell you now, or soon.
-        let can: Vec<&Ware> = d.wares.iter().filter(|w| w.tier as u32 <= t + 1 && w.n > 1).collect();
+        let can: Vec<&Ware> = d.wares.iter().filter(|w| u32::from(w.tier) <= t + 1 && w.n > 1).collect();
         let ware = *self.rng.pick(&can);
         let n = (worth / value(ware.id).max(1)).clamp(1, ware.n * 2);
         let id = self.id();
@@ -719,7 +726,7 @@ impl Game {
     fn folk_tick(&mut self) {
         let night = self.is_night();
         let me = self.player.body.pos;
-        let facing = self.player.facing as f32;
+        let facing = f32::from(self.player.facing);
         let (hx, _) = self.world.hearth;
         let say = self.tick.is_multiple_of(480);
         let mut lines = vec![];
@@ -1199,7 +1206,7 @@ impl Game {
     /// What a clan asks for one of something.
     pub fn ask_price(&self, c: usize, id: ItemId) -> u32 {
         let d = &CLANS[c];
-        let t = self.ext.clans.tier(c) as f32;
+        let t = f32::from(self.ext.clans.tier(c));
         let mut k = 1.6 - 0.15 * t;
         if d.temper == Temper::Merry {
             k -= 0.12;
@@ -1215,7 +1222,7 @@ impl Game {
         if d.dislikes.contains(&id) {
             return 0;
         }
-        let t = self.ext.clans.tier(c) as f32;
+        let t = f32::from(self.ext.clans.tier(c));
         let mut k = 0.5 + 0.05 * t;
         if d.wares.iter().any(|w| w.id == id) {
             k = 0.3;
@@ -1412,7 +1419,7 @@ fn restock(h: &mut Hold, t: u8) {
             None => h.stock.push((w.id, w.n)),
         }
     }
-    h.budget = 300 + 150 * t as u32;
+    h.budget = 300 + 150 * u32::from(t);
 }
 
 /// A short stroll towards `goal` along the ground, hopping small steps.
@@ -1471,7 +1478,7 @@ mod tests {
     }
     fn worth(g: &Game, c: usize) -> i64 {
         let bag: u32 = g.player.bag.0.iter().flatten().map(|s| value(s.id) * s.n).sum();
-        bag as i64 + g.ext.clans.tally[c] as i64
+        i64::from(bag) + i64::from(g.ext.clans.tally[c])
     }
 
     #[test]

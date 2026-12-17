@@ -140,6 +140,7 @@ impl<C, N> ExtOf<C, N> {
         }
     }
 }
+#[allow(clippy::needless_pass_by_value)] // used as a `FnOnce(Nature0) -> Nature` converter
 fn nature0(n: Nature0) -> super::nature::Nature {
     super::nature::Nature {
         fished: n.fished,

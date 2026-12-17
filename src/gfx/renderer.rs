@@ -2,7 +2,16 @@
 use super::atlas::{Atlas, SIZE, Spr};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
-use wgpu::*;
+use wgpu::{
+    Adapter, BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource, BlendComponent, BlendFactor,
+    BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages, Color, ColorTargetState, ColorWrites,
+    CommandEncoder, Device, DeviceDescriptor, Extent3d, FilterMode, FragmentState, LoadOp, MapMode,
+    Operations, PollType, PrimitiveState, PrimitiveTopology, Queue, RenderPass, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerDescriptor, ShaderModule,
+    ShaderModuleDescriptor, ShaderSource, StoreOp, TexelCopyBufferInfo, TexelCopyBufferLayout, Texture,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
+    VertexAttribute, VertexBufferLayout, VertexState, VertexStepMode, vertex_attr_array,
+};
 
 pub const MAX_RINGS: usize = 16;
 
@@ -78,7 +87,12 @@ impl Batch {
     pub fn rect(&mut self, s: Spr, x: f32, y: f32, w: f32, h: f32, l: Look) {
         self.0.push(Quad {
             rect: [x + w * 0.5, y + h * 0.5, w, h],
-            uv: [s.x as f32, s.y as f32, if l.flip { -(s.w as f32) } else { s.w as f32 }, s.h as f32],
+            uv: [
+                f32::from(s.x),
+                f32::from(s.y),
+                if l.flip { -f32::from(s.w) } else { f32::from(s.w) },
+                f32::from(s.h),
+            ],
             color: l.color,
             misc: [l.rot, l.glow, 1.0, l.white],
             _pad: [0.0; 3],
@@ -86,7 +100,7 @@ impl Batch {
     }
     /// Sprite at native size centred on a point.
     pub fn at(&mut self, s: Spr, c: Vec2, l: Look) {
-        let (w, h) = (s.w as f32, s.h as f32);
+        let (w, h) = (f32::from(s.w), f32::from(s.h));
         self.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, l);
     }
 }
@@ -208,7 +222,7 @@ impl Gpu {
                 vertex: VertexState {
                     module: m,
                     entry_point: Some(vs),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
                     buffers: if strip { &quads } else { &[] },
                 },
                 primitive: PrimitiveState {
@@ -220,11 +234,11 @@ impl Gpu {
                     ..Default::default()
                 },
                 depth_stencil: None,
-                multisample: Default::default(),
+                multisample: wgpu::MultisampleState::default(),
                 fragment: Some(FragmentState {
                     module: m,
                     entry_point: Some(fs),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &targets,
                 }),
                 multiview_mask: None,
@@ -381,7 +395,7 @@ impl Gpu {
             }
         }
         let Some(t) = &self.targets else { return };
-        let mut enc = self.device.create_command_encoder(&Default::default());
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let pass =
             |enc: &mut CommandEncoder, views: &[(&TextureView, bool)], draw: &dyn Fn(&mut RenderPass)| {
                 let att: Vec<_> = views
@@ -451,11 +465,11 @@ impl Gpu {
         let row = (w * 4).next_multiple_of(256);
         let buf = self.device.create_buffer(&BufferDescriptor {
             label: None,
-            size: (row * h) as u64,
+            size: u64::from(row * h),
             usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut enc = self.device.create_command_encoder(&Default::default());
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         enc.copy_texture_to_buffer(
             t.as_image_copy(),
             TexelCopyBufferInfo {

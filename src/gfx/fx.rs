@@ -90,7 +90,7 @@ impl Effects {
                 life,
                 max: life,
                 size: if self.rng.chance(0.3) { 2.0 } else { 1.0 },
-                color: color.map(|c| (c as f32 * shade).min(255.0) as u8),
+                color: color.map(|c| (f32::from(c) * shade).min(255.0) as u8),
                 glow,
                 grav: 22.0,
                 collide: true,
@@ -127,7 +127,7 @@ impl Effects {
                 );
                 if d.ore {
                     self.burst(*at, d.color, 10, 3.0, 1.0, 6.5);
-                    let c = d.color.map(|c| c as f32 / 255.0);
+                    let c = d.color.map(|c| f32::from(c) / 255.0);
                     self.ring(*at, 3.5, c, false);
                 }
             }
@@ -166,7 +166,7 @@ impl Effects {
 
     /// Small things that live around lamps, water and caves.
     pub fn ambient(&mut self, w: &World, view: (i32, i32, i32, i32)) {
-        use crate::sim::db::tile::*;
+        use crate::sim::db::tile::{CRYSTAL, EMBERBLOOM, FORGE, GLOWCAP, HEARTH, LEAVES, TORCH, WAYSTONE};
         for _ in 0..40 {
             let x = view.0 + self.rng.int(0, view.2);
             let y = view.1 + self.rng.int(0, view.3);

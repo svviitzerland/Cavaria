@@ -268,7 +268,7 @@ impl Game {
             if input.jump_hit {
                 b.vel.y = -jump * 0.92;
                 if !rope {
-                    b.vel.x = -(b.wall as f32) * 7.5;
+                    b.vel.x = -f32::from(b.wall) * 7.5;
                 }
                 p.jump_buf = 0.0;
                 p.climbing = false;
@@ -326,7 +326,7 @@ impl Game {
             p.dash_t = 0.16;
             p.dash_cd = 0.8;
             p.invuln = p.invuln.max(0.2);
-            b.vel = vec2(input.dash as f32 * 26.0, 0.0);
+            b.vel = vec2(f32::from(input.dash) * 26.0, 0.0);
             self.fx.push(Fx::Burst { at: b.center(), color: [200, 240, 255], n: 16, up: 0.5 });
             self.fx.push(Fx::Sound(Sfx::Swing, b.pos));
         }

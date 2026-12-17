@@ -2,7 +2,7 @@
 //! moment they matter, and go away once done. What is learned is kept with the world and never
 //! shown again. The prompts themselves live in assets/data/hints.ron.
 use super::hud::{AlertKind, ease_back, with_a};
-use super::pen::*;
+use super::pen::{GOLD, GOOD, INK, Icon, Pen, rect};
 use crate::gfx::scene::Camera;
 use crate::sim::db::{
     Ai, ItemId, ItemKind, Station, TileId, Tool, db, find_item, find_tile, item_def, tile, tile_def,
@@ -319,7 +319,7 @@ impl Ctx {
             raid: g.ext.raid.is_some(),
             tide_soon: g.tide.is_none() && td == 0 && g.time >= dusk - 0.1,
             hp: pl.hp / g.max_hp(),
-            bag_full: pl.bag.0.iter().all(|s| s.is_some()),
+            bag_full: pl.bag.0.iter().all(Option::is_some),
             home: g.at_stores(),
             chopping: damaged(Tool::Axe),
             mining: damaged(Tool::Pick),
@@ -567,7 +567,7 @@ pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) {
         p.icon(i, cx, r.y + 9.0, 18.0, with_a(edge, al));
     } else {
         for (k, l) in &caps {
-            let press = ((p.time * 2.2).fract() < 0.12) as i32 as f32;
+            let press = i32::from((p.time * 2.2).fract() < 0.12) as f32;
             match k {
                 Key::Main | Key::Alt => {
                     p.mouse(cx, r.y + 5.0 + press, *k == Key::Alt, a);
@@ -619,7 +619,7 @@ mod tests {
             }
         }
         let mut ids: Vec<&str> = d.iter().map(|h| h.id.as_str()).collect();
-        ids.sort();
+        ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), d.len(), "ids are unique");
     }

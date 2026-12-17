@@ -375,7 +375,7 @@ impl Audio {
             Mat::Glass => self.rec(p, two(G::GlassHit, G::GlassBreak), sh(v)),
             // The Hush's own matter swallows the blow.
             Mat::Mute => {
-                self.rec(p, two(G::DirtHit, G::DirtBreak), Shot { rate: 0.7, cut: 500.0, ..sh(v * 0.6) })
+                self.rec(p, two(G::DirtHit, G::DirtBreak), Shot { rate: 0.7, cut: 500.0, ..sh(v * 0.6) });
             }
         }
     }

@@ -80,7 +80,7 @@ impl App {
         }
         match l.surface.get_current_texture() {
             Cst::Success(t) | Cst::Suboptimal(t) => {
-                let v = t.texture.create_view(&Default::default());
+                let v = t.texture.create_view(&wgpu::TextureViewDescriptor::default());
                 self.client.render(&mut l.gpu, &v, win, self.keys.mouse, dt.min(0.1));
                 l.window.pre_present_notify();
                 l.gpu.queue.present(t);
@@ -169,7 +169,7 @@ impl ApplicationHandler for App {
                         if !event.repeat || k == winit::keyboard::KeyCode::Backspace {
                             self.keys.hit.push(k);
                         }
-                        self.keys.text.extend(event.text.iter().map(|t| t.as_str()));
+                        self.keys.text.extend(event.text.iter().map(winit::keyboard::SmolStr::as_str));
                     } else {
                         self.keys.held.remove(&k);
                     }

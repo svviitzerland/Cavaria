@@ -2,7 +2,7 @@
 use super::almanac::place_icon;
 use super::hud::{item_tip, note, theme_list};
 use super::lore;
-use super::pen::*;
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, rect};
 use crate::gfx::renderer::Look;
 use crate::sim::db::{BiomeId, ItemId, Station, biome_def, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Game};
@@ -521,7 +521,7 @@ impl Panels {
             let mut last: Option<(String, i32, i32, i32)> = None;
             let flush = |l: &mut Option<(String, i32, i32, i32)>, out: &mut Vec<(i32, i32, String, bool)>| {
                 if let Some((n, a, b, y)) = l.take() {
-                    out.push(((a + b) / 2, y, n, true));
+                    out.push((i32::midpoint(a, b), y, n, true));
                 }
             };
             for (r, top, _) in seen.iter().filter(|s| s.1 < i32::MAX) {
@@ -539,7 +539,7 @@ impl Panels {
             }
             flush(&mut last, &mut m.labels);
             for (li, l) in g.world.layers.iter().enumerate().skip(1) {
-                let y = (l.top + l.bottom) / 2;
+                let y = i32::midpoint(l.top, l.bottom);
                 let mut prev: Option<(i32, BiomeId)> = None;
                 for (r, _, per) in &seen {
                     if per.get(li).copied().unwrap_or(0) < 40 {

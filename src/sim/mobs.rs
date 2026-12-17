@@ -170,7 +170,7 @@ impl Game {
         }
     }
 
-    /// Nearest person a creature could attack, as (position, is_player, index).
+    /// Nearest person a creature could attack, as (position, `is_player`, index).
     pub(super) fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
         let mut best = None;
         let mut bd = max;
@@ -235,14 +235,14 @@ impl Game {
         let mut burned = false;
         if m.burn > 0.0 {
             m.burn -= DT;
-            burned = (self.tick + m.id as u64).is_multiple_of(30);
+            burned = (self.tick + u64::from(m.id)).is_multiple_of(30);
         }
-        let lava = m.body.lava && !d.lavaproof && (self.tick + m.id as u64).is_multiple_of(20);
+        let lava = m.body.lava && !d.lavaproof && (self.tick + u64::from(m.id)).is_multiple_of(20);
         let trap = {
             let (x, y) = m.body.tile();
-            w.get(x, y) == tile::THORNS && (self.tick + m.id as u64).is_multiple_of(30)
+            w.get(x, y) == tile::THORNS && (self.tick + u64::from(m.id)).is_multiple_of(30)
         };
-        let chime = d.ai == Ai::Hush && (self.tick + m.id as u64).is_multiple_of(60) && {
+        let chime = d.ai == Ai::Hush && (self.tick + u64::from(m.id)).is_multiple_of(60) && {
             let (x, y) = m.body.tile();
             (-6..=6).any(|dx| (-6..=6).any(|dy| w.get(x + dx, y + dy) == tile::CHIME))
         };
@@ -279,8 +279,7 @@ impl Game {
             a => a,
         };
         let prey = match ai {
-            Ai::Graze => None,
-            Ai::Listener => None,
+            Ai::Graze | Ai::Listener => None,
             _ => {
                 let sight = if self.mobs[i].raider || d.boss { 120.0 } else { 10.0 };
                 self.nearest_person(c, sight)
@@ -314,7 +313,7 @@ impl Game {
                 let v = if scared {
                     -to.x.signum() * speed * 2.2
                 } else if (m.t * 0.3 + m.id as f32).sin() > 0.2 {
-                    m.facing as f32 * speed * 0.5
+                    f32::from(m.facing) * speed * 0.5
                 } else {
                     0.0
                 };
@@ -330,7 +329,7 @@ impl Game {
                 let want = if goal.is_some() {
                     if to.length() < keep { -to.x.signum() } else { to.x.signum() }
                 } else if (m.t * 0.25 + m.id as f32).sin() > 0.0 {
-                    m.facing as f32 * 0.35
+                    f32::from(m.facing) * 0.35
                 } else {
                     0.0
                 };
@@ -353,8 +352,13 @@ impl Game {
                 if m.body.ground {
                     m.body.vel.x *= 0.8;
                     if m.cd <= 0.0 && slow > 0.0 {
-                        let go =
-                            if goal.is_some() { to.x.signum() } else { if r < 0.5 { -0.4 } else { 0.4 } };
+                        let go = if goal.is_some() {
+                            to.x.signum()
+                        } else if r < 0.5 {
+                            -0.4
+                        } else {
+                            0.4
+                        };
                         m.body.vel = vec2(go * speed * 1.9, if goal.is_some() { -13.0 } else { -8.0 });
                         m.cd = if goal.is_some() { 0.55 } else { 1.8 };
                     }
@@ -375,7 +379,7 @@ impl Game {
                     let want = if wet_prey {
                         to.normalize_or_zero() * speed
                     } else {
-                        vec2(m.facing as f32 * speed * 0.35, (m.t * 1.4).sin() * 0.6)
+                        vec2(f32::from(m.facing) * speed * 0.35, (m.t * 1.4).sin() * 0.6)
                     };
                     m.body.vel += (want - m.body.vel) * 0.08;
                     if m.body.wall != 0 || r < 0.003 {
@@ -433,12 +437,12 @@ impl Game {
             self.shots.push(Shot::new(ShotKind::Spit, c, to.normalize_or_zero() * 11.0, dmg, false));
             self.fx_at(Sfx::Growl, c);
         }
-        if d.ai == Ai::Hush && (self.tick + self.mobs[i].id as u64).is_multiple_of(20) {
+        if d.ai == Ai::Hush && (self.tick + u64::from(self.mobs[i].id)).is_multiple_of(20) {
             self.snuff(c);
         }
         if d.ai == Ai::Listener {
             let m = &mut self.mobs[i];
-            m.phase = if m.goal.is_some() { 1 } else { 0 };
+            m.phase = u8::from(m.goal.is_some());
             let (calm, near) = (m.goal.is_none() && m.age > 8.0, c.distance(self.player.body.center()));
             m.anger = if calm { m.anger } else { 12.0 };
             if calm && m.anger <= -6.0 {
@@ -489,10 +493,11 @@ impl Game {
         match m.phase {
             0 => {
                 if flies {
-                    let want = (to - vec2(m.facing as f32 * 5.0, 4.0)).clamp_length_max(1.0) * d.speed * rage;
+                    let want =
+                        (to - vec2(f32::from(m.facing) * 5.0, 4.0)).clamp_length_max(1.0) * d.speed * rage;
                     m.body.vel += (want - m.body.vel) * 0.05;
                 } else {
-                    m.body.vel.x += (m.facing as f32 * d.speed * rage - m.body.vel.x) * 0.08;
+                    m.body.vel.x += (f32::from(m.facing) * d.speed * rage - m.body.vel.x) * 0.08;
                     m.body.vel.y += GRAVITY * DT;
                     if m.body.ground && (m.body.wall != 0 || to.y < -4.0 && m.t % 1.0 < DT) {
                         m.body.vel.y = -19.0;
@@ -541,7 +546,7 @@ impl Game {
                             m.cd = 0.5;
                         }
                         "cinderstag" => {
-                            m.body.vel = vec2(m.facing as f32 * 24.0, -4.0);
+                            m.body.vel = vec2(f32::from(m.facing) * 24.0, -4.0);
                             m.cd = 0.8;
                         }
                         _ => {
@@ -578,7 +583,7 @@ impl Game {
             _ => {
                 m.body.vel.x *= 0.88;
                 if flies {
-                    let want = (to - vec2(m.facing as f32 * 1.5, 0.6)) * 2.5;
+                    let want = (to - vec2(f32::from(m.facing) * 1.5, 0.6)) * 2.5;
                     m.body.vel += (want.clamp_length_max(7.0) - m.body.vel) * 0.08;
                 } else {
                     m.body.vel.y += GRAVITY * DT;
@@ -638,7 +643,7 @@ impl Game {
                 self.mobs[i].body.vel = (c - self.player.body.center()).normalize_or_zero() * 9.0;
             }
         }
-        if !(self.tick + self.mobs[i].id as u64).is_multiple_of(40) {
+        if !(self.tick + u64::from(self.mobs[i].id)).is_multiple_of(40) {
             return;
         }
         for k in 0..self.kin.len() {
@@ -754,8 +759,7 @@ impl Game {
         let night = self.is_night();
         let plenty = if self.world.omen == Omen::Plenty { 1.4 } else { 1.0 };
         let base = match biome {
-            BiomeId::Surface => 5.0,
-            BiomeId::Rootways => 5.0,
+            BiomeId::Surface | BiomeId::Rootways => 5.0,
             BiomeId::Hush => 9.0,
             _ => 7.0,
         };

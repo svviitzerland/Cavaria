@@ -29,7 +29,8 @@ pub struct Studio {
 impl Studio {
     pub fn new(size: (u32, u32)) -> Self {
         let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = pollster::block_on(inst.request_adapter(&Default::default())).expect("a GPU");
+        let adapter =
+            pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
         let atlas = Atlas::build();
         let gpu = Gpu::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, &atlas);
         let mut cam = Camera::new(Vec2::ZERO);
@@ -61,7 +62,7 @@ impl Studio {
         let (mut globals, map) = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
         globals.win = win.into();
         let t = self.gpu.offscreen(self.size.0, self.size.1);
-        let v = t.create_view(&Default::default());
+        let v = t.create_view(&wgpu::TextureViewDescriptor::default());
         self.gpu.frame(&globals, &map, [&self.frame.world, &self.frame.glow, ui], &v);
         let px = self.gpu.read(&t);
         write_png(path, &px, self.size);
@@ -348,7 +349,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                 put(g, n, x0 + 1.0 + i as f32 * 4.6);
             }
             // Small folk in front, bosses lifted behind them so both rows read.
-            for m in g.mobs.iter_mut() {
+            for m in &mut g.mobs {
                 if m.def().boss {
                     m.body.pos.y -= 3.6;
                 }
@@ -435,8 +436,13 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
 }
 
 /// The Cantor and six Kin, one per role and each differently equipped: by day on the surface
-/// ("crew"), at night in a cave lit only by their hat lamps ("crew_dark"), or every held thing ("tools").
+/// ("crew"), at night in a cave lit only by their hat lamps ("`crew_dark`"), or every held thing ("tools").
 fn crew(name: &str, g: &mut Game, s: &mut Studio) {
+    use crate::sim::db::item::{
+        AXE_FLINT, AXE_SILVER, BLADE_EMBER, BOW_SILVER, GARB_COPPER, GARB_HIDE, GARB_STEEL, HAMMER_COPPER,
+        PICK_COPPER, PICK_HEART, PICK_SILVER, SHOVEL_FLINT, SHOVEL_STEEL, SPEAR_COPPER, SPEAR_STEEL, TORCH,
+    };
+    type Kit = (Role, Option<u16>, Option<u16>, Option<u16>, Option<(i32, i32, u8)>, f32, i8);
     use crate::sim::kin::{Role, Task};
     let dark = name == "crew_dark";
     g.time = if dark { 0.8 } else { 0.3 };
@@ -469,9 +475,7 @@ fn crew(name: &str, g: &mut Game, s: &mut Studio) {
         }
     }
     g.mobs.clear();
-    use crate::sim::db::item::*;
     // Role, tool, weapon, garb, task offset (dig target relative to feet) and swing.
-    type Kit = (Role, Option<u16>, Option<u16>, Option<u16>, Option<(i32, i32, u8)>, f32, i8);
     let kits: Vec<Kit> = if name == "tools" {
         [
             PICK_COPPER,
@@ -669,7 +673,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 _ => {}
             }
             g.keep_world();
-            c.hints = Default::default();
+            c.hints = crate::ui::hints::Hints::default();
             for _ in 0..150 {
                 c.update(DT, &keys, win);
             }
@@ -696,7 +700,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         c.panels.deeds = c.game.deeds.iter().take(2).map(|d| d.id).collect();
     }
     let t = s.gpu.offscreen(size.0, size.1);
-    let v = t.create_view(&Default::default());
+    let v = t.create_view(&wgpu::TextureViewDescriptor::default());
     for _ in 0..20 {
         c.update(DT, &keys, win);
         keys.end_frame();
@@ -759,12 +763,12 @@ fn craft_setup(c: &mut Client, screen: &str) {
     }
     if screen == "craft_bench_early" {
         // Just after the first Workbench: wood, planks, a little stone, and most still unknown.
-        g.stores = Default::default();
-        g.player.bag = Default::default();
+        g.stores = crate::sim::inv::Stores::default();
+        g.player.bag = crate::sim::inv::Bag::default();
         g.player.bag.add(item::WOOD, 9);
         g.player.bag.add(item::PLANKS, 8);
         g.player.bag.add(item::STONE, 5);
-        c.panels = Default::default();
+        c.panels = crate::ui::screens::Panels::default();
         c.panels.discover(&c.game);
         c.panels.show(Screen::Station(st));
         return;
@@ -876,8 +880,8 @@ impl Sheet {
         for ch in s.chars() {
             let Some(g) = f.glyphs.get(&ch) else { continue };
             let (gx, gy) = ((pen + g.ox) as i32, (y as f32 + f.ascent + g.oy) as i32);
-            for j in 0..g.spr.h as i32 {
-                for i in 0..g.spr.w as i32 {
+            for j in 0..i32::from(g.spr.h) {
+                for i in 0..i32::from(g.spr.w) {
                     let o = ((g.spr.y as usize + j as usize) * SIZE + g.spr.x as usize + i as usize) * 4;
                     if at.color[o + 3] > 0 && gx + i >= 0 && gy + j >= 0 {
                         self.fill((gx + i) as usize, (gy + j) as usize, 1, 1, [236, 228, 214]);
@@ -914,7 +918,7 @@ fn contact_sheets(stem: &str) {
             rows.push((d.name.clone(), at.objects[t].clone(), 0));
         } else if d.ore {
             rows.push((d.name.clone(), at.ores[t].to_vec(), 1));
-        } else if at.sheets[t] != Default::default() {
+        } else if at.sheets[t] != crate::gfx::atlas::Spr::default() {
             rows.push((d.name.clone(), vec![at.sheets[t]], 2));
         }
     }
@@ -955,13 +959,7 @@ fn contact_sheets(stem: &str) {
                         break;
                     }
                     if *kind == 1 {
-                        s.blit(
-                            &at,
-                            at.sheets[crate::sim::db::tile::STONE as usize].sub(0, 0, 16, 16),
-                            x,
-                            top,
-                            3,
-                        );
+                        s.blit(&at, at.sheets[tile::STONE as usize].sub(0, 0, 16, 16), x, top, 3);
                     }
                     s.blit(&at, *sp, x, top + heights[r * cols + c] - sp.h as usize * 3, 3);
                     x += sp.w as usize * 3 + 6;
@@ -998,7 +996,7 @@ fn bench(size: (u32, u32)) {
         let win = vec2(size.0 as f32, size.1 as f32);
         let keys = Keys { mouse: win * 0.4, ..Default::default() };
         let t = s.gpu.offscreen(size.0, size.1);
-        let v = t.create_view(&Default::default());
+        let v = t.create_view(&wgpu::TextureViewDescriptor::default());
         let mut rows = [vec![], vec![], vec![]];
         for _ in 0..300 {
             let a = Instant::now();
@@ -1012,7 +1010,9 @@ fn bench(size: (u32, u32)) {
                 r.push(t.as_secs_f32() * 1000.0);
             }
         }
-        rows.iter_mut().for_each(|r| r.sort_by(f32::total_cmp));
+        for r in &mut rows {
+            r.sort_by(f32::total_cmp);
+        }
         let f = |r: &[f32]| format!("{:5.2} / {:5.2}", r[150], r[297]);
         println!(
             "{scene:9} sim+ui {}   scene+light+submit {}   gpu {}   (median / p99 ms), {} sprites",

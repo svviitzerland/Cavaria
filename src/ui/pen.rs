@@ -287,7 +287,7 @@ impl<'a> Pen<'a> {
         let f = &at.fonts[i];
         let (x0, y0) = ((x * self.s).round(), (y * self.s + f.ascent * k).round());
         let off = (pt * self.s / 10.0).round().max(1.0) * 0.5;
-        let shade = [12, 8, 20, (c[3] as u16 * 3 / 4) as u8];
+        let shade = [12, 8, 20, (u16::from(c[3]) * 3 / 4) as u8];
         let mut w = 0.0;
         for pass in 0..2 {
             let mut cx = x0;
@@ -296,7 +296,7 @@ impl<'a> Pen<'a> {
                 let (o, col) = if pass == 0 { (off.ceil(), shade) } else { (0.0, c) };
                 if ch != ' ' {
                     let l = Look { color: col, ..Default::default() };
-                    let (gw, gh) = (g.spr.w as f32 * k, g.spr.h as f32 * k);
+                    let (gw, gh) = (f32::from(g.spr.w) * k, f32::from(g.spr.h) * k);
                     self.out.rect(g.spr, cx + g.ox * k + o, y0 + g.oy * k + o, gw, gh, l);
                 }
                 cx += g.adv * k;
@@ -573,7 +573,7 @@ impl<'a> Pen<'a> {
         for i in 0..STEPS {
             let k = 1.0 - (i as f32 + 0.5) / STEPS as f32;
             let x = if right { r.x + solid + i as f32 * step } else { r.x + fade - (i + 1) as f32 * step };
-            self.fill(rect(x, r.y, step, r.h), [14, 10, 24, (a as f32 * k * k) as u8]);
+            self.fill(rect(x, r.y, step, r.h), [14, 10, 24, (f32::from(a) * k * k) as u8]);
         }
     }
     pub fn tip(&mut self, t: impl Into<String>, c: Rgb) {

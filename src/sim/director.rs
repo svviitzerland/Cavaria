@@ -6,6 +6,7 @@ use super::songs::{DeedKind, Theme};
 use super::world::{Omen, PlaceKind};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 /// Fragments of the old world, heard at echo shrines.
@@ -299,7 +300,7 @@ impl Game {
     }
 
     pub fn run_event(&mut self, e: u8) {
-        use super::db::item::*;
+        use super::db::item::{ARROW, BERRY, BREAD, QUARTZ, ROAST, ROPE, TORCH};
         let me = self.player.body.center();
         let k = if self.kin.is_empty() { 0 } else { self.rng.int(0, self.kin.len() as i32) as usize };
         let day = self.day;
@@ -430,7 +431,7 @@ impl Game {
 
     /// A star lands somewhere on the hill and leaves singing quartz.
     pub(super) fn star_falls(&mut self) {
-        use super::db::tile::*;
+        use super::db::tile::{AIR, QUARTZ, STONE};
         self.director.star_day = self.day + if self.world.omen == Omen::Starfall { 2 } else { 7 };
         let (hx, _) = self.world.hearth;
         let side = if self.rng.chance(0.5) { -1 } else { 1 };
@@ -460,7 +461,10 @@ impl Game {
 
     /// Trades a pile of whatever the Stores have most of for something rarer.
     fn pedlar(&mut self) {
-        use super::db::item::*;
+        use super::db::item::{
+            AMBER, BONE, BREAD, CLAY, COAL, DIRT, FIBER, HIDE, PIE, QUARTZ, SAND, SILK, SILVER_BAR, STONE,
+            THUNDERPOT, WOOD,
+        };
         let goods = [DIRT, STONE, WOOD, CLAY, FIBER, SAND, COAL, HIDE, BONE];
         let best =
             goods.into_iter().max_by_key(|i| self.stores.get(*i)).filter(|i| self.stores.get(*i) >= 24);
@@ -497,7 +501,7 @@ impl Game {
             let p = &self.world.places[*i];
             !p.found
                 && self.world.layer_index(p.y) <= lower
-                && !matches!(p.kind, super::world::PlaceKind::Bell | super::world::PlaceKind::Heartbell)
+                && !matches!(p.kind, PlaceKind::Bell | PlaceKind::Heartbell)
                 && (p.x - h.0).abs() + (p.y - h.1).abs() < reach + 40
         });
         let day = self.day;
@@ -534,7 +538,7 @@ impl Game {
 
     /// The morning after a death, the Kin plant a tree.
     fn vigil(&mut self) {
-        use super::db::tile::*;
+        use super::db::tile::{AIR, GRASS, SAPLING};
         let Some((name, day)) = self.director.mourned.clone() else { return };
         if self.day < day || self.is_night() || self.tide.is_some() {
             return;
@@ -573,13 +577,14 @@ impl Game {
         for (d, line, _) in &self.chronicle {
             if *d != day {
                 day = *d;
-                s += &format!("\nDay {day}\n");
+                let _ = write!(s, "\nDay {day}\n");
             }
-            s += &format!("  {line}\n");
+            let _ = writeln!(s, "  {line}");
         }
         s += "\n\nSONGS OF THE KIN\n";
         for g in &self.songs {
-            s += &format!(
+            let _ = write!(
+                s,
                 "\n\"{}\"\na song of {}, power {}, sung by {}\n\n",
                 g.title,
                 g.theme.label(),
@@ -587,9 +592,9 @@ impl Game {
                 g.singer
             );
             for v in &g.verses {
-                s += &format!("{}\n{}\n\n", v[0], v[1]);
+                let _ = write!(s, "{}\n{}\n\n", v[0], v[1]);
             }
-            s += &format!("    {}\n    {}\n", g.chorus[0], g.chorus[1]);
+            let _ = write!(s, "    {}\n    {}\n", g.chorus[0], g.chorus[1]);
         }
         s
     }

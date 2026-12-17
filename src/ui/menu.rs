@@ -1,5 +1,5 @@
 //! Title screen, pause menu, settings, help and the ending.
-use super::pen::*;
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, TEAL, rect};
 use crate::sim::game::Game;
 use crate::sim::songs::Song;
 use serde::{Deserialize, Serialize};
@@ -233,32 +233,29 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
                 let y = f.y + 74.0 + i as f32 * 74.0;
                 let r = rect(f.x + 24.0, y, 612.0, 66.0);
                 p.fill(r, [36, 29, 52, 255]);
-                match st.slots.get(i).cloned().flatten() {
-                    Some(s) => {
-                        p.text(r.x + 16.0, r.y + 10.0, 20.0, &s.name, if s.broken { BAD } else { INK });
-                        p.text(r.x + 16.0, r.y + 32.0, 20.0, &s.detail, DIM);
-                        if p.button(rect(r.x + 380.0, r.y + 15.0, 110.0, 36.0), "Enter", !s.broken) {
-                            return Some(Act::Load(i));
-                        }
-                        let sure = st.confirm == Some(i);
-                        if p.button(
-                            rect(r.x + 498.0, r.y + 15.0, 102.0, 36.0),
-                            if sure { "Sure?" } else { "Delete" },
-                            true,
-                        ) {
-                            if sure {
-                                st.confirm = None;
-                                return Some(Act::Delete(i));
-                            }
-                            st.confirm = Some(i);
-                        }
+                if let Some(s) = st.slots.get(i).cloned().flatten() {
+                    p.text(r.x + 16.0, r.y + 10.0, 20.0, &s.name, if s.broken { BAD } else { INK });
+                    p.text(r.x + 16.0, r.y + 32.0, 20.0, &s.detail, DIM);
+                    if p.button(rect(r.x + 380.0, r.y + 15.0, 110.0, 36.0), "Enter", !s.broken) {
+                        return Some(Act::Load(i));
                     }
-                    None => {
-                        p.text(r.x + 16.0, r.y + 22.0, 20.0, "An unheard mountain", DIM);
-                        if p.button(rect(r.x + 380.0, r.y + 15.0, 220.0, 36.0), "New world", true) {
-                            st.slot = i;
-                            return Some(Act::Go(Menu::NewWorld));
+                    let sure = st.confirm == Some(i);
+                    if p.button(
+                        rect(r.x + 498.0, r.y + 15.0, 102.0, 36.0),
+                        if sure { "Sure?" } else { "Delete" },
+                        true,
+                    ) {
+                        if sure {
+                            st.confirm = None;
+                            return Some(Act::Delete(i));
                         }
+                        st.confirm = Some(i);
+                    }
+                } else {
+                    p.text(r.x + 16.0, r.y + 22.0, 20.0, "An unheard mountain", DIM);
+                    if p.button(rect(r.x + 380.0, r.y + 15.0, 220.0, 36.0), "New world", true) {
+                        st.slot = i;
+                        return Some(Act::Go(Menu::NewWorld));
                     }
                 }
             }

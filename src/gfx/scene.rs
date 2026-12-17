@@ -286,7 +286,7 @@ impl Frame {
         for (i, r) in fx.rings.iter().take(MAX_RINGS).enumerate() {
             let (rad, s) = Effects::ring_state(r);
             rings[i] = [r.at.x * PX, r.at.y * PX, rad * PX, s];
-            ring_c[i] = [r.color[0], r.color[1], r.color[2], r.ping as u8 as f32];
+            ring_c[i] = [r.color[0], r.color[1], r.color[2], f32::from(u8::from(r.ping))];
         }
         let dead = if g.player.dead > 0.0 { ((4.0 - g.player.dead) / 3.0).clamp(0.0, 0.85) } else { 0.0 };
         let low = (1.0 - g.player.hp / (g.max_hp() * 0.35)).clamp(0.0, 1.0) * 0.35;
@@ -305,15 +305,15 @@ impl Frame {
             hush: cam.hush * ov.drain,
             hurt: (fx.hurt + low).min(1.0),
             fade: dead,
-            climate: g.world.climate_at(c.x as i32) as f32,
+            climate: f32::from(g.world.climate_at(c.x as i32)),
             surface: self.sky.map_or(0.0, |s| s[0]),
             clock: t,
             ring_n: fx.rings.len().min(MAX_RINGS) as f32,
             flash: fx.flash,
             cave: cam.cave,
-            weather: self
-                .sky
-                .map_or([wx.rain, wx.wind, wx.fog, 0.0], |s| [s[2], s[1], wx.fog, wx.storm as u8 as f32]),
+            weather: self.sky.map_or([wx.rain, wx.wind, wx.fog, 0.0], |s| {
+                [s[2], s[1], wx.fog, f32::from(u8::from(wx.storm))]
+            }),
             bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2], self.drift],
             clim: climate_border(&g.world, c.x as i32),
             rings,
@@ -333,7 +333,7 @@ impl Frame {
             v.push(Lamp { x: c.x, y: c.y, color: l });
             let dark = dark_at(g, player);
             if dark > 0.05 {
-                let d = (g.player.aim - c).normalize_or(vec2(g.player.facing as f32, 0.0));
+                let d = (g.player.aim - c).normalize_or(vec2(f32::from(g.player.facing), 0.0));
                 let p = c + d * 2.6;
                 v.push(Lamp { x: p.x, y: p.y, color: l.map(|v| v * 0.6 * dark) });
             }
@@ -358,7 +358,7 @@ impl Frame {
             };
             v.push(Lamp { x: c.x, y: c.y, color });
             if dark > 0.05 {
-                let p = c + vec2(k.facing as f32 * 2.2, 0.7);
+                let p = c + vec2(f32::from(k.facing) * 2.2, 0.7);
                 v.push(Lamp { x: p.x, y: p.y, color: [0.40, 0.36, 0.27].map(|v| v * dark) });
             }
         }
@@ -376,7 +376,7 @@ impl Frame {
                 ShotKind::Spit => [0.45, 0.28, 0.2],
                 ShotKind::Note => [0.35, 0.45, 0.6],
                 ShotKind::Chatter => [0.5, 0.4, 0.2],
-                _ => continue,
+                ShotKind::Arrow { .. } => continue,
             };
             v.push(Lamp { x: s.pos.x, y: s.pos.y, color });
         }
@@ -494,7 +494,7 @@ impl Frame {
         for (i, s) in shapes.iter().enumerate() {
             let (qx, qy) = ((i as u16 & 1) * 8, (i as u16 >> 1) * 8);
             let spr = sheet.sub(s * 64 + u + qx, v + qy, 8, 8);
-            self.world.rect(spr, px + qx as f32, py + qy as f32, 8.0, 8.0, look);
+            self.world.rect(spr, px + f32::from(qx), py + f32::from(qy), 8.0, 8.0, look);
         }
     }
 
@@ -534,8 +534,8 @@ impl Frame {
         let hangs = matches!(t, tile::BANNER | tile::ROOTS | tile::SPIKE | tile::CHIME);
         let cy = match t {
             tile::LEAVES => floor - 8.0,
-            _ if hangs => y as f32 * PX + s.h as f32 * 0.5,
-            _ => floor - s.h as f32 * 0.5,
+            _ if hangs => y as f32 * PX + f32::from(s.h) * 0.5,
+            _ => floor - f32::from(s.h) * 0.5,
         };
         let mut look = Look { flip: h & 8 == 8 && !tile_def(t).wide, rot: sway, ..Default::default() };
         // A torch on a wall leans out from it.
@@ -585,7 +585,7 @@ impl Frame {
             match m.mark {
                 Mark::Dig => self.frame(at.white, *x, *y, 1, 1, [255, 190, 90, pulse]),
                 Mark::Build(i) => {
-                    self.ghost(at, *x, *y, item_def(i).tile.unwrap_or(0), [120, 200, 255, pulse])
+                    self.ghost(at, *x, *y, item_def(i).tile.unwrap_or(0), [120, 200, 255, pulse]);
                 }
             }
         }
@@ -600,13 +600,13 @@ impl Frame {
     fn ghost(&mut self, at: &Atlas, x: i32, y: i32, t: TileId, color: [u8; 4]) {
         let l = Look { color, ..Default::default() };
         if let Some(s) = at.objects[t as usize].first() {
-            let h = s.h as f32;
+            let h = f32::from(s.h);
             let top = if tile_def(t).needs == crate::sim::db::Needs::Above {
                 y as f32 * PX
             } else {
                 (y + 1) as f32 * PX - h
             };
-            self.glow.rect(*s, x as f32 * PX + 8.0 - s.w as f32 * 0.5, top, s.w as f32, h, l);
+            self.glow.rect(*s, x as f32 * PX + 8.0 - f32::from(s.w) * 0.5, top, f32::from(s.w), h, l);
         } else {
             self.glow.rect(at.sheets[t as usize].sub(0, 0, 16, 16), x as f32 * PX, y as f32 * PX, PX, PX, l);
             self.frame(at.white, x, y, 1, 1, color);
@@ -668,7 +668,7 @@ impl Frame {
                 glow: if m.burn > 0.0 { 0.35 } else { 0.0 },
                 ..Default::default()
             };
-            let p = vec2(feet.x + wind, feet.y - s.h as f32 * 0.5 + 1.0).round();
+            let p = vec2(feet.x + wind, feet.y - f32::from(s.h) * 0.5 + 1.0).round();
             self.world.at(s, p, look);
             if d.light != [0.0; 3] {
                 let c = d.light.map(|v| (v * 255.0).min(255.0) as u8);
@@ -677,7 +677,7 @@ impl Frame {
             let max = d.hp;
             if m.hp < max && !d.boss {
                 let w = (d.w * 14.0).max(12.0);
-                let y = p.y - s.h as f32 * 0.5 - 4.0;
+                let y = p.y - f32::from(s.h) * 0.5 - 4.0;
                 self.world.rect(
                     at.white,
                     (p.x - w * 0.5).round(),
@@ -743,7 +743,7 @@ impl Frame {
     /// The line from the rod tip, sagging, and the bobber on it (nature.rs).
     fn fishing_line(&mut self, g: &Game, at: &Atlas, pos: Vec2) {
         let Some(l) = g.ext.nature.line else { return };
-        let tip = pos * PX + vec2(g.player.facing as f32 * 12.0, -18.0);
+        let tip = pos * PX + vec2(f32::from(g.player.facing) * 12.0, -18.0);
         let end = l.bobber * PX;
         let sag = if g.ext.nature.floating { 10.0 } else { 2.0 };
         let n = ((end - tip).length() / 2.0).clamp(2.0, 120.0) as i32;
@@ -791,7 +791,7 @@ impl Frame {
         };
         self.kin(&k, at, time, g, pos * PX);
         // The Lantern: a warm light at the hip that marks who you are steering.
-        let dir = p.facing as f32;
+        let dir = f32::from(p.facing);
         let sway = (p.walk * std::f32::consts::PI).sin() * 1.2;
         let l = (pos * PX + vec2(-4.0 * dir + sway * dir, -6.0)).round();
         self.world.rect(at.white, l.x - 1.0, l.y - 4.0, 3.0, 1.0, Look::tint([70, 50, 40]));
@@ -836,7 +836,11 @@ impl Frame {
     }
 
     fn kin(&mut self, k: &Kin, at: &Atlas, time: f32, g: &Game, feet: Vec2) {
-        use crate::sim::db::item::*;
+        use crate::sim::db::item::{
+            AXE_COPPER, AXE_EMBER, AXE_FLINT, AXE_HEART, AXE_SILVER, AXE_STEEL, CLUB, HAMMER_COPPER,
+            HAMMER_SILVER, PICK_COPPER, PICK_EMBER, PICK_FLINT, PICK_HEART, PICK_SILVER, PICK_STEEL,
+            SPEAR_COPPER, SPEAR_FLINT, SPEAR_STEEL,
+        };
         let part = |n: &str| at.parts[n];
         let h = k.look;
         let hair = HAIR[(h % 7) as usize];
@@ -850,7 +854,7 @@ impl Frame {
         let m = if moving { 1.0 } else { 0.0 };
         let down = k.downed > 0.0;
         let lying = down || k.asleep;
-        let dir = k.facing as f32;
+        let dir = f32::from(k.facing);
         let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
         let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
         let singing = k.task == Task::Fireside || g.siege.is_some() && k.follow;
@@ -977,11 +981,11 @@ impl Frame {
             let (n, c) = art::garb_look(gb);
             r.part(part(&format!("g_{n}")), torso, 0.0, t(c));
         }
-        if (h >> 19 & 3 == 0 || role == Role::Helper) && role != Role::Guard {
+        if ((h >> 19).trailing_zeros() >= 2 || role == Role::Helper) && role != Role::Guard {
             r.part(part("k_scarf"), torso, 0.0, t(accent));
         }
         let head = vec2(0.8, -15.2 - up * 1.3);
-        let soot = role == Role::Digger || h >> 24 & 3 == 0;
+        let soot = role == Role::Digger || (h >> 24).trailing_zeros() >= 2;
         r.part(part(if soot { "k_head_soot" } else { "k_head" }), head, 0.0, t(skin));
         r.part(part("k_hair"), head, 0.0, t(hair));
         match h >> 17 & 3 {
@@ -1018,7 +1022,7 @@ impl Frame {
         {
             match at.held[id as usize] {
                 Some(s) => {
-                    let reach = if hold == Hold::Bow { 0.0 } else { s.h as f32 * 0.5 - 5.0 } + extra;
+                    let reach = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 } + extra;
                     r.held(s, hand, tool_dir, reach);
                     if k.swing > 0.3 && matches!(hold, Hold::Pick | Hold::Axe | Hold::Blade | Hold::Hammer) {
                         let mut gr = r.ghost(&mut self.glow);
@@ -1050,18 +1054,18 @@ impl Frame {
 fn climate_border(w: &World, x: i32) -> [f32; 4] {
     let (a, b) = (w.climate_at(x - 72), w.climate_at(x + 72));
     if a == b {
-        return [a as f32, b as f32, 1.0e7, 1.0];
+        return [f32::from(a), f32::from(b), 1.0e7, 1.0];
     }
     let (mut lo, mut hi) = (x - 72, x + 72);
     while hi - lo > 1 {
-        let mid = (lo + hi) / 2;
+        let mid = i32::midpoint(lo, hi);
         if w.climate_at(mid) == a {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    [a as f32, b as f32, hi as f32 * PX, 18.0 * PX]
+    [f32::from(a), f32::from(b), hi as f32 * PX, 18.0 * PX]
 }
 
 /// 0 in open daylight, 1 underground or at night.

@@ -29,15 +29,20 @@ fn tier_color(name: &str) -> Rgb {
 
 /// Objects that live in the tile grid. Canvas is drawn centred on the tile, bottom aligned.
 pub fn object(t: TileId, v: i32) -> Option<Canvas> {
-    use tile::*;
+    use tile::{
+        BANNER, BARLEY, BED, BELL, BERRYBUSH, BONES, CAGE, CHEST, CHIME, CRYSTAL, DECOY, DOOR, DOOR_OPEN,
+        ECHOSTONE, EMBERBLOOM, FLOWER, FORGE, GLOWCAP, GRAVE, HEARTH, KITCHEN, LANTERN, LEAVES, LOOM,
+        MUSHROOM, PLATFORM, ROOTS, ROPE, SAPLING, SPIKE, TABLE, TALLGRASS, THORNS, TORCH, TRUNK, URN,
+        WAYSTONE, WORKBENCH,
+    };
     let col = tile_def(t).color;
-    let h = |k: i32| hash2(v * 13 + k, t as i32);
+    let h = |k: i32| hash2(v * 13 + k, i32::from(t));
     let c = match t {
         TRUNK => {
             let mut c = Canvas::new(16, 16);
             c.rect(4, 0, 8, 16, col);
             for y in 0..16 {
-                let d = if hash2(v, y / 3).is_multiple_of(3) { 1 } else { 0 };
+                let d = i32::from(hash2(v, y / 3).is_multiple_of(3));
                 for x in [4 + d, 7, 10 - d] {
                     if hash2(x + v * 3, y / 2).is_multiple_of(2) {
                         c.px(x, y, mix(col, [40, 26, 40], 0.4));
@@ -452,9 +457,12 @@ pub fn object(t: TileId, v: i32) -> Option<Canvas> {
 
 /// The 0.2 furniture and plants. Canvas is drawn centred on the tile, bottom aligned.
 fn furniture(t: TileId, v: i32) -> Option<Canvas> {
-    use tile::*;
+    use tile::{
+        BARREL, BOOKCASE, CACTUS, CAMPFIRE, CHAIR, CLOCK, LADDER, LAMPPOST, PAINTING, PAPERLAMP, RUG, SHELF,
+        STATUE, STUMP, TROPHY, TURRET, VASE,
+    };
     let col = tile_def(t).color;
-    let h = |k: i32| hash2(v * 13 + k, t as i32);
+    let h = |k: i32| hash2(v * 13 + k, i32::from(t));
     let c = match t {
         STUMP => {
             if v > 0 {
@@ -678,7 +686,7 @@ fn furniture(t: TileId, v: i32) -> Option<Canvas> {
                 let mut x = 2;
                 let mut k = row as i32 * 3 + v * 5;
                 while x < 18 {
-                    let w = 2 + (hash2(k, t as i32) % 2) as i32;
+                    let w = 2 + (hash2(k, i32::from(t)) % 2) as i32;
                     let ht = 5 + (hash2(k, 3) % 2) as i32;
                     if !hash2(k, 9 + v).is_multiple_of(7) {
                         c.rect(x, y + 7 - ht, w.min(18 - x), ht, books[(hash2(k, 5) % 6) as usize]);
@@ -3375,7 +3383,7 @@ fn folk_mob(name: &str, f: i32) -> Option<Canvas> {
                 }
             }
             for dx in [-3, 0, 3] {
-                c.rect(45 + dx, 13 - (dx == 0) as i32, 2, 3, [236, 226, 200]);
+                c.rect(45 + dx, 13 - i32::from(dx == 0), 2, 3, [236, 226, 200]);
             }
             let mut c = c.finish(3.0, true);
             c.lit(240);
@@ -3416,12 +3424,12 @@ pub fn leaves(v: i32, climate: u8) -> Canvas {
         _ => [[84, 148, 72], [58, 118, 74], [126, 178, 86]],
     };
     let mut c = Canvas::new(30, 30);
-    let h = |k: i32| hash2(v * 31 + k, 5 + climate as i32);
+    let h = |k: i32| hash2(v * 31 + k, 5 + i32::from(climate));
     c.oval(15.0, 15.0, 11.0, 10.5, tones[1]);
     for k in 0..8 {
         let a = k as f32 * 0.785 + (h(k) % 60) as f32 * 0.01;
         let r = 5.0 + (h(k + 20) % 40) as f32 / 10.0;
-        c.oval(15.0 + a.cos() * r, 15.0 + a.sin() * r, 4.6, 3.8, tones[if k % 3 == 0 { 1 } else { 0 }]);
+        c.oval(15.0 + a.cos() * r, 15.0 + a.sin() * r, 4.6, 3.8, tones[usize::from(k % 3 == 0)]);
     }
     for k in 0..4 {
         let (x, y) = (9.0 + (h(k + 40) % 12) as f32, 7.0 + (h(k + 50) % 9) as f32);

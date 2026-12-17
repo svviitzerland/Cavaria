@@ -282,18 +282,18 @@ fn work_on(g: &mut Game, x: i32, y: i32) -> f32 {
     }
     t
 }
-fn hold(g: &mut Game, id: super::db::ItemId) {
+fn hold(g: &mut Game, id: ItemId) {
     let i = g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == id)).expect("in the pack");
-    if i >= super::inv::HOTBAR {
+    if i >= HOTBAR {
         g.command(Cmd::Swap(i, 5));
     }
-    g.player.sel = if i >= super::inv::HOTBAR { 5 } else { i };
+    g.player.sel = if i >= HOTBAR { 5 } else { i };
 }
-fn recipe(id: super::db::ItemId) -> usize {
+fn recipe(id: ItemId) -> usize {
     db().recipes.iter().position(|r| r.out == id).expect("a recipe")
 }
 /// Goes to the nearest tiles of a kind, as a player following a Call would, and mines them.
-fn gather(g: &mut Game, t: u8, want: super::db::ItemId, n: u32) -> f32 {
+fn gather(g: &mut Game, t: u8, want: ItemId, n: u32) -> f32 {
     let mut secs = 0.0;
     let home = g.world.hearth;
     while g.player.bag.count(want) + g.stores.get(want) < n && secs < 900.0 {
@@ -368,8 +368,8 @@ fn balance_of_first_hour() {
     let done = g.goals.done.iter().filter(|d| **d).count();
     assert!(done >= 4, "{done} goals done: {:?}", g.goals.done);
 }
-fn item_name(id: super::db::ItemId) -> &'static str {
-    &super::db::item_def(id).label
+fn item_name(id: ItemId) -> &'static str {
+    &item_def(id).label
 }
 
 /// One fight with a lured beast, with the gear a player would have when they can make its lure.
@@ -387,9 +387,9 @@ fn beast(seed: u64, k: usize) -> Fight {
         (item::BLADE_SILVER, item::GARB_SILVER),
     ][k];
     let lure = [item::LURE_HOG, item::LURE_WOLF, item::LURE_MAW, item::LURE_MOTH][k];
-    g.player.bag.0[0] = Some(super::inv::Stack { id: lure, n: 1 });
-    g.player.bag.0[1] = Some(super::inv::Stack { id: blade, n: 1 });
-    g.player.bag.0[2] = Some(super::inv::Stack { id: item::ROAST, n: 6 });
+    g.player.bag.0[0] = Some(Stack { id: lure, n: 1 });
+    g.player.bag.0[1] = Some(Stack { id: blade, n: 1 });
+    g.player.bag.0[2] = Some(Stack { id: item::ROAST, n: 6 });
     g.player.garb = Some(garb);
     g.player.sel = 0;
     let me = g.player.body.center();
