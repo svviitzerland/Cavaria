@@ -4,33 +4,178 @@ use super::lore;
 use super::pen::*;
 use crate::gfx::renderer::Look;
 use crate::gfx::scene::Camera;
-use crate::sim::db::{Ai, Buff, Charm, ItemId, ItemKind, Trick, item_def, tile, tile_def};
+use crate::sim::db::{
+    Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item, item_def, tile, tile_def,
+};
+use crate::sim::director::Test;
 use crate::sim::game::{Game, MarkKind};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::Task;
 use crate::sim::songs::Theme;
 use glam::{Vec2, vec2};
 
-pub struct Toast {
-    pub title: String,
-    pub body: String,
-    pub color: Rgb,
-    pub t: f32,
+/// What an alert is about, which decides its colour, icon, place in the queue and how long it stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertKind {
+    Danger,
+    Discovery,
+    Colony,
+    Info,
 }
+impl AlertKind {
+    /// Sorts a message from the simulation by its words and colour. The simulation only says
+    /// title, body and colour, so the HUD decides how loudly to say it.
+    pub fn of(title: &str, body: &str, color: Rgb) -> Self {
+        let t = title.to_lowercase();
+        let has = |w: &[&str]| w.iter().any(|w| t.contains(w));
+        if has(&["goal", "deed:", "a gift", " rings", "brought down"])
+            || body == "Discovered"
+            || t.starts_with('"')
+        {
+            return AlertKind::Discovery;
+        }
+        let reddish = color[0] >= 225 && color[1] <= 135 && color[2] <= 135;
+        if reddish
+            || has(&["dimmer", "raid", "hush", "listener", "is down", "stirs", "could not", "broke off"])
+        {
+            return AlertKind::Danger;
+        }
+        let lower = body.chars().next().is_some_and(|c| c.is_lowercase());
+        if lower
+            || has(&[
+                "kin",
+                "joins",
+                "will work",
+                "grateful",
+                "goes home",
+                "head home",
+                "answer",
+                "is saved",
+                "call you",
+                "trader",
+                "market",
+                "pedlar",
+                "someone",
+            ])
+        {
+            return AlertKind::Colony;
+        }
+        AlertKind::Info
+    }
+    pub fn color(self) -> Rgb {
+        match self {
+            AlertKind::Danger => [255, 108, 92],
+            AlertKind::Discovery => [255, 204, 104],
+            AlertKind::Colony => [240, 164, 112],
+            AlertKind::Info => [176, 190, 214],
+        }
+    }
+    fn life(self) -> f32 {
+        match self {
+            AlertKind::Danger => 8.0,
+            AlertKind::Discovery => 5.5,
+            AlertKind::Colony => 5.0,
+            AlertKind::Info => 4.5,
+        }
+    }
+}
+
+/// A short notice on the left. The full text is kept for hovering and the log.
+pub struct Alert {
+    pub kind: AlertKind,
+    pub icon: Icon,
+    pub title: String,
+    /// One short line under the title, if the body is brief enough to read at a glance.
+    pub sub: String,
+    pub body: String,
+    /// Title and sub already say everything the body does.
+    pub full: bool,
+    pub t: f32,
+    /// How many times the same notice came in while it was showing.
+    pub n: u32,
+    /// Drawn position, eased towards its place in the stack.
+    pub y: f32,
+}
+impl Alert {
+    pub fn new(title: String, body: String, color: Rgb) -> Self {
+        let kind = AlertKind::of(&title, &body, color);
+        let t = title.to_lowercase();
+        let icon = if t.starts_with("goal") {
+            Icon::Check
+        } else if t.starts_with("deed") || t.starts_with('"') {
+            Icon::Note
+        } else if t.contains("hush") || t.contains("moon") || t.contains("tide") {
+            Icon::Moon
+        } else {
+            match kind {
+                AlertKind::Danger => Icon::Warn,
+                AlertKind::Discovery => Icon::Star,
+                AlertKind::Colony => Icon::Person,
+                AlertKind::Info => Icon::Info,
+            }
+        };
+        // "Goal reached / Fell a tree" reads better as just the goal, ticked.
+        let (title, body) = if t == "goal reached" { (body.clone(), String::new()) } else { (title, body) };
+        let lower = body.chars().next().is_some_and(|c| c.is_lowercase());
+        let (title, sub) = if lower {
+            // "Bo Wick" + "woke up happy" is one sentence.
+            (format!("{title} {}", body.trim_end_matches('.')), String::new())
+        } else if body != "Discovered" && first_sentence(&body).chars().count() <= 40 {
+            (title, first_sentence(&body).to_string())
+        } else {
+            (title, String::new())
+        };
+        let full =
+            lower || body.is_empty() || body == "Discovered" || body.trim_end_matches(['.', '!']) == sub;
+        Alert { kind, icon, title, sub, body, full, t: 0.0, n: 1, y: -1.0 }
+    }
+    pub fn life(&self) -> f32 {
+        self.kind.life()
+    }
+    fn height(&self) -> f32 {
+        if self.sub.is_empty() { 30.0 } else { 46.0 }
+    }
+}
+
+/// The first sentence, without its full stop: "3 raiders from the east. They want..." gives the count.
+fn first_sentence(t: &str) -> &str {
+    t.split(". ").next().unwrap_or(t).trim_end_matches(['.', '!'])
+}
+
 #[derive(Default)]
 pub struct Feed {
-    pub toasts: Vec<Toast>,
+    pub alerts: Vec<Alert>,
+    /// The last few notices in full, newest last.
+    pub log: Vec<(String, String)>,
     /// Item, count and age of recent pickups.
     pub got: Vec<(ItemId, u32, f32)>,
     /// Large centred title, as when entering a layer.
     pub banner: Option<(String, String, Rgb, f32)>,
 }
+/// Alerts on screen at once; the rest wait their turn.
+const SHOWN: usize = 4;
 impl Feed {
     pub fn toast(&mut self, title: String, body: String, color: Rgb) {
-        if self.toasts.iter().any(|t| t.title == title && t.body == body) {
+        self.log.push((title.clone(), body.clone()));
+        if self.log.len() > 40 {
+            self.log.remove(0);
+        }
+        let a = Alert::new(title, body, color);
+        if let Some(o) = self.alerts.iter_mut().find(|o| o.title == a.title && o.sub == a.sub) {
+            o.n += 1;
+            // Stay up, and bounce again so the count is noticed.
+            o.t = o.t.min(0.12);
             return;
         }
-        self.toasts.push(Toast { title, body, color, t: 0.0 });
+        // Danger jumps the queue, but never pushes off what is already on screen.
+        let n = self.alerts.len();
+        let waiting = |(i, o): (usize, &Alert)| i >= SHOWN && o.kind != AlertKind::Danger;
+        let at = if a.kind == AlertKind::Danger {
+            self.alerts.iter().enumerate().position(waiting).unwrap_or(n)
+        } else {
+            n
+        };
+        self.alerts.insert(at, a);
     }
     pub fn got(&mut self, id: ItemId, n: u32) {
         if n == 0 {
@@ -48,11 +193,16 @@ impl Feed {
         }
     }
     pub fn tick(&mut self, dt: f32) {
-        // Only the first three are visible; the rest wait their turn.
-        for t in self.toasts.iter_mut().take(3) {
-            t.t += dt;
+        for a in self.alerts.iter_mut().take(SHOWN) {
+            a.t += dt;
         }
-        self.toasts.retain(|t| t.t < 5.5 + t.body.len() as f32 * 0.025);
+        self.alerts.retain(|a| a.t < a.life());
+        // Each slides to its place in the stack instead of jumping when one above leaves.
+        let mut y = 0.0;
+        for a in self.alerts.iter_mut().take(SHOWN) {
+            a.y = if a.y < 0.0 { y } else { a.y + (y - a.y) * (dt * 12.0).min(1.0) };
+            y += a.height() + 6.0;
+        }
         for g in &mut self.got {
             g.2 += dt;
         }
@@ -246,37 +396,51 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         dig_ring(p, v);
     }
 
-    // Health, breath and meals.
+    // Health, breath, flow and buffs down the left rail, the same way the right column is laid out.
     let max = g.max_hp();
-    p.bar(rect(16.0, 16.0, 220.0, 22.0), pl.hp / max, [222, 84, 76]);
-    p.centered(126.0, 16.0, 20.0, &format!("{:.0} / {max:.0}", pl.hp.max(0.0)), [255, 244, 230, 255]);
-    let mut y = 42.0;
+    let k = pl.hp / max;
+    let low = k < 0.3 && (p.time * 5.0).sin() > 0.0;
+    p.icon(Icon::Heart, 16.0, 17.0, 18.0, if low { [255, 150, 140, 255] } else { [232, 92, 84, 255] });
+    p.bar(rect(42.0, 15.0, 200.0, 22.0), k, [222, 84, 76]);
+    p.centered(142.0, 15.0, 20.0, &format!("{:.0} / {max:.0}", pl.hp.max(0.0)), [255, 244, 230, 255]);
+    let mut y = 44.0;
     if pl.breath < 0.99 {
-        p.bar(rect(16.0, y, 160.0, 12.0), pl.breath, [104, 186, 232]);
-        y += 16.0;
+        p.icon(Icon::Wave, 16.0, y - 2.0, 18.0, [104, 186, 232, 255]);
+        p.bar(rect(42.0, y, 140.0, 12.0), pl.breath, [104, 186, 232]);
+        y += 22.0;
     }
     if pl.flow > 4 {
         let k = (pl.flow_t / 1.7).clamp(0.2, 1.0);
         let c = if pl.flow >= 30 { GOLD } else { TEAL };
-        p.text_a(16.0, y, 20.0, &format!("Flow ×{}", pl.flow), [c[0], c[1], c[2], (k * 255.0) as u8]);
-        y += 22.0;
+        p.icon(Icon::Star, 16.0, y + 1.0, 18.0, with_a(c, k));
+        p.text_a(42.0, y, 20.0, &format!("Flow ×{}", pl.flow), with_a(c, k));
+        y += 24.0;
     }
     for (b, t) in &pl.buffs {
-        p.text(16.0, y, 20.0, &format!("{} · {}s", buff_text(*b), t.ceil()), GOOD);
-        y += 20.0;
-    }
-    for (i, s) in g.active.iter().filter_map(|i| g.songs.get(*i)).enumerate() {
-        let r = rect(16.0 + i as f32 * 26.0, y + 2.0, 22.0, 22.0);
-        note(p, r, s.theme.color());
-        if p.hover(r) {
-            p.tip(format!("\"{}\"", s.title), s.theme.color());
-            p.tip(format!("{} · power {}", s.theme.label(), s.power), DIM);
-            p.tip(s.theme.power_text(), INK);
+        let full = buff_text(*b);
+        let name = full.split(':').next().unwrap_or(full);
+        p.icon(Icon::Check, 16.0, y + 2.0, 18.0, with_a(GOOD, 1.0));
+        let w = p.text(42.0, y, 20.0, &format!("{name}  {}s", t.ceil()), GOOD);
+        if p.hover(rect(12.0, y, w + 34.0, 22.0)) {
+            p.tip(full, GOOD);
         }
+        y += 22.0;
     }
+    if !g.active.is_empty() {
+        for (i, s) in g.active.iter().filter_map(|i| g.songs.get(*i)).enumerate() {
+            let r = rect(16.0 + i as f32 * 26.0, y + 2.0, 22.0, 22.0);
+            note(p, r, s.theme.color());
+            if p.hover(r) {
+                p.tip(format!("\"{}\"", s.title), s.theme.color());
+                p.tip(format!("{} · power {}", s.theme.label(), s.power), DIM);
+                p.tip(s.theme.power_text(), INK);
+            }
+        }
+        y += 28.0;
+    }
+    let alerts_top = y + 14.0;
 
-    sky_corner(p, g);
-    goals(p, g);
+    right_column(p, g);
     siege(p, v);
 
     // Hotbar.
@@ -307,12 +471,11 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         && v.plan.is_none()
         && pl.dead <= 0.0
     {
-        let w = p.width(&h, 20.0) + 44.0;
-        let r = rect((p.w - w) * 0.5, y0 - 58.0, w, 28.0);
-        p.fill(r, [24, 18, 38, 210]);
-        p.solid(rect(r.x + 4.0, r.y + 4.0, 20.0, 20.0), GOLD);
-        p.centered(r.x + 14.0, r.y + 3.0, 20.0, "E", [40, 28, 40, 255]);
-        p.text(r.x + 32.0, r.y + 3.0, 20.0, &h, INK);
+        let w = p.width(&h, 20.0) + 50.0;
+        let r = rect((p.w - w) * 0.5, y0 - 60.0, w, 30.0);
+        p.band(rect(r.x - 6.0, r.y, r.w + 30.0, r.h), 190);
+        p.keycap(r.x, r.y + 1.0, "E", 255);
+        p.text(r.x + 34.0, r.y + 4.0, 20.0, &h, INK);
     }
 
     for (i, (id, n, t)) in v.feed.got.iter().rev().enumerate() {
@@ -324,7 +487,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         let l = Look { color: [255, 255, 255, a], ..Default::default() };
         p.sprite(p.at.items[*id as usize], rect(p.w - 46.0 - w, y - 1.0, 22.0, 22.0), l);
     }
-    toasts(p, v.feed);
+    alerts(p, v.feed, alerts_top);
     if let Some((l, c)) = &v.lyric {
         let y = y0 - if v.plan.is_some() { 142.0 } else { 104.0 };
         let w = p.width(l, 40.0).min(p.w - 40.0);
@@ -361,49 +524,218 @@ pub fn note(p: &mut Pen, r: Rect, c: Rgb) {
     p.solid(rect(r.x + 12.0 * k, r.y + 5.0 * k, 4.0 * k, 3.0 * k), c);
 }
 
-fn sky_corner(p: &mut Pen, g: &Game) {
-    let x = p.w - 16.0;
+/// One row of the right column: an icon on the rail at the screen edge and words to its left.
+fn rail(p: &mut Pen, y: f32, icon: Icon, text: &str, ic: [u8; 4], tc: Rgb) -> Rect {
+    let r = p.w - 16.0;
+    let w = p.width(text, 20.0);
+    shade(p, y, w + 28.0, 24.0);
+    p.icon(icon, r - 18.0, y + 2.0, 18.0, ic);
+    p.text(r - 28.0 - w, y, 20.0, text, tc);
+    rect(r - 30.0 - w, y - 2.0, w + 30.0, 24.0)
+}
+
+/// A soft shadow behind a row of the right column, so it reads over a bright sky.
+fn shade(p: &mut Pen, y: f32, w: f32, h: f32) {
+    let x = p.w - 16.0 - w - 40.0;
+    p.band_left(rect(x, y - 2.0, p.w - x, h), 130);
+}
+
+/// The right column: time, depth, the Stir, what is coming, and the one thing to do next.
+fn right_column(p: &mut Pen, g: &Game) {
+    let r = p.w - 16.0;
+    let mut y = 14.0;
+    let night = g.is_night();
+    let (icon, c) = if night { (Icon::Moon, [160, 178, 248]) } else { (Icon::Sun, GOLD) };
+    let t = format!("Day {}  {}", g.day, clock(g));
+    shade(p, y + 22.0, p.width(&t, 20.0) + 28.0, 10.0);
+    let row = rail(p, y, icon, &t, with_a(c, 1.0), INK);
+    // Where the day is: a thin track with the night shaded and a mark for now.
+    let (w, x) = (row.w - 30.0, r - row.w + 2.0);
+    let dusk = g.night_start();
+    p.fill(rect(x, y + 22.0, w * dusk, 3.0), [255, 208, 120, 90]);
+    p.fill(rect(x + w * dusk, y + 22.0, w * (1.0 - dusk), 3.0), [130, 150, 230, 90]);
+    p.solid(rect(x + w * g.time.clamp(0.0, 1.0) - 1.0, y + 19.0, 3.0, 9.0), c);
+    if p.hover(row) {
+        p.tip(format!("Day {} · {}", g.day, clock(g)), c);
+        p.tip(
+            if night {
+                "Night: beasts roam and the Kin sleep."
+            } else {
+                "Day. Night falls where the track turns blue."
+            },
+            INK,
+        );
+    }
+    y += 34.0;
+
     let depth = g.world.depth_m(g.player.body.pos.y);
     let (px, py) = g.player.body.tile();
-    let place = if py < g.world.surface_at(px) + 4 {
-        "Surface".to_string()
-    } else {
-        g.world.biome_def_at(px, py).label.clone()
-    };
-    p.right(
-        x,
-        14.0,
-        20.0,
-        &format!("Day {} · {}", g.day, clock(g)),
-        if g.is_night() { [150, 168, 240] } else { GOLD },
-    );
-    let d = if depth > 3 { format!("{place} · {depth} fathoms") } else { place };
-    p.right(x, 34.0, 20.0, &d, INK);
-    // Stir: how closely the deep is listening.
-    let r = rect(x - 170.0, 60.0, 170.0, 14.0);
-    let k = g.stir / 100.0;
-    let hot = k > 0.7 && (p.time * 6.0).sin() > 0.0;
-    let c = if hot { [255, 120, 110] } else { crate::gfx::canvas::mix([110, 150, 190], [226, 92, 90], k) };
-    p.bar(r, k, c);
-    p.right(r.x - 8.0, 56.0, 20.0, "Stir", INK);
-    if p.hover(rect(r.x - 40.0, 54.0, 210.0, 24.0)) {
-        p.tip("Stir", GOLD);
-        p.tip("How closely the deep is listening. Noise below ground raises it, quiet lowers it. When it is high, things come.", INK);
-    }
-    let mut y = 80.0;
-    if let Some(t) = &g.tide {
-        p.right(x, y, 20.0, &format!("Hush Tide · {:.0}s to dawnlight", t.left.max(0.0)), BAD);
-        y += 20.0;
-    }
-    for (t, c, help) in forecast(g) {
-        p.right(x, y, 20.0, &t, c);
-        let w = p.width(&t, 20.0);
-        if p.hover(rect(x - w, y, w, 20.0)) {
-            p.tip(t.clone(), c);
-            p.tip(help, INK);
-            p.tip("The Almanac (L) has more under Dangers.", DIM);
+    let under = py >= g.world.surface_at(px) + 4;
+    if under {
+        let row = rail(p, y, Icon::Down, &format!("{depth} fm"), [176, 190, 214, 255], INK);
+        if p.hover(row) {
+            p.tip(g.world.biome_def_at(px, py).label.clone(), GOLD);
+            p.tip(format!("{depth} fathoms below the grass"), INK);
         }
-        y += 20.0;
+        y += 26.0;
+    }
+    // The Stir only matters once something has stirred it.
+    if g.stir > 2.0 || under {
+        let k = g.stir / 100.0;
+        let hot = k > 0.7 && (p.time * 6.0).sin() > 0.0;
+        let c =
+            if hot { [255, 120, 110] } else { crate::gfx::canvas::mix([110, 150, 190], [226, 92, 90], k) };
+        shade(p, y, 138.0, 24.0);
+        p.icon(Icon::Eye, r - 18.0, y + 2.0, 18.0, with_a(c, 1.0));
+        let bar = rect(r - 28.0 - 110.0, y + 6.0, 110.0, 10.0);
+        p.bar(bar, k, c);
+        if p.hover(rect(bar.x, y - 2.0, 140.0, 24.0)) {
+            p.tip("The Stir", GOLD);
+            p.tip("How closely the deep is listening. Noise below ground raises it, quiet lowers it. When it is high, things come.", INK);
+        }
+        y += 26.0;
+    }
+
+    // What is coming: only when it is close enough to plan for.
+    let [(rd, rs), (td, _)] = g.forecast();
+    if let Some(t) = &g.tide {
+        let pulse = (p.time * 4.0).sin() * 0.3 + 0.7;
+        rail(
+            p,
+            y,
+            Icon::Moon,
+            &format!("Hush Tide  {:.0}s", t.left.max(0.0)),
+            with_a([214, 170, 255], pulse),
+            [226, 200, 255],
+        );
+        y += 26.0;
+    } else if td <= 1 {
+        let when = if td == 0 { "tonight" } else { "tomorrow" };
+        let row = rail(p, y, Icon::Moon, &format!("Tide {when}"), [200, 170, 255, 255], [214, 196, 240]);
+        if p.hover(row) {
+            p.tip("A Hush Tide", [214, 170, 255]);
+            p.tip("The Hush comes for the Hearth. Gather there with light, walls and company, and hold until dawnlight.", INK);
+        }
+        y += 26.0;
+    }
+    if g.ext.raid.is_none() && rd <= 1 {
+        let when = match rd {
+            0 if rs < 40.0 => "now".to_string(),
+            0 => format!("in {} min", (rs / 60.0).ceil()),
+            _ => "tomorrow".to_string(),
+        };
+        let c = if rd == 0 { [255, 120, 100] } else { [236, 170, 150] };
+        let row = rail(p, y, Icon::Warn, &format!("Raid {when}"), with_a(c, 1.0), [250, 200, 186]);
+        if p.hover(row) {
+            p.tip("Dimmers", c);
+            p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back; the Hearth fire burns them.", INK);
+        }
+        y += 26.0;
+    }
+    if g.siege.is_none() {
+        objective(p, g, y + 8.0);
+    }
+}
+
+/// The next goal as one short line with progress. Hovering opens the how and what follows.
+fn objective(p: &mut Pen, g: &Game, y: f32) {
+    let goals = g.current_goals();
+    let Some(q) = goals.first() else { return };
+    let r = p.w - 16.0;
+    let bob = ((p.time * 2.0).sin() * 1.0).round();
+    let row = rail(p, y, Icon::Flag, &q.text, with_a(GOLD, 1.0), INK);
+    p.icon(Icon::Flag, r - 18.0, y + 2.0 + bob, 18.0, with_a(GOLD, 1.0));
+    let mut bottom = y + 24.0;
+    if let Some((label, k)) = goal_progress(g, &q.test) {
+        let col = if k >= 1.0 { GOOD } else { DIM };
+        let w = p.width(&label, 20.0);
+        shade(p, y + 22.0, w + 92.0, 22.0);
+        p.text(r - 28.0 - w, y + 22.0, 20.0, &label, col);
+        let bar = rect(r - 28.0 - w - 64.0, y + 30.0, 56.0, 6.0);
+        p.fill(bar, [20, 14, 30, 200]);
+        p.solid(rect(bar.x, bar.y, bar.w * k.clamp(0.0, 1.0), bar.h), if k >= 1.0 { GOOD } else { GOLD });
+        bottom += 22.0;
+    }
+    let area = rect(row.x.min(r - 200.0), y - 4.0, r - row.x.min(r - 200.0) + 8.0, bottom - y + 6.0);
+    if !p.hover(area) {
+        return;
+    }
+    // Expanded: how to do it, and what comes after, in a small card under the line.
+    let lines = p.wrap(&q.hint, 250.0, 20.0);
+    let rest: Vec<&str> = goals.iter().skip(1).map(|g| g.text.as_str()).collect();
+    let h = lines.len() as f32 * 20.0 + rest.len() as f32 * 20.0 + if rest.is_empty() { 16.0 } else { 26.0 };
+    let card = rect(r - 274.0, bottom + 4.0, 274.0, h);
+    p.fill(card, [14, 10, 24, 215]);
+    p.fill(rect(card.x + card.w - 3.0, card.y, 3.0, card.h), with_a(GOLD, 1.0));
+    let mut ty = card.y + 7.0;
+    for l in &lines {
+        p.text(card.x + 12.0, ty, 20.0, l, INK);
+        ty += 20.0;
+    }
+    ty += 10.0;
+    for t in rest {
+        p.border(rect(card.x + 14.0, ty + 6.0, 9.0, 9.0), 2.0, [164, 154, 168, 255]);
+        p.text(card.x + 30.0, ty, 20.0, t, DIM);
+        ty += 20.0;
+    }
+}
+
+/// How far along a goal is, as a short label and a fraction, when that can be counted.
+pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
+    let s = &g.stats;
+    let count =
+        |have: u32, need: u32| Some((format!("{}/{need}", have.min(need)), have as f32 / need.max(1) as f32));
+    match t {
+        Test::Felled(n) => count(g.ext.felled, *n),
+        Test::Broken(n) => count(s.broken, *n),
+        Test::Calls(n) => count(s.calls, *n),
+        Test::Marks(n) => count(s.marks, *n),
+        Test::Orders(n) => count(g.ext.orders, *n),
+        Test::Rescued(n) => count(s.rescued, *n),
+        Test::Tides(n) => count(s.tides, *n),
+        Test::Raids(n) => count(g.ext.raids, *n),
+        Test::Fished(n) => count(g.ext.nature.fished, *n),
+        Test::Giants(n) => count(g.ext.nature.giants, *n),
+        Test::Songs(n) => count(g.songs.len() as u32, *n as u32),
+        Test::Charms(n) => count(g.player.charms.iter().flatten().count() as u32, *n as u32),
+        Test::Holds(n) => count(g.ext.clans.met.len() as u32, *n as u32),
+        Test::Depth(m) => {
+            let d = s.max_depth.max(0);
+            Some((format!("{}/{m} fm", d.min(*m)), d as f32 / (*m).max(1) as f32))
+        }
+        Test::Placed(name) => {
+            let t = find_tile(name);
+            let id = (0..item::NAMES.len() as ItemId).find(|i| item_def(*i).tile == Some(t))?;
+            g.player
+                .bag
+                .count(id)
+                .gt(&0)
+                .then(|| ("In your pack".to_string(), 1.0))
+                .or_else(|| recipe_progress(g, id))
+        }
+        Test::Crafted(name) => recipe_progress(g, find_item(name)),
+        _ => None,
+    }
+}
+
+/// The first thing still missing for an item's recipe, or where to make it once all is there.
+fn recipe_progress(g: &Game, id: ItemId) -> Option<(String, f32)> {
+    let r = &db().recipes[g.recipe_for(id)?];
+    let (mut got, mut need) = (0, 0);
+    let mut short = None;
+    for (i, n) in &r.needs {
+        let have = g.have(*i);
+        got += have.min(*n);
+        need += n;
+        if have < *n && short.is_none() {
+            short = Some(format!("{} {}/{n}", item_def(*i).label, have));
+        }
+    }
+    let k = got as f32 / need.max(1) as f32;
+    match (short, r.at.tile()) {
+        (Some(s), _) => Some((s, k)),
+        (None, Some(t)) if !g.station_ok(r.at) => Some((format!("At a {}", tile_def(t).label), 0.99)),
+        (None, _) => Some(("Ready to craft".to_string(), 1.0)),
     }
 }
 
@@ -442,33 +774,54 @@ pub fn forecast(g: &Game) -> Vec<(String, Rgb, &'static str)> {
     v
 }
 
-/// The raid in progress: how many thieves, how long, and what they carry.
+/// The raid in progress, as one line: thieves left and time until they flee.
 fn raid(p: &mut Pen, g: &Game, y: f32) -> f32 {
     let Some(r) = &g.ext.raid else { return y };
     let left = g.mobs.iter().filter(|m| m.raider && m.def().ai == Ai::Raider && m.hp > 0.0).count();
     let loot: u32 = g.ext.loot.iter().map(|l| l.2).sum();
-    let w = 520.0f32.min(p.w - 40.0);
-    let b = rect((p.w - w) * 0.5, y, w, if loot > 0 { 72.0 } else { 52.0 });
-    p.fill(b, [40, 16, 20, 220]);
-    p.border(b, 2.0, [240, 112, 100, 255]);
-    let t = if r.left > 0.0 {
+    let red = AlertKind::Danger.color();
+    let title = if r.left > 0.0 { "Dimmer raid" } else { "They flee" };
+    let count = format!("{left}/{}", r.total);
+    let time = if r.left > 0.0 {
         let s = r.left.ceil() as i32;
-        format!("Dimmer raid · {left} of {} thieves left · {}:{:02} until they flee", r.total, s / 60, s % 60)
+        format!("{}:{:02}", s / 60, s % 60)
     } else {
-        format!("The Dimmers are fleeing · {left} left")
+        String::new()
     };
-    p.centered(p.w * 0.5, b.y + 4.0, 20.0, &t, [255, 190, 170, 255]);
-    let sub = if r.captain {
-        "Madam Snuff leads them. Drive her off!"
-    } else {
-        "Stand by the Hearth: its fire burns them."
-    };
-    p.centered(p.w * 0.5, b.y + 26.0, 20.0, sub, [244, 234, 214, 255]);
-    if loot > 0 {
-        let s = format!("They carry {loot} of your things. Kill a thief to get your things back.");
-        p.centered(p.w * 0.5, b.y + 48.0, 20.0, &s, [255, 208, 120, 255]);
+    let (tw, cw, mw) = (p.width(title, 20.0), p.width(&count, 20.0), p.width(&time, 20.0));
+    let w = 18.0 + 8.0 + tw + 22.0 + 18.0 + 6.0 + cw + if time.is_empty() { 0.0 } else { 22.0 + mw } + 32.0;
+    let b = rect((p.w - w) * 0.5, y, w, 32.0);
+    let pulse = (p.time * 4.0).sin() * 0.3 + 0.7;
+    p.fill(b, [32, 12, 18, 215]);
+    p.fill(rect(b.x, b.y, b.w, 2.0), with_a(red, pulse));
+    p.fill(rect(b.x, b.y + b.h - 2.0, b.w, 2.0), with_a(red, pulse));
+    let mut x = b.x + 16.0;
+    p.icon(Icon::Warn, x, y + 7.0, 18.0, with_a(red, 1.0));
+    x += 26.0;
+    x += p.text(x, y + 5.0, 20.0, title, red) + 22.0;
+    p.icon(Icon::Person, x, y + 7.0, 18.0, with_a(INK, 0.9));
+    x += 24.0;
+    x += p.text(x, y + 5.0, 20.0, &count, INK) + 22.0;
+    if !time.is_empty() {
+        p.text(x, y + 5.0, 20.0, &time, GOLD);
     }
-    b.y + b.h + 8.0
+    let mut bottom = b.y + b.h + 6.0;
+    let sub = if r.captain {
+        Some("Madam Snuff leads them".to_string())
+    } else if loot > 0 {
+        Some(format!("{loot} of your things stolen"))
+    } else {
+        None
+    };
+    if let Some(t) = sub {
+        p.centered(p.w * 0.5, bottom, 20.0, &t, with_a([255, 208, 120], 1.0));
+        bottom += 24.0;
+    }
+    if p.hover(b) {
+        p.tip("Dimmer raid", red);
+        p.tip("Thieves who hate light. They rob the Stores and run. The Hearth fire burns them; kill a thief to get its loot back.", INK);
+    }
+    bottom + 4.0
 }
 
 /// A ring on the tile being dug, how long it takes, and what is needed if it cannot be broken.
@@ -531,31 +884,6 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     p.centered(c.x, ty, 20.0, &txt, [col[0], col[1], col[2], 235]);
 }
 
-fn goals(p: &mut Pen, g: &Game) {
-    if g.siege.is_some() {
-        return;
-    }
-    for (i, q) in g.current_goals().iter().enumerate() {
-        let y = 112.0 + i as f32 * 22.0;
-        let c = if i == 0 { INK } else { [206, 196, 208] };
-        let w = p.width(&q.text, 20.0);
-        p.right(p.w - 32.0, y, 20.0, &q.text, c);
-        p.border(rect(p.w - 26.0, y + 6.0, 10.0, 10.0), 2.0, [c[0], c[1], c[2], 255]);
-        if p.hover(rect(p.w - 34.0 - w, y, w + 24.0, 22.0)) {
-            p.tip(q.text.clone(), GOLD);
-            p.tip(q.hint.clone(), INK);
-        }
-    }
-    // The first goal teaches: show its hint until the basics are done.
-    let early = g.goals.done.iter().filter(|d| **d).count() < 6;
-    if early && let Some(q) = g.current_goals().first() {
-        let n = g.current_goals().len() as f32;
-        for (i, l) in p.wrap(&q.hint, 300.0, 20.0).iter().enumerate() {
-            p.right(p.w - 16.0, 118.0 + n * 22.0 + i as f32 * 20.0, 20.0, l, GOLD);
-        }
-    }
-}
-
 fn siege(p: &mut Pen, v: &HudView) {
     let g = v.g;
     let mut y = raid(p, g, 16.0);
@@ -587,21 +915,50 @@ fn siege(p: &mut Pen, v: &HudView) {
     }
 }
 
-fn toasts(p: &mut Pen, f: &Feed) {
-    let mut y = 16.0 + 96.0;
-    for t in f.toasts.iter().take(3) {
-        let body = p.wrap(&t.body, 330.0, 20.0);
-        let h = 30.0 + body.len() as f32 * 20.0;
-        let a = fade(t.t, 5.5 + t.body.len() as f32 * 0.025);
-        let x = 16.0 - (1.0 - (t.t * 6.0).min(1.0)) * 60.0;
-        p.fill(rect(x, y, 354.0, h), [24, 18, 38, (a as f32 * 0.86) as u8]);
-        p.fill(rect(x, y, 4.0, h), [t.color[0], t.color[1], t.color[2], a]);
-        let title = p.clip(&t.title, 330.0);
-        p.text_a(x + 14.0, y + 4.0, 20.0, &title, [t.color[0], t.color[1], t.color[2], a]);
-        for (i, l) in body.iter().enumerate() {
-            p.text_a(x + 14.0, y + 24.0 + i as f32 * 20.0, 20.0, l, [244, 234, 214, a]);
+/// Overshoots a little and settles: things arrive with a small bounce.
+pub fn ease_back(k: f32) -> f32 {
+    let (c1, k) = (1.70158, k.clamp(0.0, 1.0) - 1.0);
+    1.0 + (c1 + 1.0) * k * k * k + c1 * k * k
+}
+fn with_a(c: Rgb, a: f32) -> [u8; 4] {
+    [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
+}
+
+/// Notices down the left side: an icon badge in the colour of their kind and a few words.
+fn alerts(p: &mut Pen, f: &Feed, top: f32) {
+    for a in f.alerts.iter().take(SHOWN) {
+        let c = a.kind.color();
+        let k_in = (a.t / 0.35).min(1.0);
+        let k_out = ((a.life() - a.t) / 0.4).clamp(0.0, 1.0);
+        let al = (a.t / 0.18).min(1.0) * k_out;
+        let x = 16.0 - (1.0 - ease_back(k_in)) * 44.0 - (1.0 - k_out) * 36.0;
+        let (y, h) = (top + a.y, a.height());
+        let title = p.clip(&a.title, 340.0);
+        let count = if a.n > 1 { format!("×{}", a.n) } else { String::new() };
+        let tw = p.width(&title, 20.0).max(p.width(&a.sub, 20.0)) + p.width(&count, 20.0);
+        p.band(rect(x + 30.0, y, tw + 44.0, h), (al * 200.0) as u8);
+        // The badge: a dark tile in the kind's colour. Danger breathes while it is up.
+        let b = rect(x, y + (h - 30.0) * 0.5, 30.0, 30.0);
+        if a.kind == AlertKind::Danger {
+            let pulse = (p.time * 5.0).sin() * 0.5 + 0.5;
+            p.fill(rect(b.x - 3.0, b.y - 3.0, 36.0, 36.0), with_a(c, al * 0.35 * pulse));
         }
-        y += h + 8.0;
+        let dark = c.map(|v| (v as f32 * 0.28) as u8);
+        p.fill(b, with_a(dark, al * 0.95));
+        p.border(b, 2.0, with_a(c, al));
+        p.icon(a.icon, b.x + 6.0, b.y + 6.0, 18.0, with_a(c.map(|v| v.saturating_add(30)), al));
+        let ty = if a.sub.is_empty() { y + 4.0 } else { y + 3.0 };
+        let w = p.text_a(x + 42.0, ty, 20.0, &title, with_a(c, al));
+        if !count.is_empty() {
+            p.text_a(x + 48.0 + w, ty, 20.0, &count, with_a(INK, al));
+        }
+        if !a.sub.is_empty() {
+            p.text_a(x + 42.0, y + 22.0, 20.0, &a.sub, with_a(INK, al * 0.9));
+        }
+        if (!a.full || title != a.title) && p.hover(rect(x, y, tw + 74.0, h)) {
+            p.tip(a.title.clone(), c);
+            p.tip(a.body.clone(), INK);
+        }
     }
 }
 
@@ -682,4 +1039,59 @@ pub fn theme_list(t: &[Theme]) -> String {
         return "any theme".into();
     }
     t.iter().map(|t| t.label()).collect::<Vec<_>>().join(" or ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alerts_are_sorted_by_kind() {
+        let k = AlertKind::of;
+        assert_eq!(k("Dimmers!", "3 raiders from the east.", [255, 130, 100]), AlertKind::Danger);
+        assert_eq!(
+            k("Bo Wick is down!", "Fell. Reach them and press E.", [255, 110, 100]),
+            AlertKind::Danger
+        );
+        assert_eq!(k("Goal reached", "Fell a tree", [170, 230, 150]), AlertKind::Discovery);
+        assert_eq!(k("The Weeping Stair", "Discovered", [255, 150, 110]), AlertKind::Discovery);
+        assert_eq!(k("Bo Wick", "woke up happy, for no reason at all.", [200, 230, 160]), AlertKind::Colony);
+        assert_eq!(
+            k("Morning fog", "The hill is only a rumour until noon.", [200, 206, 214]),
+            AlertKind::Info
+        );
+    }
+
+    #[test]
+    fn alerts_are_short_and_merge() {
+        let mut f = Feed::default();
+        f.toast("Goal reached".into(), "Fell a tree".into(), [170, 230, 150]);
+        assert_eq!(f.alerts[0].title, "Fell a tree");
+        assert_eq!(f.alerts[0].icon, Icon::Check);
+        f.toast("Dimmers!".into(), "3 raiders from the east. They want the Stores.".into(), [255, 130, 100]);
+        assert_eq!(f.alerts[1].sub, "3 raiders from the east");
+        assert!(!f.alerts[1].full, "the rest of the body is kept for hovering");
+        for _ in 0..3 {
+            f.toast("Morning fog".into(), "The hill is only a rumour until noon.".into(), [200, 206, 214]);
+        }
+        assert_eq!(f.alerts.len(), 3);
+        assert_eq!(f.alerts[2].n, 3);
+        assert_eq!(f.log.len(), 5, "every notice is logged in full");
+        // Everything fades in the end, danger last.
+        for _ in 0..(6.0 / 0.1) as usize {
+            f.tick(0.1);
+        }
+        assert_eq!(f.alerts.len(), 1);
+        assert_eq!(f.alerts[0].kind, AlertKind::Danger);
+    }
+
+    #[test]
+    fn danger_waits_ahead_of_calmer_news() {
+        let mut f = Feed::default();
+        for i in 0..6 {
+            f.toast(format!("News {i}"), "Nothing much.".into(), [200, 206, 214]);
+        }
+        f.toast("Dimmers!".into(), "Get home.".into(), [255, 130, 100]);
+        assert_eq!(f.alerts[SHOWN].kind, AlertKind::Danger);
+    }
 }
