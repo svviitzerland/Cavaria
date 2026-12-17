@@ -714,7 +714,7 @@ pub fn draw(
             p.centered(cx, bar.y + 34.0, 30.0, line, [214, 196, 184, 255]);
         }
         Menu::Pause => {
-            p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 150]);
+            p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
             p.centered(cx, p.h * 0.16, 40.0, &g.world.name, [255, 214, 130, 255]);
             let (o, t) = g.world.omen.text();
             p.centered(cx, p.h * 0.16 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
@@ -739,7 +739,7 @@ pub fn draw(
         }
         Menu::Settings => {
             if !title {
-                p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 150]);
+                p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
             }
             let f = rect((cx - 320.0).round(), (p.h * 0.5 - 280.0).round(), 640.0, 560.0);
             p.frame(f);
@@ -790,7 +790,7 @@ pub fn draw(
             }
         }
         Menu::Help => {
-            p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 150]);
+            p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
             let f = rect(cx - 480.0, p.h * 0.5 - 296.0, 960.0, 592.0);
             p.frame(f);
             p.text(f.x + 30.0, f.y + 18.0, 40.0, "How to play", GOLD);
@@ -831,7 +831,7 @@ pub fn draw(
             }
         }
         Menu::Ending => {
-            p.fill(rect(0.0, 0.0, p.w, p.h), [8, 5, 16, 170]);
+            p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 170]);
             let f = rect(cx - 400.0, p.h * 0.5 - 290.0, 800.0, 580.0);
             p.frame(f);
             p.centered(cx, f.y + 16.0, 40.0, "The mountain remembers", [255, 214, 130, 255]);

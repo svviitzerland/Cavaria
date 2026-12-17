@@ -393,14 +393,21 @@ fn kin_jobs_roles_and_rally_through_the_panel() {
     press(&mut c, &mut k, KeyCode::KeyK);
     let id = c.game.kin[0].id;
     let before = c.game.kin[0].gear.jobs[0];
-    // The first job cell of the first row: panel left + roster offset + half a cell.
-    let (w, h) = (1140.0f32.min(WIN.x - 40.0), 620.0f32.min(WIN.y - 70.0));
-    let (fx, fy) = ((WIN.x - w) * 0.5, 58.0 + (WIN.y - 70.0 - h) * 0.5);
-    click(&mut c, &mut k, vec2(fx + 20.0 + 300.0 + 25.0, fy + 86.0 + 26.0 + 26.0));
+    // The first job cell of the first row.
+    let l = crate::ui::kin::KinLayout::new(WIN.x, WIN.y);
+    let half = crate::ui::kin::CELL * 0.5;
+    click(&mut c, &mut k, vec2(l.roster.x + l.jobs_x + half, l.roster.y + 6.0 + half));
     let k0 = c.game.kin.iter().find(|x| x.id == id).unwrap();
     assert_eq!(k0.gear.jobs[0], (before + 1) % 4, "clicking a job cell cycles its priority");
+    // Follow, then Lead, are on the row and not hidden under the detail pane.
+    assert!(
+        l.roster.x + l.lead_x + crate::ui::kin::LEAD_W < l.detail.x,
+        "the Lead button fits beside the detail pane"
+    );
+    click(&mut c, &mut k, vec2(l.roster.x + l.follow_x + 20.0, l.roster.y + 28.0));
+    assert!(c.game.kin.iter().find(|x| x.id == id).unwrap().follow, "Follow brings them along");
     // Rally, top right.
-    click(&mut c, &mut k, vec2(fx + w - 160.0, fy + 34.0));
+    click(&mut c, &mut k, l.rally.center());
     assert!(c.game.ext.rally);
 }
 

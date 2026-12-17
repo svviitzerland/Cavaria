@@ -71,7 +71,7 @@ const DANGERS: [(&str, &str); 5] = [
 /// Draws a small icon for a kind of place, centred on `c`.
 pub fn place_icon(p: &mut Pen, c: Vec2, k: PlaceKind, s: f32) {
     let col = place_color(k);
-    let dark = [24, 18, 38];
+    let dark = super::theme::OUTLINE;
     let r = |x: f32, y: f32, w: f32, h: f32| rect(c.x + x * s, c.y + y * s, w * s, h * s);
     p.solid(r(-4.0, -4.0, 8.0, 8.0), dark);
     match k {
@@ -160,22 +160,15 @@ impl Panels {
         let (w, h) = (1140.0f32.min(p.w - 40.0), 620.0f32.min(p.h - 70.0));
         let f = rect((p.w - w) * 0.5, 58.0 + (p.h - 70.0 - h) * 0.5, w, h);
         p.panel(f);
-        p.text(f.x + 20.0, f.y + 10.0, 40.0, "Almanac", GOLD);
+        p.title(f, "Almanac");
         for (i, n) in PAGES.iter().enumerate() {
-            if p.chip(rect(f.x + 20.0, f.y + 66.0 + i as f32 * 42.0, 190.0, 34.0), n, self.page == i) {
+            if p.chip(rect(f.x + 20.0, f.y + 74.0 + i as f32 * 42.0, 190.0, 34.0), n, self.page == i) {
                 self.page = i;
                 self.entry = 0;
                 self.scroll = [0.0; 4];
             }
         }
-        p.para(
-            f.x + 20.0,
-            f.y + 330.0,
-            190.0,
-            "Everything about this world, worked out from its own rules.",
-            DIM,
-        );
-        let v = rect(f.x + 230.0, f.y + 18.0, f.w - 250.0, f.h - 36.0);
+        let v = rect(f.x + 230.0, f.y + 74.0, f.w - 250.0, f.h - 92.0);
         match self.page {
             0 => self.doc(p, v, &START, &[]),
             1 => self.items(p, g, v),
@@ -247,21 +240,10 @@ impl Panels {
                 continue;
             }
             let r = rect(lv.x, y, lv.w - 14.0, rh - 2.0);
-            let (h, clk) = p.hit(r);
+            let (_, clk) = p.row(r, self.entry == i);
             if clk {
                 self.entry = i;
             }
-            let sel = self.entry == i;
-            p.fill(
-                r,
-                if sel {
-                    [74, 54, 68, 255]
-                } else if h {
-                    [56, 44, 70, 255]
-                } else {
-                    [36, 29, 52, 255]
-                },
-            );
             let mut x = r.x + 8.0;
             if let Some(id) = icon {
                 p.sprite(p.at.items[*id as usize], rect(x, r.y + 3.0, 24.0, 24.0), Look::default());
@@ -286,7 +268,7 @@ impl Panels {
             return;
         };
         let d = item_def(id);
-        p.fill(dv, [30, 23, 44, 255]);
+        p.card(dv);
         let (x, w) = (dv.x + 16.0, dv.w - 32.0);
         p.sprite(p.at.items[id as usize], rect(x, dv.y + 14.0, 48.0, 48.0), Look::default());
         p.text(x + 62.0, dv.y + 12.0, 30.0, &d.label, GOLD);
@@ -353,7 +335,7 @@ impl Panels {
             .collect();
         self.list_rows(p, lv, &rows);
         let Some(c) = all.get(self.entry) else { return };
-        p.fill(dv, [30, 23, 44, 255]);
+        p.card(dv);
         let (x, w) = (dv.x + 16.0, dv.w - 32.0);
         p.text(x, dv.y + 12.0, 30.0, &c.label, GOLD);
         let mut y = dv.y + 52.0;
@@ -394,7 +376,7 @@ impl Panels {
                 continue;
             }
             let r = rect(v.x, y, v.w - 14.0, rh - 6.0);
-            p.fill(r, [36, 29, 52, 255]);
+            p.solid(r, super::theme::ROW);
             place_icon(p, Vec2::new(r.x + 26.0, r.y + 26.0), *k, 3.0);
             let (n, t) = place_text(*k);
             p.text(r.x + 56.0, r.y + 4.0, 20.0, n, GOLD);

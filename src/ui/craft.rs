@@ -3,8 +3,9 @@
 //! ingredient slots, a short working moment, and orders the Kin fill from the Stores.
 use super::hud::item_tip;
 use super::lore::{CATS, category, sources};
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
+use super::pen::{BAD, DIM, FAINT, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::screens::{Panels, Screen};
+use super::theme as th;
 use crate::gfx::renderer::Look;
 use crate::sim::db::{ItemId, ItemKind, Station, TileId, db, item, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Game};
@@ -91,10 +92,10 @@ fn style(s: Station) -> Style {
         },
         Station::Loom => Style {
             verb: "Weave",
-            base: [56, 40, 82],
-            dark: [32, 22, 50],
-            light: [80, 60, 110],
-            accent: [206, 166, 255],
+            base: [46, 60, 82],
+            dark: [26, 34, 50],
+            light: [60, 78, 104],
+            accent: [150, 200, 240],
         },
     }
 }
@@ -107,7 +108,7 @@ fn tinted(a: u8) -> Look {
 /// A black cut-out of an item not yet found.
 /// The same on a dark panel, where black would vanish.
 fn ghost() -> Look {
-    Look { color: [74, 64, 90, 255], white: 1.0, ..Default::default() }
+    Look { color: [80, 67, 56, 255], white: 1.0, ..Default::default() }
 }
 fn shadow() -> Look {
     Look { color: [0, 0, 0, 170], ..Default::default() }
@@ -274,7 +275,7 @@ impl Panels {
 
     pub(super) fn next_step(&mut self, p: &mut Pen, g: &Game, r: Rect) {
         let s = next_step(g);
-        p.fill(r, [32, 24, 46, 255]);
+        p.card(r);
         p.solid(rect(r.x, r.y, 4.0, r.h), GOLD);
         p.text(r.x + 16.0, r.y + 8.0, 20.0, &format!("Next step · {} of {STEPS}", s.n), DIM);
         p.sprite(p.at.items[s.icon as usize], rect(r.x + 16.0, r.y + 34.0, 32.0, 32.0), Look::default());
@@ -338,10 +339,10 @@ impl Panels {
         };
         let c = rect(c.x + dx, c.y, c.w, c.h);
         let bg = match (ok, h) {
-            (true, true) => [96, 70, 56, 255],
-            (true, false) => [70, 52, 48, 255],
-            (false, true) => [52, 42, 66, 255],
-            (false, false) => [34, 27, 50, 240],
+            (true, true) => [92, 70, 48, 255],
+            (true, false) => [68, 52, 38, 255],
+            (false, true) => th::a(th::ROW_HOT, 255),
+            (false, false) => th::a(th::ROW, 250),
         };
         p.fill(c, bg);
         let pulse = 0.5 + 0.5 * (t * 4.0).sin();
@@ -350,7 +351,7 @@ impl Panels {
         } else if ok {
             rgba(GOOD, 160)
         } else {
-            [86, 70, 92, 255]
+            rgba(th::LINE, 255)
         };
         p.border(c, if goal { 3.0 } else { 2.0 }, edge);
         // The thing itself, big; it hops when just made.
@@ -412,12 +413,12 @@ impl Panels {
         let bg = if near {
             rgba(st.base, 255)
         } else if h {
-            [52, 42, 66, 255]
+            rgba(th::ROW_HOT, 255)
         } else {
-            [30, 24, 44, 240]
+            rgba(th::ROW, 250)
         };
         p.fill(c, bg);
-        p.border(c, 2.0, if near { rgba(st.accent, 220) } else { [70, 58, 84, 255] });
+        p.border(c, 2.0, if near { rgba(st.accent, 220) } else { rgba(th::LINE, 255) });
         let icon = tile_def(t).item.unwrap_or(item::WORKBENCH);
         let ic = rect(c.x + (c.w - 48.0) * 0.5, c.y + 8.0, 48.0, 48.0);
         p.sprite(p.at.items[icon as usize], ic, if have { Look::default() } else { ghost() });
@@ -500,7 +501,7 @@ impl Panels {
         // Name plate.
         let icon = s.tile().and_then(|t| tile_def(t).item).unwrap_or(item::WORKBENCH);
         let plate = rect(f.x + 18.0, f.y + 14.0, 300.0, 52.0);
-        p.fill(plate, [16, 10, 20, 200]);
+        p.fill(plate, [14, 10, 8, 200]);
         p.border(plate, 2.0, rgba(st.accent, 140));
         p.sprite(p.at.items[icon as usize], rect(plate.x + 8.0, plate.y + 4.0, 44.0, 44.0), Look::default());
         p.text(plate.x + 60.0, plate.y + 4.0, 40.0, s.label(), GOLD);
@@ -514,7 +515,7 @@ impl Panels {
             let t = "Stores in reach";
             let tw = p.width(t, 20.0);
             let r = rect(f.x + f.w - 470.0 - tw, plate.y + 12.0, tw + 20.0, 28.0);
-            p.fill(r, [16, 10, 20, 180]);
+            p.fill(r, [14, 10, 8, 180]);
             p.text(r.x + 10.0, r.y + 3.0, 20.0, t, GOOD);
         }
 
@@ -538,9 +539,9 @@ impl Panels {
                 if on {
                     rgba(st.accent, 230)
                 } else if hv {
-                    [40, 30, 40, 220]
+                    [44, 32, 24, 220]
                 } else {
-                    [16, 10, 20, 170]
+                    [14, 10, 8, 170]
                 },
             );
             let rep = if c == 0 {
@@ -559,7 +560,7 @@ impl Panels {
             x += 50.0;
         }
         let cw = p.width(CATS[self.cat], 20.0);
-        p.fill(rect(x + 2.0, left.y + 8.0, cw + 20.0, 28.0), [16, 10, 20, 170]);
+        p.fill(rect(x + 2.0, left.y + 8.0, cw + 20.0, 28.0), [14, 10, 8, 170]);
         p.text(x + 12.0, left.y + 11.0, 20.0, CATS[self.cat], INK);
 
         let mut list: Vec<usize> = all
@@ -626,7 +627,7 @@ impl Panels {
         for (k, s) in list.iter().enumerate() {
             let c = rect(r.x + k as f32 * (w + 8.0), r.y, w, r.h);
             let (h, click) = p.hit(c);
-            p.fill(c, if h { [30, 22, 34, 220] } else { [16, 10, 20, 190] });
+            p.fill(c, if h { [36, 27, 21, 220] } else { [14, 10, 8, 190] });
             p.border(c, 2.0, [255, 255, 255, 30]);
             let icon = s.tile().and_then(|t| tile_def(t).item).unwrap_or(item::FORGE);
             p.sprite(p.at.items[icon as usize], rect(c.x + 8.0, c.y + 8.0, 48.0, 48.0), Look::default());
@@ -862,13 +863,13 @@ impl Panels {
         let ok = known && near && times > 0 && g.can_craft(r);
         let b = rect(cx - 140.0, y + 44.0, 280.0, 54.0);
         let (h, click) = p.hit(b);
-        let base = if ok && !busy { rgba(st.accent, if h { 255 } else { 220 }) } else { [44, 36, 50, 255] };
+        let base = if ok && !busy { rgba(st.accent, if h { 255 } else { 220 }) } else { [44, 35, 28, 255] };
         p.fill(b, base);
         if busy {
             p.fill(rect(b.x, b.y, b.w * k, b.h), rgba(st.accent, 255));
         }
         p.fill(rect(b.x, b.y + b.h - 5.0, b.w, 5.0), [0, 0, 0, 70]);
-        p.border(b, 2.0, if ok { [255, 240, 200, 255] } else { [90, 76, 96, 255] });
+        p.border(b, 2.0, if ok { [255, 240, 200, 255] } else { [96, 78, 60, 255] });
         let label = if busy {
             format!("{}…", st.verb)
         } else if !known {
@@ -887,7 +888,7 @@ impl Panels {
         } else if ok {
             [40, 24, 16, 255]
         } else {
-            [150, 140, 150, 255]
+            rgba(FAINT, 255)
         };
         p.centered(cx, b.y + 9.0, 30.0, &label, lc);
         if click && ok && !busy {
@@ -911,13 +912,13 @@ impl Panels {
         let can = home && known;
         let queued = g.ext.work.iter().find(|o| o.0 as usize == r).map_or(0, |o| o.1);
         let add = times.max(1) as i32;
-        p.centered(cx, y, 20.0, "Ask the Kin", rgba(if can { DIM } else { [120, 110, 120] }, 255));
+        p.centered(cx, y, 20.0, "Ask the Kin", rgba(if can { DIM } else { FAINT }, 255));
         let row = y + 26.0;
         let minus = rect(cx - 110.0, row, 44.0, 40.0);
         let plus = rect(cx + 66.0, row, 44.0, 40.0);
         let mid = rect(minus.x + minus.w + 8.0, row, plus.x - minus.x - minus.w - 16.0, 40.0);
         p.fill(mid, [0, 0, 0, 90]);
-        p.border(mid, 2.0, if queued > 0 { rgba(TEAL, 200) } else { [90, 76, 96, 255] });
+        p.border(mid, 2.0, if queued > 0 { rgba(TEAL, 200) } else { [96, 78, 60, 255] });
         p.centered(
             mid.x + mid.w * 0.5,
             mid.y + 8.0,

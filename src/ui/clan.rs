@@ -16,7 +16,7 @@ pub struct ClanView {
 }
 
 fn row_fill(p: &mut Pen, r: Rect, h: bool) {
-    p.fill(r, if h { [60, 46, 72, 255] } else { [36, 29, 52, 255] });
+    p.solid(r, if h { super::theme::ROW_HOT } else { super::theme::ROW });
 }
 
 impl ClanView {
@@ -25,16 +25,16 @@ impl ClanView {
         let f = rect((p.w - w) * 0.5, (p.h - hh) * 0.5 + 12.0, w, hh);
         p.panel(f);
         let Some((place, h)) = g.ext.clans.talk.and_then(|pl| Some((pl, g.ext.clans.hold(pl)?))) else {
-            p.text(f.x + 24.0, f.y + 14.0, 40.0, "Nobody here", GOLD);
+            p.title(f, "Nobody here");
             return;
         };
         let c = h.clan as usize;
         let d = &CLANS[c];
         p.solid(rect(f.x + 3.0, f.y + 3.0, 6.0, f.h - 6.0), d.color);
         let name = &g.world.places[place as usize].name;
-        p.text(f.x + 24.0, f.y + 12.0, 40.0, name, GOLD);
+        p.text(f.x + 24.0, f.y + 12.0, 30.0, name, GOLD);
         let (temper, _) = d.temper.text();
-        p.text(f.x + 24.0, f.y + 54.0, 20.0, &format!("A Hold of the {} · {temper}", d.name), d.color);
+        p.text(f.x + 24.0, f.y + 50.0, 20.0, &format!("A Hold of the {} · {temper}", d.name), d.color);
         // How things stand.
         let trust = g.ext.clans.trust[c];
         let t = tier(trust) as usize;
@@ -57,25 +57,7 @@ impl ClanView {
         for (i, n) in TABS.iter().enumerate() {
             let r = rect(x, f.y + 90.0, 132.0, 32.0);
             let on = self.tab == i;
-            let (hv, cl) = p.hit(r);
-            p.fill(
-                r,
-                if on {
-                    [112, 76, 62, 255]
-                } else if hv {
-                    [66, 52, 82, 255]
-                } else {
-                    [40, 34, 52, 255]
-                },
-            );
-            p.centered(
-                r.x + 66.0,
-                r.y + 5.0,
-                20.0,
-                n,
-                if on { [255, 226, 170, 255] } else { [164, 154, 168, 255] },
-            );
-            if cl {
+            if p.chip(r, n, on) {
                 self.tab = i;
                 self.scroll = [0.0; 2];
             }
