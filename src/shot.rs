@@ -345,7 +345,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 0.05, &aim(g, vec2(2.0, -1.0)));
         }
-        "crew" | "crew_dark" | "tools" => crew(name, g, s),
+        "crew" | "crew_dark" | "crew_dusk" | "tools" => crew(name, g, s),
         "zoo2" => {
             // The Dimmers, the new wildlife and the regional bosses.
             g.time = 0.3;
@@ -474,7 +474,14 @@ fn crew(name: &str, g: &mut Game, s: &mut Studio) {
     type Kit = (Role, Option<u16>, Option<u16>, Option<u16>, Option<(i32, i32, u8)>, f32, i8);
     use crate::sim::kin::{Role, Task};
     let dark = name == "crew_dark";
-    g.time = if dark { 0.8 } else { 0.3 };
+    // `crew_dusk` is the website's hero: sunset, with the crew to the right of the title.
+    g.time = if dark {
+        0.8
+    } else if name == "crew_dusk" {
+        0.69
+    } else {
+        0.3
+    };
     let (hx, _) = g.world.hearth;
     let x0 = if dark { hx + 40 } else { hx + 7 };
     let floor = if dark {
@@ -575,6 +582,9 @@ fn crew(name: &str, g: &mut Game, s: &mut Studio) {
     g.player.swing = 0.5;
     g.player.aim = g.player.body.center() + vec2(2.0, 0.8);
     s.cam.pos = vec2(x0 as f32 + 8.5, floor as f32 - 2.5);
+    if name == "crew_dusk" {
+        s.cam.pos.x -= 11.0;
+    }
     s.fx.rings.clear();
 }
 

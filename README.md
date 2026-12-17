@@ -1,55 +1,81 @@
-# Cavaria
+<p align="center">
+  <img src="docs/img/logo/cavaria-logo@2x.png" alt="Cavaria">
+</p>
 
-> **The mountain is listening. Give it something worth hearing.**
+<p align="center"><b>A 2D mining and colony game. Dig deep, build a base, and lead a small crew of miners in an endless world.</b></p>
 
-A 2D sandbox about digging, building and looking after a small singing people. Written from scratch in Rust.
+<p align="center">
+  <img src="docs/img/hero.png" alt="A crew of miners at work at sunset next to their campfire">
+</p>
 
-- **Sound is physical.** Every strike rings. *Call* into the dark and ore sings back through the rock, but noise also wakes creatures, loosens ceilings and stirs the deep.
-- **Your stories are your tech tree.** Rescues, records, feuds and foolish accidents become *Deeds*. Weave them at the Hearth into real songs, with lyrics and a melody, that give powers and ring the bells that open each layer.
-- **The Kin** have names, traits, friendships and memories. They dig what you mark, build what you plan, and follow you down.
-- **Every mountain differs, and none ends.** The land is made from the seed as you travel: green wood, snow, red wood and dunes, other clans in their Holds, Dimmer warrens, sister caves underground. Six biomes, six omens, and one song carried over from your last world.
-- **A miner's life.** Picks for stone, axes for wood, shovels for earth; hands are slow and cannot mine stone. Trees fall whole. The Dimmers come to steal your light, and four great beasts answer the right lure in the right country.
+## What is Cavaria?
 
-## Play
-Needs [Rust](https://rustup.rs) 1.95 or newer and a GPU with Metal, Vulkan or DirectX 12.
+Cavaria is a sandbox game about digging and building, with a colony to look after.
 
-```sh
-cargo run --release
-```
+You start with a few miners and a campfire. Mine the ground, chop trees, and craft better tools. Build a home and give your miners jobs. Go deeper to find better ore, and defend your base when raiders come at night.
 
-On macOS, `scripts/package-macos.sh` builds `dist/Cavaria.app`.
+Every world comes from a seed and never ends. Play alone or with friends.
 
-To play together, run a [Cavaria Server](../Cavaria-Server) and join it:
+<table>
+  <tr>
+    <td width="33%"><img src="docs/img/colony.png" alt="Miners digging, building and planting"><br><sub>Your crew at work</sub></td>
+    <td width="33%"><img src="docs/img/deep.png" alt="Miners with headlamps in a dark cave"><br><sub>Deep caves</sub></td>
+    <td width="33%"><img src="docs/img/fell.png" alt="A tree falling after being cut"><br><sub>Trees fall when you cut them</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/snow.png" alt="Snow over a pine forest"><br><sub>Snow</sub></td>
+    <td><img src="docs/img/storm.png" alt="Heavy rain over the campfire"><br><sub>Storms</sub></td>
+    <td><img src="docs/img/tide.png" alt="Ghostly creatures coming at night"><br><sub>Night attacks</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/beasts.png" alt="Four giant creatures"><br><sub>Giant beasts</sub></td>
+    <td><img src="docs/img/house.png" alt="A furnished house"><br><sub>Build a home</sub></td>
+    <td><img src="docs/img/fishing.png" alt="A miner fishing in a lake at night"><br><sub>Fishing</sub></td>
+  </tr>
+</table>
 
-```sh
-cargo run --release -- --connect 192.168.1.20:7777 --name Ada
-```
+## Features
+
+- **Dig anywhere.** Use a pickaxe for stone, an axe for wood and a shovel for dirt. Better tools dig faster and break harder blocks.
+- **Craft.** Start with your hands, then build a Workbench, a Forge, a Kitchen and a Loom. Over 130 recipes.
+- **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them.
+- **Survive.** Raiders come to steal from your base. Keep the fire burning, build walls and fight back.
+- **Explore.** Forests, snow, red woods, deserts and deep caves, with other camps to trade with.
+- **Fight.** 37 creatures, including four giant beasts.
+- **Play together.** Join a friend's server and build the same world.
+
+## Controls
 
 | Key | Action |
 |---|---|
-| A D W S, Space | Move, climb any wall, jump |
-| Left mouse | Dig, strike, place |
-| Right mouse | Use things, background walls |
-| Q | Call |
-| E | Use: Hearth, stations, bells, Kin, other clans |
-| H (hold) | Homeward Hymn: go home, or travel from home |
-| B | Plan digging and building for the Kin |
-| C T K M J L | Pack, songs, Kin, map, saga, Almanac |
-| 1 to 0, wheel | Choose what you hold |
+| A D | Move |
+| Space | Jump |
+| W S | Climb |
+| Left click | Dig, chop, attack, place |
+| Right click | Use, place background walls |
+| E | Use the thing in front of you |
+| C | Inventory and crafting |
+| B | Mark blocks for your miners to dig or build |
+| K | Your miners: jobs and tools |
+| Tab | Switch to the next miner |
+| Alt + click | Switch to the miner you click |
+| 1 to 0, mouse wheel | Pick an item |
+| M | Map |
+| Esc | Pause |
 
-Saves, settings and exported sagas live in `~/Library/Application Support/Cavaria` (macOS), `~/.local/share/cavaria` (Linux) or `%APPDATA%\Cavaria` (Windows). Set `CAVARIA_DATA` to use another folder.
+## Download
 
-## Develop
-```sh
-cargo test --release                                   # rules, client, balance bots, audio
-cargo clippy --all-targets -- -D warnings
-cargo run --release -- shot gallery2 out.png 7         # render a scene without a window
-cargo run --release -- shot ui:songs out.png           # render a panel
-cargo run --release -- shot bench                      # frame time breakdown
-cargo run --release -- --smoke 8                       # run the real window for 8 seconds
-```
+Coming soon on the [Releases](../../releases) page.
 
-Tiles, items, recipes, creatures, biomes and goals are plain text in `assets/data`. Start with [docs/DESIGN.md](docs/DESIGN.md) and [docs/TECH.md](docs/TECH.md).
+## Multiplayer
 
-## Licence
-MIT. The font is under the OFL; see [assets/CREDITS.md](assets/CREDITS.md).
+Open **Multiplayer** in the game, click **Add server**, and enter the address.
+
+## Contributing
+
+- Found a bug or have an idea? Open an issue.
+- Keep pull requests small and use [Conventional Commits](https://www.conventionalcommits.org).
+
+## License
+
+MIT. Asset authors and licenses are listed in [assets/CREDITS.md](assets/CREDITS.md).

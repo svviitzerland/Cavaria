@@ -29,6 +29,7 @@
 | 26 | Station makes take a short moment (0.9 s) in the view; hand makes are instant | The blow, sparks and sound make a make feel earned without slowing anything; nothing is spent until the moment ends, so leaving costs nothing |
 | 27 | Kin fill station orders from the Stores through the Cook job | Reuses the cooking task and priorities instead of a new job column; orders sit in `Ext.work`, so saves keep their layout |
 | 28 | Multiplayer through an authoritative dedicated server in its own repository (Cavaria-Server) | The world is too large and too lively (liquids, Kin, raids) to keep identical on several machines; one owner cannot drift. See below |
+| 29 | The wiki is static files fed by data the game exports itself | No build step or framework to maintain, and the numbers cannot drift from the rules |
 
 ## 0.2 balance
 Checked by `balance_of_progress`, a bot that plays from bare hands to a Chimesilver Pick through real inputs (three seeds; raids and Hush Tides off).

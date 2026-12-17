@@ -268,7 +268,7 @@ fn die(p: &mut Pen, c: Vec2, n: u32, hot: bool) {
 }
 
 /// Keys and what they do, shown in How to play and the Almanac.
-pub const CONTROLS: [(&str, &str); 16] = [
+pub const CONTROLS: [(&str, &str); 17] = [
     ("A D, W S", "Move; climb any wall by holding towards it"),
     ("Space", "Jump. From a wall, jump away"),
     ("Left mouse", "Dig, chop, strike, place what you hold"),
@@ -278,7 +278,8 @@ pub const CONTROLS: [(&str, &str); 16] = [
     ("E", "Use: hearth, stations, doors, Kin, bells"),
     ("H (hold)", "Homeward Hymn: home, or travel from home"),
     ("B", "Plan digging and building for the Kin"),
-    ("C / Tab", "Pack, crafting and Stores"),
+    ("C", "Pack, crafting and Stores"),
+    ("Tab, Alt+click", "Steer another Kin: the next one, or the one you click"),
     ("K", "Kin: jobs, roles, gear, newcomers, rally"),
     ("T  M  J", "Songs, map, saga"),
     ("L", "Almanac: everything about this world"),

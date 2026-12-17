@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n-title="title.world">Dunia · Cavaria</title>
+<meta name="description" content="Dunia tanpa ujung, lapisan, cuaca dan malam.">
+<meta name="theme-color" content="#15111d">
+<meta property="og:title" content="Cavaria">
+<meta property="og:description" content="Dunia tanpa ujung, lapisan, cuaca dan malam.">
+<meta property="og:image" content="img/logo/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="32x32" href="img/logo/icon-32.png">
+<link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
+<link rel="apple-touch-icon" href="img/logo/icon-256.png">
+<link rel="stylesheet" href="css/site.css">
+<script>try{var d=document.documentElement,q=new URLSearchParams(location.search),t=q.get("theme")||localStorage.getItem("theme"),l=q.get("lang")||localStorage.getItem("lang");if(t)d.dataset.theme=t;if(l==="en"){d.lang="en";d.classList.add("swap")}}catch(e){}</script>
+<script src="js/en.js" defer></script>
+<script src="js/site.js" defer></script>
+</head>
+<body data-page="world">
+<a class="skip" href="#main" data-i18n="skip">Langsung ke isi</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Cavaria"><img class="px" src="img/logo/logo@1x.png" alt="Cavaria" height="28"></a>
+    <nav class="nav" aria-label="{nav.label::Menu utama::Main menu}">
+      <a href="start.html"><span data-i18n="nav.start">Mulai</span></a>
+      <a href="controls.html"><span data-i18n="nav.controls">Kontrol</span></a>
+      <a href="items.html"><span data-i18n="nav.items">Item</span></a>
+      <a href="blocks.html"><span data-i18n="nav.blocks">Blok</span></a>
+      <a href="creatures.html"><span data-i18n="nav.creatures">Makhluk</span></a>
+      <a href="recipes.html"><span data-i18n="nav.recipes">Resep</span></a>
+      <a href="colony.html"><span data-i18n="nav.colony">Koloni</span></a>
+      <a href="world.html" aria-current="page"><span data-i18n="nav.world">Dunia</span></a>
+    </nav>
+    <div class="tools">
+      <button class="btn search-btn" type="button" data-search aria-label="{search.open::Cari di wiki::Search the wiki}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i18n="search.btn">Cari</span><kbd>Ctrl K</kbd></button>
+      <button class="btn" type="button" data-lang aria-label="{lang.switch::Ganti bahasa ke English::Switch language to Indonesian}" data-i18n="lang.other">EN</button>
+      <button class="btn" type="button" data-theme-toggle aria-label="{theme.switch::Ganti tema terang atau gelap::Switch light or dark theme}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </div>
+  </div>
+</header>
+<section class="head wrap">
+  <div class="eyebrow"><img class="px" src="img/icons/t_trunk.png" alt="" width="32" height="32" loading="lazy"><span data-i18n="world.eyebrow">Dunia</span></div>
+  <h1 data-i18n="world.h1">Dunia tanpa ujung</h1>
+  <p class="lead" data-i18n="world.lead">Tanah dibuat dari seed saat kamu menjelajah. Seed yang sama selalu memberi dunia yang sama.</p>
+</section>
+<main id="main" class="wrap">
+  <nav class="toc" aria-label="Di halaman ini" data-i18n-a="aria-label:toc">
+    <a href="#lands" data-i18n="toc.lands">Negeri permukaan</a><a href="#layers" data-i18n="toc.layers">Lapisan</a><a href="#time" data-i18n="toc.time">Hari dan cuaca</a><a href="#omens" data-i18n="toc.omens">Pertanda</a><a href="#places" data-i18n="toc.places">Tempat</a><a href="#stir">Stir</a>
+  </nav>
+  <div class="grid" style="margin-top:20px">
+    <div class="card"><h3 data-i18n="w.f1.h">Tanpa batas</h3><p data-i18n="w.f1.p">Dunia dibuat per wilayah selebar 200 petak saat kamu berjalan. Ke kiri dan kanan tidak ada ujung.</p></div>
+    <div class="card"><h3 data-i18n="w.f2.h">800 petak ke bawah</h3><p data-i18n="w.f2.p">Di bawah permukaan ada lima lapisan. Tiap lapisan dipisah batu yang tak bisa dihancurkan, dengan lonceng di atasnya.</p></div>
+    <div class="card"><h3 data-i18n="w.f3.h">Alam yang hidup</h3><p data-i18n="w.f3.p">Air dan lava mengalir. Keduanya bertemu jadi Obsidian. Pasir jatuh. Suara bisa meruntuhkan langit-langit yang rapuh.</p></div>
+  </div>
+
+  <h2 id="lands" data-i18n="lands.h">Negeri permukaan</h2>
+  <p class="dim" data-i18n="lands.p">Empat negeri, masing-masing dengan hewan, cuaca dan monster besarnya sendiri.</p>
+  <div class="gallery four">
+<figure class="shot lift">
+  <picture><source type="image/webp" srcset="img/shots/green-600.webp 600w, img/shots/green.webp 1200w" sizes="(max-width: 700px) 100vw, 400px"><img src="img/shots/green-600.webp" width="600" height="338" alt="Rumah di hutan hijau saat siang" data-i18n-a="alt:alt.green" loading="lazy" decoding="async"></picture>
+  <figcaption data-i18n="cap.green">Hutan hijau</figcaption>
+</figure>
+<figure class="shot lift">
+  <picture><source type="image/webp" srcset="img/shots/snow-600.webp 600w, img/shots/snow.webp 1200w" sizes="(max-width: 700px) 100vw, 400px"><img src="img/shots/snow-600.webp" width="600" height="338" alt="Salju turun di hutan pinus" data-i18n-a="alt:alt.snow" loading="lazy" decoding="async"></picture>
+  <figcaption data-i18n="cap.snow2">Padang salju</figcaption>
+</figure>
+<figure class="shot lift">
+  <picture><source type="image/webp" srcset="img/shots/colony-600.webp 600w, img/shots/colony.webp 1200w" sizes="(max-width: 700px) 100vw, 400px"><img src="img/shots/colony-600.webp" width="600" height="338" alt="Para Kin bekerja di hutan merah" data-i18n-a="alt:alt.colony" loading="lazy" decoding="async"></picture>
+  <figcaption data-i18n="cap.red">Hutan merah</figcaption>
+</figure>
+<figure class="shot lift">
+  <picture><source type="image/webp" srcset="img/shots/dunes-600.webp 600w, img/shots/dunes.webp 1200w" sizes="(max-width: 700px) 100vw, 400px"><img src="img/shots/dunes-600.webp" width="600" height="338" alt="Bukit pasir dan kaktus" data-i18n-a="alt:alt.dunes" loading="lazy" decoding="async"></picture>
+  <figcaption data-i18n="cap.dunes">Gurun</figcaption>
+</figure>
+  </div>
+
+  <h2 id="layers" data-i18n="layers.h">Lapisan di bawah tanah</h2>
+  <p class="dim" data-i18n="layers.p">Tiap dunia memilih satu dari dua bioma untuk lapisan kedua, ketiga dan keempat. Tiap lapisan sekitar 136 sampai 152 petak tebalnya.</p>
+  <div class="layers" id="layers-list"></div>
+
+  <h2 id="time" data-i18n="time.h">Hari, malam dan cuaca</h2>
+  <div class="grid">
+    <div class="card"><h3 data-i18n="t1.h">Satu hari 10 menit</h3><p data-i18n="t1.p">Siang untuk menjelajah. Saat senja, pulang, simpan barang, buat alat dan tenun lagu.</p></div>
+    <div class="card"><h3 data-i18n="t2.h">Cuaca</h3><p data-i18n="t2.p">Hujan, badai dengan petir, salju, kabut pasir, kabut dan angin. Petir bisa merobohkan pohon.</p></div>
+    <div class="card"><h3 data-i18n="t3.h">Malam khusus</h3><p data-i18n="t3.p">Kiln Moon: bulan menyala seperti tungku dan semua yang bergigi keluar. Wickwake: cahaya tua naik dan tidak ada yang berburu.</p></div>
+    <div class="card"><h3 data-i18n="t4.h">Mati dan bangun lagi</h3><p data-i18n="t4.p">Jika jatuh, kamu bangun lagi di Hearth. Barang yang terjatuh menunggu di tempat kamu jatuh.</p></div>
+  </div>
+
+  <h2 id="omens" data-i18n="omens.h">Pertanda</h2>
+  <p class="dim" data-i18n="omens.p">Tiap dunia punya satu pertanda yang mengubah satu aturan.</p>
+  <div class="grid" id="omens-list"></div>
+
+  <h2 id="places" data-i18n="places.h">Tempat</h2>
+  <div class="grid" id="places-list"></div>
+
+  <h2 id="stir">Stir</h2>
+  <div class="card"><p data-i18n="stir.p">Suara di bawah tanah menaikkan bar Stir. Jika tinggi, makhluk datang mencari, dan The Listener berburu lewat suara. Diam saja dan ia akan lewat. Sepi membuat Stir turun.</p></div>
+</main>
+<script src="js/pages.js" defer></script>
+<footer>
+  <div class="wrap">
+    <span><img class="px" src="img/logo/icon-32.png" alt="">Cavaria</span>
+    <span data-i18n="foot.data">Semua angka diambil langsung dari data game.</span>
+    <span data-i18n="foot.license">Kode MIT, font OFL.</span>
+  </div>
+</footer>
+<dialog class="palette" id="palette" aria-label="Cari di wiki" data-i18n-a="aria-label:search.open">
+  <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" autocomplete="off" spellcheck="false" placeholder="Cari item, blok, makhluk, halaman" data-i18n-a="placeholder:search.ph" aria-controls="palette-list"></label>
+  <ul id="palette-list" role="listbox"></ul>
+  <div class="hint" data-i18n="search.hint">↑ ↓ untuk memilih, Enter untuk membuka, Esc untuk menutup</div>
+</dialog>
+</body>
+</html>

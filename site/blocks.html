@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n-title="title.blocks">Blok · Cavaria</title>
+<meta name="description" content="Semua blok, bijih dan tanaman Cavaria.">
+<meta name="theme-color" content="#15111d">
+<meta property="og:title" content="Cavaria">
+<meta property="og:description" content="Semua blok, bijih dan tanaman Cavaria.">
+<meta property="og:image" content="img/logo/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="32x32" href="img/logo/icon-32.png">
+<link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
+<link rel="apple-touch-icon" href="img/logo/icon-256.png">
+<link rel="stylesheet" href="css/site.css">
+<script>try{var d=document.documentElement,q=new URLSearchParams(location.search),t=q.get("theme")||localStorage.getItem("theme"),l=q.get("lang")||localStorage.getItem("lang");if(t)d.dataset.theme=t;if(l==="en"){d.lang="en";d.classList.add("swap")}}catch(e){}</script>
+<script src="js/en.js" defer></script>
+<script src="js/site.js" defer></script>
+</head>
+<body data-page="blocks">
+<a class="skip" href="#main" data-i18n="skip">Langsung ke isi</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Cavaria"><img class="px" src="img/logo/logo@1x.png" alt="Cavaria" height="28"></a>
+    <nav class="nav" aria-label="{nav.label::Menu utama::Main menu}">
+      <a href="start.html"><span data-i18n="nav.start">Mulai</span></a>
+      <a href="controls.html"><span data-i18n="nav.controls">Kontrol</span></a>
+      <a href="items.html"><span data-i18n="nav.items">Item</span></a>
+      <a href="blocks.html" aria-current="page"><span data-i18n="nav.blocks">Blok</span></a>
+      <a href="creatures.html"><span data-i18n="nav.creatures">Makhluk</span></a>
+      <a href="recipes.html"><span data-i18n="nav.recipes">Resep</span></a>
+      <a href="colony.html"><span data-i18n="nav.colony">Koloni</span></a>
+      <a href="world.html"><span data-i18n="nav.world">Dunia</span></a>
+    </nav>
+    <div class="tools">
+      <button class="btn search-btn" type="button" data-search aria-label="{search.open::Cari di wiki::Search the wiki}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i18n="search.btn">Cari</span><kbd>Ctrl K</kbd></button>
+      <button class="btn" type="button" data-lang aria-label="{lang.switch::Ganti bahasa ke English::Switch language to Indonesian}" data-i18n="lang.other">EN</button>
+      <button class="btn" type="button" data-theme-toggle aria-label="{theme.switch::Ganti tema terang atau gelap::Switch light or dark theme}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </div>
+  </div>
+</header>
+<section class="head wrap">
+  <div class="eyebrow"><img class="px" src="img/icons/t_copper.png" alt="" width="32" height="32" loading="lazy"><span data-i18n="blocks.eyebrow">Data</span></div>
+  <h1 data-i18n="blocks.h1">Blok</h1>
+  <p class="lead" data-i18n="blocks.lead">Tanah, batu, bijih, tanaman dan benda yang bisa kamu temui. Waktu gali dihitung untuk alat dengan power 1.</p>
+</section>
+<main id="main" class="wrap" data-catalog="blocks">
+  <div class="bar">
+    <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="q" autocomplete="off" spellcheck="false" placeholder="Saring nama atau bahan" data-i18n-a="placeholder:cat.filter"></label>
+    <div class="chips" id="chips" role="group" aria-label="Kelompok" data-i18n-a="aria-label:cat.groups"></div>
+  </div>
+  <p class="count" id="count" aria-live="polite"></p>
+  <div class="cards" id="cards"></div>
+</main>
+<dialog id="sheet" aria-labelledby="sheet-title"><div class="sheet" id="sheet-body"></div></dialog>
+<script src="js/catalog.js" defer></script>
+<footer>
+  <div class="wrap">
+    <span><img class="px" src="img/logo/icon-32.png" alt="">Cavaria</span>
+    <span data-i18n="foot.data">Semua angka diambil langsung dari data game.</span>
+    <span data-i18n="foot.license">Kode MIT, font OFL.</span>
+  </div>
+</footer>
+<dialog class="palette" id="palette" aria-label="Cari di wiki" data-i18n-a="aria-label:search.open">
+  <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" autocomplete="off" spellcheck="false" placeholder="Cari item, blok, makhluk, halaman" data-i18n-a="placeholder:search.ph" aria-controls="palette-list"></label>
+  <ul id="palette-list" role="listbox"></ul>
+  <div class="hint" data-i18n="search.hint">↑ ↓ untuk memilih, Enter untuk membuka, Esc untuk menutup</div>
+</dialog>
+</body>
+</html>
