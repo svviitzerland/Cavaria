@@ -670,7 +670,9 @@ impl Game {
         let busy = !matches!(self.kin[i].task, Task::Idle | Task::Walk);
         if d > 4 && (!busy && stale || d > 12) && (self.tick + u64::from(self.kin[i].id)).is_multiple_of(15) {
             let route = path::find(&self.world, p, me, 2500, |q| {
-                (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::footing(&self.world, q.0, q.1)
+                (q.0 - me.0).abs() <= 2
+                    && (q.1 - me.1).abs() <= 2
+                    && path::stands(&self.world, q.0, q.1, true)
             });
             let k = &mut self.kin[i];
             match route {
@@ -725,7 +727,7 @@ impl Game {
             if let Some(r) = path::find(&self.world, from, goal, 6000, |p| {
                 (p.0 - goal.0).abs() <= near
                     && (p.1 - goal.1).abs() <= near
-                    && path::footing(&self.world, p.0, p.1)
+                    && (bed.is_some() || path::spot(&self.world, p.0, p.1))
             }) {
                 let t = if bed.is_some() { "My own bed. My own!" } else { "The floor is fine. I am fine." };
                 self.kin[i].think(t);
@@ -835,11 +837,14 @@ impl Game {
         [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| !self.world.solid(x + a, y + b))
     }
     pub(super) fn route_beside(&self, from: P, t: P, max: usize) -> Option<Vec<P>> {
+        // Rock, trees and marked blocks may be worked hanging on; anything else from a floor.
+        let (k, d) = (self.world.get(t.0, t.1), tile_def(self.world.get(t.0, t.1)));
+        let grip = d.solid || d.choppable || d.frail || k == tile::AIR || self.marks.contains_key(&t);
         path::find(&self.world, from, t, max, |p| {
             (p.0 - t.0).abs() <= 1
                 && (p.1 - t.1).abs() <= 1
                 && p != t
-                && path::footing(&self.world, p.0, p.1)
+                && if grip { path::footing(&self.world, p.0, p.1) } else { path::stands(&self.world, p.0, p.1, true) }
                 // Do not stand on the very thing you are about to remove if you would fall far.
                 && (p.1 >= t.1 || self.world.wall(p.0, p.1) != 0 || self.world.solid(p.0, t.1 + 1) || p.0 != t.0)
         })
@@ -849,7 +854,7 @@ impl Game {
         let off = (self.kin[i].id % 9) as i32 - 4;
         let goal = (h.0 + off, h.1);
         let r = path::find(&self.world, from, goal, 9000, |p| {
-            (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 2 && path::footing(&self.world, p.0, p.1)
+            (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 2 && path::spot(&self.world, p.0, p.1)
         });
         if let Some(r) = r {
             self.kin[i].think(thought);
@@ -1192,7 +1197,7 @@ impl Game {
         let goal = (h.0 + self.rng.int(-11, 12), h.1);
         let t = self.muse(i);
         let r = path::find(&self.world, from, goal, 6000, |p| {
-            (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::footing(&self.world, p.0, p.1)
+            (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::spot(&self.world, p.0, p.1)
         });
         if r.is_none() && self.dig_out(i, from, h) {
             return;
@@ -1219,7 +1224,11 @@ impl Game {
         if k.arrived() {
             // Settle: fall if nothing holds us, otherwise rest on the tile.
             k.climbing = false;
-            if path::rests(w, x, y, !k.asleep && k.downed <= 0.0) {
+            let awake = !k.asleep && k.downed <= 0.0;
+            // Hands on the rock may hold on to it; anyone else waiting about needs a floor.
+            let cling =
+                awake && matches!(k.task, Task::Dig(_) | Task::Chop(_) | Task::Build(_) | Task::Plant(_));
+            if path::stands(w, x, y, awake) || cling && path::rests(w, x, y, true) {
                 let floor = (y + 1) as f32;
                 let d = floor - k.body.pos.y;
                 k.body.pos.y += d.clamp(-6.0 * DT, 10.0 * DT);
@@ -1228,11 +1237,11 @@ impl Game {
                     k.climbing = true;
                 }
             } else {
-                if k.asleep && k.downed <= 0.0 {
-                    // The ground went: nobody sleeps through that.
+                if k.downed <= 0.0 && (k.asleep || k.task != Task::Idle) {
+                    // The ground went: nobody sleeps or sings through that.
                     k.asleep = false;
                     k.reset_task();
-                    k.think("Whoa! Who took the floor?");
+                    k.think("Whoa! The floor!");
                 }
                 // Land first, think after.
                 k.wait = k.wait.max(0.4);
@@ -1251,7 +1260,10 @@ impl Game {
             return;
         }
         let next = k.route[k.step];
-        if !path::open(w, next.0, next.1) {
+        let prev = if k.step > 0 { k.route[k.step - 1] } else { (x, y) };
+        let hop = path::hop(w, prev, next);
+        // The ground may have gone since the route was planned: stop, fall, think again.
+        if !path::open(w, next.0, next.1) || !hop && !path::step_ok(w, prev, next) {
             k.reset_task();
             return;
         }
@@ -1260,6 +1272,28 @@ impl Game {
             w.wake(next.0, next.1);
         }
         let target = vec2(next.0 as f32 + 0.5, next.1 as f32 + 1.0);
+        if hop {
+            // A jump: across at a run, along an arc, and down on the far side.
+            let start = vec2(prev.0 as f32 + 0.5, prev.1 as f32 + 1.0);
+            let span = target - start;
+            let v = 5.4 * nimble * hurry * sad;
+            let nx = k.body.pos.x + span.x.signum() * v * DT;
+            let f = ((nx - start.x) / span.x).clamp(0.0, 1.0);
+            // Over a gap: a long low arc. Up a ledge: up first, so the feet clear its edge.
+            let (arc, rise) = if span.x.abs() > 1.5 { (0.9, f) } else { (0.2, (f * 5.0).min(1.0)) };
+            k.facing = span.x.signum() as i8;
+            k.climbing = false;
+            k.walk += v * DT * 0.8;
+            k.body.vel = vec2(span.x.signum() * v, 0.0);
+            if f >= 1.0 {
+                k.body.pos = target;
+                k.step += 1;
+                k.gear.fall = 0;
+            } else {
+                k.body.pos = vec2(nx, start.y + span.y * rise - arc * 4.0 * f * (1.0 - f));
+            }
+            return;
+        }
         let d = target - k.body.pos;
         let on_floor = w.solid(next.0, next.1 + 1);
         k.climbing = !on_floor && d.y <= 0.05 || d.y < -0.3;

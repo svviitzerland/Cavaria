@@ -842,3 +842,109 @@ fn a_club_strikes_the_top_block_not_the_one_under_it() {
         "a top block took the blows"
     );
 }
+
+// ---- smarter Kin: gravity, gaps, pits, helping -------------------------------------------------
+
+#[test]
+fn a_busy_kin_falls_when_the_ground_is_dug_from_under_it() {
+    for wall in [0, tile::PLANKS] {
+        for task in [Task::Fireside, Task::Idle, Task::Cook(0)] {
+            let mut g = Game::new(7, None);
+            alone(&mut g, &[0]);
+            let (x, y) = room(&mut g, 30, -30, 14);
+            for tx in x - 2..x + 16 {
+                for ty in y - 8..=y + 6 {
+                    g.world.put_wall(tx, ty, wall);
+                }
+            }
+            stand(&mut g, 0, x + 6, y);
+            g.kin[0].task = task;
+            g.kin[0].wait = 30.0;
+            run(&mut g, 0.5, &Input::default());
+            // A two-wide shaft opens right under them, as a player digs it.
+            for d in 1..=3 {
+                g.world.set(x + 6, y + d, tile::AIR);
+                g.world.set(x + 7, y + d, tile::AIR);
+            }
+            run(&mut g, 1.5, &Input::default());
+            let k = &g.kin[0];
+            assert!(
+                k.body.pos.y > (y + 3) as f32,
+                "{task:?} wall {wall}: hangs in the air at {} {:?} {:?} {} x {}",
+                k.body.pos,
+                k.task,
+                &k.route[k.step.min(k.route.len())..],
+                k.thought,
+                x
+            );
+            assert!(k.task != task || task == Task::Idle, "{task:?}: kept at it while falling");
+        }
+    }
+}
+
+/// Sends Kin `i` along a fresh route to `to` and plays until it gets there or time runs out.
+/// Returns the lowest point (largest y) its feet reached on the way.
+fn walk_to(g: &mut Game, i: usize, to: (i32, i32), secs: f32) -> f32 {
+    let from = g.kin[i].tile();
+    let r = super::path::find(&g.world, from, to, 4000, |p| p == to).expect("a way there");
+    g.kin[i].go(r, Task::Walk);
+    let mut low = g.kin[i].body.pos.y;
+    for _ in 0..(secs / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        low = low.max(g.kin[i].body.pos.y);
+        if g.kin[i].tile() == to {
+            break;
+        }
+    }
+    low
+}
+
+#[test]
+fn kin_jump_gaps_instead_of_climbing_through_them() {
+    for gap in 1..=3 {
+        let mut g = Game::new(7, None);
+        alone(&mut g, &[0]);
+        let (x, y) = room(&mut g, 30, -30, 20);
+        // A gap down to open air: nothing to climb, a long way to fall.
+        for d in 1..=3 {
+            for c in 0..gap {
+                g.world.set(x + 8 + c, y + d, tile::AIR);
+            }
+        }
+        stand(&mut g, 0, x + 3, y);
+        let r = super::path::find(&g.world, (x + 3, y), (x + 15, y), 4000, |p| p == (x + 15, y)).unwrap();
+        assert!(r.iter().all(|p| p.1 <= y), "gap {gap}: went down into it: {r:?}");
+        let low = walk_to(&mut g, 0, (x + 15, y), 6.0);
+        assert_eq!(g.kin[0].tile(), (x + 15, y), "gap {gap}: did not get across");
+        assert!(low < (y + 1) as f32 + 0.05, "gap {gap}: dipped to {low}");
+    }
+}
+
+#[test]
+fn kin_step_up_a_ledge_and_climb_out_of_a_pit() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 20);
+    g.world.set(x + 6, y, tile::STONE);
+    g.world.set(x + 7, y, tile::STONE);
+    stand(&mut g, 0, x + 3, y);
+    let r = super::path::find(&g.world, (x + 3, y), (x + 7, y - 1), 4000, |p| p == (x + 7, y - 1)).unwrap();
+    assert!(r.contains(&(x + 6, y - 1)) && !r.contains(&(x + 5, y - 1)), "climbed the face: {r:?}");
+    walk_to(&mut g, 0, (x + 7, y - 1), 4.0);
+    assert_eq!(g.kin[0].tile(), (x + 7, y - 1));
+    // A pit three deep and three wide, no back wall to hold.
+    let (x, y) = room(&mut g, 60, -30, 20);
+    for d in 1..=3 {
+        for c in 0..3 {
+            g.world.set(x + 8 + c, y + d, tile::AIR);
+        }
+    }
+    for c in 7..12 {
+        g.world.set(x + c, y + 4, tile::STONE);
+    }
+    stand(&mut g, 0, x + 9, y + 3);
+    run(&mut g, 0.3, &Input::default());
+    walk_to(&mut g, 0, (x + 15, y), 8.0);
+    assert_eq!(g.kin[0].tile(), (x + 15, y), "still in the pit: {}", g.kin[0].thought);
+}

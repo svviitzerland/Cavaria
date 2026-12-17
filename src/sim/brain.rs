@@ -593,7 +593,11 @@ impl Game {
             lv && l > 20
         };
         let burning = a > 20 && lava;
-        if burning && self.tick.is_multiple_of(20) {
+        // Lava bites at the first touch, then three times a second.
+        let g = &mut self.kin[i].gear;
+        g.burn = if burning { g.burn - DT } else { 0.0 };
+        if burning && g.burn <= 0.0 {
+            g.burn = 20.0 * DT;
             self.hurt_kin(i, 20.0, "Walked into lava.");
         }
         let head = self.kin[i].body.head_under(&self.world);
@@ -622,7 +626,9 @@ impl Game {
                 && ![(1, 0), (-1, 0), (0, -1), (0, 1)].iter().any(|(a, b)| hot(self, p.0 + a, p.1 + b))
                 && path::footing(w, p.0, p.1)
         };
-        let r = path::find(w, (x, y), (x, y - 4), 1200, safe);
+        // Somewhere to stand, not to cling to: a Kin that lets go must not drop back in.
+        let r = path::find(w, (x, y), (x, y - 4), 1200, |p| safe(p) && path::stands(w, p.0, p.1, true))
+            .or_else(|| path::find(w, (x, y), (x, y - 4), 1200, safe));
         let k = &mut self.kin[i];
         if let Some(r) = r {
             k.think(if near_lava { "Hot! Hot hot hot!" } else { "Air! Need air!" });

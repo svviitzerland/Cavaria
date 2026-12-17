@@ -40,6 +40,9 @@ pub struct Gear {
     /// Standing somewhere unlit, as last checked.
     #[serde(skip)]
     pub dark: bool,
+    /// Seconds until lava bites again.
+    #[serde(skip)]
+    pub burn: f32,
 }
 impl Role {
     pub fn jobs(self) -> [u8; 5] {
