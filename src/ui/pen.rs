@@ -4,15 +4,9 @@ use crate::gfx::renderer::{Batch, Look};
 use crate::sim::db::ItemId;
 use glam::{Vec2, vec2};
 
-pub type Rgb = [u8; 3];
-pub const INK: Rgb = [244, 234, 214];
-pub const DIM: Rgb = [164, 154, 168];
-pub const GOLD: Rgb = [255, 208, 120];
-pub const GOOD: Rgb = [166, 224, 140];
-pub const BAD: Rgb = [240, 112, 100];
-pub const TEAL: Rgb = [128, 226, 212];
-const PANEL: [u8; 4] = [24, 18, 38, 238];
-const EDGE: Rgb = [122, 92, 74];
+use super::theme as th;
+use super::theme::a;
+pub use super::theme::{BAD, DIM, FAINT, GOLD, GOOD, INK, Rgb, TEAL};
 
 /// The HUD's small pictures: one shape language for alerts, the right column and prompts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +24,7 @@ pub enum Icon {
     Note,
     Heart,
     Wave,
+    Lantern,
 }
 impl Icon {
     fn rows(self) -> &'static [&'static str] {
@@ -156,6 +151,17 @@ impl Icon {
                 ".#..#...#",
                 "#....###.",
             ],
+            Icon::Lantern => &[
+                "...###...",
+                "...#.#...",
+                "..#####..",
+                ".##...##.",
+                ".#.###.#.",
+                ".#.###.#.",
+                ".##...##.",
+                "..#####..",
+                "...###...",
+            ],
         }
     }
 }
@@ -248,22 +254,59 @@ impl<'a> Pen<'a> {
         self.fill(rect(r.x, r.y + t, t, r.h - t * 2.0), c);
         self.fill(rect(r.x + r.w - t, r.y + t, t, r.h - t * 2.0), c);
     }
-    /// Framed window with notched corners.
+    /// A panel: a walnut board in a bronze rim, lit along its top edge.
     pub fn panel(&mut self, r: Rect) {
         self.over |= r.has(self.p.at);
-        self.fill(rect(r.x + 3.0, r.y, r.w - 6.0, r.h), PANEL);
-        self.fill(rect(r.x, r.y + 3.0, 3.0, r.h - 6.0), PANEL);
-        self.fill(rect(r.x + r.w - 3.0, r.y + 3.0, 3.0, r.h - 6.0), PANEL);
-        let e = [EDGE[0], EDGE[1], EDGE[2], 255];
-        self.fill(rect(r.x + 3.0, r.y, r.w - 6.0, 2.0), e);
-        self.fill(rect(r.x + 3.0, r.y + r.h - 2.0, r.w - 6.0, 2.0), e);
-        self.fill(rect(r.x, r.y + 3.0, 2.0, r.h - 6.0), e);
-        self.fill(rect(r.x + r.w - 2.0, r.y + 3.0, 2.0, r.h - 6.0), e);
-        let g = [GOLD[0], GOLD[1], GOLD[2], 255];
+        self.fill(rect(r.x + 4.0, r.y + 6.0, r.w, r.h), [0, 0, 0, 90]);
+        self.solid(r, th::OUTLINE);
+        let rim = r.inset(2.0);
+        self.solid(rim, th::RIM);
+        self.solid(rect(rim.x, rim.y, rim.w, 2.0), th::RIM_HI);
+        let body = r.inset(4.0);
+        self.gradient(body, a([42, 32, 25], 252), a(th::PANEL, 252));
+        // Small gold studs at the corners, the one flourish.
         for (x, y) in
-            [(r.x, r.y), (r.x + r.w - 4.0, r.y), (r.x, r.y + r.h - 4.0), (r.x + r.w - 4.0, r.y + r.h - 4.0)]
+            [(r.x, r.y), (r.x + r.w - 6.0, r.y), (r.x, r.y + r.h - 6.0), (r.x + r.w - 6.0, r.y + r.h - 6.0)]
         {
-            self.fill(rect(x, y, 4.0, 4.0), g);
+            self.solid(rect(x, y, 6.0, 6.0), th::OUTLINE);
+            self.solid(rect(x + 1.0, y + 1.0, 4.0, 4.0), GOLD);
+        }
+    }
+    /// A panel's title, top left, with a thin rule under the header row. Returns the y below it.
+    pub fn title(&mut self, f: Rect, t: &str) -> f32 {
+        self.text(f.x + 22.0, f.y + 14.0, 30.0, t, GOLD);
+        self.divider(f.x + 16.0, f.y + 58.0, f.w - 32.0);
+        f.y + 70.0
+    }
+    /// A thin horizontal rule.
+    pub fn divider(&mut self, x: f32, y: f32, w: f32) {
+        self.solid(rect(x, y, w, 2.0), th::OUTLINE);
+        self.fill(rect(x, y + 2.0, w, 1.0), a(th::LINE, 160));
+    }
+    /// A lifted area inside a panel, such as a detail pane.
+    pub fn card(&mut self, r: Rect) {
+        self.solid(r, th::CARD);
+        self.solid(rect(r.x, r.y, r.w, 2.0), [58, 46, 36]);
+        self.border(r, 1.0, a(th::OUTLINE, 200));
+    }
+    /// A list row. Returns (hovered, clicked).
+    pub fn row(&mut self, r: Rect, sel: bool) -> (bool, bool) {
+        let (h, c) = self.hit(r);
+        self.row_bg(r, sel, h);
+        (h, c)
+    }
+    /// The background of a list row, for rows that handle their own clicks.
+    pub fn row_bg(&mut self, r: Rect, sel: bool, h: bool) {
+        let bg = if sel {
+            th::ROW_SEL
+        } else if h {
+            th::ROW_HOT
+        } else {
+            th::ROW
+        };
+        self.solid(r, bg);
+        if sel {
+            self.solid(rect(r.x, r.y, 3.0, r.h), GOLD);
         }
     }
     pub fn sprite(&mut self, s: Spr, r: Rect, l: Look) {
@@ -301,7 +344,7 @@ impl<'a> Pen<'a> {
         let f = &at.fonts[i];
         let (x0, y0) = ((x * self.s).round(), (y * self.s + f.ascent * k).round());
         let off = (pt * self.s / 10.0).round().max(1.0) * 0.5;
-        let shade = [12, 8, 20, (u16::from(c[3]) * 3 / 4) as u8];
+        let shade = a(th::OUTLINE, (u16::from(c[3]) * 3 / 4) as u8);
         let mut w = 0.0;
         for pass in 0..2 {
             let mut cx = x0;
@@ -381,17 +424,36 @@ impl<'a> Pen<'a> {
             // Disabled: swallow the click without the confirming sound.
             self.clicked = None;
         }
-        let base: [u8; 4] = match (on, h) {
-            (false, _) => [40, 34, 52, 255],
-            (true, false) => [84, 58, 62, 255],
-            (true, true) => [124, 84, 66, 255],
+        let face = match (on, h) {
+            (false, _) => [42, 33, 27],
+            (true, false) => th::FACE,
+            (true, true) => th::FACE_HOT,
         };
-        self.fill(r, base);
-        let e = if on && h { GOLD } else { [146, 110, 84] };
-        self.border(r, 2.0, [e[0], e[1], e[2], if on { 255 } else { 90 }]);
-        let col = if on { INK } else { DIM };
-        self.centered(r.x + r.w * 0.5, r.y + r.h * 0.5 - 11.0, 20.0, label, [col[0], col[1], col[2], 255]);
+        self.raised(r, face, if on && h { Some(GOLD) } else { None });
+        let col = if on { INK } else { FAINT };
+        self.centered(r.x + r.w * 0.5, r.y + r.h * 0.5 - 11.0, 20.0, label, a(col, 255));
         c && on
+    }
+    /// The main action of a panel: a gold button with dark letters.
+    pub fn primary(&mut self, r: Rect, label: &str, on: bool) -> bool {
+        if !on {
+            return self.button(r, label, false);
+        }
+        let (h, c) = self.hit(r);
+        let face = if h { [236, 180, 92] } else { th::FACE_GOLD };
+        self.raised(r, face, None);
+        let pt = if r.h >= 44.0 { 30.0 } else { 20.0 };
+        let w = self.width(label, pt);
+        self.text_plain(r.x + (r.w - w) * 0.5, r.y + (r.h - pt * 1.1) * 0.5, pt, label, a(th::ON_GOLD, 255));
+        c
+    }
+    /// A raised face: dark outline, a lit top edge and a shaded lip.
+    pub fn raised(&mut self, r: Rect, face: Rgb, edge: Option<Rgb>) {
+        self.solid(r, edge.unwrap_or(th::OUTLINE));
+        let f = r.inset(2.0);
+        self.solid(f, face);
+        self.solid(rect(f.x, f.y, f.w, 2.0), face.map(|v| v.saturating_add(26)));
+        self.fill(rect(f.x, f.y + f.h - 3.0, f.w, 3.0), [0, 0, 0, 70]);
     }
     /// Horizontal slider over 0..=1. Returns true while dragged.
     pub fn slider(&mut self, r: Rect, label: &str, v: &mut f32) -> bool {
@@ -400,13 +462,13 @@ impl<'a> Pen<'a> {
         self.over |= h;
         self.text(r.x, r.y, 20.0, label, if h { GOLD } else { INK });
         let bar = rect(r.x + r.w * 0.5, r.y + 7.0, r.w * 0.5 - 56.0, 10.0);
-        self.solid(bar, [16, 10, 18]);
+        self.solid(bar, th::OUTLINE);
         let well = bar.inset(2.0);
-        self.solid(well, [40, 30, 46]);
+        self.solid(well, th::WELL);
         self.solid(rect(well.x, well.y, well.w * *v, well.h), [232, 152, 72]);
         self.solid(rect(well.x, well.y, well.w * *v, 2.0), [255, 214, 140]);
         let k = (bar.x + bar.w * *v).round();
-        self.solid(rect(k - 6.0, bar.y - 5.0, 12.0, 20.0), [16, 10, 18]);
+        self.solid(rect(k - 6.0, bar.y - 5.0, 12.0, 20.0), th::OUTLINE);
         self.solid(rect(k - 4.0, bar.y - 3.0, 8.0, 16.0), if h { [255, 236, 180] } else { INK });
         self.right(r.x + r.w, r.y, 20.0, &format!("{}%", (*v * 100.0).round()), DIM);
         if self.p.down && h {
@@ -420,8 +482,8 @@ impl<'a> Pen<'a> {
         let (h, c) = self.hit(rect(r.x, r.y - 4.0, r.w, 28.0));
         self.text(r.x, r.y, 20.0, label, if h { GOLD } else { INK });
         // A pixel switch: the knob sits left when off, right and lit when on.
-        self.solid(b, [16, 10, 18]);
-        self.solid(b.inset(2.0), if *v { [120, 150, 76] } else { [44, 34, 50] });
+        self.solid(b, th::OUTLINE);
+        self.solid(b.inset(2.0), if *v { [120, 150, 76] } else { th::WELL });
         let kx = if *v { b.x + b.w - 34.0 } else { b.x + 4.0 };
         self.solid(rect(kx, b.y + 4.0, 30.0, b.h - 8.0), if h { [255, 236, 180] } else { INK });
         let t = if *v { "On" } else { "Off" };
@@ -433,20 +495,21 @@ impl<'a> Pen<'a> {
         c
     }
     pub fn bar(&mut self, r: Rect, k: f32, c: Rgb) {
-        self.fill(r, [20, 14, 30, 220]);
+        self.solid(r, th::OUTLINE);
         let i = r.inset(2.0);
+        self.solid(i, th::WELL);
         self.solid(rect(i.x, i.y, i.w * k.clamp(0.0, 1.0), i.h), c);
         let hi = c.map(|v| v.saturating_add(40));
         self.solid(rect(i.x, i.y, i.w * k.clamp(0.0, 1.0), 2.0), hi);
-        self.border(r, 2.0, [60, 46, 70, 255]);
     }
     /// Item slot with icon and count.
     pub fn slot(&mut self, r: Rect, item: Option<(ItemId, u32)>, selected: bool, faded: bool) -> bool {
         let h = self.hover(r);
         self.over |= h;
-        self.fill(r, if h { [66, 52, 82, 235] } else { [34, 27, 50, 225] });
-        let e = if selected { GOLD } else { [86, 70, 92] };
-        self.border(r, 2.0, [e[0], e[1], e[2], 255]);
+        self.fill(r, if h { a(th::ROW_HOT, 240) } else { a([28, 21, 17], 235) });
+        self.fill(rect(r.x, r.y, r.w, 3.0), [0, 0, 0, 60]);
+        let e = if selected { GOLD } else { th::LINE };
+        self.border(r, 2.0, a(e, 255));
         if let Some((id, n)) = item {
             let k = (r.w - 8.0).min(32.0);
             let ic = rect(r.x + (r.w - k) * 0.5, r.y + (r.h - k) * 0.5, k, k);
@@ -474,11 +537,11 @@ impl<'a> Pen<'a> {
         if self.p.click {
             *focus = c;
         }
-        self.fill(r, [16, 10, 18, 255]);
+        self.solid(r, th::OUTLINE);
         let well = r.inset(2.0);
-        let bg = if *focus || h { [34, 24, 40] } else { [24, 17, 30] };
+        let bg = if *focus || h { [40, 31, 25] } else { [28, 21, 17] };
         self.solid(well, bg);
-        self.solid(rect(well.x, well.y, well.w, 3.0), [12, 8, 14]);
+        self.solid(rect(well.x, well.y, well.w, 3.0), th::WELL);
         let e = if *focus {
             [GOLD[0], GOLD[1], GOLD[2], 255]
         } else if h {
@@ -497,7 +560,7 @@ impl<'a> Pen<'a> {
             shown.remove(0);
         }
         let w = if text.is_empty() {
-            self.text(r.x + pad + 4.0, ty, pt, hint, [120, 108, 118]);
+            self.text(r.x + pad + 4.0, ty, pt, hint, FAINT);
             0.0
         } else {
             self.text(r.x + pad, ty, pt, &shown, INK)
@@ -520,26 +583,26 @@ impl<'a> Pen<'a> {
             self.fill(rect(r.x, y0, r.w, y1 - y0), c);
         }
     }
-    /// The frame for everything before play: a dark outline, a bronze rim lit from above,
-    /// gold rivets and a deep plum inside.
+    /// The frame for menus: a dark outline, a bronze rim lit from above,
+    /// gold rivets and dark walnut inside.
     pub fn frame(&mut self, r: Rect) {
         self.over |= r.has(self.p.at);
-        self.fill(rect(r.x + 6.0, r.y + 8.0, r.w, r.h), [6, 3, 10, 120]);
-        self.solid(r, [16, 10, 18]);
+        self.fill(rect(r.x + 6.0, r.y + 8.0, r.w, r.h), [0, 0, 0, 120]);
+        self.solid(r, th::OUTLINE);
         let rim = r.inset(2.0);
         self.solid(rim, [124, 86, 60]);
         self.solid(rect(rim.x, rim.y, rim.w, 2.0), [204, 150, 96]);
         self.solid(rect(rim.x, rim.y + rim.h - 3.0, rim.w, 3.0), [76, 50, 40]);
         let inner = r.inset(7.0);
-        self.solid(inner, [16, 10, 18]);
-        self.gradient(inner.inset(2.0), [46, 32, 54, 250], [26, 18, 34, 250]);
+        self.solid(inner, th::OUTLINE);
+        self.gradient(inner.inset(2.0), a([48, 37, 29], 250), a([30, 23, 18], 250));
         for (x, y) in [
             (r.x, r.y),
             (r.x + r.w - 10.0, r.y),
             (r.x, r.y + r.h - 10.0),
             (r.x + r.w - 10.0, r.y + r.h - 10.0),
         ] {
-            self.solid(rect(x, y, 10.0, 10.0), [16, 10, 18]);
+            self.solid(rect(x, y, 10.0, 10.0), th::OUTLINE);
             self.solid(rect(x + 2.0, y + 2.0, 6.0, 6.0), [236, 176, 92]);
             self.solid(rect(x + 2.0, y + 2.0, 6.0, 2.0), [255, 226, 160]);
         }
@@ -553,11 +616,11 @@ impl<'a> Pen<'a> {
         let pressed = on && h && self.p.down;
         let lip = if pressed { 1.0 } else { 4.0 };
         let r = rect(r.x, r.y + 4.0 - lip, r.w, r.h - 4.0 + lip);
-        self.solid(r, [16, 10, 18]);
+        self.solid(r, th::OUTLINE);
         let face = rect(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0 - lip);
         let (top, bot, shine, under, ink): (Rgb, Rgb, Rgb, Rgb, Rgb) = match (on, hot) {
-            (false, _) => ([52, 42, 56], [44, 36, 50], [64, 54, 70], [30, 24, 34], [120, 108, 118]),
-            (true, false) => ([98, 66, 64], [76, 50, 54], [134, 98, 86], [48, 30, 36], INK),
+            (false, _) => ([54, 44, 37], [46, 37, 31], [66, 54, 45], [30, 24, 20], FAINT),
+            (true, false) => ([92, 68, 48], [72, 52, 37], [128, 96, 66], [42, 30, 21], INK),
             (true, true) => ([255, 204, 116], [232, 146, 70], [255, 236, 180], [150, 80, 40], [58, 28, 22]),
         };
         self.solid(rect(face.x, face.y + face.h, face.w, lip), under);
@@ -617,16 +680,54 @@ impl<'a> Pen<'a> {
     pub fn chip(&mut self, r: Rect, label: &str, on: bool) -> bool {
         let (h, c) = self.hit(r);
         let bg = if on {
-            [112, 76, 62, 250]
+            th::ROW_SEL
         } else if h {
-            [66, 52, 82, 250]
+            th::ROW_HOT
         } else {
-            [30, 24, 44, 240]
+            th::ROW
         };
-        self.fill(r, bg);
-        self.border(r, 2.0, if on { [255, 208, 120, 255] } else { [86, 70, 92, 255] });
-        let col = if on { [255, 236, 200, 255] } else { [190, 178, 190, 255] };
-        self.centered(r.x + r.w * 0.5, r.y + (r.h - 22.0) * 0.5, 20.0, label, col);
+        self.solid(r, bg);
+        self.border(r, 2.0, a(if on { GOLD } else { th::LINE }, 255));
+        let col = if on || h { INK } else { DIM };
+        self.centered(r.x + r.w * 0.5, r.y + (r.h - 22.0) * 0.5, 20.0, label, a(col, 255));
+        c
+    }
+    /// A tab along the top of the panels: its name, and its key in a faint letter.
+    /// The open one is lit gold underneath. Returns true when clicked.
+    pub fn tab(&mut self, r: Rect, label: &str, key: &str, on: bool) -> bool {
+        let (h, c) = self.hit(r);
+        self.solid(r, th::OUTLINE);
+        let f = r.inset(2.0);
+        self.solid(
+            f,
+            if on {
+                [70, 52, 36]
+            } else if h {
+                th::ROW_HOT
+            } else {
+                [38, 30, 24]
+            },
+        );
+        if on {
+            self.solid(rect(f.x, f.y + f.h - 3.0, f.w, 3.0), GOLD);
+        }
+        let (lw, kw) = (self.width(label, 20.0), self.width(key, 20.0));
+        let x = r.x + (r.w - lw - kw - 8.0) * 0.5;
+        let y = r.y + (r.h - 22.0) * 0.5 - 1.0;
+        self.text(
+            x,
+            y,
+            20.0,
+            label,
+            if on {
+                GOLD
+            } else if h {
+                INK
+            } else {
+                DIM
+            },
+        );
+        self.text(x + lw + 8.0, y, 20.0, key, FAINT);
         c
     }
     /// A small pixel icon, `size` units square, drawn from a 9 x 9 pattern.
@@ -688,12 +789,12 @@ impl<'a> Pen<'a> {
         const STEPS: usize = 12;
         let fade = 36.0f32.min(r.w * 0.4);
         let solid = r.w - fade;
-        self.fill(rect(if right { r.x } else { r.x + fade }, r.y, solid, r.h), [14, 10, 24, a]);
+        self.fill(rect(if right { r.x } else { r.x + fade }, r.y, solid, r.h), [14, 10, 8, a]);
         let step = fade / STEPS as f32;
         for i in 0..STEPS {
             let k = 1.0 - (i as f32 + 0.5) / STEPS as f32;
             let x = if right { r.x + solid + i as f32 * step } else { r.x + fade - (i + 1) as f32 * step };
-            self.fill(rect(x, r.y, step, r.h), [14, 10, 24, (f32::from(a) * k * k) as u8]);
+            self.fill(rect(x, r.y, step, r.h), [14, 10, 8, (f32::from(a) * k * k) as u8]);
         }
     }
     pub fn tip(&mut self, t: impl Into<String>, c: Rgb) {
@@ -709,8 +810,8 @@ impl<'a> Pen<'a> {
         if max > 0.0 {
             let k = view.h / content;
             let y = view.y + view.h * (*at / content);
-            self.fill(rect(view.x + view.w - 4.0, view.y, 4.0, view.h), [50, 40, 64, 255]);
-            self.fill(rect(view.x + view.w - 4.0, y, 4.0, view.h * k), [150, 118, 96, 255]);
+            self.solid(rect(view.x + view.w - 4.0, view.y, 4.0, view.h), th::WELL);
+            self.solid(rect(view.x + view.w - 4.0, y, 4.0, view.h * k), th::RIM);
         }
     }
     /// Draws the queued tooltip. Call last.
@@ -727,7 +828,11 @@ impl<'a> Pen<'a> {
         let h = lines.len() as f32 * 20.0 + 14.0;
         let x = (self.p.at.x + 16.0).min(self.w - w - 4.0);
         let y = (self.p.at.y + 16.0).min(self.h - h - 4.0);
-        self.panel(rect(x, y, w, h));
+        let r = rect(x, y, w, h);
+        self.fill(rect(r.x + 3.0, r.y + 4.0, r.w, r.h), [0, 0, 0, 80]);
+        self.solid(r, th::OUTLINE);
+        self.solid(r.inset(1.0), th::RIM);
+        self.fill(r.inset(2.0), a([30, 23, 18], 250));
         for (i, (l, c)) in lines.iter().enumerate() {
             self.text(x + 10.0, y + 7.0 + i as f32 * 20.0, 20.0, l, *c);
         }

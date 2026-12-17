@@ -548,7 +548,7 @@ pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) {
     let x = (pt.x - w * 0.5).clamp(12.0, p.w - w - 12.0);
     let y = (pt.y - hgt - 14.0 + bob + (1.0 - pop) * 16.0).clamp(60.0, p.h - 140.0);
     let r = rect(x, y, w, hgt);
-    p.fill(r, [16, 11, 28, (al * 225.0) as u8]);
+    p.fill(r, [24, 18, 14, (al * 230.0) as u8]);
     p.fill(rect(r.x, r.y, r.w, 2.0), with_a(edge, al));
     // A small pointer down to the thing, kept within the tag.
     let tip_x = pt.x.clamp(r.x + 10.0, r.x + r.w - 10.0);
@@ -556,7 +556,7 @@ pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) {
         let k = 4.0 - i as f32;
         p.fill(
             rect(tip_x - k * 1.5, r.y + r.h + i as f32 * 2.0, k * 3.0, 2.0),
-            [16, 11, 28, (al * 225.0) as u8],
+            [24, 18, 14, (al * 230.0) as u8],
         );
     }
     let mut cx = r.x + 12.0;

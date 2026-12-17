@@ -267,7 +267,7 @@ pub fn item_tip(p: &mut Pen, id: ItemId) {
         }
         ItemKind::Throw(_) => p.tip("Thrown · click to throw where you aim", TEAL),
         ItemKind::Ammo => p.tip("Ammunition for bows and Bolt Posts", TEAL),
-        ItemKind::Block(_) => p.tip("Block · click to place; right-click for a background wall", TEAL),
+        ItemKind::Block(_) => p.tip("Block · click to place. Right-click for a background wall", TEAL),
         ItemKind::Place(_) => p.tip("Click to place", TEAL),
         ItemKind::Food { heal, buff, secs, .. } => {
             p.tip(format!("Food · heals {heal:.0}"), TEAL);
@@ -464,7 +464,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
                 picked = Some(i);
             }
         }
-        p.text_a(r.x + 4.0, r.y + 1.0, 20.0, &((i + 1) % 10).to_string(), [190, 176, 196, 150]);
+        p.text_a(r.x + 4.0, r.y + 1.0, 20.0, &((i + 1) % 10).to_string(), [200, 184, 160, 150]);
     }
     if let Some(k) = v.plan {
         plan_bar(p, g, k, y0 - 64.0);
@@ -497,7 +497,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         let y = y0 - if v.plan.is_some() { 142.0 } else { 104.0 };
         // A sung line is a subtitle, not a shout: modest size, the theme only tinting cream text.
         let w = p.width(l, 24.0).min(p.w - 40.0);
-        p.fill(rect((p.w - w) * 0.5 - 14.0, y + 8.0, w + 28.0, 32.0), [14, 10, 24, 110]);
+        p.fill(rect((p.w - w) * 0.5 - 14.0, y + 8.0, w + 28.0, 32.0), [14, 10, 8, 110]);
         let ink = |a: u8, b: u8| ((u16::from(a) * 2 + u16::from(b)) / 3) as u8;
         let tint = [ink(244, c[0]), ink(234, c[1]), ink(214, c[2]), 235];
         p.centered(p.w * 0.5, y + 12.0, 24.0, l, tint);
@@ -524,7 +524,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
 }
 
 pub fn note(p: &mut Pen, r: Rect, c: Rgb) {
-    p.fill(r, [30, 22, 46, 220]);
+    p.fill(r, [30, 23, 18, 220]);
     p.border(r, 2.0, [c[0], c[1], c[2], 255]);
     let k = r.w / 22.0;
     p.solid(rect(r.x + 6.0 * k, r.y + 12.0 * k, 5.0 * k, 4.0 * k), c);
@@ -636,7 +636,7 @@ fn right_column(p: &mut Pen, g: &Game) {
         let row = rail(p, y, Icon::Warn, &format!("Raid {when}"), with_a(c, 1.0), [250, 200, 186]);
         if p.hover(row) {
             p.tip("Dimmers", c);
-            p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back; the Hearth fire burns them.", INK);
+            p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The Hearth fire burns them.", INK);
         }
         y += 26.0;
     }
@@ -660,7 +660,7 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
         shade(p, y + 22.0, w + 92.0, 22.0);
         p.text(r - 28.0 - w, y + 22.0, 20.0, &label, col);
         let bar = rect(r - 28.0 - w - 64.0, y + 30.0, 56.0, 6.0);
-        p.fill(bar, [20, 14, 30, 200]);
+        p.fill(bar, [21, 16, 13, 200]);
         p.solid(rect(bar.x, bar.y, bar.w * k.clamp(0.0, 1.0), bar.h), if k >= 1.0 { GOOD } else { GOLD });
         bottom += 22.0;
     }
@@ -673,7 +673,7 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
     let rest: Vec<&str> = goals.iter().skip(1).map(|g| g.text.as_str()).collect();
     let h = lines.len() as f32 * 20.0 + rest.len() as f32 * 20.0 + if rest.is_empty() { 16.0 } else { 26.0 };
     let card = rect(r - 274.0, bottom + 4.0, 274.0, h);
-    p.fill(card, [14, 10, 24, 215]);
+    p.fill(card, [24, 18, 14, 225]);
     p.fill(rect(card.x + card.w - 3.0, card.y, 3.0, card.h), with_a(GOLD, 1.0));
     let mut ty = card.y + 7.0;
     for l in &lines {
@@ -682,7 +682,7 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
     }
     ty += 10.0;
     for t in rest {
-        p.border(rect(card.x + 14.0, ty + 6.0, 9.0, 9.0), 2.0, [164, 154, 168, 255]);
+        p.border(rect(card.x + 14.0, ty + 6.0, 9.0, 9.0), 2.0, with_a(DIM, 1.0));
         p.text(card.x + 30.0, ty, 20.0, t, DIM);
         ty += 20.0;
     }
@@ -762,7 +762,7 @@ pub fn forecast(g: &Game) -> Vec<(String, Rgb, &'static str)> {
         v.push((
             format!("Dimmers: {when}"),
             c,
-            "Thieves who hate light. They rob the Stores and run. Kill one to get its loot back; the Hearth fire burns them.",
+            "Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The Hearth fire burns them.",
         ));
     }
     if g.tide.is_none() && td < 30 {
@@ -827,7 +827,7 @@ fn raid(p: &mut Pen, g: &Game, y: f32) -> f32 {
     }
     if p.hover(b) {
         p.tip("Dimmer raid", red);
-        p.tip("Thieves who hate light. They rob the Stores and run. The Hearth fire burns them; kill a thief to get its loot back.", INK);
+        p.tip("Thieves who hate light. They rob the Stores and run. The Hearth fire burns them. Kill a thief to get its loot back.", INK);
     }
     bottom + 4.0
 }
@@ -860,7 +860,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
             let a = i as f32 / n as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
             let q = c + vec2(a.cos(), a.sin()) * rad;
             let on = (i as f32) < done * n as f32;
-            let col = if on { [255, 208, 120, 255] } else { [20, 14, 30, 150] };
+            let col = if on { [255, 208, 120, 255] } else { [21, 16, 13, 150] };
             p.fill(rect(q.x - 2.0, q.y - 2.0, 4.0, 4.0), col);
         }
     }
@@ -874,7 +874,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     };
     let w = p.width(&txt, 20.0);
     let ty = c.y + rad + 4.0;
-    p.fill(rect(c.x - w * 0.5 - 6.0, ty, w + 12.0, 22.0), [16, 11, 28, 170]);
+    p.fill(rect(c.x - w * 0.5 - 6.0, ty, w + 12.0, 22.0), [24, 18, 14, 180]);
     p.centered(c.x, ty, 20.0, &txt, [col[0], col[1], col[2], 235]);
 }
 
@@ -889,7 +889,7 @@ fn siege(p: &mut Pen, v: &HudView) {
         let k = s.progress / (s.need as f32 * crate::sim::siege::STROKE);
         p.bar(rect(x, y + 20.0, w, 18.0), k, if s.muffled { [130, 130, 150] } else { song.theme.color() });
         for i in 1..s.need {
-            p.solid(rect(x + w * i as f32 / s.need as f32 - 1.0, y + 20.0, 2.0, 18.0), [20, 14, 30]);
+            p.solid(rect(x + w * i as f32 / s.need as f32 - 1.0, y + 20.0, 2.0, 18.0), [21, 16, 13]);
         }
         y += 42.0;
         if s.muffled {
@@ -1021,9 +1021,10 @@ fn plan_bar(p: &mut Pen, g: &Game, k: MarkKind, y: f32) {
     for (m, n) in names {
         let bw = p.width(&n, 20.0) + 24.0;
         let on = m == k;
-        p.fill(rect(x, y, bw, 30.0), if on { [112, 76, 62, 240] } else { [34, 27, 50, 230] });
-        p.border(rect(x, y, bw, 30.0), 2.0, if on { [255, 208, 120, 255] } else { [86, 70, 92, 255] });
-        p.text(x + 12.0, y + 4.0, 20.0, &n, if on { INK } else { DIM });
+        let r = rect(x, y, bw, 30.0);
+        p.solid(r, if on { super::theme::ROW_SEL } else { super::theme::ROW });
+        p.border(r, 2.0, with_a(if on { GOLD } else { super::theme::LINE }, 1.0));
+        p.text(x + 12.0, y + 3.0, 20.0, &n, if on { INK } else { DIM });
         x += bw + 10.0;
     }
 }

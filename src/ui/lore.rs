@@ -115,7 +115,7 @@ fn build_sources(id: ItemId) -> Vec<String> {
         let how = if def.tool == Tool::Hand {
             "by hand, or with anything".to_string()
         } else if def.power(None).1 {
-            format!("{} is fastest; bare hands work, slowly", tool_words(def.tool))
+            format!("{} is fastest. Bare hands work, slowly", tool_words(def.tool))
         } else if def.tier > 0 {
             format!("needs {} of tier {}+", tool_words(def.tool), def.tier)
         } else {
@@ -147,7 +147,7 @@ fn build_sources(id: ItemId) -> Vec<String> {
     }
     // Everything else comes from places the data does not describe.
     let extra = match id {
-        BARLEY => Some("Harvest ripe barley; plant seeds on Farm Soil near the Hearth"),
+        BARLEY => Some("Harvest ripe barley. Plant seeds on Farm Soil near the Hearth"),
         TROUT | MUDCAT | GLOWFIN | OLD_BOOT | CRATE | OLD_MAP => {
             Some("Caught with a fishing rod: hold it and click on water")
         }
@@ -204,7 +204,7 @@ pub fn tool_lines(t: Tool, tier: u8) -> [String; 2] {
     match t {
         Tool::Pick => [
             format!("For stone and ore: {}", well(Tool::Pick)),
-            "Slow on earth; poor on wood. Right-click digs background walls.".into(),
+            "Slow on earth. Poor on wood. Right-click digs background walls.".into(),
         ],
         Tool::Axe => [
             format!("For trees and wooden things: {}", well(Tool::Axe)),
