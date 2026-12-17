@@ -441,6 +441,11 @@ impl Client {
         self.game.player.sel = sel;
         self.drain_fx();
         self.feed.tick(dt);
+        // Prompts teach a newcomer to a shared world as they would alone (learned ones are
+        // kept here, see `Remote::apply_full`).
+        if self.playing() {
+            self.hints.tick(&mut self.game, dt, self.settings.hints);
+        }
         if let Some(Link::Closed(why)) = self.net.as_ref().map(Remote::link) {
             self.net = None;
             self.act(Act::ToTitle);

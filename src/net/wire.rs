@@ -8,7 +8,9 @@ use crate::sim::db::Buff;
 use crate::sim::game::{Drop, Fx, Game};
 use crate::sim::kin::{Kin, Task};
 use crate::sim::mobs::{Mob, Shot, ShotKind};
+use crate::sim::nature::Line;
 use crate::sim::player::{Input, Motion, Player};
+use crate::sim::trees::Falling;
 use crate::sim::world::{CHUNK, Chunk, World};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -452,6 +454,13 @@ pub struct Tick {
     pub stores: Option<Vec<u8>>,
     pub ground: Vec<Ground>,
     pub fx: Vec<Fx>,
+    /// Partly dug blocks in sight, as (x, y, damage in 64ths), when any changed.
+    pub cracks: Option<Vec<(i32, i32, u16)>>,
+    /// Trees coming down, when one starts or lands. Between those, each side swings them
+    /// alike (`Game::trees_sway`).
+    pub trees: Option<Vec<Falling>>,
+    /// Their own fishing line and whether it floats, when it changed.
+    pub line: Option<(Option<Line>, bool)>,
 }
 impl Tick {
     /// Nothing but the clock: worth sending only as a sign of life.
@@ -467,6 +476,9 @@ impl Tick {
             && self.stores.is_none()
             && self.ground.is_empty()
             && self.fx.is_empty()
+            && self.cracks.is_none()
+            && self.trees.is_none()
+            && self.line.is_none()
     }
 }
 
@@ -495,6 +507,10 @@ pub struct Sent {
     pub shots: Vec<ShotQ>,
     pub stores: Vec<u8>,
     pub full: Vec<Vec<u8>>,
+    pub cracks: Vec<(i32, i32, u16)>,
+    /// Hinges of the falling trees sent.
+    pub trees: Vec<(i32, i32)>,
+    pub line: (Option<Line>, bool),
 }
 
 impl Sent {
@@ -578,6 +594,29 @@ impl Sent {
         if stores != self.stores {
             self.stores.clone_from(&stores);
             t.stores = Some(stores);
+        }
+        let mut cracks: Vec<(i32, i32, u16)> = g
+            .world
+            .damage
+            .iter()
+            .filter(|(p, _)| seen(me, vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5)))
+            .map(|(p, d)| (p.0, p.1, (d * 64.0).round().clamp(1.0, 65535.0) as u16))
+            .collect();
+        cracks.sort_unstable();
+        if cracks != self.cracks {
+            self.cracks.clone_from(&cracks);
+            t.cracks = Some(cracks);
+        }
+        let hinge = |f: &Falling| ((f.at.x * 16.0) as i32, (f.at.y * 16.0) as i32);
+        let trees: Vec<(i32, i32)> = g.ext.trees.iter().map(hinge).collect();
+        if trees != self.trees {
+            self.trees = trees;
+            t.trees = Some(g.ext.trees.clone());
+        }
+        let line = (g.ext.nature.line, g.ext.nature.floating);
+        if line != self.line {
+            self.line = line;
+            t.line = Some(line);
         }
         t
     }

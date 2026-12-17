@@ -226,3 +226,11 @@ The owner played on a v0.1.0 server in Singapore from Indonesia. It cost 40 KB/s
 - **Dying no longer drags followers home.** They walk back after you.
 - **Journeys still bring followers along**, now with a small hop so you see them arrive.
 - **The Saga panel (J) and its text export are gone.** The owner found it unimportant. The chronicle stays, since Kin memories and events use it.
+
+## A guest plays like a player alone
+
+- **Own blows show at once.** A guest used to see no swing until the server corrected their place, and then the arm froze mid-swing (the replay put back the server's swing, and nothing ran it down). That was the huge, odd pickaxe. Now the client runs its own swing timer (`Game::predict_work`): the swing, the spark, the sound and the crack show on the tick of the click. The server's copy of each blow is left out when it comes, so nothing is heard twice. Blocks still break only when the server says.
+- **Effects go to their owner.** `Game::as_person` marks what each person did or suffered, and `net::heard_by` routes by it: pickups, panels and words like "Too hard" to their owner, a hurt shake to whoever was hurt, a world shake to everyone, and only your own blows count as `mine`. The server and the test loopback share the rule.
+- **The world treats guests like the first Lantern.** Creatures hunt and hurt them, stay and spawn around them, falling trees, rubble, fire and shockwaves hit them, drops fly to them, helpers bring them food and keep them company, and a Kin a guest asks to follow keeps up with that guest. Each guest has their own fishing line.
+- **Protocol 3.** Each step also carries cracks in sight, the trees coming down (each side swings them between) and one's own fishing line. Before, cracks never showed online, and trees only showed every two seconds, frozen.
+- **`net::loopback`** runs a server and a guest in one process without sockets, so tests compare a guest's screen with a world of one.

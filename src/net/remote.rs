@@ -19,7 +19,7 @@ use super::{
 };
 use crate::sim::arrive::Arriving;
 use crate::sim::body::DT;
-use crate::sim::game::{Cmd, Fx, Game};
+use crate::sim::game::{Cmd, Fx, Game, Sfx};
 use crate::sim::inv::Stores;
 use crate::sim::player::{Input, Motion};
 use crate::sim::save;
@@ -51,6 +51,10 @@ const CLOSE: f32 = 0.02;
 const BROKEN: &str = "unreadable: ";
 /// Corrections larger than this jump at once instead of easing, in tiles.
 const SNAP: f32 = 3.0;
+/// Ticks a blow shown ahead of the server waits for the server's copy of it.
+const SHOWN_FOR: u32 = 120;
+/// Ticks a crack shown ahead of the server outranks the server's older word.
+const DUG_FOR: u32 = 45;
 
 /// Why joining (or asking about) a server did not work. Shown to players in a word or two.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,6 +197,17 @@ pub struct Remote {
     full: Vec<Vec<u8>>,
     smooth: Smooth,
     last_heard: Instant,
+    /// Our own swing timer, run here so blows show at once (`Game::predict_work`).
+    work_cd: f32,
+    /// Effects of our own blows shown ahead of the server, with the tick of controls that made
+    /// them, so the server's copies are left out when they come.
+    shown: VecDeque<(Fx, u32)>,
+    /// Cracks as the server last told them, and our own blows' cracks shown ahead of it (tile,
+    /// damage, tick of controls), kept over the server's older word for a moment.
+    cracks: HashMap<(i32, i32), f32>,
+    dug: VecDeque<((i32, i32), f32, u32)>,
+    /// Without a connection (`loopback`): what would have been sent, for the caller to carry.
+    pub outbox: Option<Vec<Up>>,
 }
 
 /// "host:port", or "host" for the usual port.
@@ -292,6 +307,11 @@ fn connect_with(
         full: vec![],
         smooth: Smooth::default(),
         last_heard: Instant::now(),
+        work_cd: 0.0,
+        shown: VecDeque::new(),
+        cracks: HashMap::new(),
+        dug: VecDeque::new(),
+        outbox: None,
     };
     Ok(Session { remote, game })
 }
@@ -413,6 +433,12 @@ impl Joining {
 
 impl Remote {
     fn send(&mut self, m: &Up) {
+        if self.conn.is_none()
+            && let Some(o) = &mut self.outbox
+        {
+            o.push(m.clone());
+            return;
+        }
         if let Some(c) = &self.conn
             && c.out.send(super::frame(m)).is_err()
         {
@@ -422,7 +448,7 @@ impl Remote {
     /// One tick of controls: our own person moves at once (see the module notes), and the
     /// controls go to the server, two ticks to a frame, or at once when something was pressed.
     pub fn input(&mut self, g: &mut Game, input: &Input, sel: usize) {
-        if self.conn.is_none() {
+        if self.conn.is_none() && self.outbox.is_none() {
             return;
         }
         let pad = self.guess(g, input);
@@ -437,6 +463,32 @@ impl Remote {
     fn guess(&mut self, g: &mut Game, input: &Input) -> Pad {
         let pad = Pad::of(input);
         g.predict(&pad.input());
+        for f in g.predict_work(&pad.input(), &mut self.work_cd) {
+            if let Fx::Strike { at, .. } = f {
+                let p = (at.x.floor() as i32, at.y.floor() as i32);
+                if let Some(d) = g.world.damage.get(&p) {
+                    self.dug.push_back((p, *d, self.seq));
+                }
+            }
+            self.shown.push_back((f, self.seq));
+        }
+        while self.shown.front().is_some_and(|s| self.seq.wrapping_sub(s.1) > SHOWN_FOR) {
+            self.shown.pop_front();
+        }
+        // A crack the server never made (a blow it did not take) goes back to its word.
+        while let Some(&(p, _, s)) = self.dug.front() {
+            if self.seq.wrapping_sub(s) <= DUG_FOR {
+                break;
+            }
+            self.dug.pop_front();
+            if !self.dug.iter().any(|d| d.0 == p) {
+                match self.cracks.get(&p) {
+                    Some(d) => g.world.damage.insert(p, *d),
+                    None => g.world.damage.remove(&p),
+                };
+            }
+        }
+        g.trees_sway();
         for a in &mut g.ext.arrivals {
             a.t += DT;
         }
@@ -539,34 +591,69 @@ impl Remote {
                 }
             };
             self.last_heard = Instant::now();
-            match m {
-                Down::Region { r, bytes } => {
-                    if let Err(e) = g.world.put_region_bytes(r, &bytes) {
-                        eprintln!("net: {e}");
-                    }
-                }
-                Down::Tick(t) => {
-                    self.apply_tick(g, *t);
-                    ticks += 1;
-                }
-                Down::Full(p) => {
-                    if let Err(e) = self.apply_full(g, &p) {
-                        eprintln!("net: {e}");
-                    }
-                }
-                Down::Seats(s) => g.ext.seats = s,
-                Down::Bye(why) => {
-                    self.closed = Some(why);
-                    self.conn = None;
-                }
-                Down::Refused(why) => {
-                    self.closed = Some(why.to_string());
-                    self.conn = None;
-                }
-                Down::Pong(_) | Down::Welcome { .. } | Down::Status(_) => {}
-            }
+            ticks += usize::from(self.take(g, m));
         }
         ticks
+    }
+
+    /// Applies one message from the server to `g`. True for a world update.
+    pub fn take(&mut self, g: &mut Game, m: Down) -> bool {
+        match m {
+            Down::Region { r, bytes } => {
+                if let Err(e) = g.world.put_region_bytes(r, &bytes) {
+                    eprintln!("net: {e}");
+                }
+            }
+            Down::Tick(t) => {
+                self.apply_tick(g, *t);
+                return true;
+            }
+            Down::Full(p) => {
+                if let Err(e) = self.apply_full(g, &p) {
+                    eprintln!("net: {e}");
+                }
+            }
+            Down::Seats(s) => g.ext.seats = s,
+            Down::Bye(why) => {
+                self.closed = Some(why);
+                self.conn = None;
+            }
+            Down::Refused(why) => {
+                self.closed = Some(why.to_string());
+                self.conn = None;
+            }
+            Down::Pong(_) | Down::Welcome { .. } | Down::Status(_) => {}
+        }
+        false
+    }
+
+    /// A side with no connection whose messages the caller carries (`net::loopback`).
+    pub fn unplugged(peer: u32) -> Remote {
+        Remote {
+            peer,
+            addr: String::new(),
+            name: String::new(),
+            conn: None,
+            rejoin: None,
+            closed: None,
+            bytes_in: Arc::default(),
+            bytes_out: Arc::default(),
+            rtt: Arc::default(),
+            seq: 1,
+            batch: vec![],
+            pending: VecDeque::new(),
+            base: None,
+            offset: Vec2::ZERO,
+            corrections: 0,
+            full: vec![],
+            smooth: Smooth::default(),
+            last_heard: Instant::now(),
+            work_cd: 0.0,
+            shown: VecDeque::new(),
+            cracks: HashMap::new(),
+            dug: VecDeque::new(),
+            outbox: Some(vec![]),
+        }
     }
 
     /// While the link is down: try again now and then, and take the world back when it works.
@@ -676,6 +763,34 @@ impl Remote {
         if let Some(v) = t.vitals {
             v.apply(&mut g.player);
         }
+        if let Some(c) = t.cracks {
+            self.cracks = c.iter().map(|&(x, y, d)| ((x, y), f32::from(d) / 64.0)).collect();
+            g.world.damage.clone_from(&self.cracks);
+            // Our own newest blows stay as shown until the server has caught up with them.
+            for (p, d, _) in &self.dug {
+                let solid = g.world.solid(p.0, p.1) || g.world.wall(p.0, p.1) != 0;
+                let e = g.world.damage.entry(*p).or_insert(0.0);
+                if solid && *d > *e {
+                    *e = *d;
+                }
+            }
+        }
+        if let Some(ts) = t.trees {
+            // Trees already falling here keep their swing; new ones start from the server's.
+            let old = std::mem::take(&mut g.ext.trees);
+            g.ext.trees = ts
+                .into_iter()
+                .map(|mut n| {
+                    if let Some(o) = old.iter().find(|o| o.at.distance(n.at) < 0.01) {
+                        (n.ang, n.vel) = (n.ang.max(o.ang), o.vel);
+                    }
+                    n
+                })
+                .collect();
+        }
+        if let Some((line, floating)) = t.line {
+            (g.ext.nature.line, g.ext.nature.floating) = (line, floating);
+        }
         g.tick = t.tick;
         // Our own landing holds the controls there, so the guess here holds them too.
         let me = g.ext.me.as_ref().map(|m| m.id);
@@ -688,8 +803,23 @@ impl Remote {
                 g.ext.arrivals.push(Arriving { id: *id, style, t, at, fall });
             }
         }
-        g.fx.extend(t.fx);
+        let fx: Vec<Fx> = t.fx.into_iter().filter(|f| !self.already_shown(f)).collect();
+        g.fx.extend(fx);
         self.reconcile(g, t.ack, t.me.map(|m| m.motion()));
+    }
+
+    /// Whether `f` is the server's copy of an effect of our own blows already shown here; if so
+    /// it is crossed off.
+    fn already_shown(&mut self, f: &Fx) -> bool {
+        let near = |a: Vec2, b: Vec2| a.distance(b) < 0.6;
+        let i = self.shown.iter().position(|(s, _)| match (s, f) {
+            (Fx::Strike { at: a, tile: t, .. }, Fx::Strike { at: b, tile: u, mine: true, .. }) => {
+                near(*a, *b) && t == u
+            }
+            (Fx::Sound(Sfx::Swing, a), Fx::Sound(Sfx::Swing, b)) => near(*a, *b),
+            _ => false,
+        });
+        i.and_then(|i| self.shown.remove(i)).is_some()
     }
 
     /// Checks the guess against the server's word for tick `ack`, and replays from it if they
@@ -709,11 +839,14 @@ impl Remote {
             return;
         }
         let before = g.player.body.pos;
+        // The swing is ours to show (see `guess`): a replay moves the body, not the arm.
+        let swing = g.player.swing;
         g.player.set_motion(&base);
         for p in &mut self.pending {
             g.predict(&p.1.input());
             p.2 = g.player.motion();
         }
+        g.player.swing = swing;
         let moved = before - g.player.body.pos;
         self.offset = if (self.offset + moved).length() < SNAP { self.offset + moved } else { Vec2::ZERO };
         self.corrections += 1;
@@ -731,6 +864,10 @@ impl Remote {
         fresh.ext.turrets = std::mem::take(&mut g.ext.turrets);
         fresh.ext.seats = std::mem::take(&mut g.ext.seats);
         fresh.ext.arrivals = std::mem::take(&mut g.ext.arrivals);
+        // Kept here between steps: falling trees, our line, and the prompts this player learned.
+        fresh.ext.trees = std::mem::take(&mut g.ext.trees);
+        fresh.ext.hints = std::mem::take(&mut g.ext.hints);
+        (fresh.ext.nature.line, fresh.ext.nature.floating) = (g.ext.nature.line, g.ext.nature.floating);
         fresh.player = g.player.clone();
         fresh.tick = g.tick;
         (fresh.mobs, fresh.drops, fresh.shots) =
@@ -871,26 +1008,9 @@ mod tests {
     use super::*;
 
     fn offline() -> Remote {
-        Remote {
-            peer: 1,
-            addr: String::new(),
-            name: String::new(),
-            conn: None,
-            rejoin: None,
-            closed: None,
-            bytes_in: Arc::default(),
-            bytes_out: Arc::default(),
-            rtt: Arc::default(),
-            seq: 1,
-            batch: vec![],
-            pending: VecDeque::new(),
-            base: None,
-            offset: Vec2::ZERO,
-            corrections: 0,
-            full: vec![],
-            smooth: Smooth::default(),
-            last_heard: Instant::now(),
-        }
+        let mut r = Remote::unplugged(1);
+        r.outbox = None;
+        r
     }
 
     #[test]

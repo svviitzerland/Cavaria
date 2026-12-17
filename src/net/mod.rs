@@ -9,11 +9,12 @@
 //! Wire format: every frame is a 4-byte little-endian length, then one flag byte (0 plain, 1 lz4),
 //! then a postcard-encoded `Up` or `Down`. Frames from players are never compressed and are capped
 //! at `MAX_UP` bytes, so a server never inflates anything a player sends.
+pub mod loopback;
 pub mod remote;
 pub mod wire;
 
 use crate::sim::game::{Cmd, Fx};
-use crate::sim::guests::Seat;
+use crate::sim::guests::{Seat, Who};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::time::Duration;
@@ -23,7 +24,8 @@ pub use wire::{Pad, Patch, Tick};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped whenever a message changes shape. Both sides must agree exactly.
 /// 1: v0.1.0, whole states 20 times a second. 2: deltas, prediction, sessions and heartbeats.
-pub const PROTOCOL: u16 = 2;
+/// 3: cracks, falling trees and fishing lines in each step, and effects routed to their owner.
+pub const PROTOCOL: u16 = 3;
 /// The customary port for a Cavaria server.
 pub const PORT: u16 = 7777;
 /// Largest frame a player may send.
@@ -232,9 +234,30 @@ pub fn printable(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(40).collect()
 }
 
-/// Is this effect only for the person who caused it, rather than everyone nearby?
-pub fn personal(f: &Fx) -> bool {
-    matches!(f, Fx::Open(_) | Fx::Got { .. } | Fx::Stop(_) | Fx::Shake(_))
+/// Effects further than this from a player are not sent to them.
+pub const HEARING: f32 = 90.0;
+
+/// How effect `f` reaches player `me`, standing at `at`: not at all, or as they should get it.
+/// `owner` is the person whose doing or misfortune it was (`Game::as_person`), `None` for the
+/// world's own. Panels, pickups and hit-stops are for their owner (the world's go to the first
+/// Lantern, who in a world of one is everyone); a shake is the owner's, or everyone's when the
+/// world shook; words one's own doing prompts ("Too hard") are for them alone; the rest is
+/// heard by anyone near. Only one's own blows are `mine`, as in a world of one.
+pub fn heard_by(f: &Fx, owner: Option<Who>, me: Who, at: glam::Vec2) -> Option<Fx> {
+    let own = owner == Some(me);
+    match f {
+        Fx::Open(_) | Fx::Got { .. } | Fx::Stop(_) => (owner.unwrap_or(Who::Host) == me).then(|| f.clone()),
+        Fx::Shake(_) => owner.is_none_or(|o| o == me).then(|| f.clone()),
+        Fx::Say { .. } if owner.is_some() && !own => None,
+        _ if fx_at(f).is_some_and(|p| p.distance(at) >= HEARING) => None,
+        Fx::Strike { at, tile, flow, mine } => {
+            Some(Fx::Strike { at: *at, tile: *tile, flow: *flow, mine: *mine && own })
+        }
+        Fx::Break { at, tile, flow, mine } => {
+            Some(Fx::Break { at: *at, tile: *tile, flow: *flow, mine: *mine && own })
+        }
+        _ => Some(f.clone()),
+    }
 }
 /// Where an effect happens, if it happens somewhere.
 pub fn fx_at(f: &Fx) -> Option<glam::Vec2> {
