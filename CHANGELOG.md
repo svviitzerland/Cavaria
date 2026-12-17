@@ -6,6 +6,12 @@
 - Tidy right column: day and clock with a day track, depth, the Stir, a raid or tide only when close, and the next goal as one line with progress (for example "Planks 4/12"); hover to see how and what follows
 - One-line raid banner; vitals on an icon rail
 - Learn while playing: key prompts appear over the tree, the Workbench, an idle Kin or yourself when they matter, vanish once done and never repeat (20 prompts for the first hour; Settings > Hints while playing)
+### Crafting
+- By hand: a pouch in the pack with big one-click cards, missing parts as icon and count, the Workbench marked as the goal, and the stations ahead with their cost
+- Each station opens its own view: a planked bench, a forge with embers, a tiled kitchen, a loom; recipes laid out by kind, unfound ones as silhouettes, new ones badged
+- A short make moment: hammer blows and sparks, steam, a shuttle; x1, x5 or as many as you can
+- Ask the Kin: orders at a station near the Hearth are made from the Stores by Kin with the Cook job
+- A note when picking something up reveals new recipes
 
 ## 0.2.0 (unreleased)
 ### World

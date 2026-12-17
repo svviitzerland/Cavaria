@@ -25,6 +25,9 @@
 | 22 | Alerts are a few words with an icon; the HUD, not the simulation, decides their kind | Players said the old cards felt like a website. The sim keeps saying title, body and colour, so 70 call sites stay untouched; a tested classifier in hud.rs picks danger, discovery, colony or info, and the full text waits behind a hover |
 | 23 | One right column: an icon rail at the screen edge, one goal at a time | "Everything on the right is untidy." Forecasts show only when a day or less away; the goal's how-to opens on hover instead of always printing three lines |
 | 24 | Teach with contextual key prompts, not text | Like action games: a key cap and two to four words over the thing, gone once done, never again once learned. Data in hints.ron; learned ids in Ext; learned when done in the right situation or after being shown, so players who already know never see it |
+| 25 | Hands and stations craft in different places: a pouch in the pack, and a view of its own per station | Players found one recipe list with different contents confusing; a station should feel like that station, and the few hand recipes should be one click away and point at the Workbench |
+| 26 | Station makes take a short moment (0.9 s) in the view; hand makes are instant | The blow, sparks and sound make a make feel earned without slowing anything; nothing is spent until the moment ends, so leaving costs nothing |
+| 27 | Kin fill station orders from the Stores through the Cook job | Reuses the cooking task and priorities instead of a new job column; orders sit in `Ext.work`, so saves keep their layout |
 
 ## 0.2 balance
 Checked by `balance_of_progress`, a bot that plays from bare hands to a Chimesilver Pick through real inputs (three seeds; raids and Hush Tides off).

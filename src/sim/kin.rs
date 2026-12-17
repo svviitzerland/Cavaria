@@ -887,7 +887,7 @@ impl Game {
             0 => self.job_mark(i, from, true),
             1 => self.job_mark(i, from, false),
             2 => self.job_grow(i, from),
-            3 => self.job_cook(i, from),
+            3 => self.job_order(i, from) || self.job_cook(i, from),
             _ => self.job_chop(i, from) || self.job_fetch(i, from),
         })
     }
@@ -1038,6 +1038,26 @@ impl Game {
         self.kin[i].think("Nobody asked, but somebody has to.");
         self.kin[i].go(r, Task::Gather(p));
         true
+    }
+
+    /// The oldest order the Stores can pay for, at a station near home that nobody is already
+    /// covering.
+    fn job_order(&mut self, i: usize, from: P) -> bool {
+        let orders = self.ext.work.clone();
+        for (j, left) in orders {
+            let busy = self.kin.iter().filter(|k| k.task == Task::Cook(j)).count() as u32;
+            let r = &db().recipes[j as usize];
+            let Some(t) = r.at.tile() else { continue };
+            if busy >= left || !r.needs.iter().all(|(it, n)| self.stores.get(*it) >= *n) {
+                continue;
+            }
+            let Some(k) = self.near_home(from, 60, |w, x, y| w.get(x, y) == t) else { continue };
+            let Some(route) = self.route_beside(from, k, 4000) else { continue };
+            self.kin[i].think(format!("One {} for the colony.", item_def(r.out).label));
+            self.kin[i].go(route, Task::Cook(j));
+            return true;
+        }
+        false
     }
 
     fn job_cook(&mut self, i: usize, from: P) -> bool {
@@ -1399,8 +1419,13 @@ impl Game {
                     for (it, n) in &r.needs {
                         self.stores.take(*it, *n);
                     }
-                    let extra = self.rng.chance(self.kin[i].skills[3] * 0.06) as u32;
+                    let food = r.at == Station::Kitchen;
+                    let extra = (food && self.rng.chance(self.kin[i].skills[3] * 0.06)) as u32;
                     self.stores.add(r.out, r.n + extra);
+                    if let Some(o) = self.ext.work.iter_mut().find(|o| o.0 == j) {
+                        o.1 -= 1;
+                    }
+                    self.ext.work.retain(|o| o.1 > 0);
                     self.kin[i].train(3, 0.2);
                     self.fx_at(Sfx::Craft, at);
                 }

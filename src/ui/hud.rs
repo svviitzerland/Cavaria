@@ -495,9 +495,12 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     alerts(p, v.feed, alerts_top);
     if let Some((l, c)) = &v.lyric {
         let y = y0 - if v.plan.is_some() { 142.0 } else { 104.0 };
-        let w = p.width(l, 40.0).min(p.w - 40.0);
-        p.fill(rect((p.w - w) * 0.5 - 16.0, y - 2.0, w + 32.0, 46.0), [14, 10, 24, 120]);
-        p.centered(p.w * 0.5, y, 40.0, l, [c[0], c[1], c[2], 255]);
+        // A sung line is a subtitle, not a shout: modest size, the theme only tinting cream text.
+        let w = p.width(l, 24.0).min(p.w - 40.0);
+        p.fill(rect((p.w - w) * 0.5 - 14.0, y + 8.0, w + 28.0, 32.0), [14, 10, 24, 110]);
+        let ink = |a: u8, b: u8| ((a as u16 * 2 + b as u16) / 3) as u8;
+        let tint = [ink(244, c[0]), ink(234, c[1]), ink(214, c[2]), 235];
+        p.centered(p.w * 0.5, y + 12.0, 24.0, l, tint);
     }
     if let Some((a, b, c, t)) = &v.feed.banner {
         let al = fade(*t * 0.5, 2.25);

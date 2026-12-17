@@ -16,7 +16,7 @@ pub const JOBS: [(&str, &str); 5] = [
     ("Dig", "Clears ground and ore you marked with B."),
     ("Build", "Places blocks you planned with B, from the Stores."),
     ("Farm", "Harvests and plants barley, berries and mushrooms near the Hearth."),
-    ("Cook", "Cooks whatever the Stores allow, at a Kitchen."),
+    ("Cook", "Fills your station orders from the Stores, and cooks at a Kitchen."),
     ("Wood", "Fells trees near home and carries in what lies about."),
 ];
 
@@ -90,6 +90,8 @@ pub struct Ext {
     pub hints: Vec<String>,
     #[serde(skip)]
     pub turrets: Vec<(P, f32)>,
+    /// Orders left at stations for the Kin: recipe index and how many more to make.
+    pub work: Vec<(u16, u32)>,
 }
 
 /// What a bed still lacks to be a home.
@@ -462,6 +464,10 @@ impl Game {
             Task::Fetch(_) => ("Picking up what lies about".into(), "carry"),
             Task::Gather(_) => ("Harvesting".into(), "farm"),
             Task::Plant(_) => ("Planting barley".into(), "farm"),
+            Task::Cook(j) if super::db::db().recipes[j as usize].at != super::db::Station::Kitchen => (
+                format!("Making {}", super::db::item_def(super::db::db().recipes[j as usize].out).label),
+                "build",
+            ),
             Task::Cook(_) => ("Cooking".into(), "cook"),
             Task::Deposit => ("Bringing things to the Stores".into(), "carry"),
             Task::Eat => ("Going to eat".into(), "eat"),
