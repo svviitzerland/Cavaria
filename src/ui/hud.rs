@@ -376,6 +376,8 @@ pub struct HudView<'a> {
     pub lyric: Option<(String, Rgb)>,
     pub words: &'a [crate::gfx::fx::Word],
     pub fps: Option<f32>,
+    /// Playing together: the round trip in milliseconds, and whether the link is being redone.
+    pub net: Option<(Option<u32>, bool)>,
 }
 
 /// Draws the HUD. Returns a hotbar slot if one was clicked.
@@ -517,8 +519,25 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
             [244, 234, 214, 255],
         );
     }
+    let mut y = p.h - 30.0;
     if let Some(f) = v.fps {
-        p.text(16.0, p.h - 30.0, 20.0, &format!("{f:.0} fps"), DIM);
+        p.text(16.0, y, 20.0, &format!("{f:.0} fps"), DIM);
+        y -= 22.0;
+    }
+    if let Some((ping, again)) = v.net {
+        if again {
+            let (x, t) = (p.w * 0.5, "Reconnecting...");
+            let w = p.width(t, 20.0) + 24.0;
+            p.fill(rect(x - w * 0.5, 56.0, w, 26.0), [20, 14, 10, 200]);
+            p.centered(x, 58.0, 20.0, t, [255, 214, 130, 255]);
+        } else if let Some(ms) = ping {
+            let c = match ms {
+                0..=99 => DIM,
+                100..=219 => [230, 190, 110],
+                _ => [226, 106, 88],
+            };
+            p.text(16.0, y, 20.0, &format!("Ping {ms} ms"), c);
+        }
     }
     picked
 }
@@ -970,6 +989,16 @@ fn kin_tags(p: &mut Pen, v: &HudView) {
             continue;
         }
         if !on {
+            continue;
+        }
+        // Another player: their name over their head, always, in their colour.
+        if let Some(s) = v.g.seat(k.id) {
+            let w = p.width(&s.name, 20.0) + 14.0;
+            let r = rect(at.x - w * 0.5, at.y - 68.0, w, 22.0);
+            taken.push(r);
+            p.fill(r, [20, 14, 10, 170]);
+            p.fill(rect(r.x, r.y + r.h - 2.0, r.w, 2.0), [s.color[0], s.color[1], s.color[2], 220]);
+            p.centered(at.x, r.y, 20.0, &s.name, [s.color[0], s.color[1], s.color[2], 255]);
             continue;
         }
         let near = v.aim.distance(k.body.center()) < 1.6;

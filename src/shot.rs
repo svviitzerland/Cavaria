@@ -697,6 +697,27 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             c.panels.show(Screen::Kin);
             c.panels.kin_tab = 1;
         }
+        // Playing together: two Kin are other players, with name tags, a Player badge in the Kin
+        // panel, and the ping (or "Reconnecting...") in the corner.
+        "together" | "together_kin" | "together_lost" => {
+            let at = c.game.player.body.pos;
+            let names = ["Tesbro", "Ada"];
+            for (i, k) in c.game.kin.iter_mut().take(2).enumerate() {
+                k.body.pos = at + vec2(3.0 + i as f32 * 4.0, 0.0);
+                k.body.was = k.body.pos;
+                k.task =
+                    if i == 0 { crate::sim::kin::Task::Dig((0, 0)) } else { crate::sim::kin::Task::Idle };
+                let color = crate::sim::guests::seat_color(i as u32 + 2);
+                c.game.ext.seats.push(crate::sim::guests::Seat { kin: k.id, name: names[i].into(), color });
+            }
+            c.shown_net = Some((Some(48), screen == "together_lost"));
+            for _ in 0..2 {
+                c.update(DT, &keys, win);
+            }
+            if screen == "together_kin" {
+                c.panels.show(Screen::Kin);
+            }
+        }
         "raid" => {
             c.game.begin_raid();
             for _ in 0..60 * 12 {

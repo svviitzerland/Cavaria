@@ -9,7 +9,7 @@ use crate::gfx::scene::{CLOTH, HAIR, HATS, SKIN};
 use crate::sim::colony::JOBS;
 use crate::sim::db::{ItemId, item};
 use crate::sim::game::{Cmd, Game};
-use crate::sim::kin::{Kin, Role, SKILLS};
+use crate::sim::kin::{Kin, Role, SKILLS, Task};
 
 /// Short word and colour for an activity tag from `Game::doing`.
 pub fn tag_style(tag: &str) -> (&'static str, Rgb) {
@@ -19,6 +19,7 @@ pub fn tag_style(tag: &str) -> (&'static str, Rgb) {
         "follow" => ("With you", GOLD),
         "guard" => ("Guard", [230, 150, 120]),
         "idle" => ("Idle", DIM),
+        "player" => ("Player", [255, 214, 130]),
         "dig" => ("Dig", [214, 170, 120]),
         "build" => ("Build", [226, 196, 140]),
         "wood" => ("Wood", [176, 140, 96]),
@@ -32,6 +33,18 @@ pub fn tag_style(tag: &str) -> (&'static str, Rgb) {
         "chat" => ("Chat", [230, 194, 150]),
         _ => ("", INK),
     }
+}
+
+/// What a Kin someone else steers is up to: "Tesbro, digging".
+fn steered(k: &Kin, who: &str) -> String {
+    let what = match k.task {
+        Task::Dig(_) => "digging",
+        Task::Chop(_) => "chopping",
+        Task::Build(_) => "building",
+        Task::Walk => "on the move",
+        _ => "playing",
+    };
+    format!("{who}, {what}")
 }
 
 /// A small pill with the tag's word.
@@ -292,7 +305,20 @@ impl Panels {
             portrait(p, rect(row.x + 8.0, row.y + 6.0, 44.0, 44.0), k.look, k.role, k.muted > 0.0);
             let room = body.w - 62.0;
             let name = p.clip(&k.name, room);
-            p.text(row.x + 62.0, row.y + 4.0, 20.0, &name, if k.follow { TEAL } else { INK });
+            let seat = g.seat(k.id);
+            let color = seat.map_or(if k.follow { TEAL } else { INK }, |s| s.color);
+            p.text(row.x + 62.0, row.y + 4.0, 20.0, &name, color);
+            if let Some(s) = seat {
+                // Someone else steers this Kin: no jobs or orders, just who and what.
+                let tw = tag_pill(p, row.x + 62.0, row.y + 29.0, "player", 255);
+                let what = p.clip(&steered(k, &s.name), room - tw - 6.0);
+                p.text(row.x + 68.0 + tw, row.y + 28.0, 20.0, &what, DIM);
+                if h {
+                    p.tip(k.name.clone(), s.color);
+                    p.tip(format!("Steered by {}.", s.name), INK);
+                }
+                continue;
+            }
             let (what, tag) = g.doing(k);
             let tw = tag_pill(p, row.x + 62.0, row.y + 29.0, tag, 255);
             let what = p.clip(&what, room - tw - 6.0);
@@ -352,21 +378,27 @@ impl Panels {
         let bottom = r.y + r.h - 8.0;
         portrait(p, rect(x, r.y + 16.0, 64.0, 64.0), k.look, k.role, k.muted > 0.0);
         let name = p.clip(&k.name, dw - 80.0);
-        p.text(x + 78.0, r.y + 14.0, 20.0, &name, INK);
+        let seat = g.seat(k.id);
+        p.text(x + 78.0, r.y + 14.0, 20.0, &name, seat.map_or(INK, |s| s.color));
         p.text(x + 78.0, r.y + 36.0, 20.0, &format!("{}  ·  day {}", k.role.label(), k.joined), DIM);
         // What they are doing, and what held them up.
-        let (what, tag) = g.doing(k);
+        let (what, tag) = match seat {
+            Some(s) => (steered(k, &s.name), "player"),
+            None => g.doing(k),
+        };
         let tw = tag_pill(p, x + 78.0, r.y + 60.0, tag, 255);
         let what = p.clip(&what, dw - 78.0 - tw - 6.0);
         p.text(x + 84.0 + tw, r.y + 59.0, 20.0, &what, INK);
         let mut y = r.y + 94.0;
-        if !k.gear.stuck.is_empty() && tag != "idle" {
+        if !k.gear.stuck.is_empty() && tag != "idle" && seat.is_none() {
             let s = p.clip(&format!("Held up: {}", k.gear.stuck), dw);
             p.text(x, y, 20.0, &s, BAD);
             y += 22.0;
         }
-        let th_ = p.clip(&format!("\"{}\"", k.thought), dw);
-        p.text(x, y, 20.0, &th_, DIM);
+        if seat.is_none() {
+            let th_ = p.clip(&format!("\"{}\"", k.thought), dw);
+            p.text(x, y, 20.0, &th_, DIM);
+        }
         y += 32.0;
         // Needs.
         for (i, (n, v, c)) in needs(k).into_iter().enumerate() {
@@ -395,6 +427,10 @@ impl Panels {
             tx += w + 6.0;
         }
         y += 38.0;
+        // Another player's Kin takes no orders.
+        if seat.is_some() {
+            return;
+        }
         // Role presets.
         p.text(x, y, 20.0, "Role", DIM);
         y += 24.0;
