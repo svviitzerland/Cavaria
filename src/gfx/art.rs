@@ -852,120 +852,546 @@ pub fn shrink(o: &Canvas, s: i32) -> Canvas {
 
 // ---- people --------------------------------------------------------------------------------------
 
-/// Parts are light grey where they will be tinted per person.
-pub const PARTS: [&str; 16] = [
-    "head", "hair0", "hair1", "hair2", "hair3", "beard0", "beard1", "beard2", "torso", "arm", "leg",
-    "p_head", "p_cloak", "p_cloak2", "p_arm", "p_leg",
+/// Light grey, tinted per person (clothes, hats, hair).
+const G: Rgb = [214, 210, 206];
+/// Near white, tinted by skin tone.
+const SKIN: Rgb = [250, 246, 242];
+const LEATHER: Rgb = [112, 76, 56];
+const BOOT: Rgb = [84, 58, 48];
+const IRON: Rgb = [92, 92, 110];
+const TEAL: Rgb = [42, 138, 142];
+
+/// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Cantor,
+/// `g_` and `pg_` are worn garb laid over them.
+pub const PARTS: [&str; 39] = [
+    "k_head",
+    "k_head_soot",
+    "k_hair",
+    "k_beard0",
+    "k_beard1",
+    "k_beard2",
+    "k_hardhat",
+    "k_lamp",
+    "k_straw",
+    "k_helmet",
+    "k_knit",
+    "k_shirt",
+    "k_overalls",
+    "k_belt",
+    "k_apron",
+    "k_hammer",
+    "k_brig",
+    "k_scarf",
+    "k_pack",
+    "k_roll",
+    "k_basket",
+    "k_shield",
+    "k_sleeve",
+    "k_arm",
+    "k_leg",
+    "k_boot",
+    "g_vest",
+    "g_plate",
+    "g_mantle",
+    "p_head",
+    "p_coat",
+    "p_coat2",
+    "p_pack",
+    "p_arm",
+    "p_leg",
+    "pg_vest",
+    "pg_plate",
+    "pg_mantle",
+    "k_glove",
 ];
+
+/// Clips a hat's crown so it sits on the brow instead of covering the face.
+fn clip_below(c: &mut Canvas, y0: i32) {
+    for y in y0..c.h {
+        for x in 0..c.w {
+            c.erase(x, y);
+        }
+    }
+}
+
 pub fn part(name: &str) -> Canvas {
-    const G: Rgb = [214, 210, 206];
-    let teal = [42, 138, 142];
     let mut c = Canvas::new(16, 16);
     match name {
-        "head" => {
-            c.oval(8.0, 9.0, 4.6, 4.2, [236, 186, 150]).oval(12.4, 10.0, 1.7, 1.5, [236, 160, 130]);
+        // Kin heads are drawn round the centre of a 16 px cell; the face looks right.
+        "k_head" | "k_head_soot" => {
+            c.oval(8.0, 9.0, 4.6, 4.2, SKIN).oval(12.4, 10.0, 1.7, 1.5, mix(SKIN, [255, 170, 150], 0.25));
+            c.oval(5.4, 9.6, 1.1, 1.4, mix(SKIN, [200, 160, 150], 0.3));
+            if name == "k_head_soot" {
+                c.oval(9.6, 12.0, 1.8, 0.8, [150, 140, 146]).oval(6.2, 7.6, 1.2, 0.7, [160, 150, 156]);
+            }
             let mut c = c.finish(2.2, true);
             c.px(10, 8, [34, 22, 40]);
             c.px(10, 9, [34, 22, 40]);
+            c.px(9, 7, [120, 90, 90]);
+            c.px(10, 7, [120, 90, 90]);
             return c;
         }
-        "hair0" => {
-            // Pointed felt hat.
-            c.poly(&[(2.0, 7.4), (4.4, 2.6), (3.0, 0.0), (9.0, 1.6), (12.6, 7.4)], G).rect(
-                2,
-                6,
-                12,
-                2,
-                mix(G, [120, 100, 110], 0.4),
+        "k_hair" => {
+            c.oval(4.4, 9.2, 2.2, 3.2, G).oval(6.2, 6.6, 3.4, 1.4, G);
+        }
+        "k_beard0" => {
+            c.poly(&[(6.4, 10.4), (13.6, 10.4), (12.6, 14.0), (9.6, 15.8), (7.0, 13.6)], G);
+        }
+        "k_beard1" => {
+            c.oval(11.0, 11.2, 2.8, 1.1, G).oval(10.4, 12.8, 1.8, 1.3, G);
+        }
+        "k_beard2" => {
+            c.poly(&[(6.0, 10.0), (13.8, 10.0), (13.0, 13.0), (10.4, 15.8), (8.2, 15.0), (6.4, 13.0)], G);
+            c.oval(12.2, 11.0, 2.0, 1.0, mix(G, [255, 255, 255], 0.3));
+        }
+        "k_hardhat" => {
+            // Dome, ridge and a short peak; the lamp is a separate untinted part.
+            c.oval(7.6, 6.6, 5.0, 4.6, G);
+            clip_below(&mut c, 6);
+            c.line((7.4, 2.6), (8.6, 5.6), 1.2, mix(G, [255, 255, 255], 0.45));
+            c.rect(2, 5, 12, 2, mix(G, [90, 80, 90], 0.22)).rect(12, 5, 3, 1, mix(G, [90, 80, 90], 0.22));
+        }
+        "k_lamp" => {
+            c.rect(10, 3, 3, 3, IRON).rect(9, 4, 1, 1, LEATHER);
+            let mut c = c.finish(1.0, true);
+            c.lit(250).rect(13, 3, 1, 3, [255, 244, 190]).px(12, 4, [255, 230, 150]);
+            return c;
+        }
+        "k_straw" => {
+            let straw = [228, 196, 116];
+            c.oval(8.0, 6.6, 7.6, 1.6, straw);
+            c.poly(&[(4.4, 6.4), (5.0, 2.6), (7.6, 1.6), (10.8, 2.4), (11.6, 6.4)], straw);
+            c.rect(4, 4, 8, 2, [184, 70, 58]);
+            let mut c = c.finish(1.4, true);
+            for k in 0..5 {
+                c.px(2 + k * 3, 6 + k % 2, [196, 160, 90]);
+            }
+            return c;
+        }
+        "k_helmet" => {
+            // A kettle helmet with a broad sloped brim and a red crest.
+            c.oval(7.8, 6.6, 4.6, 4.4, METAL);
+            clip_below(&mut c, 6);
+            c.poly(&[(2.0, 7.2), (14.0, 7.2), (12.4, 5.4), (3.4, 5.4)], mix(METAL, [60, 60, 80], 0.15));
+            c.line((6.0, 2.0), (9.6, 2.0), 1.4, [196, 58, 56]);
+        }
+        "k_knit" => {
+            // A soft flat cap with a short peak.
+            c.oval(7.4, 6.2, 5.0, 3.6, G);
+            clip_below(&mut c, 6);
+            c.poly(&[(9.0, 5.0), (14.6, 5.6), (14.0, 6.8), (9.0, 6.8)], mix(G, [60, 50, 70], 0.2));
+            c.rect(3, 5, 7, 1, mix(G, [60, 50, 70], 0.12));
+        }
+        "k_shirt" => {
+            c.poly(&[(4.6, 2.0), (11.0, 2.0), (12.4, 10.6), (3.6, 10.6)], G);
+            c.poly(&[(8.0, 2.0), (10.4, 2.0), (9.0, 3.6)], mix(G, [80, 70, 90], 0.3));
+        }
+        "k_overalls" => {
+            c.poly(&[(5.6, 5.2), (10.8, 5.2), (11.4, 8.0), (12.6, 11.0), (3.6, 11.0), (4.6, 8.0)], G);
+            c.line((5.2, 1.8), (6.0, 5.6), 1.3, G).line((10.6, 1.8), (10.2, 5.6), 1.3, G);
+            c.rect(7, 6, 3, 2, mix(G, [60, 50, 80], 0.25));
+            let mut c = c.finish(1.6, true);
+            c.px(6, 6, [250, 240, 210]);
+            c.px(10, 6, [250, 240, 210]);
+            return c;
+        }
+        "k_belt" => {
+            c.rect(3, 8, 10, 2, [92, 62, 48]).rect(8, 8, 2, 2, GOLD);
+        }
+        "k_apron" => {
+            let hide = [164, 112, 70];
+            c.line((5.6, 1.2), (10.4, 1.2), 1.0, mix(hide, [60, 40, 40], 0.3));
+            c.poly(&[(5.0, 3.6), (11.2, 3.6), (12.8, 13.4), (3.6, 13.4)], hide);
+            c.rect(6, 7, 5, 3, mix(hide, [70, 40, 40], 0.3));
+            c.line((7.0, 7.0), (6.6, 5.4), 0.9, [230, 220, 200]).line(
+                (9.4, 7.0),
+                (9.8, 5.2),
+                0.9,
+                [200, 120, 70],
             );
         }
-        "hair1" => {
-            c.oval(7.2, 5.8, 5.0, 3.4, G).oval(3.6, 8.6, 1.8, 3.2, G);
-        }
-        "hair2" => {
-            // Miner's cap with a lamp.
-            c.oval(8.0, 5.8, 5.2, 3.4, G).rect(3, 6, 11, 2, mix(G, [110, 100, 110], 0.4)).lit(240).oval(
-                12.0,
-                4.6,
-                1.6,
-                1.6,
-                [255, 236, 160],
+        "k_hammer" => {
+            c.line((3.6, 8.6), (3.0, 14.8), 1.3, WOOD).rect(1, 8, 5, 2, METAL).rect(
+                1,
+                8,
+                1,
+                2,
+                [120, 120, 140],
             );
         }
-        "hair3" => {
-            c.oval(7.0, 4.0, 2.6, 2.6, G).oval(7.4, 6.2, 5.0, 2.8, G).line((3.4, 8.0), (2.6, 12.0), 2.0, G);
+        "k_brig" => {
+            let red = [150, 52, 58];
+            c.poly(&[(4.4, 2.4), (11.4, 2.4), (12.2, 9.8), (3.8, 9.8)], red);
+            c.rect(3, 8, 10, 2, [80, 56, 46]).rect(8, 8, 2, 2, GOLD);
+            let mut c = c.finish(1.6, true);
+            for (x, y) in [(5, 4), (8, 4), (11, 4), (6, 6), (9, 6)] {
+                c.px(x, y, [236, 210, 150]);
+            }
+            return c;
         }
-        "beard0" => {
-            c.poly(&[(6.0, 10.6), (13.4, 10.6), (12.0, 14.0), (9.4, 15.8), (7.0, 13.6)], G);
+        "k_scarf" => {
+            c.oval(8.6, 2.4, 3.8, 1.6, G).line((5.4, 2.6), (4.0, 6.2), 1.8, mix(G, [60, 50, 70], 0.15));
         }
-        "beard1" => {
-            c.oval(10.0, 12.0, 3.6, 2.0, G);
+        "k_pack" => {
+            // Rucksack with a bedroll on top and a pick strapped across it.
+            c.line((3.0, 14.6), (11.0, 1.4), 1.3, WOOD);
+            c.poly(&[(9.0, 0.6), (12.6, 1.8), (14.6, 4.8), (12.0, 2.8), (9.4, 2.2)], [150, 150, 166]);
+            c.rect(3, 5, 9, 9, [132, 96, 66]).rect(4, 9, 7, 3, [116, 82, 58]);
+            c.oval(7.4, 4.0, 5.2, 2.0, [168, 72, 62]);
+            c.rect(5, 5, 1, 9, [80, 56, 46]).rect(9, 5, 1, 9, [80, 56, 46]);
         }
-        "beard2" => return c,
-        "torso" => {
-            c.poly(&[(4.6, 2.0), (11.0, 2.0), (12.6, 11.0), (3.4, 11.0)], G)
-                .rect(3, 8, 10, 2, [104, 70, 50])
-                .rect(8, 8, 2, 2, GOLD);
+        "k_roll" => {
+            c.oval(7.0, 5.0, 5.4, 2.2, [132, 118, 94]).line((4.0, 4.0), (10.4, 11.0), 1.0, [84, 60, 48]);
+            c.rect(3, 4, 1, 3, [84, 60, 48]).rect(10, 4, 1, 3, [84, 60, 48]);
         }
-        "arm" => {
-            c.line((8.0, 2.6), (8.0, 8.0), 3.2, G).oval(8.0, 9.2, 1.7, 1.6, [236, 186, 150]);
+        "k_basket" => {
+            for k in 0..4 {
+                let x = 4.0 + k as f32 * 2.2;
+                c.line((x, 6.0), (x + (k as f32 - 1.5) * 1.4, 1.6 + (k % 2) as f32), 1.4, [96, 160, 80]);
+            }
+            c.oval(7.4, 2.4, 1.6, 1.6, [226, 90, 70]);
+            c.poly(&[(2.6, 5.4), (12.0, 5.4), (11.0, 13.6), (3.6, 13.6)], [196, 156, 92]);
+            c.rect(3, 8, 9, 1, [150, 112, 64]).rect(3, 11, 9, 1, [150, 112, 64]);
         }
-        "leg" => {
-            c.line((8.0, 1.6), (8.0, 4.4), 3.0, [92, 78, 96]).oval(8.8, 5.4, 2.8, 1.7, [88, 58, 48]);
+        "k_shield" => {
+            c.oval(8.0, 8.0, 4.4, 5.0, [150, 104, 64]).oval(8.0, 8.0, 3.4, 4.0, [176, 64, 62]);
+            c.line((8.0, 4.2), (8.0, 11.8), 1.2, [236, 196, 110]).line(
+                (4.6, 8.0),
+                (11.4, 8.0),
+                1.2,
+                [236, 196, 110],
+            );
+            c.oval(8.0, 8.0, 1.6, 1.6, METAL);
         }
+        "k_sleeve" => {
+            c.line((8.0, 2.6), (8.0, 5.2), 3.3, G).oval(8.0, 5.6, 1.9, 1.0, mix(G, [255, 255, 255], 0.3));
+        }
+        "k_arm" => {
+            c.line((8.0, 5.6), (8.0, 8.2), 2.4, SKIN).oval(8.0, 9.2, 1.7, 1.6, SKIN);
+        }
+        "k_glove" => {
+            c.oval(8.0, 9.2, 1.8, 1.7, [150, 106, 72]);
+        }
+        "k_leg" => {
+            c.line((8.0, 1.6), (8.0, 4.6), 3.1, G);
+        }
+        "k_boot" => {
+            c.poly(&[(6.4, 3.8), (9.8, 3.8), (10.2, 4.8), (11.8, 5.4), (11.8, 7.0), (6.2, 7.0)], BOOT);
+            c.rect(6, 6, 6, 1, [56, 40, 40]).rect(11, 5, 1, 1, [150, 110, 80]);
+        }
+        "g_vest" => {
+            c.poly(&[(4.4, 2.2), (7.0, 2.2), (7.6, 10.2), (3.8, 10.2)], G);
+            c.poly(&[(9.6, 2.2), (11.4, 2.2), (12.2, 10.2), (9.6, 10.2)], G);
+            c.oval(5.4, 2.6, 2.4, 1.6, mix(G, [255, 255, 255], 0.2));
+        }
+        "g_plate" => {
+            c.poly(&[(4.8, 3.2), (11.2, 3.2), (11.8, 8.6), (8.0, 9.6), (4.2, 8.6)], G);
+            c.oval(5.0, 2.8, 2.8, 2.0, mix(G, [255, 255, 255], 0.15));
+            c.line((5.2, 6.0), (11.4, 6.0), 0.9, mix(G, [50, 40, 60], 0.35));
+        }
+        "g_mantle" => {
+            c.poly(
+                &[(3.0, 2.0), (12.6, 2.0), (13.6, 6.6), (10.4, 5.4), (8.0, 7.6), (5.4, 5.4), (2.0, 7.0)],
+                G,
+            );
+            c.oval(8.0, 2.0, 4.4, 1.4, mix(G, [255, 255, 255], 0.3));
+        }
+        // The Cantor: lead miner in a brimmed lantern-hat and a long teal coat.
         "p_head" => {
-            // Deep hood with a lit face and a small antler-like tuning fork on the brow.
-            c.oval(8.4, 10.0, 4.0, 3.8, [240, 196, 160]);
+            let face = [240, 196, 160];
+            c.oval(8.0, 6.0, 4.6, 4.8, [126, 84, 60]);
+            clip_below(&mut c, 7);
+            c.oval(4.6, 10.6, 2.2, 3.0, [70, 48, 46]);
+            c.oval(8.4, 10.2, 3.9, 3.7, face).oval(12.2, 11.0, 1.5, 1.3, [236, 170, 140]);
+            c.poly(&[(6.0, 12.6), (11.4, 12.6), (10.6, 14.6), (7.0, 14.4)], [110, 70, 56]);
+            c.rect(3, 5, 10, 2, TEAL);
             c.poly(
-                &[
-                    (1.6, 14.0),
-                    (2.6, 6.4),
-                    (7.0, 2.4),
-                    (12.0, 4.0),
-                    (14.0, 7.6),
-                    (9.6, 6.8),
-                    (6.6, 9.0),
-                    (6.4, 14.6),
-                ],
-                teal,
+                &[(0.0, 8.4), (2.0, 6.8), (14.0, 6.6), (16.0, 7.4), (15.0, 8.6), (1.6, 9.2)],
+                [84, 54, 44],
             );
-            c.lit(200).rect(9, 1, 1, 4, GOLD).rect(12, 1, 1, 4, GOLD).rect(9, 4, 4, 1, GOLD).lit(0);
-            let mut c = c.finish(2.2, true);
-            c.px(10, 9, [30, 20, 40]);
+            c.rect(11, 2, 4, 4, GOLD);
+            let mut c = c.finish(2.0, true);
             c.px(10, 10, [30, 20, 40]);
+            c.px(10, 11, [30, 20, 40]);
+            c.px(11, 12, [180, 110, 90]);
+            c.lit(255).rect(12, 3, 3, 2, [255, 244, 200]);
             return c;
         }
-        "p_cloak" | "p_cloak2" => {
-            let s = if name == "p_cloak" { 0.0 } else { 1.4 };
+        "p_coat" | "p_coat2" => {
+            let s = if name == "p_coat" { 0.0 } else { 1.6 };
+            let coat = mix(TEAL, [20, 30, 60], 0.12);
             c.poly(
-                &[(5.0, 0.0), (11.0, 0.0), (12.8, 11.0), (2.6 - s, 13.0 - s)],
-                mix(teal, [20, 30, 60], 0.18),
+                &[(5.0, 0.6), (11.2, 0.6), (12.4, 8.0), (13.0, 12.8), (3.0 - s, 13.4 - s * 0.6), (3.8, 8.0)],
+                coat,
             );
-            c.poly(&[(6.6, 1.0), (11.0, 1.0), (12.2, 11.4), (7.0, 11.4)], [196, 168, 130]);
-            // A red scarf and the little bell the Cantor is named for.
-            c.oval(8.4, 1.6, 4.2, 1.7, [226, 84, 62]).line(
+            c.poly(&[(7.4, 1.0), (10.8, 1.0), (10.6, 8.0), (8.2, 8.0)], [208, 182, 140]);
+            c.line((9.6, 8.6), (10.6, 12.6), 1.0, mix(coat, [20, 20, 40], 0.4));
+            c.rect(4, 7, 9, 2, [92, 60, 46]).rect(8, 7, 2, 2, GOLD);
+            c.rect(11, 9, 2, 2, mix(coat, [20, 20, 40], 0.3));
+            // The red scarf and the little bell the Cantor is named for.
+            c.oval(8.6, 1.4, 4.2, 1.7, [226, 84, 62]).line(
                 (5.6, 2.0),
-                (3.0 - s, 6.0 - s),
+                (2.8 - s, 6.2 - s * 0.6),
                 2.2,
                 [204, 66, 56],
             );
-            c.rect(6, 8, 6, 1, [104, 70, 50]).lit(230).oval(9.6, 4.8, 1.6, 1.7, [255, 206, 110]);
+            c.lit(230).oval(9.8, 4.6, 1.5, 1.6, [255, 206, 110]);
+        }
+        "p_pack" => {
+            c.oval(7.0, 9.0, 4.6, 5.2, [128, 92, 64]).rect(4, 9, 6, 1, [92, 64, 48]);
+            c.oval(7.0, 3.6, 5.2, 2.2, [176, 150, 98]);
+            c.oval(7.0, 3.6, 3.2, 1.1, [140, 116, 74]);
         }
         "p_arm" => {
-            c.line((8.0, 2.4), (8.0, 8.4), 3.2, teal).oval(8.0, 9.8, 1.7, 1.6, [240, 196, 160]);
+            c.line((8.0, 2.4), (8.0, 7.4), 3.4, mix(TEAL, [20, 30, 60], 0.12));
+            c.rect(6, 7, 4, 1, [208, 182, 140]).oval(8.0, 9.6, 1.8, 1.7, [126, 86, 60]);
         }
         "p_leg" => {
-            c.line((8.0, 1.0), (8.0, 6.4), 3.0, [84, 72, 92]).oval(8.8, 7.6, 2.9, 1.7, [96, 62, 48]);
+            c.line((8.0, 1.0), (8.0, 5.4), 3.1, [78, 68, 88]);
+            c.poly(&[(6.2, 4.8), (9.8, 4.8), (10.2, 5.8), (12.2, 6.4), (12.2, 8.4), (5.8, 8.4)], BOOT);
+            c.rect(6, 8, 7, 1, [52, 36, 36]).rect(11, 6, 1, 1, [160, 120, 84]);
+        }
+        "pg_vest" => {
+            c.poly(&[(5.0, 1.0), (7.4, 1.0), (7.8, 9.0), (4.0, 9.0)], G);
+            c.poly(&[(10.6, 1.0), (11.4, 1.0), (12.4, 9.0), (10.2, 9.0)], G);
+        }
+        "pg_plate" => {
+            c.poly(&[(5.0, 2.2), (11.6, 2.2), (12.0, 7.4), (8.4, 8.6), (4.4, 7.4)], G);
+            c.oval(5.4, 1.8, 3.0, 2.0, mix(G, [255, 255, 255], 0.15));
+            c.line((5.4, 5.0), (11.6, 5.0), 0.9, mix(G, [50, 40, 60], 0.35));
+        }
+        "pg_mantle" => {
+            c.poly(
+                &[(3.0, 0.6), (13.0, 0.6), (14.0, 6.0), (10.6, 4.6), (8.0, 7.2), (5.4, 4.6), (2.0, 6.4)],
+                G,
+            );
         }
         _ => {}
     }
     c.finish(1.8, true)
 }
 
+/// How a held thing is carried and swung.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Pick,
+    Axe,
+    Shovel,
+    Blade,
+    Spear,
+    Hammer,
+    Bow,
+    Torch,
+    Rod,
+    Horn,
+    Other,
+}
+
+pub fn hold(id: ItemId) -> Hold {
+    let d = item_def(id);
+    let n = d.name.as_str();
+    match &d.kind {
+        ItemKind::Pick { .. } => Hold::Pick,
+        ItemKind::Axe { .. } => Hold::Axe,
+        ItemKind::Shovel { .. } => Hold::Shovel,
+        ItemKind::Bow { .. } => Hold::Bow,
+        ItemKind::Rod(_) => Hold::Rod,
+        ItemKind::Horn { .. } => Hold::Horn,
+        ItemKind::Blade { .. } if n.starts_with("spear") => Hold::Spear,
+        ItemKind::Blade { .. }
+            if n.starts_with("hammer") || n.ends_with("maul") || n == "club" || n == "blade_steel" =>
+        {
+            Hold::Hammer
+        }
+        ItemKind::Blade { .. } => Hold::Blade,
+        _ if id == item::TORCH || id == item::LANTERN => Hold::Torch,
+        _ => Hold::Other,
+    }
+}
+
+/// Colour of a held thing's working end.
+fn held_color(id: ItemId) -> Rgb {
+    let n = item_def(id).name.as_str();
+    match n {
+        "maw_pick" | "tusk_maul" => BONE,
+        "fang_blade" => [196, 230, 255],
+        "hook_snuff" => [96, 92, 104],
+        "falchion_brass" => [222, 176, 92],
+        "crossbow" | "club" => WOOD,
+        _ if n.ends_with("_wood") => [176, 128, 84],
+        _ => tier_color(n),
+    }
+}
+
+/// A tool or weapon as it is held, drawn upright: grip 5 px above the bottom, business end at the top.
+pub fn held(id: ItemId) -> Option<Canvas> {
+    let h = hold(id);
+    let t = held_color(id);
+    let n = item_def(id).name.clone();
+    let hot = n.ends_with("_ember") || n.ends_with("_heart");
+    let edge = |c: &mut Canvas| {
+        if hot {
+            c.lit(70);
+        }
+    };
+    let c = match h {
+        Hold::Pick => {
+            let mut c = Canvas::new(20, 22);
+            c.line((10.0, 21.0), (10.0, 4.0), 2.0, WOOD);
+            edge(&mut c);
+            c.poly(
+                &[
+                    (1.0, 7.6),
+                    (4.6, 4.0),
+                    (10.0, 2.4),
+                    (15.4, 3.6),
+                    (19.6, 8.6),
+                    (14.8, 5.8),
+                    (10.0, 5.0),
+                    (5.0, 5.8),
+                ],
+                t,
+            );
+            c.lit(0).rect(9, 2, 2, 4, mix(t, [40, 30, 50], 0.35));
+            c.finish(1.2, true)
+        }
+        Hold::Axe => {
+            let mut c = Canvas::new(16, 22);
+            c.line((7.0, 21.0), (7.0, 2.0), 2.0, WOOD);
+            edge(&mut c);
+            c.poly(&[(7.0, 3.0), (12.0, 1.0), (15.4, 3.0), (15.4, 10.6), (12.0, 9.6), (7.0, 8.0)], t);
+            c.lit(0).rect(4, 3, 3, 4, mix(t, [40, 30, 50], 0.3));
+            c.finish(1.2, true)
+        }
+        Hold::Shovel => {
+            let mut c = Canvas::new(14, 24);
+            c.line((7.0, 23.0), (7.0, 8.0), 1.8, WOOD).rect(4, 21, 6, 2, DARKWOOD);
+            edge(&mut c);
+            c.poly(&[(3.4, 9.6), (3.6, 3.0), (7.0, 0.4), (10.4, 3.0), (10.6, 9.6)], t);
+            c.lit(0).rect(6, 8, 2, 3, mix(t, [40, 30, 50], 0.3));
+            c.finish(1.2, true)
+        }
+        Hold::Spear => {
+            let mut c = Canvas::new(10, 32);
+            c.line((5.0, 31.0), (5.0, 7.0), 1.6, WOOD).rect(4, 8, 2, 2, [196, 160, 110]);
+            edge(&mut c);
+            c.poly(&[(5.0, 0.4), (7.4, 5.0), (5.6, 9.0), (4.4, 9.0), (2.6, 5.0)], t);
+            c.finish(1.0, true)
+        }
+        Hold::Hammer => {
+            let big = n.ends_with("maul") || n == "blade_steel";
+            let mut c = Canvas::new(16, if big { 22 } else { 18 });
+            let top = 2.0;
+            if n == "club" {
+                c.line((8.0, c.h as f32 - 1.0), (8.0, 10.0), 2.2, DARKWOOD).line(
+                    (8.0, 11.0),
+                    (8.0, 2.4),
+                    4.4,
+                    WOOD,
+                );
+            } else {
+                c.line((8.0, c.h as f32 - 1.0), (8.0, top + 2.0), 1.8, WOOD);
+                edge(&mut c);
+                let (w, hh) = if big { (12, 7) } else { (9, 4) };
+                c.rect(8 - w / 2, top as i32, w, hh, t);
+                c.lit(0).rect(8 - w / 2, top as i32, 1, hh, mix(t, [255, 255, 255], 0.3));
+            }
+            c.finish(1.2, true)
+        }
+        Hold::Blade => {
+            let mut c = Canvas::new(12, 24);
+            c.line((6.0, 23.0), (6.0, 18.0), 1.8, DARKWOOD).line((2.0, 17.0), (10.0, 17.0), 1.6, GOLD);
+            edge(&mut c);
+            match n.as_str() {
+                "dagger_flint" => {
+                    c.poly(&[(4.6, 16.4), (7.4, 16.4), (7.0, 10.0), (6.0, 8.0), (5.0, 10.0)], t)
+                }
+                "hook_snuff" => c
+                    .line((6.0, 16.0), (6.0, 4.0), 1.6, t)
+                    .line((6.0, 4.0), (9.0, 1.6), 1.6, t)
+                    .line((9.0, 1.6), (10.6, 4.4), 1.4, t),
+                "falchion_brass" | "fang_blade" => {
+                    c.poly(&[(4.4, 16.4), (7.6, 16.4), (10.6, 6.0), (8.4, 0.6), (5.0, 5.0)], t)
+                }
+                _ => c.poly(&[(4.6, 16.4), (7.4, 16.4), (7.2, 3.0), (6.0, 0.4), (4.8, 3.0)], t),
+            };
+            c.lit(0).line((6.0, 15.4), (6.0, 4.0), 0.7, mix(t, [255, 255, 255], 0.45));
+            c.finish(1.0, true)
+        }
+        Hold::Bow => {
+            let mut c = Canvas::new(12, 24);
+            let w = if id == item::BOW_WOOD || n == "bow_lark" { WOOD } else { t };
+            if n == "crossbow" {
+                c.line((6.0, 22.0), (6.0, 4.0), 2.2, WOOD).line((0.6, 6.0), (11.4, 6.0), 1.6, METAL);
+                return Some(c.finish(1.0, true));
+            }
+            c.line((3.0, 1.0), (7.0, 4.0), 1.8, w).line((7.0, 4.0), (8.6, 12.0), 2.0, w);
+            c.line((8.6, 12.0), (7.0, 20.0), 2.0, w).line((7.0, 20.0), (3.0, 23.0), 1.8, w);
+            c.rect(7, 10, 3, 4, LEATHER);
+            let mut c = c.finish(1.0, true);
+            c.line((3.0, 1.4), (3.0, 22.6), 0.8, [232, 228, 214]);
+            c
+        }
+        Hold::Torch => {
+            let mut c = Canvas::new(10, 18);
+            if id == item::LANTERN {
+                c.line((5.0, 17.0), (5.0, 6.0), 1.0, METAL).rect(2, 1, 6, 2, METAL).rect(2, 9, 6, 2, METAL);
+                c.lit(250).rect(3, 3, 4, 6, [214, 240, 255]);
+                return Some(c.finish(1.0, true));
+            }
+            c.line((5.0, 17.0), (5.0, 6.0), 2.0, WOOD).rect(3, 6, 4, 2, [90, 70, 60]);
+            let mut c = c.finish(1.0, true);
+            c.lit(255).oval(5.0, 4.4, 2.6, 2.8, [255, 140, 52]).oval(5.0, 2.6, 1.5, 2.4, FLAME);
+            c.oval(5.0, 4.6, 1.2, 1.4, [255, 244, 206]);
+            c
+        }
+        Hold::Rod => {
+            let mut c = Canvas::new(8, 30);
+            c.line((4.0, 29.0), (4.0, 1.0), 1.1, t).rect(3, 22, 2, 3, DARKWOOD).rect(2, 23, 1, 2, METAL);
+            c.finish(0.8, true)
+        }
+        Hold::Horn | Hold::Other => return None,
+    };
+    Some(c)
+}
+
+/// Which garb overlay a worn item uses, and its colour.
+pub fn garb_look(id: ItemId) -> (&'static str, Rgb) {
+    let n = item_def(id).name.as_str();
+    match n {
+        "garb_hide" => ("vest", [176, 124, 84]),
+        "garb_miner" => ("vest", [150, 104, 70]),
+        "garb_moth" => ("mantle", [214, 196, 240]),
+        "garb_heart" => ("mantle", [255, 150, 200]),
+        _ => ("plate", tier_color(n)),
+    }
+}
+
+/// A soft cone of lamp light: apex at the left middle, widening to the right.
+pub fn beam() -> Canvas {
+    let (w, h) = (64, 40);
+    let mut c = Canvas::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let u = x as f32 / w as f32;
+            let v = (y as f32 + 0.5 - h as f32 * 0.5) / (h as f32 * 0.5);
+            let spread = 0.1 + u * 0.9;
+            let across = (1.0 - (v / spread).abs()).max(0.0);
+            let along = (1.0 - u).powf(1.4) * (u * 8.0).min(1.0);
+            let a = (across.powf(1.5) * along * 255.0) as u8;
+            c.rgba[(y * w + x) as usize] = [255, 255, 255, a];
+        }
+    }
+    c
+}
+
 // ---- creatures -----------------------------------------------------------------------------------
 
 /// Creature frame 0..4, facing right.
 pub fn mob(name: &str, f: i32) -> Canvas {
+    if let Some(c) = folk_mob(name, f) {
+        return c;
+    }
     let ph = f as f32 * std::f32::consts::FRAC_PI_2;
     let (s, k) = (ph.sin(), ph.cos());
     let legs = |c: &mut Canvas, xs: &[f32], y: f32, bottom: f32, col: Rgb| {
@@ -1390,6 +1816,534 @@ pub fn mob(name: &str, f: i32) -> Canvas {
             c.finish(2.0, true)
         }
     }
+}
+
+/// The ragged body every Dimmer shares: hood, rags and the snuffer-cone hat. `x` shifts it right.
+fn dimmer_base(c: &mut Canvas, s: f32, x: f32, sack: bool) {
+    let rag = [78, 66, 86];
+    c.line((x + 8.0, 19.0), (x + 8.0 + s * 2.0, 25.0), 2.2, [50, 44, 58]);
+    c.line((x + 12.0, 19.0), (x + 12.0 - s * 2.0, 25.0), 2.2, [50, 44, 58]);
+    if sack {
+        c.oval(x + 4.0, 14.0, 3.4, 3.8, [138, 112, 78]).line(
+            (x + 5.4, 10.6),
+            (x + 3.4, 11.4),
+            1.2,
+            [96, 76, 56],
+        );
+    }
+    c.poly(
+        &[
+            (x + 6.0, 10.0),
+            (x + 14.0, 10.0),
+            (x + 16.0 + s * 0.6, 20.0),
+            (x + 14.6, 19.0),
+            (x + 13.4, 21.2),
+            (x + 11.6, 19.2),
+            (x + 10.0, 21.4),
+            (x + 8.4, 19.0),
+            (x + 6.6, 21.0),
+            (x + 4.4 + s * 0.6, 19.6),
+        ],
+        rag,
+    );
+    c.rect(x as i32 + 8, 14, 3, 2, [112, 96, 86]).rect(x as i32 + 6, 17, 9, 1, [58, 48, 60]);
+    c.oval(x + 10.4, 9.6, 4.6, 4.4, [62, 54, 74]).oval(x + 12.2, 10.6, 2.6, 2.8, [24, 18, 32]);
+    // The candle-snuffer: a dented iron cone with a brass rim and a little ring on top.
+    c.poly(
+        &[(x + 4.6, 7.8), (x + 15.8, 7.8), (x + 11.8, 1.4), (x + 10.4, 0.8), (x + 9.0, 1.6)],
+        [112, 106, 112],
+    );
+    c.rect(x as i32 + 4, 7, 12, 2, [170, 132, 72]).line(
+        (x + 9.8, 3.6),
+        (x + 12.0, 6.6),
+        1.0,
+        [150, 144, 150],
+    );
+}
+
+fn dimmer_eyes(c: &mut Canvas, x: f32, y: f32) {
+    c.lit(255).rect(x as i32, y as i32, 1, 1, [255, 214, 120]).rect(
+        x as i32 + 2,
+        y as i32,
+        1,
+        1,
+        [255, 214, 120],
+    );
+    c.lit(0);
+}
+
+/// The Dimmers, the new wildlife and the regional bosses. Frame `f` 0..4, facing right.
+fn folk_mob(name: &str, f: i32) -> Option<Canvas> {
+    let ph = f as f32 * std::f32::consts::FRAC_PI_2;
+    let (s, k) = (ph.sin(), ph.cos());
+    let legs = |c: &mut Canvas, xs: &[f32], y: f32, bottom: f32, w: f32, col: Rgb| {
+        for (i, x) in xs.iter().enumerate() {
+            let d = if i % 2 == 0 { s } else { -s } * 2.0;
+            c.line((*x, y), (*x + d, bottom), w, col);
+        }
+    };
+    let c = match name {
+        "dimmer" => {
+            let mut c = Canvas::new(20, 26);
+            dimmer_base(&mut c, s, 0.0, true);
+            c.line((12.0, 12.6), (16.4, 15.0 + s), 2.0, [78, 66, 86]).oval(
+                16.6,
+                15.4 + s,
+                1.3,
+                1.3,
+                [150, 136, 136],
+            );
+            let mut c = c.finish(2.0, true);
+            dimmer_eyes(&mut c, 12.0, 10.0);
+            c
+        }
+        "dimmer_slinger" => {
+            let mut c = Canvas::new(26, 26);
+            dimmer_base(&mut c, s, 0.0, false);
+            c.oval(7.0, 17.4, 2.0, 1.6, [120, 96, 70]);
+            let hand = (17.0, 4.6);
+            let a = ph * 1.0 + 0.6;
+            let pouch = (hand.0 + a.cos() * 5.0, hand.1 + 1.0 + a.sin() * 3.0);
+            c.line((12.4, 12.0), hand, 2.0, [78, 66, 86]).oval(hand.0, hand.1, 1.3, 1.3, [150, 136, 136]);
+            c.line(hand, pouch, 0.8, [200, 180, 140]).oval(pouch.0, pouch.1, 1.8, 1.4, [120, 90, 66]);
+            let mut c = c.finish(2.0, true);
+            c.px(pouch.0 as i32, pouch.1 as i32 - 1, [170, 170, 180]);
+            dimmer_eyes(&mut c, 12.0, 10.0);
+            c
+        }
+        "dimmer_sapper" => {
+            let mut c = Canvas::new(22, 26);
+            dimmer_base(&mut c, s, 2.0, false);
+            // Powder keg on the back, fuse already smouldering.
+            c.oval(5.0, 13.6, 4.2, 5.0, [140, 92, 56]);
+            c.rect(1, 10, 8, 1, [70, 60, 62]).rect(1, 16, 8, 1, [70, 60, 62]);
+            c.line((14.0, 12.6), (18.4, 15.0 + s), 2.0, [78, 66, 86]).oval(
+                18.6,
+                15.4 + s,
+                1.3,
+                1.3,
+                [150, 136, 136],
+            );
+            c.oval(11.8, 9.4, 1.4, 1.2, [196, 150, 80]);
+            let mut c = c.finish(2.0, true);
+            c.line((4.0, 8.8), (2.4, 5.6), 0.8, [60, 50, 50]);
+            c.lit(255).oval(2.2, 5.0, 1.2 + (f % 2) as f32 * 0.4, 1.2, [255, 200, 90]);
+            dimmer_eyes(&mut c, 14.0, 10.0);
+            c
+        }
+        "dimmer_brute" => {
+            let mut c = Canvas::new(34, 34);
+            let rag = [70, 60, 80];
+            c.line((13.0, 24.0), (12.0 + s * 2.5, 33.0), 4.0, [48, 42, 56]);
+            c.line((20.0, 24.0), (21.0 - s * 2.5, 33.0), 4.0, [48, 42, 56]);
+            c.line((10.0, 15.0), (7.0, 24.0 - k), 3.6, rag);
+            c.oval(16.0, 18.4, 10.0, 8.6, rag);
+            c.poly(
+                &[
+                    (7.0, 20.0),
+                    (25.0, 20.0),
+                    (25.0, 27.0),
+                    (22.0, 26.0),
+                    (19.0, 28.0),
+                    (16.0, 26.0),
+                    (12.0, 28.0),
+                    (8.0, 26.0),
+                ],
+                rag,
+            );
+            c.rect(9, 21, 15, 2, [92, 70, 54]).rect(15, 21, 2, 2, [160, 150, 150]);
+            c.oval(13.0, 15.0, 3.0, 2.0, [104, 92, 90]);
+            c.oval(22.0, 10.6, 5.0, 4.6, [62, 54, 74]).oval(24.0, 11.6, 2.8, 3.0, [24, 18, 32]);
+            c.poly(&[(17.6, 8.4), (27.0, 8.4), (23.6, 2.6), (22.0, 2.0)], [112, 106, 112]);
+            c.rect(17, 7, 11, 2, [170, 132, 72]);
+            // The cudgel, raised and bobbing.
+            let hand = (28.0, 18.0 + s);
+            let tip = (31.0 - k * 3.0, 3.0 + s);
+            c.line((23.0, 14.0), hand, 3.6, rag).line(hand, tip, 3.4, DARKWOOD).oval(
+                tip.0,
+                tip.1 + 1.4,
+                3.2,
+                3.6,
+                WOOD,
+            );
+            c.oval(hand.0, hand.1, 1.8, 1.8, [150, 136, 136]);
+            let mut c = c.finish(2.4, true);
+            for d in [(-1.6, 0.0), (1.4, 1.6), (0.0, 3.4)] {
+                c.px((tip.0 + d.0) as i32, (tip.1 + d.1) as i32, [190, 190, 206]);
+            }
+            dimmer_eyes(&mut c, 24.0, 11.0);
+            c
+        }
+        "madam_snuff" => {
+            let mut c = Canvas::new(30, 42);
+            let coat = [96, 40, 78];
+            c.line((13.0, 33.0), (13.0 + s * 1.6, 40.0), 2.2, [40, 32, 44]);
+            c.line((17.0, 33.0), (17.0 - s * 1.6, 40.0), 2.2, [40, 32, 44]);
+            c.line((12.0, 17.0), (9.0, 26.0 - k), 2.8, mix(coat, [20, 10, 30], 0.3));
+            c.poly(
+                &[
+                    (10.6, 14.0),
+                    (19.4, 14.0),
+                    (20.4, 24.0),
+                    (23.6 + s, 36.0),
+                    (18.0, 34.4),
+                    (14.0, 37.4),
+                    (10.0, 34.6),
+                    (6.4 - s, 36.6),
+                    (9.6, 24.0),
+                ],
+                coat,
+            );
+            c.poly(&[(14.0, 14.0), (17.4, 14.0), (16.6, 22.0), (15.0, 23.0)], [140, 64, 106]);
+            c.poly(&[(14.0, 13.6), (17.6, 13.6), (15.8, 18.0)], [236, 230, 222]);
+            c.rect(9, 23, 12, 2, [50, 30, 44]).rect(14, 23, 2, 2, GOLD);
+            c.oval(15.4, 10.8, 3.4, 3.6, [206, 198, 210])
+                .poly(&[(18.0, 10.0), (20.8, 12.0), (18.0, 12.4)], [196, 186, 200]);
+            // Arm ending in the hook.
+            let h = (22.0, 22.0 + s);
+            c.line((18.0, 16.0), h, 2.6, coat).rect(h.0 as i32 - 1, h.1 as i32 - 1, 3, 2, [236, 230, 222]);
+            c.line(h, (23.0, 26.0 + s), 1.4, [150, 150, 168]).line(
+                (23.0, 26.0 + s),
+                (26.0, 25.0 + s),
+                1.4,
+                [150, 150, 168],
+            );
+            c.line((26.0, 25.0 + s), (25.6, 22.4 + s), 1.2, [150, 150, 168]);
+            // The great snuffer hat: tall, curled at the tip, banded in brass.
+            c.poly(
+                &[(4.0, 8.0), (27.0, 8.0), (19.6, 2.4), (17.4, 0.4), (15.6, 0.6), (13.6, 2.4)],
+                [76, 70, 88],
+            );
+            c.rect(3, 7, 25, 2, [56, 52, 66]).rect(9, 5, 13, 2, [196, 150, 80]);
+            let mut c = c.finish(2.4, true);
+            c.px(16, 13, [120, 60, 80]);
+            c.px(17, 13, [120, 60, 80]);
+            c.lit(255).rect(17, 10, 1, 1, [255, 230, 160]).rect(15, 10, 1, 1, [255, 230, 160]);
+            c.lit(0);
+            for i in 0..3 {
+                let y = -1.0 + (i as f32 * 2.6 - f as f32 * 0.8).rem_euclid(6.0);
+                c.px(17 + (i % 2), y as i32, [150, 146, 160]);
+            }
+            c
+        }
+        "hare" => {
+            let mut c = Canvas::new(18, 14);
+            let fur = [172, 144, 112];
+            let dy = -(s.abs()) * 1.6;
+            c.line((5.0, 10.0 + dy), (3.0 - s * 1.6, 13.4), 2.0, mix(fur, [60, 40, 50], 0.2));
+            c.line((12.4, 10.6 + dy), (13.0 + s, 13.4), 1.4, mix(fur, [60, 40, 50], 0.2));
+            c.oval(8.0, 9.0 + dy, 5.0, 3.4, fur).oval(8.6, 10.4 + dy, 3.4, 1.6, [222, 206, 184]);
+            c.oval(13.0, 7.0 + dy, 3.0, 2.6, fur);
+            c.line((11.8, 5.4 + dy), (10.0 - k, 0.6), 1.6, fur).line(
+                (13.0, 5.4 + dy),
+                (12.8 - k * 0.5, 0.4),
+                1.6,
+                fur,
+            );
+            c.oval(3.0, 8.0 + dy, 1.7, 1.7, [244, 240, 232]);
+            let mut c = c.finish(1.6, true);
+            c.px(14, (6.0 + dy) as i32, [30, 20, 30]);
+            c.px(16, (7.0 + dy) as i32, [220, 140, 140]);
+            c
+        }
+        "boar" => {
+            let mut c = Canvas::new(30, 20);
+            let hide = [112, 78, 60];
+            legs(&mut c, &[8.0, 11.0, 19.0, 22.0], 13.0, 19.0, 2.4, [70, 48, 40]);
+            c.line((5.0, 9.0), (2.4, 11.0 + s), 1.0, hide);
+            c.oval(14.0, 10.8, 10.0, 5.4, hide).oval(14.0, 13.6, 7.0, 2.2, [132, 96, 74]);
+            for i in 0..6 {
+                let x = 8.0 + i as f32 * 2.6;
+                c.poly(
+                    &[(x - 1.6, 7.0), (x - 0.4 - s * 0.4, 2.4 + (i % 2) as f32 * 1.4), (x + 1.4, 6.6)],
+                    [70, 48, 42],
+                );
+            }
+            c.oval(10.0, 6.0, 1.8, 1.2, [96, 146, 74]).oval(14.4, 5.4, 1.6, 1.1, [110, 160, 84]);
+            c.line((14.4, 5.0), (15.6, 2.6), 0.9, [120, 90, 60]);
+            c.oval(23.0, 11.0, 4.6, 3.8, [122, 86, 64]).oval(27.4, 12.4, 1.6, 1.8, [214, 150, 140]);
+            c.poly(&[(20.0, 8.0), (20.6, 4.4), (22.8, 7.4)], [84, 58, 46]);
+            c.poly(&[(24.4, 14.2), (26.6, 10.6), (27.4, 11.2), (25.8, 14.8)], BONE);
+            let mut c = c.finish(2.0, true);
+            c.px(24, 9, [30, 20, 26]);
+            c.px(28, 12, [120, 70, 70]);
+            c
+        }
+        "frostwolf" => {
+            let mut c = Canvas::new(32, 20);
+            let fur = [214, 226, 240];
+            legs(&mut c, &[9.0, 12.0, 20.0, 23.0], 11.0, 19.0, 2.0, [150, 170, 196]);
+            c.poly(&[(6.0, 7.6), (1.0, 2.4 + s), (0.6, 6.0 + s), (4.6, 10.6)], [196, 212, 232]);
+            c.oval(14.0, 10.0, 9.4, 4.4, fur).oval(13.0, 7.6, 8.0, 2.2, [160, 182, 212]);
+            c.oval(22.0, 9.0, 3.6, 4.2, [240, 246, 252]);
+            c.oval(25.0, 7.0, 3.4, 3.0, fur).poly(&[(25.0, 5.6), (31.0, 8.4), (30.4, 9.4), (25.4, 9.8)], fur);
+            c.poly(&[(22.4, 5.4), (23.0, 1.0), (25.0, 4.6)], [170, 190, 216]);
+            let mut c = c.finish(1.8, true);
+            c.px(31, 8, [40, 40, 60]);
+            c.lit(255).rect(26, 6, 1, 1, [130, 220, 255]);
+            c
+        }
+        "scuttler" => {
+            let mut c = Canvas::new(26, 14);
+            let shell = [214, 176, 112];
+            c.oval(12.0, 9.4, 8.6, 7.4, shell);
+            clip_below(&mut c, 10);
+            for i in 0..3 {
+                let x = 7.0 + i as f32 * 4.6;
+                let d = if i % 2 == 0 { s } else { -s } * 1.4;
+                c.line((x, 9.6), (x - 2.6 + d, 13.6), 1.4, [120, 84, 52]);
+            }
+            c.rect(4, 10, 16, 1, [168, 128, 78]);
+            c.line((8.0, 5.4), (8.6, 10.0), 1.0, [180, 140, 86]).line(
+                (13.0, 4.4),
+                (13.0, 10.0),
+                1.0,
+                [180, 140, 86],
+            );
+            c.oval(20.4, 9.6, 2.6, 2.0, [190, 150, 96]);
+            c.line((20.0, 8.6), (21.0, 5.0), 0.9, [150, 112, 70]).line(
+                (21.6, 8.6),
+                (23.0, 5.4),
+                0.9,
+                [150, 112, 70],
+            );
+            c.line((21.0, 11.0), (24.0, 10.0 + s * 0.6), 1.6, [190, 150, 96]);
+            c.poly(
+                &[(23.4, 9.0 + s * 0.6), (25.8, 8.0), (25.6, 10.0), (24.4, 11.4 + s * 0.6)],
+                [204, 160, 100],
+            );
+            let mut c = c.finish(1.4, true);
+            c.px(21, 4, [30, 20, 30]);
+            c.px(23, 5, [30, 20, 30]);
+            c
+        }
+        "thunderhog" => {
+            let mut c = Canvas::new(80, 52);
+            let hide = [98, 66, 56];
+            for (i, x) in [20.0, 28.0, 50.0, 58.0].iter().enumerate() {
+                let d = if i % 2 == 0 { s } else { -s } * 3.0;
+                c.line((*x, 36.0), (x + d * 0.6, 49.0), 6.0, [70, 48, 44]).rect(
+                    (x + d * 0.6) as i32 - 2,
+                    48,
+                    6,
+                    3,
+                    [40, 30, 34],
+                );
+                c.oval(*x, 37.0, 6.4, 7.0, [88, 60, 52]);
+            }
+            c.line((12.0, 24.0), (6.0, 21.0 + s * 2.0), 1.8, hide).oval(5.0, 20.0 + s * 2.0, 2.0, 2.0, hide);
+            c.oval(37.0, 29.0 + k * 0.6, 26.0, 14.0, hide).oval(37.0, 36.0, 20.0, 6.0, [124, 88, 70]);
+            for i in 0..9 {
+                let x = 18.0 + i as f32 * 4.4;
+                c.poly(
+                    &[(x - 3.0, 20.0), (x - 1.0 - s, 8.0 + (i % 3) as f32 * 2.6), (x + 3.0, 19.0)],
+                    [58, 40, 40],
+                );
+            }
+            c.oval(65.0, 30.0, 11.0, 10.0, [110, 74, 62]).oval(75.0, 34.0, 4.4, 4.8, [200, 140, 130]);
+            c.poly(&[(57.0, 22.0), (58.0, 13.0), (63.0, 21.0)], [76, 52, 46]);
+            c.poly(
+                &[(66.0, 38.0), (72.0, 30.0), (74.0, 22.0), (76.0, 23.6), (75.0, 32.0), (69.0, 40.6)],
+                BONE,
+            );
+            c.poly(
+                &[(60.0, 39.0), (63.0, 32.0), (64.0, 27.0), (65.6, 28.0), (65.6, 34.0), (62.6, 40.6)],
+                BONE,
+            );
+            let mut c = c.finish(3.5, true);
+            c.lit(230);
+            let zig = |c: &mut Canvas, x: f32, y: f32, off: f32| {
+                let pts = [(x, y), (x + 3.0, y - 4.0 + off), (x + 1.0, y - 5.0), (x + 4.0, y - 10.0 - off)];
+                for w in pts.windows(2) {
+                    c.line(w[0], w[1], 1.2, [180, 220, 255]);
+                }
+            };
+            zig(&mut c, 22.0 + (f * 9) as f32, 18.0, s);
+            zig(&mut c, 44.0 - (f * 5) as f32, 17.0, k);
+            c.rect(65, 26, 2, 2, [255, 200, 120]);
+            c.lit(0);
+            c.px(75, 33, [110, 60, 60]);
+            c.px(77, 34, [110, 60, 60]);
+            c
+        }
+        "rime_mother" => {
+            let mut c = Canvas::new(78, 50);
+            let fur = [236, 240, 248];
+            for (i, x) in [20.0, 27.0, 50.0, 57.0].iter().enumerate() {
+                let d = if i % 2 == 0 { s } else { -s } * 3.0;
+                c.line((*x, 30.0), (x + d, 47.0), 5.0, [196, 210, 228]).oval(
+                    x + d + 1.0,
+                    47.4,
+                    3.6,
+                    2.0,
+                    [180, 196, 220],
+                );
+                c.oval(*x, 31.0, 5.4, 6.4, [226, 234, 246]);
+            }
+            c.poly(
+                &[(14.0, 22.0), (2.0, 9.0 + s * 2.0), (1.0, 17.0 + s * 2.0), (6.0, 25.0), (12.0, 30.0)],
+                [214, 226, 242],
+            );
+            c.oval(35.0, 25.0, 22.0, 10.6, fur).oval(33.0, 19.6, 18.0, 4.0, [196, 212, 234]);
+            c.oval(53.0, 22.0, 8.0, 10.0, [248, 250, 255]);
+            c.oval(62.0, 16.0, 7.0, 6.0, fur)
+                .poly(&[(62.0, 12.0), (76.0, 18.0), (75.0, 21.4), (62.0, 23.0)], fur);
+            c.poly(&[(57.0, 12.0), (58.0, 2.0), (62.6, 10.0)], [200, 216, 236])
+                .poly(&[(62.0, 11.0), (64.4, 3.0), (66.0, 11.0)], [214, 226, 242]);
+            c.lit(70);
+            for i in 0..7 {
+                let x = 18.0 + i as f32 * 5.4;
+                c.poly(
+                    &[(x - 2.4, 17.0), (x - 0.6 + s * 0.4, 7.0 + (i % 2) as f32 * 3.6), (x + 2.4, 16.4)],
+                    [176, 220, 252],
+                );
+            }
+            c.lit(0);
+            let mut c = c.finish(3.2, true);
+            c.px(76, 18, [40, 40, 60]);
+            for x in [68, 71] {
+                c.px(x, 22, BONE);
+            }
+            c.lit(255).rect(64, 14, 2, 2, [150, 230, 255]);
+            c
+        }
+        "dune_maw" => {
+            let mut c = Canvas::new(60, 76);
+            let sand = [222, 190, 128];
+            let open = 0.55 + 0.45 * s.abs();
+            for i in 0..7 {
+                let y = 66.0 - i as f32 * 7.4;
+                let x = 26.0 + (i as f32 * 0.7 + ph).sin() * 2.4 + i as f32 * 0.6;
+                let col = if i % 2 == 0 { [198, 150, 96] } else { [176, 128, 82] };
+                c.oval(x, y, 13.0 - i as f32 * 0.5, 5.4, col);
+            }
+            let hx = 31.0 + (5.0 * 0.7 + ph).sin() * 2.0;
+            c.oval(hx, 18.0, 15.0, 13.0, [208, 162, 104]);
+            for i in 0..5 {
+                let a = 2.2 + i as f32 * 0.42;
+                c.poly(
+                    &[
+                        (hx + a.cos() * 13.0, 18.0 + a.sin() * 11.0),
+                        (hx + (a + 0.18).cos() * 20.0, 18.0 + (a + 0.18).sin() * 17.0),
+                        (hx + (a + 0.36).cos() * 13.0, 18.0 + (a + 0.36).sin() * 11.0),
+                    ],
+                    [168, 118, 78],
+                );
+            }
+            // The maw gapes upward and forward, ringed with teeth.
+            let (mx, my) = (hx + 3.0, 10.0);
+            let (rx, ry) = (11.0, 4.0 + 5.0 * open);
+            c.oval(mx, my, rx + 2.0, ry + 2.0, [176, 112, 84]);
+            c.oval(mx, my, rx, ry, [58, 18, 28]);
+            c.lit(60).oval(mx + 2.0, my + ry * 0.4, 5.0, ry * 0.4, [150, 56, 60]).lit(0);
+            for i in 0..14 {
+                let a = i as f32 / 14.0 * std::f32::consts::TAU;
+                let (x, y) = (mx + a.cos() * rx, my + a.sin() * ry);
+                let (ix, iy) = (mx + a.cos() * rx * 0.55, my + a.sin() * ry * 0.55);
+                let (tx, ty) = (-a.sin() * 1.4, a.cos() * 1.4);
+                c.poly(&[(x + tx, y + ty), (ix, iy), (x - tx, y - ty)], BONE);
+            }
+            c.oval(30.0, 72.0, 29.0, 5.0, sand);
+            let mut c = c.finish(3.0, true);
+            for i in 0..14 {
+                let h = hash2(i, 41);
+                c.px(4 + (h % 52) as i32, 69 + (h >> 8 & 5) as i32, [184, 150, 96]);
+            }
+            c
+        }
+        "moth_regent" => {
+            let mut c = Canvas::new(92, 66);
+            let up = [-8.0, -2.0, 6.0, -2.0][f as usize];
+            let (wing, edge) = ([86, 50, 84], [212, 158, 92]);
+            for m in [-1.0f32, 1.0] {
+                let x = |v: f32| 46.0 + m * v;
+                // Hind wing, then the great fore wing with a pale scalloped edge.
+                c.oval(x(15.0), 46.0 + up * 0.2, 14.0, 11.0, mix(wing, edge, 0.5));
+                c.oval(x(14.0), 45.0 + up * 0.2, 11.0, 8.6, mix(wing, [60, 30, 50], 0.2));
+                c.poly(
+                    &[
+                        (x(3.0), 24.0),
+                        (x(26.0), 10.0 + up),
+                        (x(45.0), 4.0 + up * 1.3),
+                        (x(42.0), 22.0 + up * 0.8),
+                        (x(30.0), 36.0 + up * 0.3),
+                        (x(3.0), 36.0),
+                    ],
+                    edge,
+                );
+                c.poly(
+                    &[
+                        (x(4.0), 25.0),
+                        (x(26.0), 12.6 + up),
+                        (x(42.0), 7.6 + up * 1.3),
+                        (x(39.6), 22.0 + up * 0.8),
+                        (x(28.6), 33.6 + up * 0.3),
+                        (x(4.0), 34.4),
+                    ],
+                    wing,
+                );
+                c.line((x(6.0), 28.0), (x(36.0), 20.0 + up * 0.9), 1.0, mix(wing, edge, 0.4));
+            }
+            c.oval(46.0, 30.0, 5.4, 8.0, [150, 116, 86]).oval(46.0, 45.0, 4.0, 9.0, [130, 98, 74]);
+            for i in 0..3 {
+                c.rect(42, 40 + i * 4, 9, 1, [100, 74, 60]);
+            }
+            c.oval(46.0, 20.0, 4.6, 4.0, [140, 106, 80]);
+            c.line((44.0, 17.0), (36.0, 5.0), 1.0, [176, 140, 100]).line(
+                (48.0, 17.0),
+                (56.0, 5.0),
+                1.0,
+                [176, 140, 100],
+            );
+            for i in 0..4 {
+                let t = 7.0 + i as f32 * 2.6;
+                let (ax, bx) = (36.0 + (t - 5.0) * 0.66, 56.0 - (t - 5.0) * 0.66);
+                c.line((ax, t), (ax - 2.0, t - 1.6), 0.8, [176, 140, 100]).line(
+                    (bx, t),
+                    (bx + 2.0, t - 1.6),
+                    0.8,
+                    [176, 140, 100],
+                );
+            }
+            // Wax stubs on the wings and a crown of three candles.
+            for m in [-1.0f32, 1.0] {
+                for (dx, dy) in [(14.0, 26.0), (24.0, 21.0), (33.0, 17.0)] {
+                    let y = dy + up * (dx / 45.0);
+                    c.rect((46.0 + m * dx) as i32 - 1, y as i32, 3, 4, [236, 226, 200]);
+                }
+            }
+            for dx in [-3, 0, 3] {
+                c.rect(45 + dx, 13 - (dx == 0) as i32, 2, 3, [236, 226, 200]);
+            }
+            let mut c = c.finish(3.0, true);
+            c.lit(240);
+            let flame = |c: &mut Canvas, x: f32, y: f32, r: f32| {
+                c.oval(x, y - r * 0.6, r * 0.9, r * 1.5, [255, 150, 60]).oval(
+                    x,
+                    y - r * 0.4,
+                    r * 0.45,
+                    r * 0.8,
+                    [255, 240, 190],
+                );
+            };
+            for m in [-1.0f32, 1.0] {
+                for (dx, dy) in [(14.0, 26.0), (24.0, 21.0), (33.0, 17.0)] {
+                    let y = dy + up * (dx / 45.0);
+                    flame(&mut c, 46.0 + m * dx + 0.5, y, 2.8 + (f % 2) as f32 * 0.4);
+                }
+                // A great flame eyespot on each hind wing.
+                flame(&mut c, 46.0 + m * 14.0, 50.0 + up * 0.2, 4.6 + (f % 2) as f32 * 0.5);
+                {}
+            }
+            for dx in [-3.0, 0.0, 3.0] {
+                flame(&mut c, 46.0 + dx, 12.6 - if dx == 0.0 { 1.0 } else { 0.0 }, 1.2);
+            }
+            c.oval(44.0, 20.6, 1.4, 1.4, [255, 220, 150]).oval(48.0, 20.6, 1.4, 1.4, [255, 220, 150]);
+            c
+        }
+        _ => return None,
+    };
+    Some(c)
 }
 
 /// Foliage clump; larger than its tile so neighbours melt together. Climate picks the season.
