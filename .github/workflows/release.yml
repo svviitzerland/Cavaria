@@ -177,6 +177,11 @@ jobs:
       contents: write # create the tag and the release
       actions: write # start the Pages workflow so the site shows the new build
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every tag and commit, for the notes
+      - name: Release notes
+        run: python3 scripts/release-notes.py "${{ needs.version.outputs.tag }}" | tee notes.md
       - uses: actions/download-artifact@v4
         with:
           pattern: dist-*
@@ -194,7 +199,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ needs.version.outputs.title }}
           prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
-          generate_release_notes: true
+          body_path: notes.md
           fail_on_unmatched_files: true
           files: |
             out/Cavaria-windows-x64.exe

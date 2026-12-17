@@ -206,3 +206,9 @@ The owner played on a v0.1.0 server in Singapore from Indonesia. It cost 40 KB/s
 - **Players look like players.** Name tags in a player colour, and in the Kin panel a Player badge with "Tesbro, digging" instead of jobs, orders and "Idle". Orders to a Kin someone steers are refused by `Game::allowed`.
 - **One colour per player.** Name tags, the Kin panel and the landing trail all use `guest_color` of the Kin, so a player is the same colour everywhere. A fresh join drops in for everyone, a reconnect only hops: a dropped link should not replay the big entrance.
 - **Versions read plainly.** The greeting's protocol is read the way every version writes it, so a v0.1.0 client is told "Server is v0.2.0, you have v0.1.0." rather than "sent nonsense".
+
+## Release notes
+
+- **Every release explains itself.** `scripts/release-notes.py` groups Conventional Commit subjects since the last tag into New, Fixes, Faster and lighter, and Under the hood. Docs and tests are left out. A stable release compares with the last stable, so it lists everything its alphas brought.
+- **Highlights by hand.** Commit subjects are for developers. `docs/releases/<tag>.md` holds a short player-facing summary that goes on top. The server repo uses the same script and folder.
+- **No GitHub auto notes.** They only list pull requests, and work lands on `dev` without them, so they came out empty.

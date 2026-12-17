@@ -9,6 +9,7 @@ A 2D mining and colony game in Rust (wgpu, winit). The multiplayer server lives 
 - Examples: `feat(kin): craft a missing axe`, `fix(menu): stop the seed hint blinking`, `docs(readme): add screenshots`.
 - The owner pushes to GitHub. Do not push.
 - Work on `dev`. `main` holds released code. Releases and version numbers come only from the Release workflow in GitHub Actions (alpha, beta, stable). Do not make release tags by hand.
+- Every release has notes. Before running Release, write short player-facing highlights in `docs/releases/<tag>.md`. The workflow adds every change from the commit subjects (`scripts/release-notes.py`).
 
 ## Before every commit
 - `cargo fmt`
