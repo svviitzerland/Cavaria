@@ -528,7 +528,8 @@ fn joining_without_saving_leaves_the_list_alone() {
 /// them, digs a tile, and records what the client sends.
 #[test]
 fn a_joined_client_sends_controls_and_shows_the_servers_world() {
-    use crate::net::{self, Down, State, Up};
+    use crate::net::wire::{Ground, MotionQ, Tick};
+    use crate::net::{self, Down, Up};
     use std::io::{BufReader, BufWriter, Write};
     use std::sync::mpsc::channel;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -541,7 +542,8 @@ fn a_joined_client_sends_controls_and_shows_the_servers_world() {
         let hello: Up = net::decode(&net::read_frame(&mut r, net::MAX_UP, false).unwrap()).unwrap();
         assert!(matches!(hello, Up::Hello { ref name, .. } if name == "Ada"));
         let mut g = Game::new(7, None);
-        net::write_msg(&mut w, &Down::Welcome { peer: 1, save: crate::sim::save::encode(&g) }).unwrap();
+        let save = crate::sim::save::encode(&g);
+        net::write_msg(&mut w, &Down::Welcome { peer: 1, save, token: 5, resumed: false }).unwrap();
         w.flush().unwrap();
         // The world moves on without the player's help: they are carried, and a tile breaks.
         g.player.body.pos.x += 3.0;
@@ -549,8 +551,9 @@ fn a_joined_client_sends_controls_and_shows_the_servers_world() {
         g.world.dirty = Some(std::collections::HashSet::default());
         g.world.set(hx + 6, hy + 2, tile::AIR);
         let chunks = g.world.dirty.take().unwrap().into_iter().filter_map(|(x, y)| g.world.chunk(x, y));
-        net::write_msg(&mut w, &Down::Chunks(chunks.collect())).unwrap();
-        net::write_msg(&mut w, &Down::State(Box::new(State::of(&g)))).unwrap();
+        let me = Some(MotionQ::of(&g.player.motion()));
+        let tick = Tick { tick: g.tick, me, ground: chunks.map(Ground::Whole).collect(), ..Tick::default() };
+        net::write_msg(&mut w, &Down::Tick(Box::new(tick))).unwrap();
         w.flush().unwrap();
         while let Ok(f) = net::read_frame(&mut r, net::MAX_UP, false) {
             let m: Up = net::decode(&f).unwrap();
@@ -579,12 +582,14 @@ fn a_joined_client_sends_controls_and_shows_the_servers_world() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(c.game.world.get(hx + 6, hy + 2), tile::AIR, "the server's digging shows");
-    assert_eq!(c.game.player.body.pos, alone.player.body.pos, "the server moves the player, not the client");
+    // The server carried the player; walking right was guessed here on top of that.
+    let (now, there) = (c.game.player.body.pos, alone.player.body.pos);
+    assert!(now.x > there.x + 0.1 && (now.y - there.y).abs() < 0.5, "{now} against the server's {there}");
     c.leave_shared();
     server.join().unwrap();
     let got: Vec<Up> = ups.try_iter().collect();
     assert!(
-        got.iter().any(|u| matches!(u, Up::Input { input, .. } if input.x == 1.0)),
+        got.iter().any(|u| matches!(u, Up::Input { pads, .. } if pads.iter().any(|p| p.x == 127))),
         "controls reached the server"
     );
     assert!(matches!(got.last(), Some(Up::Bye)), "leaving says goodbye");

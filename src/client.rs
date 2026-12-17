@@ -5,7 +5,7 @@ use crate::gfx::atlas::Atlas;
 use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
 use crate::gfx::scene::{Camera, Frame, Overlay};
-use crate::net::remote::{self, JoinError, Joining, Remote, Session};
+use crate::net::remote::{self, JoinError, Joining, Link, Remote, Session};
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, item_def, tile_def};
 use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
@@ -129,6 +129,8 @@ pub struct Client {
     joining: Option<Joining>,
     /// Why the last join failed, for the interface to show once.
     pub join_error: Option<JoinError>,
+    /// The link readout to show without a server (screenshots).
+    pub shown_net: Option<(Option<u32>, bool)>,
 }
 
 /// The living world behind the title screen.
@@ -242,6 +244,7 @@ impl Client {
             net: None,
             joining: None,
             join_error: None,
+            shown_net: None,
         };
         c.state.player = c.settings.player.clone();
         c.apply_settings();
@@ -386,48 +389,60 @@ impl Client {
             None => self.game.command(c),
         }
     }
-    /// How far between the last two world states the screen is, 0..=1.
+    /// How far between the last two world steps the screen is, 0..=1. Playing together, our own
+    /// person is stepped here too (predicted), so it is the same.
     fn between(&self) -> f32 {
-        match &self.net {
-            Some(n) => n.last_state.map_or(1.0, |t| {
-                (t.elapsed().as_secs_f32() / (crate::net::STATE_EVERY as f32 * DT)).clamp(0.0, 1.0)
-            }),
-            None => (self.acc / DT).clamp(0.0, 1.0),
-        }
+        (self.acc / DT).clamp(0.0, 1.0)
     }
-    /// Together: controls go to the server once per tick, and whatever it sent is shown.
+    /// Together: controls go to the server once per tick and move our own person at once; what
+    /// the server sends corrects that and moves everyone else.
     fn net_update(&mut self, dt: f32, mut input: Input) {
         self.acc += dt;
         let mut sent = false;
         while self.acc >= DT {
             self.acc -= DT;
             let sel = self.game.player.sel;
+            self.prev = self.game.player.body.pos;
             if let Some(n) = &mut self.net {
-                n.input(&input, sel);
+                n.input(&mut self.game, &input, sel);
             }
             sent = true;
             (input.jump_hit, input.call_hit, input.use_hit) = (false, false, false);
             (input.main_hit, input.alt_hit, input.dash) = (false, false, 0);
+            self.drain_fx();
             self.fx.tick(&self.game.world);
             let (l, m) = (&self.frame.light, crate::gfx::light::MARGIN);
             let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
             self.fx.weather(&self.game.world, &self.game.ext.nature.weather, view);
         }
         self.latch = if sent { Input::default() } else { input };
-        let (before, sel) = (self.game.player.body.pos, self.game.player.sel);
-        let got = self.net.as_mut().map_or(0, |n| n.poll(&mut self.game));
+        let sel = self.game.player.sel;
+        if let Some(n) = &mut self.net {
+            let before = self.game.player.body.pos;
+            n.poll(&mut self.game);
+            n.smooth(&mut self.game, dt);
+            // A new world on reconnecting: nothing to glide from.
+            if self.game.player.body.pos.distance(before) > 3.0 {
+                self.prev = self.game.player.body.pos;
+            }
+        }
         // The hotbar is chosen here; the server hears of it with the next controls.
         self.game.player.sel = sel;
-        if got > 0 {
-            self.prev = before;
-        }
         self.drain_fx();
         self.feed.tick(dt);
-        if let Some(why) = self.net.as_ref().and_then(|n| n.closed.clone()) {
+        if let Some(Link::Closed(why)) = self.net.as_ref().map(Remote::link) {
             self.net = None;
             self.act(Act::ToTitle);
             self.feed.toast("Back from the shared world".into(), why, [240, 180, 120]);
         }
+    }
+    /// How the link to the server is doing, when playing together.
+    pub fn link(&self) -> Option<Link> {
+        self.net.as_ref().map(Remote::link)
+    }
+    /// Round trip to the server in milliseconds, once known.
+    pub fn ping(&self) -> Option<u32> {
+        self.net.as_ref().and_then(Remote::ping)
     }
 
     fn playing(&self) -> bool {
@@ -530,7 +545,10 @@ impl Client {
         }
         let k = self.between();
         let now = self.game.player.body.pos;
-        let pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
+        let mut pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
+        if let Some(n) = &self.net {
+            pos += n.offset;
+        }
         if title {
             let (hx, hy) = self.game.world.hearth;
             let drift = (self.time * 0.05).sin() * 5.0;
@@ -983,6 +1001,11 @@ impl Client {
                 lyric,
                 words: &self.fx.words,
                 fps: self.settings.fps.then_some(self.fps),
+                net: self
+                    .net
+                    .as_ref()
+                    .map(|n| (n.ping(), matches!(n.link(), Link::Reconnecting(_))))
+                    .or(self.shown_net),
             };
             if !self.menus.is_empty() {
                 pen.p = Pointer { at: vec2(-99.0, -99.0), ..Default::default() };
@@ -1033,7 +1056,10 @@ impl Client {
         let title = self.menus.first() == Some(&Menu::Title);
         let k = self.between();
         let now = self.game.player.body.pos;
-        let pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
+        let mut pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
+        if let Some(n) = &self.net {
+            pos += n.offset;
+        }
         let aim = self.cam.to_world(mouse, win);
         let ov = self.overlay(aim, title);
         let (g, map) =

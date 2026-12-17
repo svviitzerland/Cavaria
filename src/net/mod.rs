@@ -10,20 +10,20 @@
 //! then a postcard-encoded `Up` or `Down`. Frames from players are never compressed and are capped
 //! at `MAX_UP` bytes, so a server never inflates anything a player sends.
 pub mod remote;
+pub mod wire;
 
-use crate::sim::game::{Cmd, Drop, Fx, Game};
-use crate::sim::inv::Stores;
-use crate::sim::kin::Kin;
-use crate::sim::mobs::{Mob, Shot};
-use crate::sim::player::{Input, Player};
-use crate::sim::world::Chunk;
+use crate::sim::game::{Cmd, Fx};
+use crate::sim::guests::Seat;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
+use std::time::Duration;
+pub use wire::{Pad, Patch, Tick};
 
 /// This game's version, as servers and players tell each other.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped whenever a message changes shape. Both sides must agree exactly.
-pub const PROTOCOL: u16 = 1;
+/// 1: v0.1.0, whole states 20 times a second. 2: deltas, prediction, sessions and heartbeats.
+pub const PROTOCOL: u16 = 2;
 /// The customary port for a Cavaria server.
 pub const PORT: u16 = 7777;
 /// Largest frame a player may send.
@@ -32,27 +32,38 @@ pub const MAX_UP: usize = 64 * 1024;
 pub const MAX_DOWN: usize = 64 << 20;
 /// Longest name a player may give.
 pub const NAME_MAX: usize = 24;
-/// The moving world is sent every this many ticks (20 times a second).
-pub const STATE_EVERY: u64 = 3;
-/// Everything else (Stores, songs, deeds, clans, weather) is sent every this many ticks.
-pub const FULL_EVERY: u64 = 60;
+/// The world is sent every this many ticks (20 times a second).
+pub const SNAP_EVERY: u64 = 3;
+/// The slow part of the game (songs, deeds, clans, weather, the Kin in full) is looked at every
+/// this many ticks, and sent when it changed.
+pub const FULL_EVERY: u64 = 120;
+/// Most controls a player sends in one frame (they send two ticks at a time, sooner on a press).
+pub const PADS_MAX: usize = 8;
+/// Each side says something at least this often, so silence means the link is gone.
+pub const HEARTBEAT: Duration = Duration::from_secs(1);
+/// Silence for this long and the other side is taken to be gone.
+pub const TIMEOUT: Duration = Duration::from_secs(5);
 /// Frames larger than this are compressed.
-const PACK_OVER: usize = 512;
+const PACK_OVER: usize = 400;
 
 /// From a player to the server. `Hello` stays first, and `protocol` its first field, in every
 /// version, so any server can read the version of any player and refuse a mismatch politely.
+/// `Status` stays fifth for the same reason: server lists of every version can ask.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Up {
-    /// The first message on a connection that means to play.
+    /// The first message on a connection that means to play. `token` is what the server gave
+    /// this name last time (0 for none): with it, a reconnect takes over its old session.
     Hello {
         protocol: u16,
         version: String,
         name: String,
+        token: u64,
     },
-    /// Controls for the coming tick, and which hotbar slot is held.
+    /// Controls for ticks `seq`, `seq + 1`, ..., and which hotbar slot is held.
     Input {
-        input: Input,
+        seq: u32,
         sel: u8,
+        pads: Vec<Pad>,
     },
     Cmd(Cmd),
     Bye,
@@ -60,6 +71,8 @@ pub enum Up {
     Status {
         protocol: u16,
     },
+    /// A heartbeat with the sender's clock in milliseconds; answered at once with `Down::Pong`.
+    Ping(u32),
 }
 
 /// Why a server turned a player away. Never reordered, so older players can read it.
@@ -82,17 +95,22 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refusal::Version { server, protocol } => write!(
-                f,
-                "The server runs Cavaria {server} (protocol {protocol}); you have {} (protocol {PROTOCOL}).",
-                env!("CARGO_PKG_VERSION")
-            ),
+            Refusal::Version { server, protocol } => f.write_str(&mismatch(server, *protocol)),
             Refusal::Full => write!(f, "The server is full."),
             Refusal::NameTaken => write!(f, "Someone with that name is already playing."),
             Refusal::BadName => write!(f, "Names use letters, digits and spaces, up to {NAME_MAX}."),
             Refusal::Ended => write!(f, "This world has ended."),
             Refusal::Other(s) => write!(f, "{s}"),
         }
+    }
+}
+/// "Server is v0.1.0, you have v0.2.0." Builds of the same version that still differ (a dev
+/// build against a release) also name the protocols, so the message is never "v0.1.0 and v0.1.0".
+pub fn mismatch(server: &str, protocol: u16) -> String {
+    if server == VERSION {
+        format!("Server is v{server} (protocol {protocol}), you have v{VERSION} (protocol {PROTOCOL}).")
+    } else {
+        format!("Server is v{server}, you have v{VERSION}.")
     }
 }
 
@@ -110,13 +128,17 @@ pub struct ServerStatus {
     pub protocol: u16,
 }
 
-/// From the server to a player.
+/// From the server to a player. `Welcome` and `Refused` stay first and `Status` ninth in every
+/// version, so players of any version can read a refusal or a server-list answer.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Down {
-    /// Accepted: who you are and the whole world as a save, seen from your Kin.
+    /// Accepted: who you are, the token to come back with, and the whole world as a save, seen
+    /// from your Kin. `resumed` is true when this took over an earlier session of yours.
     Welcome {
         peer: u32,
         save: Vec<u8>,
+        token: u64,
+        resumed: bool,
     },
     Refused(Refusal),
     /// A region of ground, folded, before you get near it.
@@ -124,70 +146,43 @@ pub enum Down {
         r: i32,
         bytes: Vec<u8>,
     },
-    /// Ground that changed.
-    Chunks(Vec<Chunk>),
-    /// Everything that moves.
-    State(Box<State>),
-    /// The rest of the game, as postcard plus the named extras (see `full_bytes`).
-    Full(Vec<u8>),
-    /// Effects to see and hear, in order.
-    Fx(Vec<Fx>),
+    /// One sending step: what moved and changed (see `wire::Tick`).
+    Tick(Box<Tick>),
+    /// The answer to `Up::Ping`, with the player's own clock.
+    Pong(u32),
+    /// The slow part of the game, as changes to the pieces sent before (see `wire::slow_parts`).
+    Full(wire::Slow),
+    /// Who is playing, and which Kin each one steers.
+    Seats(Vec<Seat>),
     /// The server is going away, and why.
     Bye(String),
     /// The answer to `Up::Status`; the server hangs up after it.
     Status(ServerStatus),
 }
 
-/// The moving part of the world, as one player sees it.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct State {
-    pub tick: u64,
-    pub time: f32,
-    pub day: u32,
-    pub stir: f32,
-    pub player: Player,
-    pub kin: Vec<Kin>,
-    pub mobs: Vec<Mob>,
-    pub drops: Vec<Drop>,
-    pub shots: Vec<Shot>,
-    pub stores: Stores,
+/// Reads the protocol of a greeting without understanding the rest of it, so a player of any
+/// version gets a polite refusal. `None` if it is not a greeting at all.
+pub fn hello_protocol(b: &[u8]) -> Option<u16> {
+    let (variant, rest): (u32, _) = postcard::take_from_bytes(b).ok()?;
+    if variant != 0 {
+        return None;
+    }
+    postcard::take_from_bytes::<u16>(rest).ok().map(|p| p.0)
 }
-impl State {
-    pub fn of(g: &Game) -> Self {
-        State {
-            tick: g.tick,
-            time: g.time,
-            day: g.day,
-            stir: g.stir,
-            player: g.player.clone(),
-            kin: g.kin.clone(),
-            mobs: g.mobs.clone(),
-            drops: g.drops.clone(),
-            shots: g.shots.clone(),
-            stores: g.stores.clone(),
+
+/// Encodes one message as a frame, packed with lz4 when that makes it smaller.
+pub fn frame<T: Serialize>(msg: &T) -> Vec<u8> {
+    let mut out = postcard::to_extend(msg, vec![0u8; 5]).expect("messages always serialise");
+    if out.len() - 5 > PACK_OVER {
+        let packed = lz4_flex::compress_prepend_size(&out[5..]);
+        if packed.len() < out.len() - 5 {
+            out.truncate(5);
+            out.extend_from_slice(&packed);
+            out[4] = 1;
         }
     }
-}
-
-/// The game without its ground, in the same shape a save uses: postcard, then `Ext` as RON.
-pub fn full_bytes(g: &Game) -> Vec<u8> {
-    let mut raw = postcard::to_stdvec(g).expect("game state always serialises");
-    let mut ext = g.ext.clone();
-    ext.gear = g.kin.iter().map(|k| (k.id, k.gear.clone())).collect();
-    let named = ron::to_string(&ext).expect("extras always serialise");
-    raw.extend(postcard::to_stdvec(&named).expect("extras always serialise"));
-    raw
-}
-
-/// Encodes one message as a frame.
-pub fn frame<T: Serialize>(msg: &T) -> Vec<u8> {
-    let body = postcard::to_stdvec(msg).expect("messages always serialise");
-    let (flag, body) =
-        if body.len() > PACK_OVER { (1u8, lz4_flex::compress_prepend_size(&body)) } else { (0u8, body) };
-    let mut out = Vec::with_capacity(body.len() + 5);
-    out.extend(((body.len() + 1) as u32).to_le_bytes());
-    out.push(flag);
-    out.extend(body);
+    let n = (out.len() - 4) as u32;
+    out[..4].copy_from_slice(&n.to_le_bytes());
     out
 }
 
@@ -195,26 +190,22 @@ pub fn frame<T: Serialize>(msg: &T) -> Vec<u8> {
 /// is only accepted when `packed` is allowed, and may not unpack past `max` either.
 pub fn read_frame(r: &mut impl Read, max: usize, packed: bool) -> io::Result<Vec<u8>> {
     let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
-    let mut len = [0u8; 4];
-    r.read_exact(&mut len)?;
-    let len = u32::from_le_bytes(len) as usize;
+    let mut head = [0u8; 5];
+    r.read_exact(&mut head)?;
+    let len = u32::from_le_bytes([head[0], head[1], head[2], head[3]]) as usize;
     if len == 0 || len > max + 1 {
         return Err(bad("frame too large"));
     }
-    let mut buf = vec![0u8; len];
+    let mut buf = vec![0u8; len - 1];
     r.read_exact(&mut buf)?;
-    match buf[0] {
-        0 => {
-            buf.remove(0);
-            Ok(buf)
-        }
+    match head[4] {
+        0 => Ok(buf),
         1 if packed => {
-            let body = &buf[1..];
-            let size = body.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+            let size = buf.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
             if size.is_none_or(|s| s > max) {
                 return Err(bad("packed frame too large"));
             }
-            lz4_flex::decompress_size_prepended(body).map_err(|e| bad(&e.to_string()))
+            lz4_flex::decompress_size_prepended(&buf).map_err(|e| bad(&e.to_string()))
         }
         _ => Err(bad("unknown frame")),
     }
@@ -294,6 +285,23 @@ mod tests {
         let n = (lie.len() - 4) as u32;
         lie[..4].copy_from_slice(&n.to_le_bytes());
         assert!(read_frame(&mut &lie[..], MAX_DOWN, true).is_err());
+    }
+
+    #[test]
+    fn any_version_of_greeting_shows_its_protocol_and_mismatches_read_plainly() {
+        // v0.1.0 said hello without a token; it still reads as protocol 1.
+        let mut old = vec![0u8, 1, 5];
+        old.extend(b"0.1.0");
+        old.push(3);
+        old.extend(b"Old");
+        assert_eq!(hello_protocol(&old), Some(1));
+        let new = Up::Hello { protocol: PROTOCOL, version: VERSION.into(), name: "Ada".into(), token: 9 };
+        assert_eq!(hello_protocol(&postcard::to_stdvec(&new).unwrap()), Some(PROTOCOL));
+        assert_eq!(hello_protocol(&postcard::to_stdvec(&Up::Bye).unwrap()), None);
+        let r = Refusal::Version { server: "0.0.9".into(), protocol: 1 };
+        assert_eq!(r.to_string(), format!("Server is v0.0.9, you have v{VERSION}."));
+        let same = Refusal::Version { server: VERSION.into(), protocol: 1 }.to_string();
+        assert!(same.contains("protocol 1") && same.contains(&format!("protocol {PROTOCOL}")), "{same}");
     }
 
     #[test]

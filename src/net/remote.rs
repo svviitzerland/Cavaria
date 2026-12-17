@@ -1,24 +1,55 @@
 //! A player's side of a connection: join a server, send controls, and keep a copy of the world
-//! up to date from what the server says. The copy is never stepped here; the server owns it.
-//! Headless, so the server's tests and bots use it as well as the game.
-use super::{Down, MAX_DOWN, PROTOCOL, Refusal, ServerStatus, State, Up, decode, read_frame, write_msg};
-use crate::sim::colony::Ext;
+//! up to date from what the server says. Headless, so the server's tests and bots use it as well
+//! as the game.
+//!
+//! - **Prediction.** Your own person moves here at once, by the same movement code the server
+//!   runs. Each tick of controls is numbered; the server says which number it has used last and
+//!   where that left you. If that differs from what was guessed, the guess is rewound to the
+//!   server's word and the controls it has not used yet are played again. What that moves on
+//!   screen is eased away over a few frames rather than snapped.
+//! - **Interpolation.** Everyone else is drawn a little in the past (`DELAY`), between two updates
+//!   that have both arrived, so they glide at 20 updates a second. When updates are late they
+//!   carry on along their last speed for a moment, then wait.
+//! - **Staying connected.** Both sides say something every second. Silence for `TIMEOUT` means the
+//!   link is gone; then this reconnects by itself, with backoff, using the session token the
+//!   server gave on joining, so it gets the same Kin and pack back.
+use super::wire::{self, Pad, Tick};
+use super::{
+    Down, HEARTBEAT, MAX_DOWN, PADS_MAX, PROTOCOL, Refusal, ServerStatus, TIMEOUT, Up, decode, read_frame,
+};
+use crate::sim::body::DT;
 use crate::sim::game::{Cmd, Game};
-use crate::sim::player::Input;
+use crate::sim::inv::Stores;
+use crate::sim::player::{Input, Motion};
 use crate::sim::save;
 use glam::Vec2;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, BufWriter, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel, sync_channel};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long joining may take, including receiving the world.
 const JOIN_WAIT: Duration = Duration::from_secs(30);
 /// How long finding and reaching a server may take.
 const REACH_WAIT: Duration = Duration::from_secs(5);
+/// How far in the past others are drawn, in ticks: two sending steps, so one late update is
+/// covered.
+const DELAY: f64 = 6.0;
+/// How far past the last update others may be carried along their speed, in ticks.
+const COAST: f64 = 9.0;
+/// Reconnecting gives up after this long.
+const GIVE_UP: Duration = Duration::from_mins(1);
+/// Controls kept for replaying, at most (two seconds of ticks).
+const PENDING_MAX: usize = 120;
+/// A guess this close to the server's word is left alone, in tiles.
+const CLOSE: f32 = 0.02;
+/// Marks a read error that is the server's fault rather than the network's.
+const BROKEN: &str = "unreadable: ";
+/// Corrections larger than this jump at once instead of easing, in tiles.
+const SNAP: f32 = 3.0;
 
 /// Why joining (or asking about) a server did not work. Shown to players in a word or two.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +58,7 @@ pub enum JoinError {
     Unreachable(String),
     VersionMismatch {
         server: String,
-        client: String,
+        protocol: u16,
     },
     Full,
     NameTaken,
@@ -42,8 +73,8 @@ impl std::fmt::Display for JoinError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             JoinError::Unreachable(d) => write!(f, "Cannot reach the server ({d})."),
-            JoinError::VersionMismatch { server, client } => {
-                write!(f, "The server runs Cavaria {server}; you have {client}.")
+            JoinError::VersionMismatch { server, protocol } => {
+                f.write_str(&super::mismatch(server, *protocol))
             }
             JoinError::Full => write!(f, "The server is full."),
             JoinError::NameTaken => write!(f, "Someone with that name is already playing."),
@@ -59,9 +90,7 @@ impl std::fmt::Display for JoinError {
 impl From<Refusal> for JoinError {
     fn from(r: Refusal) -> Self {
         match r {
-            Refusal::Version { server, .. } => {
-                JoinError::VersionMismatch { server, client: env!("CARGO_PKG_VERSION").into() }
-            }
+            Refusal::Version { server, protocol } => JoinError::VersionMismatch { server, protocol },
             Refusal::Full => JoinError::Full,
             Refusal::NameTaken => JoinError::NameTaken,
             Refusal::BadName => JoinError::BadName,
@@ -70,6 +99,38 @@ impl From<Refusal> for JoinError {
         }
     }
 }
+impl JoinError {
+    /// Whether trying again later could work.
+    fn passing(&self) -> bool {
+        matches!(
+            self,
+            JoinError::Unreachable(_) | JoinError::Other(_) | JoinError::NameTaken | JoinError::Full
+        )
+    }
+}
+
+/// Session tokens the servers gave, by address and name, so joining again (by hand or after a
+/// dropped link) takes over the old session instead of being told the name is taken.
+fn tokens() -> &'static Mutex<HashMap<(String, String), u64>> {
+    static T: OnceLock<Mutex<HashMap<(String, String), u64>>> = OnceLock::new();
+    T.get_or_init(Mutex::default)
+}
+fn token_key(addr: &str, name: &str) -> (String, String) {
+    (addr.trim().to_lowercase(), name.trim().to_lowercase())
+}
+fn token_for(addr: &str, name: &str) -> u64 {
+    let t = tokens().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    t.get(&token_key(addr, name)).copied().unwrap_or(0)
+}
+fn keep_token(addr: &str, name: &str, token: u64) {
+    let mut t = tokens().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    t.insert(token_key(addr, name), token);
+}
+/// Milliseconds since this program started, for pings.
+fn now_ms() -> u32 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u32
+}
 
 /// A joined game: the connection and the world as it stands, seen from the Kin we steer.
 pub struct Session {
@@ -77,18 +138,60 @@ pub struct Session {
     pub game: Game,
 }
 
+/// How the connection is doing, for a small line on screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Link {
+    Live,
+    /// Lost; trying again (this many tries so far).
+    Reconnecting(u32),
+    Closed(String),
+}
+
+/// One TCP connection: frames out through a writer thread (which also sends the heartbeat), and
+/// frames in from a reader thread.
+struct Conn {
+    out: Sender<Vec<u8>>,
+    rx: Receiver<Result<Down, String>>,
+    stream: TcpStream,
+}
+
+struct Rejoin {
+    since: Instant,
+    tries: u32,
+    next: Instant,
+    joining: Option<Joining>,
+}
+
 pub struct Remote {
     /// The number the server knows us by.
     pub peer: u32,
-    out: BufWriter<TcpStream>,
-    rx: Receiver<Result<Down, String>>,
-    /// Why the connection ended, once it has.
+    addr: String,
+    name: String,
+    conn: Option<Conn>,
+    rejoin: Option<Rejoin>,
+    /// Why the connection ended for good, once it has.
     pub closed: Option<String>,
-    /// When the last moving-world update arrived, for smoothing between them.
-    pub last_state: Option<Instant>,
-    /// Bytes received so far, for measuring.
+    /// Bytes received and sent so far, for measuring.
     pub bytes_in: Arc<AtomicU64>,
-    pub bytes_out: u64,
+    pub bytes_out: Arc<AtomicU64>,
+    /// Round trip to the server, smoothed, in milliseconds.
+    rtt: Arc<Mutex<Option<f32>>>,
+    /// Number of the next tick of controls.
+    seq: u32,
+    /// Controls not yet sent, from `seq - batch.len()`.
+    batch: Vec<Pad>,
+    /// Sent controls the server has not used yet, with where they were guessed to leave us.
+    pending: VecDeque<(u32, Pad, Motion)>,
+    /// The server's last word on our motion.
+    base: Option<Motion>,
+    /// What a correction moved on screen, eased away over a few frames.
+    pub offset: Vec2,
+    /// Corrections so far, for measuring.
+    pub corrections: u32,
+    /// The slow part of the game as last received, which the next `Full` patches.
+    full: Vec<Vec<u8>>,
+    smooth: Smooth,
+    last_heard: Instant,
 }
 
 /// "host:port", or "host" for the usual port.
@@ -116,7 +219,9 @@ pub fn status(addr: &str) -> Result<ServerStatus, JoinError> {
     let stream = reach(addr)?;
     let other = |e: std::io::Error| JoinError::Other(e.to_string());
     let mut out = BufWriter::new(stream.try_clone().map_err(other)?);
-    write_msg(&mut out, &Up::Status { protocol: PROTOCOL }).and_then(|()| out.flush()).map_err(other)?;
+    super::write_msg(&mut out, &Up::Status { protocol: PROTOCOL })
+        .and_then(|()| out.flush())
+        .map_err(other)?;
     stream.set_read_timeout(Some(REACH_WAIT)).ok();
     let f = read_frame(&mut BufReader::new(&stream), 64 * 1024, false).map_err(other)?;
     match decode::<Down>(&f).map_err(other)? {
@@ -129,43 +234,128 @@ pub fn status(addr: &str) -> Result<ServerStatus, JoinError> {
 /// Connects to `addr` ("host:port"; the port defaults to 7777) and joins as `name`. Blocks until
 /// the world has arrived; see `join` for a version that does not.
 pub fn connect(addr: &str, name: &str) -> Result<Session, JoinError> {
-    connect_with(&reach(addr)?, name)
+    connect_with(&reach(addr)?, addr, name, Arc::default())
 }
 
-fn connect_with(stream: &TcpStream, name: &str) -> Result<Session, JoinError> {
+fn connect_with(
+    stream: &TcpStream,
+    addr: &str,
+    name: &str,
+    bytes_in: Arc<AtomicU64>,
+) -> Result<Session, JoinError> {
     let name = super::check_name(name).ok_or(JoinError::BadName)?;
     let other = |e: std::io::Error| JoinError::Other(e.to_string());
-    let mut out = BufWriter::new(stream.try_clone().map_err(other)?);
-    let hello = Up::Hello { protocol: PROTOCOL, version: env!("CARGO_PKG_VERSION").into(), name };
-    write_msg(&mut out, &hello).and_then(|()| out.flush()).map_err(other)?;
+    let hello = Up::Hello {
+        protocol: PROTOCOL,
+        version: super::VERSION.into(),
+        name: name.clone(),
+        token: token_for(addr, &name),
+    };
+    let mut w = BufWriter::new(stream.try_clone().map_err(other)?);
+    super::write_msg(&mut w, &hello).and_then(|()| w.flush()).map_err(other)?;
+    drop(w);
     stream.set_read_timeout(Some(JOIN_WAIT)).ok();
-    let mut input = BufReader::new(stream.try_clone().map_err(other)?);
+    let mut input = BufReader::with_capacity(64 * 1024, stream.try_clone().map_err(other)?);
     let first = read_frame(&mut input, MAX_DOWN, true)
         .map_err(|e| JoinError::Other(format!("the server did not answer: {e}")))?;
-    let bytes_in = Arc::new(AtomicU64::new(first.len() as u64));
-    let (peer, game) = match decode::<Down>(&first).map_err(other)? {
-        Down::Welcome { peer, save } => (peer, save::decode(&save).map_err(JoinError::Other)?),
+    bytes_in.fetch_add(first.len() as u64 + 5, Ordering::Relaxed);
+    let (peer, game, token) = match decode::<Down>(&first).map_err(other)? {
+        Down::Welcome { peer, save, token, .. } => {
+            (peer, save::decode(&save).map_err(JoinError::Other)?, token)
+        }
         Down::Refused(why) => return Err(why.into()),
         _ => return Err(JoinError::Other("the server said something unexpected".into())),
     };
-    stream.set_read_timeout(None).ok();
+    keep_token(addr, &name, token);
+    stream.set_read_timeout(Some(TIMEOUT)).ok();
+    stream.set_write_timeout(Some(TIMEOUT)).ok();
+    let bytes_out = Arc::new(AtomicU64::new(0));
+    let rtt = Arc::new(Mutex::new(None));
+    let conn = open(stream, input, &bytes_in, &bytes_out, &rtt).map_err(other)?;
+    let remote = Remote {
+        peer,
+        addr: addr.to_string(),
+        name,
+        conn: Some(conn),
+        rejoin: None,
+        closed: None,
+        bytes_in,
+        bytes_out,
+        rtt,
+        seq: 1,
+        batch: vec![],
+        pending: VecDeque::new(),
+        base: None,
+        offset: Vec2::ZERO,
+        corrections: 0,
+        full: vec![],
+        smooth: Smooth::default(),
+        last_heard: Instant::now(),
+    };
+    Ok(Session { remote, game })
+}
+
+/// Starts the reader and writer threads of a joined connection.
+fn open(
+    stream: &TcpStream,
+    mut input: BufReader<TcpStream>,
+    bytes_in: &Arc<AtomicU64>,
+    bytes_out: &Arc<AtomicU64>,
+    rtt: &Arc<Mutex<Option<f32>>>,
+) -> std::io::Result<Conn> {
     // Bounded, so a server that floods cannot make us hoard memory: it simply waits on us.
     let (tx, rx) = sync_channel(4096);
-    let counter = bytes_in.clone();
+    let (counter, clock) = (bytes_in.clone(), rtt.clone());
     std::thread::spawn(move || {
         loop {
             let got = read_frame(&mut input, MAX_DOWN, true).and_then(|b| {
                 counter.fetch_add(b.len() as u64 + 5, Ordering::Relaxed);
                 decode::<Down>(&b)
             });
+            // Pongs are timed here, as they arrive, not when the game next looks.
+            if let Ok(Down::Pong(t)) = &got {
+                let ms = now_ms().wrapping_sub(*t) as f32;
+                let mut r = clock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                *r = Some(r.map_or(ms, |old| old + (ms - old) * 0.25));
+            }
             let end = got.is_err();
-            if tx.send(got.map_err(|e| e.to_string())).is_err() || end {
+            let got = got.map_err(|e| {
+                if e.kind() == std::io::ErrorKind::InvalidData {
+                    format!("{BROKEN}{e}")
+                } else {
+                    e.to_string()
+                }
+            });
+            if tx.send(got).is_err() || end {
                 break;
             }
         }
     });
-    let remote = Remote { peer, out, rx, closed: None, last_state: None, bytes_in, bytes_out: 0 };
-    Ok(Session { remote, game })
+    let (out, queue) = channel::<Vec<u8>>();
+    let mut w = BufWriter::new(stream.try_clone()?);
+    let sent = bytes_out.clone();
+    std::thread::spawn(move || {
+        let mut pinged = Instant::now().checked_sub(HEARTBEAT).unwrap_or_else(Instant::now);
+        loop {
+            let mut frames = match queue.recv_timeout(HEARTBEAT / 2) {
+                Ok(f) => vec![f],
+                Err(RecvTimeoutError::Timeout) => vec![],
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            // Whatever else is waiting goes out in the same write.
+            frames.extend(queue.try_iter());
+            if pinged.elapsed() >= HEARTBEAT {
+                pinged = Instant::now();
+                frames.push(super::frame(&Up::Ping(now_ms())));
+            }
+            let n: usize = frames.iter().map(Vec::len).sum();
+            sent.fetch_add(n as u64, Ordering::Relaxed);
+            if frames.iter().try_for_each(|f| w.write_all(f)).and_then(|()| w.flush()).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(Conn { out, rx, stream: stream.try_clone()? })
 }
 
 /// Joining in the background, so an interface can show "Connecting..." and offer Cancel.
@@ -176,6 +366,9 @@ pub struct Joining {
 }
 /// Starts joining `addr` as `name` on a background thread. Poll the result with `Joining::poll`.
 pub fn join(addr: &str, name: &str) -> Joining {
+    join_counting(addr, name, Arc::default())
+}
+fn join_counting(addr: &str, name: &str, bytes_in: Arc<AtomicU64>) -> Joining {
     let (tx, rx) = sync_channel(1);
     let socket = Arc::new(Mutex::new(None::<TcpStream>));
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -188,7 +381,7 @@ pub fn join(addr: &str, name: &str) -> Joining {
             if stop.load(Ordering::SeqCst) {
                 return Err(JoinError::Cancelled);
             }
-            connect_with(&s, &name)
+            connect_with(&s, &addr, &name, bytes_in)
         });
         match got {
             Ok(mut s) if stop.load(Ordering::SeqCst) => s.remote.leave(),
@@ -219,17 +412,43 @@ impl Joining {
 
 impl Remote {
     fn send(&mut self, m: &Up) {
-        if self.closed.is_some() {
-            return;
-        }
-        let f = super::frame(m);
-        self.bytes_out += f.len() as u64;
-        if let Err(e) = self.out.write_all(&f).and_then(|()| self.out.flush()) {
-            self.closed = Some(format!("lost the server: {e}"));
+        if let Some(c) = &self.conn
+            && c.out.send(super::frame(m)).is_err()
+        {
+            self.lost("the connection broke");
         }
     }
-    pub fn input(&mut self, input: &Input, sel: usize) {
-        self.send(&Up::Input { input: input.clone(), sel: sel as u8 });
+    /// One tick of controls: our own person moves at once (see the module notes), and the
+    /// controls go to the server, two ticks to a frame, or at once when something was pressed.
+    pub fn input(&mut self, g: &mut Game, input: &Input, sel: usize) {
+        if self.conn.is_none() {
+            return;
+        }
+        let pad = self.guess(g, input);
+        self.batch.push(pad);
+        if self.batch.len() >= 2 || pad.pressed() || self.batch.len() >= PADS_MAX {
+            let pads = std::mem::take(&mut self.batch);
+            let seq = self.seq.wrapping_sub(pads.len() as u32);
+            self.send(&Up::Input { seq, sel: sel.min(255) as u8, pads });
+        }
+    }
+    /// Moves our own person by one tick of controls ahead of the server, and remembers the guess.
+    fn guess(&mut self, g: &mut Game, input: &Input) -> Pad {
+        let pad = Pad::of(input);
+        g.predict(&pad.input());
+        // Things that fly or animate on their own keep going between updates.
+        for s in &mut g.shots {
+            s.pos += s.vel * DT;
+        }
+        for m in &mut g.mobs {
+            m.t += DT;
+        }
+        self.pending.push_back((self.seq, pad, g.player.motion()));
+        if self.pending.len() > PENDING_MAX {
+            self.pending.pop_front();
+        }
+        self.seq = self.seq.wrapping_add(1);
+        pad
     }
     pub fn command(&mut self, c: Cmd) {
         self.send(&Up::Cmd(c));
@@ -237,112 +456,493 @@ impl Remote {
     /// Says goodbye and closes the connection.
     pub fn leave(&mut self) {
         self.send(&Up::Bye);
+        if let Some(c) = self.conn.take() {
+            // Let the writer deliver the goodbye before the socket closes.
+            drop(c.out);
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = c.stream.shutdown(Shutdown::Both);
+        }
+        if let Some(j) = self.rejoin.take().and_then(|r| r.joining) {
+            j.cancel();
+        }
         self.closed.get_or_insert_with(|| "left".into());
-        let _ = self.out.get_ref().shutdown(Shutdown::Both);
+    }
+    /// Round trip to the server in milliseconds, once measured.
+    pub fn ping(&self) -> Option<u32> {
+        self.rtt.lock().unwrap_or_else(std::sync::PoisonError::into_inner).map(|r| r.round() as u32)
+    }
+    pub fn link(&self) -> Link {
+        match (&self.closed, &self.rejoin) {
+            (Some(why), _) => Link::Closed(why.clone()),
+            (None, Some(r)) => Link::Reconnecting(r.tries),
+            (None, None) => Link::Live,
+        }
+    }
+    /// Where the server last said we are (as opposed to where we guess we are).
+    pub fn confirmed(&self) -> Option<Vec2> {
+        self.base.as_ref().map(|m| m.pos)
+    }
+    /// Drops the connection without a goodbye, as a network failure would (for tests).
+    pub fn break_link(&mut self) {
+        if let Some(c) = &self.conn {
+            let _ = c.stream.shutdown(Shutdown::Both);
+        }
     }
 
-    /// Applies everything that has arrived to `g`. Effects are queued on `g.fx` as if the world
-    /// had made them here. Returns how many moving-world updates arrived.
+    fn lost(&mut self, why: &str) {
+        if self.closed.is_some() {
+            return;
+        }
+        if let Some(c) = self.conn.take() {
+            let _ = c.stream.shutdown(Shutdown::Both);
+        }
+        if self.rejoin.is_none() {
+            eprintln!("net: {why}; reconnecting");
+            let now = Instant::now();
+            self.rejoin = Some(Rejoin { since: now, tries: 0, next: now, joining: None });
+        }
+    }
+
+    /// Applies everything that has arrived to `g`, and reconnects if the link was lost. Effects
+    /// are queued on `g.fx` as if the world had made them here. Returns how many world updates
+    /// arrived.
     pub fn poll(&mut self, g: &mut Game) -> usize {
-        let mut states = 0;
-        loop {
-            let m = match self.rx.try_recv() {
+        self.rejoining(g);
+        let mut ticks = 0;
+        while let Some(c) = &self.conn {
+            let m = match c.rx.try_recv() {
                 Ok(Ok(m)) => m,
-                Ok(Err(e)) => {
-                    self.closed.get_or_insert(format!("lost the server: {e}"));
+                Ok(Err(e)) if e.starts_with(BROKEN) => {
+                    // Nonsense from the server will not get better by asking again.
+                    self.closed = Some(format!("The server sent something this game cannot read ({e})."));
+                    self.conn = None;
                     break;
                 }
-                Err(TryRecvError::Empty) => break,
+                Ok(Err(e)) => {
+                    self.lost(&format!("lost the server: {e}"));
+                    break;
+                }
+                Err(TryRecvError::Empty) => {
+                    if self.last_heard.elapsed() > TIMEOUT {
+                        self.lost("the server went quiet");
+                    }
+                    break;
+                }
                 Err(TryRecvError::Disconnected) => {
-                    self.closed.get_or_insert_with(|| "lost the server".into());
+                    self.lost("lost the server");
                     break;
                 }
             };
+            self.last_heard = Instant::now();
             match m {
                 Down::Region { r, bytes } => {
                     if let Err(e) = g.world.put_region_bytes(r, &bytes) {
                         eprintln!("net: {e}");
                     }
                 }
-                Down::Chunks(cs) => {
-                    for c in &cs {
-                        g.world.put_chunk(c);
-                    }
+                Down::Tick(t) => {
+                    self.apply_tick(g, *t);
+                    ticks += 1;
                 }
-                Down::State(s) => {
-                    apply_state(g, *s);
-                    self.last_state = Some(Instant::now());
-                    states += 1;
-                }
-                Down::Full(b) => {
-                    if let Err(e) = apply_full(g, &b) {
+                Down::Full(p) => {
+                    if let Err(e) = self.apply_full(g, &p) {
                         eprintln!("net: {e}");
                     }
                 }
-                Down::Fx(fx) => g.fx.extend(fx),
-                Down::Bye(why) => self.closed = Some(why),
-                Down::Refused(why) => self.closed = Some(why.to_string()),
-                Down::Welcome { .. } | Down::Status(_) => {}
+                Down::Seats(s) => g.ext.seats = s,
+                Down::Bye(why) => {
+                    self.closed = Some(why);
+                    self.conn = None;
+                }
+                Down::Refused(why) => {
+                    self.closed = Some(why.to_string());
+                    self.conn = None;
+                }
+                Down::Pong(_) | Down::Welcome { .. } | Down::Status(_) => {}
             }
         }
-        states
+        ticks
+    }
+
+    /// While the link is down: try again now and then, and take the world back when it works.
+    fn rejoining(&mut self, g: &mut Game) {
+        let Some(r) = &mut self.rejoin else { return };
+        if let Some(j) = &mut r.joining {
+            match j.poll() {
+                None => return,
+                Some(Ok(s)) => {
+                    let mut fresh = s.remote;
+                    fresh.bytes_out.fetch_add(self.bytes_out.load(Ordering::Relaxed), Ordering::Relaxed);
+                    fresh.corrections = self.corrections;
+                    fresh.rtt = self.rtt.clone();
+                    let fx = std::mem::take(&mut g.fx);
+                    *g = s.game;
+                    g.fx = fx;
+                    *self = fresh;
+                    return;
+                }
+                Some(Err(e)) if !e.passing() => {
+                    self.rejoin = None;
+                    self.closed = Some(e.to_string());
+                    return;
+                }
+                Some(Err(_)) => r.joining = None,
+            }
+        }
+        if r.since.elapsed() > GIVE_UP {
+            self.rejoin = None;
+            self.closed = Some("Lost the server.".into());
+            return;
+        }
+        if Instant::now() >= r.next {
+            r.tries += 1;
+            let wait = Duration::from_millis(250 << r.tries.min(4));
+            r.next = Instant::now() + wait;
+            r.joining = Some(join_counting(&self.addr, &self.name, self.bytes_in.clone()));
+        }
+    }
+
+    fn apply_tick(&mut self, g: &mut Game, t: Tick) {
+        self.smooth.heard(t.tick);
+        let now = t.tick as f64;
+        for gr in &t.ground {
+            wire::put_ground(&mut g.world, gr);
+        }
+        for q in &t.kin {
+            if let Some(k) = g.kin.iter_mut().find(|k| k.id == q.id) {
+                q.apply(k);
+                k.body.pos = q.pos();
+            }
+            self.smooth.kin.entry(q.id).or_default().push(now, q.pos(), f32::from(q.walk) / 1024.0);
+        }
+        for q in t.mobs {
+            let fresh = q.new.as_deref().cloned();
+            let i = match g.mobs.iter().position(|m| m.id == q.id) {
+                Some(i) => i,
+                None => match fresh {
+                    Some(m) => {
+                        g.mobs.push(m);
+                        g.mobs.len() - 1
+                    }
+                    None => continue,
+                },
+            };
+            q.apply(&mut g.mobs[i]);
+            g.mobs[i].body.pos = q.pos();
+            self.smooth.mobs.entry(q.id).or_default().push(now, q.pos(), g.mobs[i].t);
+        }
+        for id in &t.gone {
+            g.mobs.retain(|m| m.id != *id);
+            self.smooth.mobs.remove(id);
+        }
+        if let Some(ds) = t.drops {
+            let old = std::mem::take(&mut g.drops);
+            for (i, d) in ds.iter().enumerate() {
+                let same = old.get(i).filter(|o| o.id == d.item);
+                let mut body =
+                    same.map_or_else(|| crate::sim::body::Body::new(d.pos(), 0.45, 0.45), |o| o.body.clone());
+                body.pos = d.pos();
+                body.ground = d.ground;
+                if same.is_none() {
+                    self.smooth.drops.remove(&i);
+                }
+                self.smooth.drops.entry(i).or_default().push(now, d.pos(), 0.0);
+                g.drops.push(crate::sim::game::Drop { body, id: d.item, n: d.n, age: 1.0 });
+            }
+            self.smooth.drops.retain(|i, _| *i < ds.len());
+        }
+        if let Some(s) = t.shots {
+            g.shots = s.iter().map(wire::ShotQ::shot).collect();
+        }
+        if let Some(b) = t.stores
+            && let Ok(s) = postcard::from_bytes::<Stores>(&b)
+        {
+            g.stores = s;
+            g.stores.fit();
+        }
+        if let Some(p) = t.player {
+            // The server's word on everything but how we move, which is ours to guess.
+            let m = g.player.motion();
+            let sel = g.player.sel;
+            g.player = *p;
+            g.player.set_motion(&m);
+            g.player.sel = sel;
+        }
+        if let Some(v) = t.vitals {
+            v.apply(&mut g.player);
+        }
+        g.tick = t.tick;
+        g.fx.extend(t.fx);
+        self.reconcile(g, t.ack, t.me.map(|m| m.motion()));
+    }
+
+    /// Checks the guess against the server's word for tick `ack`, and replays from it if they
+    /// differ.
+    fn reconcile(&mut self, g: &mut Game, ack: u32, me: Option<Motion>) {
+        if let Some(m) = me {
+            self.base = Some(m);
+        }
+        let Some(base) = self.base.clone() else { return };
+        let guessed = self.pending.iter().find(|p| p.0 == ack).map(|p| p.2.clone());
+        self.pending.retain(|p| p.0.wrapping_sub(ack) as i32 > 0);
+        let off = |m: &Motion| m.pos.distance(base.pos) + m.vel.distance(base.vel) * DT;
+        if guessed.as_ref().is_some_and(|m| off(m) < CLOSE) {
+            return;
+        }
+        if guessed.is_none() && self.pending.is_empty() && off(&g.player.motion()) < CLOSE {
+            return;
+        }
+        let before = g.player.body.pos;
+        g.player.set_motion(&base);
+        for p in &mut self.pending {
+            g.predict(&p.1.input());
+            p.2 = g.player.motion();
+        }
+        let moved = before - g.player.body.pos;
+        self.offset = if (self.offset + moved).length() < SNAP { self.offset + moved } else { Vec2::ZERO };
+        self.corrections += 1;
+    }
+
+    /// Patches the slow part of the game and puts it in place, keeping what this side tracks
+    /// itself: the ground, our own person and the moving things.
+    fn apply_full(&mut self, g: &mut Game, p: &wire::Slow) -> Result<(), String> {
+        p.apply(&mut self.full).ok_or("the slow update did not fit")?;
+        let mut fresh = wire::from_parts(&self.full)?;
+        let places = std::mem::take(&mut fresh.world.places);
+        std::mem::swap(&mut fresh.world, &mut g.world);
+        fresh.world.places = places;
+        fresh.fx = std::mem::take(&mut g.fx);
+        fresh.ext.turrets = std::mem::take(&mut g.ext.turrets);
+        fresh.ext.seats = std::mem::take(&mut g.ext.seats);
+        fresh.player = g.player.clone();
+        fresh.tick = g.tick;
+        (fresh.mobs, fresh.drops, fresh.shots) =
+            (std::mem::take(&mut g.mobs), std::mem::take(&mut g.drops), std::mem::take(&mut g.shots));
+        // Where the Kin were drawn a moment ago, so they keep gliding.
+        let was: HashMap<u32, (Vec2, Vec2)> =
+            g.kin.iter().map(|k| (k.id, (k.body.pos, k.body.was))).collect();
+        for k in &mut fresh.kin {
+            if let Some((pos, was)) = was.get(&k.id) {
+                if self.smooth.kin.contains_key(&k.id) {
+                    k.body.pos = *pos;
+                }
+                k.body.was = *was;
+            } else {
+                k.body.was = k.body.pos;
+            }
+        }
+        *g = fresh;
+        g.refresh();
+        Ok(())
+    }
+
+    /// Once a frame: draws everyone else where they were `DELAY` ticks ago, between updates, and
+    /// eases away what the last correction moved. `dt` is the frame time.
+    pub fn smooth(&mut self, g: &mut Game, dt: f32) {
+        self.offset *= (-dt * 12.0).exp();
+        if self.offset.length() < 0.002 {
+            self.offset = Vec2::ZERO;
+        }
+        let Some(at) = self.smooth.now() else { return };
+        let at = at - DELAY;
+        self.smooth.forget(at);
+        for k in &mut g.kin {
+            if let Some((p, walk)) = self.smooth.kin.get(&k.id).and_then(|t| t.at(at)) {
+                (k.body.pos, k.body.was, k.walk) = (p, p, walk);
+            }
+        }
+        for m in &mut g.mobs {
+            if let Some((p, _)) = self.smooth.mobs.get(&m.id).and_then(|t| t.at(at)) {
+                (m.body.pos, m.body.was) = (p, p);
+            }
+        }
+        for (i, d) in g.drops.iter_mut().enumerate() {
+            if let Some((p, _)) = self.smooth.drops.get(&i).and_then(|t| t.at(at)) {
+                (d.body.pos, d.body.was) = (p, p);
+            }
+        }
     }
 }
 
-/// Puts the moving world in place, remembering where everything was so it can be drawn
-/// gliding from there.
-pub fn apply_state(g: &mut Game, s: State) {
-    let gear: HashMap<u32, _> = g.kin.iter().map(|k| (k.id, k.gear.clone())).collect();
-    let kin_at: HashMap<u32, Vec2> = g.kin.iter().map(|k| (k.id, k.body.pos)).collect();
-    let mob_at: HashMap<u32, Vec2> = g.mobs.iter().map(|m| (m.id, m.body.pos)).collect();
-    let near = |old: Option<&Vec2>, now: Vec2| old.copied().filter(|o| o.distance(now) < 3.0).unwrap_or(now);
-    g.tick = s.tick;
-    g.time = s.time;
-    g.day = s.day;
-    g.stir = s.stir;
-    g.player = s.player;
-    g.kin = s.kin;
-    for k in &mut g.kin {
-        k.body.was = near(kin_at.get(&k.id), k.body.pos);
-        if let Some(gr) = gear.get(&k.id) {
-            k.gear = gr.clone();
-        }
+/// The server's clock as seen here, and recent places of everything else, for drawing them a
+/// little in the past.
+#[derive(Default)]
+struct Smooth {
+    /// When a server tick was heard, and which.
+    clock: Option<(Instant, f64)>,
+    kin: HashMap<u32, Track>,
+    mobs: HashMap<u32, Track>,
+    drops: HashMap<usize, Track>,
+}
+impl Smooth {
+    /// The server tick now, estimated: the clock runs on at 60 a second between updates and is
+    /// nudged towards each one as it arrives, so jitter does not shake what is drawn.
+    fn now(&self) -> Option<f64> {
+        self.clock.map(|(t, tick)| tick + t.elapsed().as_secs_f64() / f64::from(DT))
     }
-    g.mobs = s.mobs;
-    for m in &mut g.mobs {
-        m.body.was = near(mob_at.get(&m.id), m.body.pos);
+    fn heard(&mut self, tick: u64) {
+        let tick = tick as f64;
+        let guess = self.now().unwrap_or(tick);
+        let err = tick - guess;
+        let base = if err.abs() > 30.0 { tick } else { guess + err * 0.1 };
+        // Never fall more than a step behind the newest update.
+        self.clock = Some((Instant::now(), base.max(tick - 3.0)));
     }
-    let old: Vec<(u16, Vec2)> = g.drops.iter().map(|d| (d.id, d.body.pos)).collect();
-    g.drops = s.drops;
-    for (i, d) in g.drops.iter_mut().enumerate() {
-        let o = old.get(i).filter(|o| o.0 == d.id).map(|o| o.1);
-        d.body.was = near(o.as_ref(), d.body.pos);
+    /// Tracks without news for a long while (gone from sight) stop steering what is drawn.
+    fn forget(&mut self, at: f64) {
+        let old = |t: &Track| t.s.back().is_none_or(|s| s.0 < at - 120.0);
+        self.kin.retain(|_, t| !old(t));
+        self.mobs.retain(|_, t| !old(t));
+        self.drops.retain(|_, t| !old(t));
     }
-    g.shots = s.shots;
-    g.stores = s.stores;
 }
 
-/// Replaces everything but the ground with the server's copy.
-pub fn apply_full(g: &mut Game, b: &[u8]) -> Result<(), String> {
-    let (mut fresh, rest): (Game, _) = postcard::take_from_bytes(b).map_err(|e| e.to_string())?;
-    let (named, _): (String, _) = postcard::take_from_bytes(rest).map_err(|e| e.to_string())?;
-    fresh.ext = ron::from_str::<Ext>(&named).map_err(|e| e.to_string())?;
-    for (id, gear) in std::mem::take(&mut fresh.ext.gear) {
-        if let Some(k) = fresh.kin.iter_mut().find(|k| k.id == id) {
-            k.gear = gear;
+/// Recent places of one thing: (server tick, place, animation phase).
+#[derive(Default)]
+struct Track {
+    s: VecDeque<(f64, Vec2, f32)>,
+}
+impl Track {
+    fn push(&mut self, tick: f64, p: Vec2, anim: f32) {
+        // Updates only come when something changed: one that stood still until now stood
+        // still until just before this.
+        if let Some(&(t, q, a)) = self.s.back() {
+            if tick <= t {
+                self.s.clear();
+            } else if tick - t > 2.0 * super::SNAP_EVERY as f64 + 0.5 {
+                self.s.push_back((tick - super::SNAP_EVERY as f64, q, a));
+            }
+        }
+        // Animation phases wrap; keep them counting up so they blend.
+        let anim = match self.s.back() {
+            Some(&(_, _, a)) => a + (anim - a.rem_euclid(64.0) + 32.0).rem_euclid(64.0) - 32.0,
+            None => anim,
+        };
+        self.s.push_back((tick, p, anim));
+        while self.s.len() > 8 {
+            self.s.pop_front();
         }
     }
-    let places = std::mem::take(&mut fresh.world.places);
-    std::mem::swap(&mut fresh.world, &mut g.world);
-    fresh.world.places = places;
-    fresh.fx = std::mem::take(&mut g.fx);
-    fresh.ext.turrets = std::mem::take(&mut g.ext.turrets);
-    // Where things were drawn a moment ago, so they keep gliding.
-    let was: HashMap<u32, Vec2> = g.kin.iter().map(|k| (k.id, k.body.was)).collect();
-    for k in &mut fresh.kin {
-        k.body.was = was.get(&k.id).copied().unwrap_or(k.body.pos);
+    /// Where it was at server tick `t`: between two updates, carried on a little past the last.
+    fn at(&self, t: f64) -> Option<(Vec2, f32)> {
+        let first = self.s.front()?;
+        if t <= first.0 {
+            return Some((first.1, first.2));
+        }
+        for w in self.s.iter().zip(self.s.iter().skip(1)) {
+            let ((t0, p0, a0), (t1, p1, a1)) = (w.0, w.1);
+            if t <= *t1 {
+                let k = ((t - t0) / (t1 - t0)) as f32;
+                return Some((p0.lerp(*p1, k), a0 + (a1 - a0) * k));
+            }
+        }
+        let n = self.s.len();
+        let &(t1, p1, a1) = self.s.back()?;
+        let speed = if n >= 2 {
+            let &(t0, p0, _) = &self.s[n - 2];
+            if (p1 - p0).length() > 4.0 { Vec2::ZERO } else { (p1 - p0) / (t1 - t0) as f32 }
+        } else {
+            Vec2::ZERO
+        };
+        let over = (t - t1).min(COAST) as f32;
+        Some((p1 + speed * over, a1))
     }
-    *g = fresh;
-    g.refresh();
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offline() -> Remote {
+        Remote {
+            peer: 1,
+            addr: String::new(),
+            name: String::new(),
+            conn: None,
+            rejoin: None,
+            closed: None,
+            bytes_in: Arc::default(),
+            bytes_out: Arc::default(),
+            rtt: Arc::default(),
+            seq: 1,
+            batch: vec![],
+            pending: VecDeque::new(),
+            base: None,
+            offset: Vec2::ZERO,
+            corrections: 0,
+            full: vec![],
+            smooth: Smooth::default(),
+            last_heard: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn prediction_converges_after_a_correction() {
+        let mut here = Game::new(5, None);
+        let mut server = save::decode(&save::encode(&here)).unwrap();
+        let mut r = offline();
+        let walk = Input { x: 1.0, ..Default::default() };
+        // Twenty ticks walking right, guessed here; the server has used ten of them, but
+        // something (a shove) moved it half a tile further than the guess knew.
+        for _ in 0..20 {
+            r.guess(&mut here, &walk);
+        }
+        for _ in 0..10 {
+            server.predict(&Pad::of(&walk).input());
+        }
+        server.player.body.pos.x += 0.5;
+        let before = here.player.body.pos;
+        r.reconcile(&mut here, 10, Some(server.player.motion()));
+        assert_eq!(r.corrections, 1);
+        // The guess is now the server's word plus the ten ticks it has not used yet.
+        for _ in 0..10 {
+            server.predict(&Pad::of(&walk).input());
+        }
+        let (now, truth) = (here.player.body.pos, server.player.body.pos);
+        assert!(now.distance(truth) < 1e-2, "replayed to {now}, the server will say {truth}");
+        // On screen it does not jump: the half tile is eased away over a few frames.
+        assert!((r.offset - (before - now)).length() < 1e-4 && r.offset.length() > 0.3);
+        for _ in 0..30 {
+            r.smooth(&mut here, 1.0 / 60.0);
+        }
+        assert!(r.offset.length() < 0.01, "eased away: {}", r.offset);
+        // A guess that matches the server is left alone.
+        let fine = here.player.motion();
+        r.guess(&mut here, &walk);
+        let next = here.player.motion();
+        r.reconcile(&mut here, 21, Some(next.clone()));
+        assert_eq!(r.corrections, 1, "no correction when the guess was right: {fine:?}");
+    }
+
+    #[test]
+    fn tracks_blend_between_updates_and_coast_briefly() {
+        let mut t = Track::default();
+        t.push(0.0, Vec2::new(0.0, 0.0), 0.0);
+        t.push(3.0, Vec2::new(3.0, 0.0), 1.0);
+        let (p, a) = t.at(1.5).unwrap();
+        assert!((p.x - 1.5).abs() < 1e-4 && (a - 0.5).abs() < 1e-4);
+        // Past the newest update it carries on, but not for ever.
+        assert!((t.at(6.0).unwrap().0.x - 6.0).abs() < 1e-4);
+        assert!((t.at(100.0).unwrap().0.x - (3.0 + COAST as f32)).abs() < 1e-4);
+        // Standing still since tick 3, then moving at 30: it waits until just before.
+        t.push(30.0, Vec2::new(6.0, 0.0), 1.0);
+        assert!((t.at(20.0).unwrap().0.x - 3.0).abs() < 1e-4);
+        // Phases that wrap round still blend forwards.
+        let mut w = Track::default();
+        w.push(0.0, Vec2::ZERO, 63.5);
+        w.push(3.0, Vec2::ZERO, 0.5);
+        assert!((w.at(1.5).unwrap().1 - 64.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_clock_follows_the_server_smoothly() {
+        let mut s = Smooth::default();
+        s.heard(600);
+        assert!((s.now().unwrap() - 600.0).abs() < 1.0);
+        s.heard(606);
+        let n = s.now().unwrap();
+        assert!((603.0..=607.0).contains(&n), "{n}");
+        s.heard(5000);
+        assert!((s.now().unwrap() - 5000.0).abs() < 1.0, "a big jump resets the clock");
+    }
 }
