@@ -63,11 +63,11 @@ impl Studio {
         let pos = g.player.body.pos;
         // A first pass with a long step lets slow colour fades settle.
         self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, 60.0);
-        let (mut globals, map) = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
+        let mut globals = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
         globals.win = win.into();
         let t = self.gpu.offscreen(self.size.0, self.size.1);
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
-        self.gpu.frame(&globals, &map, [&self.frame.world, &self.frame.glow, ui], &v);
+        self.gpu.frame(&globals, &self.frame.light.map, [&self.frame.world, &self.frame.glow, ui], &v);
         let px = self.gpu.read(&t);
         write_png(path, &px, self.size);
     }

@@ -4,7 +4,7 @@ use super::atlas::{Atlas, Spr};
 use super::canvas::mix;
 use super::fx::Effects;
 use super::light::{Lamp, Light};
-use super::renderer::{Batch, Globals, LightMap, Look, MAX_RINGS};
+use super::renderer::{Batch, Globals, Look, MAX_RINGS};
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, BiomeId, ItemId, ItemKind, TileId, item_def, tile, tile_def};
 use crate::sim::game::Game;
@@ -191,7 +191,7 @@ impl Frame {
         win: Vec2,
         player: Vec2,
         dt: f32,
-    ) -> (Globals, LightMap) {
+    ) -> Globals {
         self.world.0.clear();
         self.glow.0.clear();
         // Leaves and grass follow the wind, but never snap to a new one.
@@ -239,7 +239,7 @@ impl Frame {
             (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike
         });
         let lamps = self.lamps(ov.between, g, player, fx);
-        let map = self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
+        self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
         // What has been lit has been seen.
         for y in y0..y0 + ny {
             for x in x0..x0 + nx {
@@ -290,7 +290,7 @@ impl Frame {
         }
         let dead = if g.player.dead > 0.0 { ((4.0 - g.player.dead) / 3.0).clamp(0.0, 0.85) } else { 0.0 };
         let low = (1.0 - g.player.hp / (g.max_hp() * 0.35)).clamp(0.0, 1.0) * 0.35;
-        let globals = Globals {
+        Globals {
             cam: origin.into(),
             res: res.into(),
             win: win.into(),
@@ -318,8 +318,7 @@ impl Frame {
             clim: climate_border(&g.world, c.x as i32),
             rings,
             ring_c,
-        };
-        (globals, map)
+        }
     }
 
     fn lamps(&self, k01: f32, g: &Game, player: Vec2, fx: &Effects) -> Vec<Lamp> {

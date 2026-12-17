@@ -1036,9 +1036,8 @@ impl Client {
         let pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
         let aim = self.cam.to_world(mouse, win);
         let ov = self.overlay(aim, title);
-        let (g, map) =
-            self.frame.build(&mut self.game, &self.atlas, &mut self.cam, &self.fx, &ov, win, pos, dt);
-        gpu.frame(&g, &map, [&self.frame.world, &self.frame.glow, &self.hud], out);
+        let g = self.frame.build(&mut self.game, &self.atlas, &mut self.cam, &self.fx, &ov, win, pos, dt);
+        gpu.frame(&g, &self.frame.light.map, [&self.frame.world, &self.frame.glow, &self.hud], out);
         self.ambient();
     }
     fn ambient(&mut self) {

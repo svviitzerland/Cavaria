@@ -12,9 +12,16 @@ pub struct Light {
     pub y: i32,
     pub w: i32,
     pub h: i32,
-    cells: Vec<[f32; 3]>,
+    /// Colour per cell; the fourth lane is spare so a cell fills one SIMD register.
+    cells: Vec<[f32; 4]>,
     /// Transmission per tile for straight and diagonal steps.
     pass: Vec<[f32; 2]>,
+    /// 1 where a tile blocks light, kept between frames to save allocating.
+    solid: Vec<f32>,
+    /// Ground height of each column in view.
+    surface: Vec<i32>,
+    /// What the GPU gets: light and tile facts per cell.
+    pub map: LightMap,
 }
 
 pub struct Lamp {
@@ -31,24 +38,24 @@ fn half(v: f32) -> u16 {
 }
 
 impl Light {
-    /// `sky` is the colour of open daylight. `t` animates flames.
-    pub fn compute(
-        &mut self,
-        w: &World,
-        view: (i32, i32, i32, i32),
-        sky: [f32; 3],
-        lamps: &[Lamp],
-        t: f32,
-    ) -> LightMap {
+    /// `sky` is the colour of open daylight. `t` animates flames. Fills `map`.
+    pub fn compute(&mut self, w: &World, view: (i32, i32, i32, i32), sky: [f32; 3], lamps: &[Lamp], t: f32) {
         (self.x, self.y) = (view.0 - MARGIN, view.1 - MARGIN);
         (self.w, self.h) = (view.2 + MARGIN * 2, view.3 + MARGIN * 2);
         let n = (self.w * self.h) as usize;
         self.cells.clear();
-        self.cells.resize(n, [0.0; 3]);
+        self.cells.resize(n, [0.0; 4]);
         self.pass.clear();
         self.pass.resize(n, [0.0; 2]);
-        let mut tiles = vec![[0u8; 4]; n];
-        let mut solid = vec![0.0f32; n];
+        self.map.tiles.clear();
+        self.map.tiles.resize(n, [0; 4]);
+        self.solid.clear();
+        self.solid.resize(n, 0.0);
+        // Only three kinds of tile let light through, so their diagonal costs are worked out once.
+        let pass = |p: f32| [p, p.powf(1.414)];
+        let (rock, water, air) = (pass(0.60), pass(0.83), pass(0.895));
+        self.surface.clear();
+        self.surface.extend((0..self.w).map(|i| w.surface_at(self.x + i)));
         for j in 0..self.h {
             for i in 0..self.w {
                 let (x, y) = (self.x + i, self.y + j);
@@ -56,19 +63,20 @@ impl Light {
                 let f = w.get(x, y);
                 let d = tile_def(f);
                 let (liq, lava) = w.liquid(x, y);
-                let p: f32 = if d.opaque {
-                    0.60
+                self.pass[k] = if d.opaque {
+                    rock
                 } else if liq > 40 {
-                    0.83
+                    water
                 } else {
-                    0.895
+                    air
                 };
-                self.pass[k] = [p, p.powf(1.414)];
-                solid[k] = f32::from(u8::from(d.opaque));
-                let open = y <= w.surface_at(x) + 3 && w.wall(x, y) == 0;
-                tiles[k] = [(f32::from(liq) * 2.55) as u8, u8::from(lava) * 255, u8::from(open) * 255, 0];
+                self.solid[k] = f32::from(u8::from(d.opaque));
+                let surface = self.surface[i as usize];
+                let open = y <= surface + 3 && w.wall(x, y) == 0;
+                self.map.tiles[k] =
+                    [(f32::from(liq) * 2.55) as u8, u8::from(lava) * 255, u8::from(open) * 255, 0];
                 let mut c = [0.0f32; 3];
-                if open && !d.opaque && y <= w.surface_at(x) + 1 {
+                if open && !d.opaque && y <= surface + 1 {
                     c = sky;
                 }
                 if d.light != [0.0; 3] {
@@ -91,7 +99,7 @@ impl Light {
                         c[q] = c[q].max(v * m);
                     }
                 }
-                self.cells[k] = c;
+                self.cells[k] = [c[0], c[1], c[2], 0.0];
             }
         }
         for l in lamps {
@@ -112,41 +120,54 @@ impl Light {
             }
         }
         self.spread();
-        let light = self
-            .cells
-            .iter()
-            .zip(&solid)
-            .map(|(c, s)| {
-                // Squaring gives a natural falloff from the exponential flood.
-                let f = |v: f32| half(v * v.min(1.0) * 1.15);
-                [f(c[0]), f(c[1]), f(c[2]), half(*s)]
-            })
-            .collect();
-        LightMap { w: self.w as u32, h: self.h as u32, light, tiles }
+        self.map.light.clear();
+        self.map.light.extend(self.cells.iter().zip(&self.solid).map(|(c, s)| {
+            // Squaring gives a natural falloff from the exponential flood.
+            let f = |v: f32| half(v * v.min(1.0) * 1.15);
+            [f(c[0]), f(c[1]), f(c[2]), half(*s)]
+        }));
+        (self.map.w, self.map.h) = (self.w as u32, self.h as u32);
     }
 
-    /// Four alternating sweeps carry light around corners.
+    /// Four alternating sweeps carry light around corners. Each sweep visits cells in the same
+    /// order as a plain double loop would, working on whole rows so the indexing is cheap.
     fn spread(&mut self) {
-        let (w, h) = (self.w as isize, self.h as isize);
-        let fwd = [(-1isize, 0usize), (-w, 0), (-w - 1, 1), (-w + 1, 1)];
+        let (w, h) = (self.w as usize, self.h as usize);
+        if w < 3 || h < 3 {
+            return;
+        }
+        let pull = |c: &mut [f32; 4], v: [f32; 4], p: f32| {
+            for q in 0..4 {
+                c[q] = c[q].max(v[q] * p);
+            }
+        };
         for _ in 0..3 {
-            for rev in [false, true] {
-                for j in 1..h - 1 {
-                    let j = if rev { h - 1 - j } else { j };
-                    for i in 1..w - 1 {
-                        let i = if rev { w - 1 - i } else { i };
-                        let k = j * w + i;
-                        let mut c = self.cells[k as usize];
-                        for (o, diag) in fwd {
-                            let n = (if rev { k - o } else { k + o }) as usize;
-                            let p = self.pass[n][diag];
-                            let v = self.cells[n];
-                            c[0] = c[0].max(v[0] * p);
-                            c[1] = c[1].max(v[1] * p);
-                            c[2] = c[2].max(v[2] * p);
-                        }
-                        self.cells[k as usize] = c;
-                    }
+            // Down and right: from the left neighbour and the three above.
+            for j in 1..h - 1 {
+                let (done, rest) = self.cells.split_at_mut(j * w);
+                let (up, row) = (&done[(j - 1) * w..], &mut rest[..w]);
+                let (pu, pr) = (&self.pass[(j - 1) * w..j * w], &self.pass[j * w..(j + 1) * w]);
+                for i in 1..w - 1 {
+                    let mut c = row[i];
+                    pull(&mut c, row[i - 1], pr[i - 1][0]);
+                    pull(&mut c, up[i], pu[i][0]);
+                    pull(&mut c, up[i - 1], pu[i - 1][1]);
+                    pull(&mut c, up[i + 1], pu[i + 1][1]);
+                    row[i] = c;
+                }
+            }
+            // Up and left: from the right neighbour and the three below.
+            for j in (1..h - 1).rev() {
+                let (rest, done) = self.cells.split_at_mut((j + 1) * w);
+                let (row, down) = (&mut rest[j * w..], &done[..w]);
+                let (pr, pd) = (&self.pass[j * w..(j + 1) * w], &self.pass[(j + 1) * w..(j + 2) * w]);
+                for i in (1..w - 1).rev() {
+                    let mut c = row[i];
+                    pull(&mut c, row[i + 1], pr[i + 1][0]);
+                    pull(&mut c, down[i], pd[i][0]);
+                    pull(&mut c, down[i + 1], pd[i + 1][1]);
+                    pull(&mut c, down[i - 1], pd[i - 1][1]);
+                    row[i] = c;
                 }
             }
         }

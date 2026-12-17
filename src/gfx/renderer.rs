@@ -136,6 +136,7 @@ pub struct Gpu {
     inst: [(Buffer, usize); 3],
 }
 
+#[derive(Default)]
 pub struct LightMap {
     pub w: u32,
     pub h: u32,
