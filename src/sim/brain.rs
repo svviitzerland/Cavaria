@@ -70,6 +70,8 @@ pub struct Brain {
     pub ripe: Vec<P>,
     /// Ore and coal that can be struck from open ground.
     pub ore: Vec<P>,
+    /// Ore and coal underground a block or two behind the rock face of a tunnel.
+    pub buried: Vec<P>,
     /// Floors underground that want a torch.
     pub dark: Vec<P>,
     /// Open ground where a sapling could grow.
@@ -102,6 +104,7 @@ impl Game {
         b.grass.clear();
         b.ripe.clear();
         b.ore.clear();
+        b.buried.clear();
         b.dark.clear();
         b.soil.clear();
         b.stations.clear();
@@ -148,6 +151,14 @@ impl Game {
                     {
                         b.ore.push((x, y));
                     }
+                    _ if d.ore
+                        && y > w.surface_at(x) + 2
+                        && (y - 2..=y + 2).any(|ty| {
+                            (x - 2..=x + 2).any(|tx| path::floor(w, tx, ty) && path::open(w, tx, ty))
+                        }) =>
+                    {
+                        b.buried.push((x, y));
+                    }
                     tile::AIR
                         if w.solid(x, y + 1)
                             && y > w.surface_at(x) + 1
@@ -176,6 +187,8 @@ impl Game {
         b.trees.sort_by_key(from);
         b.grass.sort_by_key(from);
         b.ore.sort_by_key(from);
+        b.buried.sort_by_key(from);
+        b.buried.truncate(40);
         b.soil.sort_by_key(from);
         b.soil.truncate(24);
     }
@@ -361,8 +374,72 @@ impl Game {
                 };
                 let ore: Vec<P> = self.ext.brain.ore.iter().copied().filter(|p| tier_ok(self, *p)).collect();
                 self.ext.brain.ore.clone_from(&ore);
-                self.go_dig(i, from, &ore, |t| tile_def(t).ore, "That seam has our name on it.")
+                if self.go_dig(i, from, &ore, |t| tile_def(t).ore, "That seam has our name on it.") {
+                    return true;
+                }
+                let buried: Vec<P> =
+                    self.ext.brain.buried.iter().copied().filter(|p| tier_ok(self, *p)).collect();
+                if self.prospect(i, from, &buried) {
+                    return true;
+                }
+                // There is some, but not for the tools we have: somebody makes a better one.
+                let seen = self.ext.brain.ore.iter().chain(&self.ext.brain.buried).find_map(|p| {
+                    let d = tile_def(self.world.get(p.0, p.1));
+                    (d.item == Some(it)).then_some((d.tool, d.tier))
+                });
+                if let Some((t, tier)) = seen
+                    && ore.is_empty()
+                    && buried.is_empty()
+                {
+                    self.want_tool(t, tier);
+                }
+                false
             }
+        }
+    }
+
+    /// Ore seen a block or two behind the rock of a tunnel: dig through to it, a block at a
+    /// time, keeping it for this Kin meanwhile. Only through plain rock and earth, and never
+    /// into water.
+    fn prospect(&mut self, i: usize, from: P, spots: &[P]) -> bool {
+        let mut c: Vec<P> = spots.to_vec();
+        self.mine_first(i, from, &mut c);
+        // Only where a torch is up: the dark is where things bite.
+        c.retain(|p| !self.taken(i, *p) && !self.skipped(*p) && self.lit_still(p.0, p.1));
+        for p in c.into_iter().take(2) {
+            match self.dig_way(i, from, p) {
+                Some((target, way)) => {
+                    let what = tile_def(self.world.get(p.0, p.1)).label.to_lowercase();
+                    let me = &mut self.kin[i];
+                    me.think(format!("There is {what} behind this rock."));
+                    me.go(way, Task::Dig(target));
+                    me.gear.goal = Some(p);
+                    return true;
+                }
+                None => self.skip(p),
+            }
+        }
+        false
+    }
+
+    /// The first block to dig on the way to `p`, at most three blocks of rock away, and the
+    /// way to stand beside it.
+    fn dig_way(&self, i: usize, from: P, p: P) -> Option<(P, Vec<P>)> {
+        let w = &self.world;
+        let cost = |q: P| {
+            let d = tile_def(w.get(q.0, q.1));
+            let plain = d.ore || matches!(d.item, Some(item::STONE | item::DIRT | item::CLAY));
+            let wet =
+                [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| w.liquid(q.0 + a, q.1 + b).0 > 0);
+            (plain && !wet && d.power(self.kin_tool(i, d.tool)).1).then(|| 30 + (d.hard * 10.0) as i32)
+        };
+        let near = |q: P| (q.0 - p.0).abs() + (q.1 - p.1).abs() == 1 && path::footing(w, q.0, q.1);
+        let r = path::find_digging(w, from, p, 3000, cost, near)?;
+        let rock: Vec<usize> = (0..r.len()).filter(|k| w.solid(r[*k].0, r[*k].1)).collect();
+        match rock.first() {
+            _ if rock.len() > 3 => None,
+            Some(&k) => Some((r[k], r[..k].to_vec())),
+            None => Some((p, r)),
         }
     }
 

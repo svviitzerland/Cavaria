@@ -303,6 +303,9 @@ fn balance_of_colony() {
         assert!(free < 0.65, "seed {seed}: Kin free {:.0}% of the day", free * 100.0);
         assert!(g.food_days() > 0.0, "seed {seed}: the larder ran dry");
         let died = g.chronicle.iter().filter(|c| c.1.contains(" died.")).count();
+        for c in g.chronicle.iter().filter(|c| c.1.contains(" died.")) {
+            println!("seed {seed}: day {} {}", c.0, c.1);
+        }
         println!(
             "seed {seed}: at work {:.0}% of waking time, {:.0} s of work per Kin-hour; felled {}, stuck {}, laid {}; \
              stores wood {} stone {} coal {} copper {}",

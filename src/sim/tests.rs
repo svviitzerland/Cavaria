@@ -1256,3 +1256,86 @@ fn kin_put_down_a_bed_when_there_are_too_few() {
     assert_eq!(beds(&g), before + 1, "no bed went down: {} {:?}", g.kin[0].thought, g.kin[0].task);
     assert_eq!(g.stores.get(item::BED), 0);
 }
+
+#[test]
+fn kin_dig_through_to_coal_they_can_see_behind_the_rock() {
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    g.ext.next_raid = 99;
+    g.time = 0.3;
+    alone(&mut g, &[0]);
+    let (hx, hy) = g.world.hearth;
+    // A lit tunnel under the hills, ending in rock with coal one block behind it.
+    let (x, y) = (hx + 30, hy + 15);
+    for tx in x - 3..x + 18 {
+        for ty in y - 4..=y + 3 {
+            g.world.set(tx, ty, tile::STONE);
+            g.world.set_liquid(tx, ty, 0, false);
+        }
+    }
+    for tx in x..x + 12 {
+        g.world.set(tx, y, tile::AIR);
+        g.world.set(tx, y - 1, tile::AIR);
+    }
+    g.world.set(x + 9, y, tile::TORCH);
+    g.world.set(x + 13, y, tile::COAL);
+    stand(&mut g, 0, x + 4, y);
+    let k = &mut g.kin[0];
+    k.gear.jobs = [0; 5];
+    k.gear.tool = Some(item::PICK_FLINT);
+    k.food = 100.0;
+    k.rest = 100.0;
+    // Every stock line full but coal.
+    for (it, n) in
+        [(item::TORCH, 30), (item::FIBER, 70), (item::WOOD, 310), (item::PLANKS, 70), (item::BREAD, 400)]
+    {
+        g.stores.add(it, n);
+    }
+    g.stores.add(item::BED, 20);
+    g.stores.take(item::COAL, 999);
+    let mut said = String::new();
+    for _ in 0..(40.0 / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        if said.is_empty() && g.kin[0].thought.contains("behind") {
+            said = g.kin[0].thought.clone();
+        }
+        if g.world.get(x + 13, y) != tile::COAL {
+            break;
+        }
+    }
+    let k = &g.kin[0];
+    assert_ne!(
+        g.world.get(x + 13, y),
+        tile::COAL,
+        "never got to the coal: {:?} {} {:?}",
+        k.task,
+        k.thought,
+        k.tile()
+    );
+    assert_eq!(g.world.get(x + 12, y), tile::AIR, "went round, not through");
+    assert!(said.contains("coal"), "said {said:?}");
+}
+
+#[test]
+fn kin_bridge_lava_rather_than_wade_through_it() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    // A lava pit across the room, three deep, between the Kin and a marked block.
+    for c in 0..5 {
+        for d in 1..=3 {
+            g.world.set(x + 8 + c, y + d, tile::AIR);
+            g.world.set_liquid(x + 8 + c, y + d, 255, true);
+        }
+        g.world.set(x + 8 + c, y + 4, tile::STONE);
+    }
+    let rock = (x + 17, y);
+    g.world.set(rock.0, rock.1, tile::STONE);
+    g.command(Cmd::Mark(MarkKind::Dig, rock, rock));
+    let hp = g.kin[0].hp;
+    let laid = dig_until_gone(&mut g, rock, 40.0);
+    let k = &g.kin[0];
+    assert_eq!(g.world.get(rock.0, rock.1), tile::AIR, "never got there: {:?} {}", k.task, k.thought);
+    assert!(!laid.is_empty(), "crossed without a bridge");
+    assert!(k.hp >= hp, "got burnt: {} of {hp}", k.hp);
+}

@@ -913,6 +913,8 @@ impl Game {
                 // Do not stand on the very thing you are about to remove if you would fall far.
                 && (p.1 >= t.1 || self.world.wall(p.0, p.1) != 0 || self.world.solid(p.0, t.1 + 1) || p.0 != t.0)
         })
+        // No job is worth a walk through lava: better a bridge over it, or nothing.
+        .filter(|r| !r.iter().any(|p| matches!(self.world.liquid(p.0, p.1), (l, true) if l > 10)))
     }
     pub(super) fn walk_home(&mut self, i: usize, from: P, task: Task, thought: &str) -> bool {
         let h = self.world.hearth;
