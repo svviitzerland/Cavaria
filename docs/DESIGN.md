@@ -41,6 +41,27 @@ They have a name, look, two traits, skills that grow, hunger, rest, spirits, fri
 ### Player
 Runs, jumps, clings to and climbs walls, ropes down, calls, digs, builds, fights. No hunger; meals are buffs. *Homeward Hymn* returns you to the Hearth after a short channel, so there is no long walk back. On death you wake at the Hearth and your loose materials wait where you fell.
 
+### One people: the Lantern (0.2)
+Players asked for the player and the Kin to be the same size and the same kind of person, and to be able to steer any of them, as in Craft the World, where you can select a dwarf and direct it.
+- **One body.** Everyone, the person you steer included, is 0.6 x 0.95 tiles and fits a one-tile tunnel. Whatever a Kin can walk through, you can too, so there is no extra digging. Jump, step-up, climbing and fall damage are tuned for that height.
+- **One look.** Everyone is drawn with the Kin rig: hard hat or role headwear with a lamp, work clothes by role, the held tool, and garb. The one you steer carries the **Lantern**, a small warm lantern on the pack and a soft halo, so they are easy to find in a crowd.
+- **Born from the seed.** A new world rolls its first four people from the seed: names, faces, hair, skin, beards, traits, skills, and a **kind** that sets what they are best at:
+
+| Kind | Gift |
+|---|---|
+| Delver | Digs 20% faster and hears ore further when calling |
+| Hewer | Fells trees 30% faster; falling trees never hurt them |
+| Mason | Builds 30% faster and reaches 2 tiles further |
+| Forager | Finds extra food from bushes, crops and fish |
+| Warden | 25% more health and hits harder |
+| Singer | Songs and calls are stronger; spirits rise near them |
+
+  Newcomers, rescues and hired Folk also have a kind.
+- **The Lantern passes.** Tab steers the next person and Shift+Tab the previous one. You can also click "Take the Lantern" in the Kin panel, or hold Alt and click a Kin. The person you leave goes back to their jobs and priorities at once. The pack goes with the Lantern, so nothing is lost by switching. Deeds, songs and goals name whoever did the thing.
+- **Needs still count.** The one you steer still gets hungry and tired, at half speed, and the HUD warns before it matters. Passing the Lantern is how the colony rests its hands.
+- **Death.** If the Lantern-bearer falls, the Lantern goes to the nearest living Kin, and the loss is mourned like any other. With nobody left, the mountain falls silent and the world ends.
+- **Old saves.** The old Cantor becomes the first Lantern-bearer, with a look rolled from the save's seed.
+
 ### Director
 Tracks tension (recent damage, deaths, Stir) and time since the last beat, then picks an event whose conditions fit: wanderers, quakes, infestations, gifts, quarrels, feasts. It avoids piling onto a struggling colony.
 
