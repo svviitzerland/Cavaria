@@ -142,6 +142,7 @@ pub fn run() {
         frames(&mut s, &bytes, size, false);
     }
     frames(&mut s, &bytes, (1280, 720), true);
+    parts(&mut s, &bytes);
     mixer(&bytes);
 }
 
@@ -233,5 +234,41 @@ fn frames(s: &mut Studio, base: &[u8], size: (u32, u32), title: bool) {
         size.1,
         c.game.tick - tick0,
         c.frame.world.0.len()
+    );
+}
+
+/// The frame build without the GPU, and the light flood alone, many times over one still scene:
+/// steadier than whole frames for telling small changes apart.
+fn parts(s: &mut Studio, base: &[u8]) {
+    use crate::gfx::scene::Overlay;
+    let mut g = save::decode(base).expect("colony");
+    stir(&mut g);
+    s.cam.pos = g.player.body.center();
+    s.run(&mut g, 1.0, &Input::default());
+    let win = vec2(1280.0, 720.0);
+    let pos = g.player.body.pos;
+    let ov = Overlay::default();
+    let mut v = vec![];
+    for _ in 0..2000 {
+        let t = Instant::now();
+        s.frame.build(&mut g, &s.atlas, &mut s.cam, &s.fx, &ov, win, pos, DT);
+        v.push(ms(t.elapsed()));
+    }
+    let (bm, bp) = spread(v);
+    let l = &s.frame.light;
+    let m = crate::gfx::light::MARGIN;
+    let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
+    let mut v = vec![];
+    for i in 0..2000 {
+        let t = Instant::now();
+        s.frame.light.compute(&g.world, view, [0.9, 0.9, 0.95], &[], i as f32 * DT);
+        v.push(ms(t.elapsed()));
+    }
+    let (lm, lp) = spread(v);
+    println!(
+        "parts 1280x720: scene build {bm:.3} / {bp:.3} ms, of which light {lm:.3} / {lp:.3} ms ({} x {} cells), {} sprites",
+        s.frame.light.w,
+        s.frame.light.h,
+        s.frame.world.0.len() + s.frame.glow.0.len()
     );
 }
