@@ -1001,3 +1001,41 @@ fn free_kin_help_a_mining_bearer_and_bring_food_when_hurt() {
     let has = g.player.bag.0.iter().flatten().filter(|s| s.id == item::BREAD).map(|s| s.n).sum::<u32>();
     assert!(has > had, "no food came: {:?} {}", g.kin[0].task, g.kin[0].thought);
 }
+
+#[test]
+fn singers_at_the_hearth_fall_into_a_shaft_dug_under_them() {
+    for seed in [7, 3] {
+        let mut g = Game::new(seed, None);
+        g.next_tide = 99;
+        g.time = g.night_start() - 0.05;
+        run(&mut g, 20.0, &Input::default());
+        // As in a player's report: a two-wide shaft opens under whoever sits at the fire.
+        let singers: Vec<usize> =
+            (0..g.kin.len()).filter(|i| g.kin[*i].task == Task::Fireside && g.kin[*i].arrived()).collect();
+        assert!(!singers.is_empty(), "seed {seed}: nobody at the fire");
+        for &i in &singers {
+            let (x, y) = g.kin[i].tile();
+            for d in 1..=4 {
+                g.world.set(x, y + d, tile::AIR);
+                g.world.set(x + 1, y + d, tile::AIR);
+            }
+        }
+        // Count ticks each Kin spends still, awake, not at work and with nothing underfoot.
+        let mut hang = vec![0; g.kin.len()];
+        for _ in 0..(20.0 / DT) as usize {
+            g.step(&Input::default());
+            g.fx.clear();
+            for (i, k) in g.kin.iter().enumerate().take(hang.len()) {
+                let (x, y) = k.tile();
+                let busy = matches!(k.task, Task::Dig(_) | Task::Chop(_) | Task::Build(_) | Task::Plant(_));
+                let still = k.arrived() && k.body.vel == glam::Vec2::ZERO;
+                if still && !busy && k.downed <= 0.0 && !super::path::stands(&g.world, x, y, true) {
+                    hang[i] += 1;
+                    assert!(hang[i] < 30, "seed {seed}: {} hangs at {:?} doing {:?}", k.name, (x, y), k.task);
+                } else {
+                    hang[i] = 0;
+                }
+            }
+        }
+    }
+}
