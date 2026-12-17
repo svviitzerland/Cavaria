@@ -948,3 +948,56 @@ fn kin_step_up_a_ledge_and_climb_out_of_a_pit() {
     walk_to(&mut g, 0, (x + 15, y), 8.0);
     assert_eq!(g.kin[0].tile(), (x + 15, y), "still in the pit: {}", g.kin[0].thought);
 }
+
+#[test]
+fn free_kin_help_a_mining_bearer_and_bring_food_when_hurt() {
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    alone(&mut g, &[0, 1]);
+    let (x, y) = room(&mut g, 30, -30, 20);
+    // A seam of coal at the end of the room, which the Lantern bearer is working at.
+    for ty in y - 3..=y {
+        for tx in x + 14..x + 17 {
+            g.world.set(tx, ty, tile::COAL);
+        }
+    }
+    g.player.teleport(vec2(x as f32 + 13.5, (y + 1) as f32));
+    g.keep_world();
+    for (i, at) in [(0, x + 2), (1, x + 4)] {
+        stand(&mut g, i, at, y);
+        g.kin[i].gear.jobs = [0; 5];
+        g.kin[i].gear.tool = Some(item::PICK_FLINT);
+    }
+    let coal = |g: &Game| {
+        (y - 3..=y)
+            .flat_map(|ty| (x + 14..x + 17).map(move |tx| (tx, ty)))
+            .filter(|p| g.world.get(p.0, p.1) == tile::COAL)
+            .count()
+    };
+    let before = coal(&g);
+    g.stores.add(item::BREAD, 200);
+    let mut said = String::new();
+    for _ in 0..(25.0 / DT) as usize {
+        if g.tick.is_multiple_of(60) {
+            g.ext.brain.struck = Some(((x + 14, y), tile::COAL, g.tick));
+        }
+        g.step(&Input::default());
+        g.fx.clear();
+        if g.kin[0].task != Task::Idle && said.is_empty() {
+            said = g.kin[0].thought.clone();
+        }
+    }
+    assert!(coal(&g) + 2 <= before, "nobody helped mine: {} of {before} left; said {said:?}", coal(&g));
+    // Hurt and far from home: someone brings food from the Stores. (This room floats in the sky,
+    // so put them back in it first.)
+    stand(&mut g, 0, x + 2, y);
+    stand(&mut g, 1, x + 4, y);
+    for k in &mut g.kin {
+        k.carry.clear();
+    }
+    g.player.hp = 20.0;
+    let had = g.player.bag.0.iter().flatten().filter(|s| s.id == item::BREAD).map(|s| s.n).sum::<u32>();
+    run(&mut g, 12.0, &Input::default());
+    let has = g.player.bag.0.iter().flatten().filter(|s| s.id == item::BREAD).map(|s| s.n).sum::<u32>();
+    assert!(has > had, "no food came: {:?} {}", g.kin[0].task, g.kin[0].thought);
+}

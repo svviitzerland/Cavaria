@@ -43,6 +43,14 @@ pub struct Gear {
     /// Seconds until lava bites again.
     #[serde(skip)]
     pub burn: f32,
+    /// What brings them to the Lantern bearer, if anything.
+    #[serde(skip)]
+    pub aid: super::brain::Aid,
+    /// The tile they were last seen in on a route, and for how long, to notice being stuck.
+    #[serde(skip)]
+    pub at: (i32, i32),
+    #[serde(skip)]
+    pub still: f32,
 }
 impl Role {
     pub fn jobs(self) -> [u8; 5] {

@@ -274,8 +274,16 @@ fn balance_of_colony() {
             idle / awake * 100.0,
             practice / awake * 100.0
         );
-        // Nobody hands them a tool: they make their own, and find work or practise.
-        assert!(idle / awake < 0.25, "seed {seed}: Kin idle {:.0}% of the day", idle / awake * 100.0);
+        // Nobody hands them a tool: they make their own and find work. Daytime songs are rare
+        // now (they were a third of the day or more), so free time shows up as rest and chat,
+        // never more than song practice plus rest took before.
+        let free = (idle + practice) / awake;
+        assert!(
+            practice / awake < 0.12,
+            "seed {seed}: practising {:.0}% of the day",
+            practice / awake * 100.0
+        );
+        assert!(free < 0.65, "seed {seed}: Kin free {:.0}% of the day", free * 100.0);
         assert!(g.food_days() > 0.0, "seed {seed}: the larder ran dry");
         let died = g.chronicle.iter().filter(|c| c.1.contains(" died.")).count();
         println!(
