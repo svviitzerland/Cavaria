@@ -907,20 +907,66 @@ fn lore_climate(c: u8) -> String {
 /// someone needs it (a bug report, joining a friend) and otherwise out of the way.
 fn version_tag(p: &mut Pen) {
     const PT: f32 = 20.0;
-    let v = concat!("v", env!("CARGO_PKG_VERSION"));
-    let stage = "Alpha";
+    let (v, stage) = version_label(option_env!("CAVARIA_VERSION"), env!("CARGO_PKG_VERSION"));
     let gap = 10.0;
-    let w = 16.0 + p.width(v, PT) + gap + 2.0 + gap + p.width(stage, PT) + 16.0;
+    let tail = stage.as_ref().map_or(0.0, |s| gap + 2.0 + gap + p.width(s, PT));
+    let w = 16.0 + p.width(&v, PT) + tail + 16.0;
     let h = 34.0;
     let r = rect(p.w - w - 18.0, p.h - h - 16.0, w, h);
     p.fill(r, [16, 10, 8, 150]);
     p.fill(rect(r.x, r.y, 3.0, r.h), [255, 196, 110, 220]);
     p.border(r, 1.0, [255, 214, 150, 60]);
     let ty = r.y + (h - PT) * 0.5 - 1.0;
-    let x = r.x + 16.0 + p.text(r.x + 16.0, ty, PT, v, [244, 230, 204]);
-    let dot = x + gap;
-    p.fill(rect(dot, r.y + h * 0.5 - 1.0, 2.0, 2.0), [255, 214, 150, 160]);
-    p.text_a(dot + 2.0 + gap, ty, PT, stage, [255, 196, 110, 210]);
+    let x = r.x + 16.0 + p.text(r.x + 16.0, ty, PT, &v, [244, 230, 204]);
+    if let Some(stage) = stage {
+        let dot = x + gap;
+        p.fill(rect(dot, r.y + h * 0.5 - 1.0, 2.0, 2.0), [255, 214, 150, 160]);
+        p.text_a(dot + 2.0 + gap, ty, PT, &stage, [255, 196, 110, 210]);
+    }
+}
+
+/// Splits a version into what the title shows: "v0.1.0" and a stage word. Release builds get
+/// `CAVARIA_VERSION` from the release workflow ("0.1.0-alpha.3" reads "Alpha 3", a stable "0.1.0"
+/// has no word). A build without it was made by hand, so it says "Dev".
+fn version_label(released: Option<&str>, crate_version: &str) -> (String, Option<String>) {
+    let Some(full) = released.map(str::trim).filter(|s| !s.is_empty()) else {
+        let core = crate_version.split(['-', '+']).next().unwrap_or(crate_version);
+        return (format!("v{core}"), Some("Dev".to_owned()));
+    };
+    let full = full.trim_start_matches('v');
+    let full = full.split('+').next().unwrap_or(full);
+    let Some((core, pre)) = full.split_once('-') else {
+        return (format!("v{full}"), None);
+    };
+    let (word, n) = pre.split_once('.').unwrap_or((pre, ""));
+    let mut chars = word.chars();
+    let word = chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect());
+    let stage = if n.is_empty() { word } else { format!("{word} {n}") };
+    (format!("v{core}"), Some(stage))
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::version_label;
+
+    fn label(released: Option<&str>) -> (String, Option<String>) {
+        version_label(released, "0.1.0")
+    }
+
+    #[test]
+    fn stages_read_plainly() {
+        assert_eq!(label(Some("0.1.0-alpha.3")), ("v0.1.0".into(), Some("Alpha 3".into())));
+        assert_eq!(label(Some("0.2.1-beta.12")), ("v0.2.1".into(), Some("Beta 12".into())));
+        assert_eq!(label(Some("v1.0.0-beta")), ("v1.0.0".into(), Some("Beta".into())));
+        assert_eq!(label(Some("1.0.0")), ("v1.0.0".into(), None));
+        assert_eq!(label(Some("1.0.0+build.5")), ("v1.0.0".into(), None));
+    }
+
+    #[test]
+    fn local_builds_say_dev() {
+        assert_eq!(label(None), ("v0.1.0".into(), Some("Dev".into())));
+        assert_eq!(label(Some("  ")), ("v0.1.0".into(), Some("Dev".into())));
+    }
 }
 
 #[cfg(test)]
