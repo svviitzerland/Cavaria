@@ -19,6 +19,9 @@ struct Globals {
   ring_n: f32,
   flash: f32,
   cave: vec4f, // old shape, new shape, progress
+  weather: vec4f, // rain, wind, fog, storm
+  bolt: vec4f,    // lightning: screen x fraction, seed, strength
+  clim: vec4f,    // climate west, climate east, border world px, blend half-width
   rings: array<vec4f, 16>,  // x, y, radius (world px), strength
   ring_c: array<vec4f, 16>, // rgb, ping
 };

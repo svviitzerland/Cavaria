@@ -43,7 +43,11 @@ impl Game {
         let mut leaves = vec![];
         for ty in y - h - 5..=y {
             for tx in x - 6..=x + 6 {
-                if self.world.get(tx, ty) == tile::LEAVES && !self.world.leaf_held(tx, ty) {
+                // The crown goes with its own trunk even where it touches a neighbour's.
+                let nearer = |c: i32| (c - tx).abs() < (x - tx).abs();
+                let other = (tx - 3..=tx + 3)
+                    .any(|c| nearer(c) && (-3..=4).any(|dy| self.world.get(c, ty + dy) == tile::TRUNK));
+                if self.world.get(tx, ty) == tile::LEAVES && (!self.world.leaf_held(tx, ty) || !other) {
                     self.world.put(tx, ty, tile::AIR);
                     leaves.push((tx - x, y - ty));
                 }

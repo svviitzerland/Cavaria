@@ -60,6 +60,8 @@ pub struct Frame {
     pub world: Batch,
     pub glow: Batch,
     pub light: Light,
+    /// -1..1, leans trees, grass and weather.
+    pub wind: f32,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -152,6 +154,7 @@ impl Frame {
     ) -> (Globals, LightMap) {
         self.world.0.clear();
         self.glow.0.clear();
+        self.wind = g.ext.nature.weather.wind;
         let z = cam.zoom;
         let res = (win / z).ceil() + 2.0;
         let shaken = cam.pos * PX + fx.shake() / z.max(1.0) * 1.5;
@@ -162,6 +165,7 @@ impl Frame {
         let (nx, ny) = ((res.x / PX) as i32 + 3, (res.y / PX) as i32 + 3);
 
         self.tiles(&g.world, at, x0, y0, nx, ny, fx.time);
+        self.falling(g, &at.flora, fx.time);
         self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
         self.things(g, at, fx.time, player, ov);
         fx.draw(at.white, &mut self.world, &mut self.glow);
@@ -175,8 +179,15 @@ impl Frame {
         let bump = |c: f32, w: f32| (1.0 - ((t - c) / w).abs()).clamp(0.0, 1.0);
         let dusk = bump(n - 0.03, 0.10).max(bump(0.0, 0.05)).max(bump(1.0, 0.04));
         let warm = [1.0 + dusk * 0.15, 0.96 - dusk * 0.26, 0.90 - dusk * 0.42];
-        let sky: [f32; 3] =
-            std::array::from_fn(|i| (warm[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90);
+        let wx = g.ext.nature.weather;
+        // Cloud cover dims and cools daylight; lightning floods the open air for an instant.
+        let overcast = 1.0 - wx.rain * 0.38 - if wx.storm { 0.14 } else { 0.0 };
+        let strike = fx.bolt[2] * fx.bolt[2];
+        let sky: [f32; 3] = std::array::from_fn(|i| {
+            let c = (warm[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90;
+            let grey = (warm[0] + warm[1] + warm[2]) / 3.0 * day * 0.9;
+            (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike
+        });
         let lamps = self.lamps(ov.between, g, player, fx);
         let map = self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
         // What has been lit has been seen.
@@ -250,6 +261,9 @@ impl Frame {
             ring_n: fx.rings.len().min(MAX_RINGS) as f32,
             flash: fx.flash,
             cave: cam.cave,
+            weather: [wx.rain, wx.wind, wx.fog, wx.storm as u8 as f32],
+            bolt: fx.bolt,
+            clim: climate_border(&g.world, c.x as i32),
             rings,
             ring_c,
         };
@@ -319,6 +333,7 @@ impl Frame {
                 }
             }
         }
+        self.crowns(w, &at.flora, x0, y0, nx, ny, time);
         let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR;
         for y in y0..y0 + ny {
             for x in x0..x0 + nx {
@@ -344,7 +359,11 @@ impl Frame {
                 }
                 if t == tile::GRASS && !w.solid(x, y - 1) {
                     let deep = y > w.surface_at(x) + 14;
-                    let set = if deep { 3 } else { w.climate_at(x) as usize % 3 };
+                    let set = match w.climate_at(x) {
+                        _ if deep => 3,
+                        3 => 4,
+                        c => c as usize % 3,
+                    };
                     let s = at.fringe[set][(hash2(x, 3) % 4) as usize];
                     self.world.rect(s, px, py - 5.0, 16.0, 12.0, Look::default());
                 }
@@ -402,6 +421,10 @@ impl Frame {
     }
 
     fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
+        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) {
+            self.tree_part(w, &at.flora, x, y, t, time);
+            return;
+        }
         let set = &at.objects[t as usize];
         if set.is_empty() {
             return;
@@ -422,7 +445,11 @@ impl Frame {
         };
         let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
         let sway = match t {
-            tile::TALLGRASS | tile::FLOWER | tile::BARLEY => (time * 1.6 + x as f32 * 0.7).sin() * 0.07,
+            tile::TALLGRASS | tile::FLOWER | tile::BARLEY => {
+                (time * (1.6 + self.wind.abs() * 2.0) + x as f32 * 0.7).sin()
+                    * (0.07 + self.wind.abs() * 0.08)
+                    + self.wind * 0.3
+            }
             tile::ROOTS | tile::CHIME | tile::CAGE | tile::BANNER => (time * 1.1 + x as f32).sin() * 0.04,
             _ => 0.0,
         };
@@ -803,4 +830,23 @@ impl Frame {
             self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
         }
     }
+}
+
+/// Climates either side of the camera and where the border between them lies, so the backdrop
+/// can blend from one country into the next. Countries are far wider than the view.
+fn climate_border(w: &World, x: i32) -> [f32; 4] {
+    let (a, b) = (w.climate_at(x - 72), w.climate_at(x + 72));
+    if a == b {
+        return [a as f32, b as f32, 1.0e7, 1.0];
+    }
+    let (mut lo, mut hi) = (x - 72, x + 72);
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if w.climate_at(mid) == a {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    [a as f32, b as f32, hi as f32 * PX, 18.0 * PX]
 }

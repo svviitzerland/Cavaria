@@ -44,6 +44,7 @@ pub struct Atlas {
     pub fringe: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
     pub leaves: [[Spr; 4]; 3],
+    pub flora: super::flora::FloraArt,
     pub cracks: [Spr; 4],
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
@@ -66,6 +67,7 @@ impl Atlas {
             fringe: vec![],
             objects: vec![],
             leaves: Default::default(),
+            flora: Default::default(),
             cracks: Default::default(),
             items: vec![],
             mobs: vec![],
@@ -105,11 +107,14 @@ impl Atlas {
             }
             a.objects.push(v);
         }
-        for climate in 0..4u8 {
-            let f = std::array::from_fn(|v| a.add(&terrain::fringe(v as i32, climate, climate == 3)));
+        // Sets 0..=2 are the green, snow and autumn countries, 3 glowmoss underground, 4 dunes.
+        for set in 0..5u8 {
+            let climate = if set == 4 { 3 } else { set };
+            let f = std::array::from_fn(|v| a.add(&terrain::fringe(v as i32, climate, set == 3)));
             a.fringe.push(f);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
+        a.flora = super::flora::FloraArt::build(&mut |c| a.add(c));
         for s in 0..4usize {
             let mut c = Canvas::new(16, 16);
             for k in 0..(s + 1) * 2 {

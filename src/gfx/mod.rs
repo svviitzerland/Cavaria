@@ -2,6 +2,7 @@
 pub mod art;
 pub mod atlas;
 pub mod canvas;
+pub mod flora;
 pub mod fx;
 pub mod light;
 pub mod renderer;

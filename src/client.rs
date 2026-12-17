@@ -264,6 +264,9 @@ impl Client {
                 (input.main_hit, input.alt_hit, input.dash) = (false, false, 0);
                 self.drain_fx();
                 self.fx.tick(&self.game.world);
+                let (l, m) = (&self.frame.light, crate::gfx::light::MARGIN);
+                let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
+                self.fx.weather(&self.game.world, &self.game.ext.nature.weather, view);
             }
             self.feed.tick(dt);
             self.saved += dt;
@@ -692,7 +695,7 @@ impl Client {
         let m = crate::gfx::light::MARGIN;
         let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
         if self.menus.is_empty() && self.panels.open.is_none() || self.menus.first() == Some(&Menu::Title) {
-            self.fx.ambient(&self.game.world, view, self.game.world.climate == 2);
+            self.fx.ambient(&self.game.world, view);
         }
     }
 
