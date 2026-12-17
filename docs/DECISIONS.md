@@ -116,3 +116,10 @@ The owner found the purple panels unattractive, and on the Kin panel the Lead bu
 - **One link per system for the README.** GitHub cannot detect a system, so the README buttons point at `download.html?os=...`, which finds the newest build and starts the download.
 - **Cache-busting.** Visitors with an old `site.css` saw new pages unstyled. `pages.py` now adds `?v=<hash>` to every css and js link, and site.js loads `id.js` with its hash too.
 - **Not signed yet.** Signing needs paid certificates. The site says how to open the Mac app the first time.
+
+## One way to join a server
+The owner found Add Server and Direct Connect confusing. They did nearly the same thing: Direct Connect joined, and the join then saved the server anyway.
+
+- **One form, Join a Server.** Address first, since it is the one box that must be filled, then an optional name and the player's name. Join connects at once.
+- **Saving is a switch, on by default.** "Save to my server list" keeps the server after the join, even when the join fails, so a typo can be fixed with Edit. Turned off, the join leaves the list alone.
+- **Saved servers stay as they were.** Click or Enter joins, Edit and Remove sit on the row. Status stays a neutral dot until the server can answer a ping.

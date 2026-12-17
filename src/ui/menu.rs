@@ -133,6 +133,8 @@ pub enum Act {
         name: String,
         addr: String,
         player: String,
+        /// Add it to the server list when it is not there yet.
+        keep: bool,
     },
     Delete(usize),
     Settings,

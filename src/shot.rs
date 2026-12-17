@@ -629,8 +629,8 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "options",
         "full",
         "multiplayer",
-        "addserver",
-        "direct",
+        "joinserver",
+        "editserver",
         "connecting",
         "joinfail",
         "noservers",
@@ -780,15 +780,17 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "worlds" | "full" => menu(&mut c, Menu::Worlds),
         "options" => menu(&mut c, Menu::Settings),
         "multiplayer" | "noservers" => {
-            c.state.sel = 1;
+            c.state.sel = usize::from(screen == "multiplayer");
             menu(&mut c, Menu::Multiplayer);
         }
-        "addserver" | "direct" => {
+        "joinserver" | "editserver" => {
             menu(&mut c, Menu::Multiplayer);
-            let mode = if screen == "direct" { Mode::Direct } else { Mode::Add };
+            let mode = if screen == "editserver" { Mode::Edit(0) } else { Mode::Join };
             crate::ui::servers::open_form(&mut c.state, mode);
-            c.state.form.name = "Copper Hollow".into();
-            c.state.form.addr = "copper.example.net:77x".into();
+            if mode == Mode::Join {
+                // A typo in the port, to show how a problem reads.
+                c.state.form.addr = "copper.example.net:77x".into();
+            }
             c.state.player = "Bo Wick".into();
             c.state.focus = Some(crate::ui::menu::Field::Address);
             menu(&mut c, Menu::ServerForm);

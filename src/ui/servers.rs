@@ -1,4 +1,4 @@
-//! Multiplayer: the saved servers, the add/edit/direct form and the connecting screen.
+//! Multiplayer: the saved servers, the join/edit form and the connecting screen.
 //! The network itself lives elsewhere; this module only ever returns `Act::Join`.
 use super::menu::{Act, Field, Menu, MenuState, hover, step};
 use super::pen::{DIM, INK, Pen, rect};
@@ -36,31 +36,38 @@ impl Servers {
             eprintln!("could not save the server list: {e}");
         }
     }
-    /// Remembers a join: an address already listed moves to the top, a new one is added.
-    pub fn joined(&mut self, name: &str, addr: &str, now: u64) {
+    /// Remembers a join: an address already listed moves to the top. A new one is added only
+    /// when the player asked to keep it.
+    pub fn joined(&mut self, name: &str, addr: &str, now: u64, keep: bool) {
         let s = match self.list.iter().position(|s| s.addr == addr) {
             Some(i) => self.list.remove(i),
-            None => Server { name: name.to_string(), addr: addr.to_string(), last: 0 },
+            None if keep => Server { name: name.to_string(), addr: addr.to_string(), last: 0 },
+            None => return,
         };
         self.list.insert(0, Server { last: now, ..s });
     }
 }
 
-/// What the form is for.
+/// What the form is for: joining a server by its address, or changing a saved one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode {
     #[default]
-    Add,
+    Join,
     Edit(usize),
-    /// Join once without saving.
-    Direct,
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Debug)]
 pub struct Form {
     pub mode: Mode,
     pub name: String,
     pub addr: String,
+    /// Keep the server in the list after joining. On unless the player turns it off.
+    pub keep: bool,
+}
+impl Default for Form {
+    fn default() -> Self {
+        Self { mode: Mode::Join, name: String::new(), addr: String::new(), keep: true }
+    }
 }
 
 /// The connecting screen: who, where, and what went wrong if anything.
@@ -139,10 +146,10 @@ pub fn open_form(st: &mut MenuState, mode: Mode) -> Act {
         Mode::Edit(i) => {
             st.servers.list.get(i).map_or_else(Default::default, |s| (s.name.clone(), s.addr.clone()))
         }
-        _ => (String::new(), String::new()),
+        Mode::Join => (String::new(), String::new()),
     };
-    st.form = Form { mode, name, addr };
-    st.focus = Some(if mode == Mode::Direct { Field::Address } else { Field::ServerName });
+    st.form = Form { mode, name, addr, keep: true };
+    st.focus = Some(Field::Address);
     Act::Go(Menu::ServerForm)
 }
 
@@ -155,8 +162,8 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     p.frame(f);
     p.centered(cx, f.y + 18.0, 40.0, "Multiplayer", [255, 214, 130, 255]);
     let n = st.servers.list.len();
-    // Rows first, then the three buttons along the bottom.
-    let rows = n + 3;
+    // Rows first, then the two buttons along the bottom.
+    let rows = n + 2;
     step(st, rows);
     let v = rect(f.x + 30.0, f.y + 74.0, f.w - 60.0, ROW * SHOWN as f32 - 6.0);
     if st.sel < n {
@@ -168,14 +175,7 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     let t = now();
     let mut go = None;
     if n == 0 {
-        p.centered(cx, v.y + 92.0, 30.0, "No servers yet", [170, 150, 160, 255]);
-        p.centered(
-            cx,
-            v.y + 132.0,
-            20.0,
-            "Add one with its address, or connect directly.",
-            [140, 124, 136, 255],
-        );
+        p.centered(cx, v.y + 104.0, 30.0, "No servers yet. Join one with its address.", [170, 150, 160, 255]);
     }
     for i in 0..n {
         let y = v.y + i as f32 * ROW - st.mscroll;
@@ -229,9 +229,9 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
         }
     }
     let by = f.y + f.h - 80.0;
-    let bw = (f.w - 60.0 - 24.0) / 3.0;
-    for (k, label) in ["Add Server", "Direct Connect", "Back"].into_iter().enumerate() {
-        let r = rect(f.x + 30.0 + k as f32 * (bw + 12.0), by, bw, 54.0);
+    let wide = f.w - 60.0 - 170.0;
+    let spots = [rect(f.x + 30.0, by, wide, 54.0), rect(f.x + f.w - 30.0 - 156.0, by, 156.0, 54.0)];
+    for (k, (label, r)) in ["Join a Server", "Back"].into_iter().zip(spots).enumerate() {
         let (h, c) = p.plate(r, label, 30.0, st.sel == n + k, true);
         hover(st, h, n + k);
         let enter = st.nav.enter && st.sel == n + k && go.is_none();
@@ -240,8 +240,7 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
                 p.clicked = Some(true);
             }
             go = Some(match k {
-                0 => open_form(st, Mode::Add),
-                1 => open_form(st, Mode::Direct),
+                0 => open_form(st, Mode::Join),
                 _ => Act::Back,
             });
         }
@@ -257,26 +256,20 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
 }
 
 fn join_act(st: &MenuState, s: &Server) -> Act {
-    Act::Join { name: s.name.clone(), addr: s.addr.clone(), player: st.player.trim().to_string() }
+    Act::Join { name: s.name.clone(), addr: s.addr.clone(), player: st.player.trim().to_string(), keep: true }
 }
 
-/// The add, edit and direct-connect form.
+/// One form for a server: join it by address (and keep it in the list), or edit a saved one.
 pub fn form(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     let cx = p.w * 0.5;
-    let direct = st.form.mode == Mode::Direct;
-    let fields: &[(Field, &str)] = if direct {
-        &[(Field::Address, "Address"), (Field::Player, "Your name")]
-    } else {
-        &[(Field::ServerName, "Server name"), (Field::Address, "Address"), (Field::Player, "Your name")]
-    };
-    let tall = 196.0 + fields.len() as f32 * 104.0;
+    let join = st.form.mode == Mode::Join;
+    let fields: &[(Field, &str)] =
+        &[(Field::Address, "Address"), (Field::ServerName, "Name (optional)"), (Field::Player, "Your name")];
+    // Joining has one more line: the switch that keeps the server in the list.
+    let tall = 196.0 + fields.len() as f32 * 104.0 + if join { 44.0 } else { 0.0 };
     let f = rect((cx - 320.0).round(), (p.h * 0.5 - tall * 0.5).round(), 640.0, tall);
     p.frame(f);
-    let title = match st.form.mode {
-        Mode::Add => "Add Server",
-        Mode::Edit(_) => "Edit Server",
-        Mode::Direct => "Direct Connect",
-    };
+    let title = if join { "Join a Server" } else { "Edit Server" };
     p.centered(cx, f.y + 18.0, 40.0, title, [255, 214, 130, 255]);
     if st.nav.tab {
         let i = fields.iter().position(|x| Some(x.0) == st.focus).map_or(0, |i| (i + 1) % fields.len());
@@ -313,9 +306,13 @@ pub fn form(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     if clicked {
         st.focus = focus;
     }
+    if join {
+        let y = f.y + 76.0 + fields.len() as f32 * 104.0;
+        p.toggle(rect(f.x + 34.0, y, f.w - 68.0, 26.0), "Save to my server list", &mut st.form.keep);
+    }
     let ok = addr.is_ok() && who.is_ok();
     let by = f.y + f.h - 80.0;
-    let label = if direct { "Join" } else { "Save" };
+    let label = if join { "Join" } else { "Save" };
     let (_, go) = p.plate(rect(f.x + 30.0, by, f.w - 60.0 - 170.0, 54.0), label, 30.0, ok, ok);
     let (_, back) = p.plate(rect(f.x + f.w - 30.0 - 156.0, by, 156.0, 54.0), "Back", 30.0, false, true);
     if back {
@@ -334,18 +331,15 @@ pub fn form(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     };
     st.focus = None;
     match st.form.mode {
-        Mode::Direct => Some(Act::Join { name: addr.clone(), addr, player: st.player.trim().to_string() }),
+        Mode::Join => {
+            let (player, keep) = (st.player.trim().to_string(), st.form.keep);
+            Some(Act::Join { name, addr, player, keep })
+        }
         Mode::Edit(i) => {
             if let Some(s) = st.servers.list.get_mut(i) {
                 (s.name, s.addr) = (name, addr);
             }
             st.servers_changed = true;
-            Some(Act::Back)
-        }
-        Mode::Add => {
-            st.servers.list.push(Server { name, addr, last: 0 });
-            st.servers_changed = true;
-            st.sel = st.servers.list.len() - 1;
             Some(Act::Back)
         }
     }
@@ -408,11 +402,13 @@ mod tests {
     #[test]
     fn joining_moves_a_server_to_the_top_and_remembers_new_ones() {
         let mut s = Servers::default();
-        s.joined("A", "a:7777", 10);
-        s.joined("B", "b:7777", 20);
-        s.joined("again", "a:7777", 30);
+        s.joined("A", "a:7777", 10, true);
+        s.joined("B", "b:7777", 20, true);
+        s.joined("again", "a:7777", 30, false);
         assert_eq!(s.list.len(), 2);
         assert_eq!((s.list[0].name.as_str(), s.list[0].last), ("A", 30));
+        s.joined("C", "c:7777", 40, false);
+        assert_eq!(s.list.len(), 2, "a server joined once without saving is not added");
     }
 
     #[test]

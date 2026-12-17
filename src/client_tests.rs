@@ -456,47 +456,72 @@ fn the_map_stays_quick_with_many_regions() {
 }
 
 #[test]
-fn adding_a_server_and_joining_it_reports_a_plain_error() {
+fn joining_a_server_saves_it_and_reports_a_plain_error() {
     let (mut c, mut k) = (client(), Keys { mouse: vec2(5.0, 5.0), ..Default::default() });
     c.menus = vec![Menu::Title];
     c.state.servers = crate::ui::servers::Servers::default();
     c.state.player.clear();
     run(&mut c, &mut k, 1);
-    // Title: Singleplayer, Multiplayer. Then the list is empty, so Add Server is first.
+    // Title: Singleplayer, Multiplayer. Then the list is empty, so Join a Server is first.
     press(&mut c, &mut k, KeyCode::ArrowDown);
     press(&mut c, &mut k, KeyCode::Enter);
     assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
     press(&mut c, &mut k, KeyCode::Enter);
     assert_eq!(c.menus.last(), Some(&Menu::ServerForm));
-    assert_eq!(c.state.focus, Some(Field::ServerName));
-    k.text = "Copper".into();
+    assert_eq!(c.state.focus, Some(Field::Address), "the address is the one box that must be filled");
+    assert!(c.state.form.keep, "saving to the list is on by default");
+    k.text = "copper.example:abc".into();
     run(&mut c, &mut k, 1);
     press(&mut c, &mut k, KeyCode::Tab);
-    k.text = "copper.example:abc".into();
+    k.text = "Copper".into();
     run(&mut c, &mut k, 1);
     press(&mut c, &mut k, KeyCode::Tab);
     k.text = "Bo".into();
     run(&mut c, &mut k, 1);
     press(&mut c, &mut k, KeyCode::Enter);
-    assert_eq!(c.menus.last(), Some(&Menu::ServerForm), "a bad port is not saved");
+    assert_eq!(c.menus.last(), Some(&Menu::ServerForm), "a bad port does not join");
     c.state.form.addr = "copper.example".into();
-    press(&mut c, &mut k, KeyCode::Enter);
-    assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
-    assert_eq!(c.state.servers.list[0].addr, "copper.example:7777", "the default port is added");
-    // Enter on the selected row joins it.
-    c.state.sel = 0;
+    // Join connects right away and keeps the server in the list.
     press(&mut c, &mut k, KeyCode::Enter);
     assert_eq!(c.menus.last(), Some(&Menu::Connecting));
     assert_eq!(c.settings.player, "Bo", "the player name is kept");
+    assert_eq!(c.state.servers.list.len(), 1);
+    assert_eq!(c.state.servers.list[0].addr, "copper.example:7777", "the default port is added");
+    assert_eq!(c.state.servers.list[0].name, "Copper");
+    assert!(c.state.servers.list[0].last > 0, "joining remembers when");
     let start = std::time::Instant::now();
     while c.state.conn.error.is_none() && start.elapsed().as_secs() < 10 {
         run(&mut c, &mut k, 1);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert!(c.state.conn.error.is_some(), "without a network the join fails with a message");
-    assert!(c.state.servers.list[0].last > 0, "joining remembers when");
+    press(&mut c, &mut k, KeyCode::Escape);
+    assert_eq!(c.menus.last(), Some(&Menu::ServerForm), "back to the form to fix the address");
     press(&mut c, &mut k, KeyCode::Escape);
     assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
+    // Enter on the saved row joins it again.
+    c.state.sel = 0;
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::Connecting));
+    press(&mut c, &mut k, KeyCode::Escape);
+    assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
+}
+
+#[test]
+fn joining_without_saving_leaves_the_list_alone() {
+    let (mut c, mut k) = (client(), Keys { mouse: vec2(5.0, 5.0), ..Default::default() });
+    c.menus = vec![Menu::Title, Menu::Multiplayer];
+    c.state.servers = crate::ui::servers::Servers::default();
+    c.state.player = "Bo".into();
+    run(&mut c, &mut k, 1);
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::ServerForm));
+    c.state.form.addr = "127.0.0.1:9".into();
+    c.state.form.keep = false;
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert_eq!(c.menus.last(), Some(&Menu::Connecting));
+    assert!(c.state.servers.list.is_empty(), "a one-off join is not saved");
+    press(&mut c, &mut k, KeyCode::Escape);
 }
 
 /// Playing in a shared world: a stand-in server on 127.0.0.1 that welcomes one player, moves

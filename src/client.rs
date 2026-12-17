@@ -1143,9 +1143,9 @@ impl Client {
                 }
             }
             Act::Resume => self.menus.clear(),
-            Act::Join { name, addr, player } => {
+            Act::Join { name, addr, player, keep } => {
                 self.settings.player.clone_from(&player);
-                self.state.servers.joined(&name, &addr, crate::ui::servers::now());
+                self.state.servers.joined(&name, &addr, crate::ui::servers::now(), keep);
                 if self.save_enabled {
                     self.settings.save();
                     self.state.servers.save();
