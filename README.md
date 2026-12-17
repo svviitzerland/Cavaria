@@ -9,6 +9,8 @@
   <a href="https://svviitzerland.github.io/Cavaria/download.html?os=macos"><img src="docs/img/dl/macos.png" width="222" alt="Download for macOS"></a>
   <a href="https://svviitzerland.github.io/Cavaria/download.html?os=linux"><img src="docs/img/dl/linux.png" width="222" alt="Download for Linux"></a>
   <br>
+  <sub>One file to run. On a Mac, pick <a href="https://svviitzerland.github.io/Cavaria/download.html?os=mac-arm">Apple silicon</a> or <a href="https://svviitzerland.github.io/Cavaria/download.html?os=mac-intel">Intel</a>.</sub>
+  <br>
   <a href="https://github.com/svviitzerland/Cavaria/releases">All releases</a>
 </p>
 

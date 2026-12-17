@@ -240,15 +240,32 @@ GALLERY = [
 ]
 
 
-OS = [("windows", "Windows", ".zip"), ("macos", "macOS", ".zip"), ("linux", "Linux", ".tar.gz")]
+# Every build: key for download.js, system icon, name, and the small line under it.
+BUILDS = [("windows", "windows", "Windows", ".exe"),
+          ("mac-arm", "macos", "macOS", "Apple silicon .dmg"),
+          ("mac-intel", "macos", "macOS", "Intel .dmg"),
+          ("linux", "linux", "Linux", "x86_64 .AppImage"),
+          ("linux-arm", "linux", "Linux", "ARM .AppImage")]
 
 
-def os_buttons(href):
-    """The three download buttons. download.js points them at the newest build."""
-    links = "\n".join(
-        f'          <a class="btn big os-btn" href="{href + key if href.endswith("=") else href}" data-dl-os="{key}"><img class="px" src="img/os/{key}.png" alt="" width="32" height="32"><span><b>{name}</b><small>{ext}</small></span></a>'
-        for key, name, ext in OS)
-    return f'        <div class="os-row">\n{links}\n        </div>'
+def os_button(href, ico, name, small, attr=""):
+    return (f'          <a class="btn big os-btn" href="{href}"{attr}><img class="px" src="img/os/{ico}.png" alt="" width="32" height="32">'
+            f'<span><b>{name}</b><small{" data-dl-ext" if attr else ""}>{small}</small></span></a>')
+
+
+def os_buttons(page):
+    """The download buttons. download.js points them at the newest build.
+    The home card has one per system: the Mac one opens the download page, where both chips are.
+    The download page has one per build."""
+    if page == "home":
+        links = [os_button(f"download.html?os={key}", ico, name, small, f' data-dl-build="{key}"')
+                 for key, ico, name, small in BUILDS if key in ("windows", "linux")]
+        links.insert(1, os_button("download.html?os=macos", "macos", "macOS",
+                                  "[[dl.chips::Apple silicon or Intel::Apple silicon atau Intel]]"))
+    else:
+        links = [os_button(f"{REPO}/releases", ico, name, small, f' data-dl-build="{key}"')
+                 for key, ico, name, small in BUILDS]
+    return '        <div class="os-row">\n' + "\n".join(links) + "\n        </div>"
 
 
 def home():
@@ -294,6 +311,7 @@ def home():
       <a class="btn gold big dl-main" href="{REPO}/releases" data-dl-main>{DOWN_SVG}<img class="px os" src="img/os/windows.png" alt="" width="32" height="32" hidden><span><b>Download</b><small>Coming soon</small></span></a>
       <a class="btn ghost big" href="{REPO}/releases">{TAG_SVG}<span><b>[[home.all::All releases::Semua rilis]]</b></span></a>
     </div>
+    <p class="dl-chips" data-dl-chips hidden><span>[[dl.mac.which::Your Mac::Mac kamu]]</span><a href="download.html?os=mac-arm" data-dl-build="mac-arm">Apple silicon</a><a href="download.html?os=mac-intel" data-dl-build="mac-intel">Intel</a></p>
     <ul class="facts-row">
       <li>[[home.f1::Open source::Sumber terbuka]]</li>
       <li>[[home.f2::Solo or with friends::Sendiri atau bersama teman]]</li>
@@ -341,12 +359,12 @@ def home():
         <h2>[[dl.h::Get Cavaria::Dapatkan Cavaria]]</h2>
         <p>[[dl.p2::Free and open source. Pick your system.::Gratis dan sumber terbuka. Pilih sistemmu.]]</p>
         <p class="dl-ver"><span>[[dl.newest::Newest build::Versi terbaru]]</span> <b data-dl-version>Coming soon</b></p>
-{os_buttons("download.html?os=")}
+{os_buttons("home")}
         <div class="cta">
           <a class="btn ghost" href="{REPO}/releases">{TAG_SVG}<span>[[home.all::All releases::Semua rilis]]</span></a>
           <a class="btn ghost" href="{REPO}">{GITHUB_SVG}<span>[[dl.src::Source code::Kode sumber]]</span></a>
         </div>
-        <p class="dl-note">[[dl.mac::The Mac app is not signed yet. The first time, right-click it and pick Open.::Aplikasi Mac belum ditandatangani. Saat pertama, klik kanan lalu pilih Open.]]</p>
+        <p class="dl-note">[[dl.mac2::Mac: open the .dmg and drag Cavaria to Applications. The app is not signed yet, so the first time, right-click it and pick Open.::Mac: buka file .dmg lalu seret Cavaria ke Applications. Aplikasinya belum ditandatangani, jadi saat pertama, klik kanan lalu pilih Open.]]</p>
       </div>
     </div>
   </section>
@@ -623,11 +641,16 @@ DOWNLOAD = f"""
     <div>
       <h1>Download Cavaria</h1>
       <p data-dl-line>Looking for the newest build.</p>
-{os_buttons(REPO + "/releases")}
+{os_buttons("page")}
       <div class="cta">
         <a class="btn ghost" href="{REPO}/releases">{TAG_SVG}<span>[[home.all::All releases::Semua rilis]]</span></a>
       </div>
-      <p class="dl-note">[[dl.mac::The Mac app is not signed yet. The first time, right-click it and pick Open.::Aplikasi Mac belum ditandatangani. Saat pertama, klik kanan lalu pilih Open.]]</p>
+      <ul class="dl-notes">
+        <li>[[dl.win::Windows: if it warns about an unknown app, pick More info, then Run anyway.::Windows: kalau muncul peringatan aplikasi tak dikenal, pilih More info, lalu Run anyway.]]</li>
+        <li>[[dl.mac2::Mac: open the .dmg and drag Cavaria to Applications. The app is not signed yet, so the first time, right-click it and pick Open.::Mac: buka file .dmg lalu seret Cavaria ke Applications. Aplikasinya belum ditandatangani, jadi saat pertama, klik kanan lalu pilih Open.]]</li>
+        <li>[[dl.linux::Linux: make the AppImage runnable (chmod +x) and open it.::Linux: jadikan AppImage bisa dijalankan (chmod +x) lalu buka.]]</li>
+        <li>[[dl.sums::Each release lists SHA256SUMS to check a download.::Tiap rilis punya SHA256SUMS untuk memeriksa unduhan.]]</li>
+      </ul>
     </div>
   </section>
 </main>

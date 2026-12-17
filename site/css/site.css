@@ -275,8 +275,19 @@ kbd { font: 600 .72rem var(--mono); color: var(--mute); border: 1px solid var(--
 .dl-ver b { font: 400 1.5rem/1 var(--px); color: var(--gold); margin-left: 6px; }
 .os-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 14px; }
 .os-btn { justify-content: flex-start; min-width: 170px; text-align: left; }
-.os-btn small { text-transform: none; }
+.btn.big.os-btn small { text-transform: none; letter-spacing: .02em; }
 .dl-note { margin: 16px 0 0; font-size: .86rem; color: var(--mute) !important; }
+.dl-notes { margin: 16px 0 0; padding: 0; list-style: none; font-size: .86rem; color: var(--mute); display: grid; gap: 4px; }
+.dl-notes li { display: flex; gap: 8px; }
+.dl-notes li::before { content: ""; flex: 0 0 auto; width: 5px; height: 5px; margin-top: .6em; background: var(--line2); }
+.dl-page .os-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.os-btn[hidden] { display: none; }
+/* Under the hero button on a Mac: pick the other chip. */
+.dl-chips { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; font-size: .9rem; color: #e6dcef; text-shadow: 0 1px 6px #000; }
+.dl-chips[hidden] { display: none; }
+.dl-chips a { padding: 3px 12px; color: var(--dim); text-decoration: none; background: #120d1acc; border: 2px solid var(--line2); clip-path: var(--step); }
+.dl-chips a:hover { color: var(--ink); border-color: var(--gold2); }
+.dl-chips a.on { color: #2b1705; background: var(--gold); border-color: var(--gold); text-shadow: none; }
 .dl-page { padding-block: clamp(40px, 8vw, 96px); }
 .dl-page h1 { margin: 0 0 .3em; font-size: clamp(2rem, 5vw, 3rem); }
 @keyframes flicker { 50% { filter: drop-shadow(0 0 18px #ff9a3c) brightness(1.08); } }

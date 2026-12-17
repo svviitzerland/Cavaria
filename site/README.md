@@ -9,7 +9,7 @@ The game's guide and wiki for GitHub Pages. Plain HTML, CSS and a little JavaScr
 | `js/id.js` | Indonesian for the pages, loaded only when a visitor picks ID. Also written by `tools/pages.py`. |
 | `js/site.js` | Language switch, menu, search (Ctrl K or Cmd K, or `/`) and crisp sprite scaling. |
 | `fonts/` | Jersey 10, the game's pixel font, cut to Latin as woff2. OFL. |
-| `js/download.js` | The Download buttons and `download.html?os=windows`: finds the system and the newest release, alphas and betas included. |
+| `js/download.js` | The Download buttons and `download.html?os=windows` (or `macos`, `linux`, `mac-arm`, `mac-intel`, `linux-arm`): finds the system, the Mac chip when the browser tells, and the newest release, alphas and betas included. Knows the old archive names too. |
 | `releases.json` | The newest releases, written by the Pages deploy. A fallback when the GitHub API is busy. Not in git. |
 | `img/os/` | Pixel OS icons, drawn by `tools/make-download-icons.py` (which also draws the README buttons). |
 | `js/catalog.js` | Items, blocks, creatures and recipes, drawn from `data/`. |
