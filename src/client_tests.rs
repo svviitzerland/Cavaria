@@ -2,7 +2,7 @@
 use crate::audio::Audio;
 use crate::client::{Client, Keys, parse_seed};
 use crate::sim::body::DT;
-use crate::sim::db::{item, tile};
+use crate::sim::db::{Station, db, item, tile};
 use crate::sim::game::Game;
 use crate::ui::menu::{Menu, Settings};
 use crate::ui::screens::Screen;
@@ -98,14 +98,52 @@ fn stations_open_by_key() {
     let (x, y) = c.game.player.body.tile();
     c.game.world.set(x, y, tile::WORKBENCH);
     press(&mut c, &mut k, KeyCode::KeyE);
-    assert_eq!(c.panels.open, Some(Screen::Pack));
+    assert_eq!(c.panels.open, Some(Screen::Station(Station::Workbench)), "a station opens its own view");
+    press(&mut c, &mut k, KeyCode::KeyC);
+    assert_eq!(c.panels.open, Some(Screen::Pack), "C always opens the pack and the hands");
+}
+
+#[test]
+fn a_station_make_takes_a_moment_then_lands_in_the_pack() {
+    let (mut c, mut k) = (client(), Keys::default());
+    let (x, y) = c.game.player.body.tile();
+    c.game.world.set(x, y, tile::WORKBENCH);
+    c.game.player.bag.add(item::PLANKS, 6);
+    press(&mut c, &mut k, KeyCode::KeyE);
+    let door = db().recipes.iter().position(|r| r.out == item::DOOR).unwrap();
+    c.panels.pick = Some(door);
+    c.panels.making = Some(crate::ui::craft::Making { r: door, times: 1, start: f32::NAN });
+    run(&mut c, &mut k, 20);
+    assert_eq!(c.game.player.bag.count(item::DOOR), 0, "still at work");
+    assert!(!c.panels.strikes.is_empty() || c.panels.making.is_some());
+    run(&mut c, &mut k, 60);
+    assert_eq!(c.game.player.bag.count(item::DOOR), 1);
+    assert!(c.panels.making.is_none());
+    // Leaving the view mid-work costs nothing.
+    c.game.player.bag.add(item::PLANKS, 6);
+    c.panels.making = Some(crate::ui::craft::Making { r: door, times: 1, start: f32::NAN });
+    run(&mut c, &mut k, 10);
+    press(&mut c, &mut k, KeyCode::Escape);
+    run(&mut c, &mut k, 80);
+    assert_eq!(c.game.player.bag.count(item::DOOR), 1);
 }
 
 #[test]
 fn layout_survives_odd_windows() {
     let (mut c, mut k) = (client(), Keys::default());
     for win in [vec2(800.0, 500.0), vec2(1024.0, 768.0), vec2(3840.0, 1600.0), vec2(5120.0, 2880.0)] {
-        for s in [Screen::Pack, Screen::Songs, Screen::Kin, Screen::Map, Screen::Saga, Screen::Travel] {
+        for s in [
+            Screen::Pack,
+            Screen::Station(Station::Workbench),
+            Screen::Station(Station::Forge),
+            Screen::Station(Station::Kitchen),
+            Screen::Station(Station::Loom),
+            Screen::Songs,
+            Screen::Kin,
+            Screen::Map,
+            Screen::Saga,
+            Screen::Travel,
+        ] {
             c.panels.show(s);
             c.update(DT, &k, win);
             k.end_frame();
@@ -230,19 +268,19 @@ fn the_almanac_opens_with_l_and_every_page_draws() {
 }
 
 #[test]
-fn searching_recipes_does_not_trigger_hotkeys() {
+fn searching_the_almanac_does_not_trigger_hotkeys() {
     let (mut c, mut k) = (client(), Keys::default());
-    press(&mut c, &mut k, KeyCode::KeyC);
+    press(&mut c, &mut k, KeyCode::KeyL);
     c.panels.focus = true;
     k.text = "work".into();
     for key in [KeyCode::KeyW, KeyCode::KeyO, KeyCode::KeyR, KeyCode::KeyK] {
         k.hit.push(key);
     }
     run(&mut c, &mut k, 1);
-    assert_eq!(c.panels.open, Some(Screen::Pack));
+    assert_eq!(c.panels.open, Some(Screen::Almanac));
     assert_eq!(c.panels.search, "work");
     press(&mut c, &mut k, KeyCode::Escape);
-    assert_eq!(c.panels.open, Some(Screen::Pack), "the first Escape only leaves the box");
+    assert_eq!(c.panels.open, Some(Screen::Almanac), "the first Escape only leaves the box");
     press(&mut c, &mut k, KeyCode::Escape);
     assert_eq!(c.panels.open, None);
 }

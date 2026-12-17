@@ -615,6 +615,12 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 c.update(DT, &keys, win);
             }
         }
+        "craft_hand" | "craft_bench" | "craft_bench_make" | "craft_furnace" | "craft_furnace_hit"
+        | "craft_kitchen" | "craft_loom" | "craft_far" => {
+            craft_setup(&mut c, screen);
+            // Out of the way, so no tooltip covers the view.
+            keys.mouse = win - vec2(4.0, 4.0);
+        }
         "bell" => c.panels.show(Screen::Bell),
         "travel" => c.panels.show(Screen::Travel),
         "clan" => c.panels.show(Screen::Clan),
@@ -638,6 +644,100 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         c.render(&mut s.gpu, &v, win, keys.mouse, DT);
     }
     write_png(out, &s.gpu.read(&t), size);
+}
+
+/// A crafting view staged with a mix of things ready, short and not yet found.
+fn craft_setup(c: &mut Client, screen: &str) {
+    use crate::sim::db::{Station, db};
+    use crate::ui::craft::Making;
+    let g = &mut c.game;
+    let recipe = |id| db().recipes.iter().position(|r| r.out == id).unwrap_or(0);
+    let take = |g: &mut Game, id| {
+        let n = g.player.bag.count(id);
+        g.player.bag.take(id, n);
+        let n = g.stores.get(id);
+        g.stores.take(id, n);
+    };
+    for id in [item::PLANKS, item::FIBER, item::STONE, item::RESIN, item::COAL] {
+        take(g, id);
+    }
+    let st = match screen {
+        "craft_bench" | "craft_bench_make" | "craft_far" => Station::Workbench,
+        "craft_furnace" | "craft_furnace_hit" => Station::Forge,
+        "craft_kitchen" => Station::Kitchen,
+        "craft_loom" => Station::Loom,
+        _ => Station::Hand,
+    };
+    if st == Station::Hand {
+        // The first evening: no stations yet, so the pouch points at the Workbench.
+        let (hx, hy) = g.world.hearth;
+        for y in hy - 30..hy + 30 {
+            for x in hx - 60..hx + 60 {
+                if Station::of_tile(g.world.get(x, y)).is_some() {
+                    g.world.put(x, y, tile::AIR);
+                }
+            }
+        }
+        g.stats.placed.clear();
+        g.stats.crafted.clear();
+        g.player.bag.add(item::PLANKS, 6);
+        g.player.bag.add(item::FIBER, 3);
+        g.player.bag.add(item::STONE, 2);
+        c.panels.show(Screen::Pack);
+        return;
+    }
+    // The station stands beside the player, or for `craft_far`, at home while the player is away.
+    let (px, py) = g.player.body.tile();
+    let x = if screen == "craft_far" { px + 14 } else { px + 2 };
+    let y = (py - 6..py + 8).find(|y| !g.world.solid(x, *y) && g.world.solid(x, y + 1)).unwrap_or(py);
+    for t in [st.tile(), Some(tile::WORKBENCH)].into_iter().flatten() {
+        let tx = if t == tile::WORKBENCH && st != Station::Workbench { x + 2 } else { x };
+        g.world.put(tx, y, t);
+        g.stats.placed.push(t);
+    }
+    if screen == "craft_far" {
+        g.player.teleport(vec2(px as f32 + 0.5 - 30.0, py as f32));
+    }
+    for (id, n) in [
+        (item::PLANKS, 26),
+        (item::STONE, 9),
+        (item::FIBER, 6),
+        (item::COAL, 5),
+        (item::CLAY, 3),
+        (item::COPPER_BAR, 10),
+        (item::BARLEY, 7),
+        (item::BERRY, 6),
+        (item::HIDE, 4),
+        (item::SILK, 2),
+    ] {
+        g.stores.add(id, n);
+    }
+    g.command(Cmd::Order(recipe(item::DOOR), 2));
+    c.panels.show(Screen::Station(st));
+    let pick = match st {
+        Station::Forge => item::COPPER_BAR,
+        Station::Kitchen => item::BREAD,
+        Station::Loom => item::GARB_COPPER,
+        _ => item::PICK_WOOD,
+    };
+    c.panels.pick = Some(recipe(pick));
+    // Everything already known except two lately found, so their reveal shows.
+    c.panels.discover(&c.game);
+    c.panels.fresh.clear();
+    c.panels.fresh.extend([
+        recipe(item::BED),
+        recipe(item::BANNER),
+        recipe(item::LANTERN),
+        recipe(item::STEW),
+    ]);
+    if matches!(
+        screen,
+        "craft_bench_make" | "craft_furnace" | "craft_furnace_hit" | "craft_kitchen" | "craft_loom"
+    ) {
+        // The `_hit` picture is taken just as a blow lands.
+        let start = if screen.ends_with("_hit") { -0.14 } else { f32::NAN };
+        c.panels.making = Some(Making { r: recipe(pick), times: 1, start });
+    }
 }
 
 fn write_png(path: &str, px: &[u8], size: (u32, u32)) {
@@ -956,6 +1056,10 @@ pub fn main(args: &[String]) {
     }
     if let Some(spec) = name.strip_prefix("ui:") {
         client_shot(spec, &out, seed, size);
+        return;
+    }
+    if name.starts_with("craft_") {
+        client_shot(name, &out, seed, size);
         return;
     }
     if series(name, &out, seed, size) {

@@ -1063,7 +1063,9 @@ impl Game {
                 self.break_tile(x, y, 0, true);
             }
             tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
-                self.fx.push(Fx::Open(Panel::Craft));
+                if let Some(s) = super::db::Station::of_tile(t) {
+                    self.fx.push(Fx::Open(Panel::Station(s)));
+                }
             }
             tile::HEARTH => self.fx.push(Fx::Open(Panel::Songs)),
             tile::WAYSTONE => {

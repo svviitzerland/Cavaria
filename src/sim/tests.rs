@@ -108,6 +108,38 @@ fn kin_dig_marks_build_plans_and_bring_everything_home() {
 }
 
 #[test]
+fn kin_fill_station_orders_from_the_stores() {
+    use super::db::db;
+    let mut g = Game::new(11, None);
+    g.next_tide = 99;
+    let (hx, hy) = g.world.hearth;
+    // A workbench on the ground beside the Hearth.
+    let x = hx + 4;
+    let y = (hy - 6..hy + 6).find(|y| !g.world.solid(x, *y) && g.world.solid(x, y + 1)).unwrap();
+    g.world.put(x, y, tile::WORKBENCH);
+    let door = db().recipes.iter().position(|r| r.out == item::DOOR).unwrap();
+    let planks = db().recipes.iter().position(|r| r.out == item::PLANKS).unwrap();
+    g.command(Cmd::Order(planks, 3));
+    assert!(g.ext.work.is_empty(), "hand recipes are never ordered");
+    g.command(Cmd::Order(door, 3));
+    g.command(Cmd::Order(door, -1));
+    assert_eq!(g.ext.work, vec![(door as u16, 2)]);
+    // Nothing to pay with yet: the order waits.
+    let had = g.stores.get(item::PLANKS);
+    g.stores.take(item::PLANKS, had);
+    run(&mut g, 20.0, &Input::default());
+    assert_eq!(g.stores.get(item::DOOR), 0);
+    g.stores.add(item::PLANKS, 40);
+    for k in &mut g.kin {
+        k.gear.jobs = [0, 0, 0, 3, 0];
+    }
+    run(&mut g, 90.0, &Input::default());
+    assert_eq!(g.stores.get(item::DOOR), 2, "{:?}", g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>());
+    assert!(g.ext.work.is_empty());
+    assert_eq!(g.stores.get(item::PLANKS), 40 - 12);
+}
+
+#[test]
 fn a_colony_survives_alone_for_days_without_getting_stuck() {
     for seed in [1, 2, 3] {
         let mut g = Game::new(seed, None);

@@ -289,6 +289,12 @@ impl Station {
             Station::Loom => Some(tile::LOOM),
         }
     }
+    /// The station a tile is, if any.
+    pub fn of_tile(t: TileId) -> Option<Station> {
+        [Station::Workbench, Station::Forge, Station::Kitchen, Station::Loom]
+            .into_iter()
+            .find(|s| s.tile() == Some(t))
+    }
     pub fn label(self) -> &'static str {
         match self {
             Station::Hand => "By hand",

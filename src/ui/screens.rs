@@ -4,7 +4,7 @@ use super::hud::{item_tip, note, theme_list};
 use super::lore;
 use super::pen::*;
 use crate::gfx::renderer::Look;
-use crate::sim::db::{BiomeId, ItemId, biome_def, item_def, tile, tile_def};
+use crate::sim::db::{BiomeId, ItemId, Station, biome_def, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Game};
 use crate::sim::inv::HOTBAR;
 use crate::sim::songs::{Song, Theme, preview};
@@ -24,6 +24,8 @@ pub enum Screen {
     Almanac,
     /// A Hold of another clan: trade, favours, hiring.
     Clan,
+    /// A crafting station's own view.
+    Station(Station),
 }
 
 #[derive(Default)]
@@ -32,6 +34,7 @@ pub struct Panels {
     pub(super) scroll: [f32; 4],
     /// Bag slot being carried by the pointer.
     carry: Option<usize>,
+    /// The pack's right side shows the Stores instead of what hands can make.
     pub(super) show_stores: bool,
     pub deeds: Vec<u32>,
     pub song: usize,
@@ -42,10 +45,24 @@ pub struct Panels {
     /// Search text for recipes and the Almanac, and whether it has the keyboard.
     pub search: String,
     pub focus: bool,
-    /// Recipe filter, from `lore::CATS`.
+    /// Station view: the kind of thing shown, from `lore::CATS`, and the recipe on the work spot.
     pub(super) cat: usize,
-    /// Recipe shown in the detail box.
-    pub(super) pick: Option<usize>,
+    pub pick: Option<usize>,
+    /// How many to make at a station: one, five or as many as possible.
+    pub(super) qty: u8,
+    /// A make under way, and the last thing made with when, for its little hop.
+    pub making: Option<super::craft::Making>,
+    pub(super) pop: Option<(ItemId, u32, f32)>,
+    /// The hand recipe that refused a click, and when.
+    pub(super) shake: Option<(usize, f32)>,
+    /// Stroke of the work animation last sounded.
+    pub(super) beat: u32,
+    /// Recipes revealed so far, and those revealed but not yet looked at.
+    pub(super) known: HashSet<usize>,
+    pub fresh: HashSet<usize>,
+    pub(super) primed: bool,
+    /// Work strokes for the client to sound.
+    pub strikes: Vec<(Station, u32)>,
     /// Kin panel page: 0 the colony, 1 newcomers.
     pub kin_tab: u8,
     /// Almanac page and the entry chosen on it.
@@ -77,13 +94,16 @@ impl Panels {
         self.focus = false;
         self.search.clear();
         self.entry = 0;
+        self.making = None;
+        self.pick = None;
+        self.cat = 0;
         if s == Screen::Songs {
             self.song = usize::MAX;
         }
     }
     /// A search box has the keyboard.
     pub fn typing(&self) -> bool {
-        self.focus && matches!(self.open, Some(Screen::Pack | Screen::Almanac))
+        self.focus && matches!(self.open, Some(Screen::Almanac))
     }
     pub fn toggle(&mut self, s: Screen) {
         if self.open == Some(s) { self.open = None } else { self.show(s) }
@@ -104,6 +124,7 @@ impl Panels {
             Screen::Saga => self.saga(p, g),
             Screen::Almanac => self.almanac(p, g),
             Screen::Clan => self.clan.draw(p, g, &mut out),
+            Screen::Station(st) => self.station(p, g, st, &mut out),
         }
         tabs(p, self);
         out
@@ -210,7 +231,7 @@ impl Panels {
 
         let rx = left + 494.0;
         let rw = f.x + f.w - rx - 20.0;
-        for (i, n) in ["Craft", "Stores"].into_iter().enumerate() {
+        for (i, n) in ["Hands", "Stores"].into_iter().enumerate() {
             let on = self.show_stores == (i == 1);
             let r = rect(rx + i as f32 * 112.0, f.y + 18.0, 104.0, 30.0);
             let (_, c) = p.hit(r);
@@ -231,13 +252,7 @@ impl Panels {
         if self.show_stores {
             self.stores(p, g, view, near, out);
         } else {
-            let r = rect(rx + 232.0, f.y + 18.0, rw - 232.0, 32.0);
-            let before = self.search.clone();
-            p.field(r, &self.search, "Search recipes…", &mut self.focus);
-            if before != self.search {
-                self.scroll[0] = 0.0;
-            }
-            self.recipes(p, g, view, out);
+            self.pouch(p, g, view, out);
         }
     }
 

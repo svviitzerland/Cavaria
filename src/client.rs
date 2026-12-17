@@ -250,6 +250,7 @@ impl Client {
         self.fx = Effects::default();
         self.feed = Feed::default();
         self.panels = Panels::default();
+        self.panels.discover(&self.game);
         self.menus.clear();
         self.plan = None;
         self.perf = None;
@@ -511,6 +512,25 @@ impl Client {
         }
     }
 
+    /// Recipes found by picking up something they use get a short note.
+    fn reveal_recipes(&mut self) {
+        let mut names: Vec<String> = self
+            .panels
+            .discover(&self.game)
+            .into_iter()
+            .map(|r| item_def(crate::sim::db::db().recipes[r].out).label.clone())
+            .collect();
+        names.dedup();
+        if names.is_empty() {
+            return;
+        }
+        let title =
+            if names.len() == 1 { "New recipe".to_string() } else { format!("{} new recipes", names.len()) };
+        let more = if names.len() > 3 { "…" } else { "" };
+        let body = format!("{}{more}", names[..names.len().min(3)].join(", "));
+        self.feed.toast(title, body, crate::ui::pen::GOLD);
+    }
+
     fn drain_fx(&mut self) {
         let ear = self.game.player.body.center();
         self.audio.ear = ear;
@@ -529,10 +549,11 @@ impl Client {
                 Fx::Got { id, n } => {
                     self.feed.got(id, n);
                     self.panels.seen.insert(id);
+                    self.reveal_recipes();
                 }
                 Fx::Open(p) => {
                     self.panels.show(match p {
-                        Panel::Craft => Screen::Pack,
+                        Panel::Station(s) => Screen::Station(s),
                         Panel::Songs => Screen::Songs,
                         Panel::Kin => Screen::Kin,
                         Panel::Bell => Screen::Bell,
@@ -757,6 +778,9 @@ impl Client {
         }
         for c in cmds {
             self.game.command(c);
+        }
+        for (s, k) in std::mem::take(&mut self.panels.strikes) {
+            self.audio.work(s, k);
         }
         if !title && self.panels.open.is_some() {
             self.drain_fx();

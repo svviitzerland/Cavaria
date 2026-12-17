@@ -55,7 +55,8 @@ pub enum Sfx {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
-    Craft,
+    /// A crafting station's own view.
+    Station(Station),
     Songs,
     Kin,
     Bell,
@@ -121,6 +122,8 @@ pub enum MarkKind {
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Craft(usize, u32),
+    /// Ask the Kin to make a station recipe this many more times; negative takes orders back.
+    Order(usize, i32),
     Swap(usize, usize),
     DropSlot(usize),
     Equip(usize),
@@ -543,6 +546,19 @@ impl Game {
         self.fx.push(Fx::Got { id: rec.out, n: made * rec.n });
         self.note_crafted(rec.out);
     }
+    /// Leaves an order for the Kin. Only station recipes: hands are the player's own.
+    pub fn order(&mut self, r: usize, n: i32) {
+        if db().recipes.get(r).is_none_or(|rec| rec.at == Station::Hand) {
+            return;
+        }
+        let w = &mut self.ext.work;
+        let i = w.iter().position(|o| o.0 as usize == r).unwrap_or_else(|| {
+            w.push((r as u16, 0));
+            w.len() - 1
+        });
+        w[i].1 = (w[i].1 as i64 + n as i64).clamp(0, 999) as u32;
+        w.retain(|o| o.1 > 0);
+    }
     pub fn note_crafted(&mut self, id: ItemId) {
         if let Some((_, _, tier)) = item_def(id).kind.tool() {
             self.best_tier = self.best_tier.max(tier);
@@ -564,6 +580,7 @@ impl Game {
         let at = self.player.body.center();
         match c {
             Cmd::Craft(r, n) => self.craft(r, n),
+            Cmd::Order(r, n) => self.order(r, n),
             Cmd::Swap(a, b) => {
                 let bag = &mut self.player.bag.0;
                 match (bag[a], bag[b]) {

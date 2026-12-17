@@ -658,6 +658,23 @@ impl Audio {
         }
     }
 
+    /// One stroke of work in a crafting view: a mallet on wood, a hammer on hot metal, a stir of
+    /// the pot, a beat of the loom. Heard as if close by, not placed in the world.
+    pub fn work(&mut self, s: crate::sim::db::Station, k: u32) {
+        use crate::sim::db::Station as S;
+        let up = 1.0 + (k % 3) as f32 * 0.04;
+        match s {
+            S::Hand => self.rec(None, G::Leaves, Shot { rate: 1.2, ..sh(0.45) }),
+            S::Workbench => self.rec(None, G::WoodHit, Shot { rate: up, cut: 5000.0, ..sh(0.55) }),
+            S::Forge => {
+                self.rec(None, G::MetalHit, Shot { rate: 0.9 * up, ..sh(0.5) });
+                self.rec(None, G::Land, Shot { rate: 1.3, cut: 1200.0, ..sh(0.2) });
+            }
+            S::Kitchen => self.rec(None, G::Splash, Shot { rate: 1.5 * up, cut: 2500.0, ..sh(0.25) }),
+            S::Loom => self.rec(None, G::WoodHit, Shot { rate: 1.6 * up, cut: 3000.0, ..sh(0.3) }),
+        }
+    }
+
     /// Interface clicks; higher for opening, lower for closing.
     pub fn click(&mut self, up: bool) {
         self.play(Voice {
