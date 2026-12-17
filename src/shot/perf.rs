@@ -149,7 +149,7 @@ pub fn run() {
 /// The sound thread: plays twenty seconds of what the busy colony asks for through the mixer
 /// and reports its share of one core, with a checksum of the samples.
 fn mixer(base: &[u8]) {
-    use crate::audio::{Sound, Synth};
+    use crate::audio::{Sound, Synth, Voice, Wave};
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
     let mut g = save::decode(base).expect("colony");
@@ -185,6 +185,30 @@ fn mixer(base: &[u8]) {
     println!(
         "mixer: {:.2}% of a core for 20 s of sound ({n} sounds, at most {most} at once), checksum {sum:016x}",
         took.as_secs_f32() / 20.0 * 100.0
+    );
+    // A crowd singing: 48 held voices, sung vowels and bells, for 5 seconds.
+    let mut syn = Synth::new(48000.0);
+    for i in 0..48 {
+        let wave = if i % 2 == 0 { Wave::Vox((i % 5) as u8) } else { Wave::Fm(2.0, 1.5) };
+        let freq = 110.0 * (1.0 + i as f32 * 0.07);
+        syn.play(Voice {
+            wave,
+            freq,
+            hold: 10.0,
+            dec: 1.0,
+            pan: i as f32 / 24.0 - 1.0,
+            ..Default::default()
+        });
+    }
+    let mut sum = 0u64;
+    let t = Instant::now();
+    for _ in 0..300 {
+        syn.render(&mut out);
+        sum = out.iter().fold(sum, |h, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3));
+    }
+    println!(
+        "mixer, 48 voices: {:.2}% of a core, checksum {sum:016x}",
+        t.elapsed().as_secs_f32() / 5.0 * 100.0
     );
 }
 

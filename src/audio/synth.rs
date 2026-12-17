@@ -114,6 +114,10 @@ struct LiveShot {
     t: f32,
     pos: f64,
     lp: f32,
+    /// Low-pass step, left and right gain: fixed for the clip, so worked out once.
+    k: f32,
+    gl: f32,
+    gr: f32,
     /// Fades to nothing over 15 ms once a newer take of the same sound needs the room.
     dying: bool,
     amp: f32,
@@ -133,6 +137,20 @@ struct Live {
     lp: f32,
     /// Band-pass states for the three formants.
     bands: [[f32; 2]; 3],
+    /// Low-pass step, left and right gain and formant coefficients: fixed for the voice, so
+    /// worked out once instead of for every sample.
+    k: f32,
+    gl: f32,
+    gr: f32,
+    fg: [f32; 3],
+}
+
+/// Low-pass step for a cutoff, and the left and right gains for a pan.
+fn shape(rate: f32, cut: f32, pan: f32) -> (f32, f32, f32) {
+    let dt = 1.0 / rate;
+    let k = 1.0 - (-TAU * cut * dt).exp();
+    let ang = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+    (k, ang.cos(), ang.sin())
 }
 
 const FORMANTS: [[f32; 3]; 5] = [
@@ -219,7 +237,19 @@ impl Synth {
         if self.shots.len() >= MAX_SHOTS * 2 {
             self.shots.swap_remove(0);
         }
-        self.shots.push(LiveShot { s, group, t: -s.delay, pos: 0.0, lp: 0.0, dying: false, amp: 1.0 });
+        let (k, gl, gr) = shape(self.rate, s.cut, s.pan);
+        self.shots.push(LiveShot {
+            s,
+            group,
+            t: -s.delay,
+            pos: 0.0,
+            lp: 0.0,
+            k,
+            gl,
+            gr,
+            dying: false,
+            amp: 1.0,
+        });
     }
     /// Sets how loud each ambience loop should be; they glide there over a second or two.
     pub fn ambience(&mut self, want: [f32; 7]) {
@@ -241,7 +271,15 @@ impl Synth {
                 self.live.swap_remove(i);
             }
         }
-        self.live.push(Live { v, t: -v.delay, phase: 0.0, lp: 0.0, bands: [[0.0; 2]; 3] });
+        let (k, gl, gr) = shape(self.rate, v.cut, v.pan);
+        let fg = match v.wave {
+            Wave::Vox(vowel) => std::array::from_fn(|i| {
+                let fc = FORMANTS[vowel as usize % 5][i];
+                (2.0 * (std::f32::consts::PI * fc / self.rate).sin()).min(0.9)
+            }),
+            _ => [0.0; 3],
+        };
+        self.live.push(Live { v, t: -v.delay, phase: 0.0, lp: 0.0, bands: [[0.0; 2]; 3], k, gl, gr, fg });
     }
     /// Fades what is sounding and forgets what was still to come.
     pub fn stop(&mut self, bus: Bus) {
@@ -299,12 +337,11 @@ impl Synth {
                         let m = (a.t * f * ratio * TAU).sin() * depth * env;
                         (p * TAU + m).sin()
                     }
-                    Wave::Vox(vowel) => {
+                    Wave::Vox(_) => {
                         let src = (1.0 - 2.0 * p) * 0.8 + (p * TAU).sin() * 0.4;
                         let mut s = 0.0;
                         for (i, b) in a.bands.iter_mut().enumerate() {
-                            let fc = FORMANTS[vowel as usize % 5][i];
-                            let g = (2.0 * (std::f32::consts::PI * fc / self.rate).sin()).min(0.9);
+                            let g = a.fg[i];
                             let q = [0.14, 0.12, 0.10][i];
                             b[0] += g * b[1];
                             let hi = src - b[0] - q * b[1];
@@ -314,12 +351,10 @@ impl Synth {
                         s * 0.26
                     }
                 };
-                let k = 1.0 - (-TAU * v.cut * dt).exp();
-                a.lp += (raw - a.lp) * k;
+                a.lp += (raw - a.lp) * a.k;
                 let s = a.lp * env * v.vol * if v.bus == Bus::Music { self.music } else { self.sfx };
-                let ang = (v.pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-                l += s * ang.cos();
-                r += s * ang.sin();
+                l += s * a.gl;
+                r += s * a.gr;
                 send += s * v.wet;
             }
             for a in &mut self.shots {
@@ -339,13 +374,11 @@ impl Synth {
                 if a.dying {
                     a.amp -= dt / 0.015;
                 }
-                let k = 1.0 - (-TAU * a.s.cut * dt).exp();
-                a.lp += (raw - a.lp) * k;
+                a.lp += (raw - a.lp) * a.k;
                 let bus = if a.s.bus == Bus::Music { self.music } else { self.sfx };
                 let s = a.lp * a.s.vol * a.amp.max(0.0) * bus;
-                let ang = (a.s.pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-                l += s * ang.cos();
-                r += s * ang.sin();
+                l += s * a.gl;
+                r += s * a.gr;
                 send += s * a.s.wet;
             }
             for a in &mut self.loops {
