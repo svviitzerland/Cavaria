@@ -53,6 +53,7 @@ pub mod item {
         LURE_MOTH TUSK RIME_FANG MAW_TOOTH REGENT_SCALE TUSK_MAUL FANG_BLADE MAW_PICK GARB_MOTH
         FALCHION_BRASS BOW_LARK CHARM_REED CHARM_PLAIT CHARM_LARK TONIC_SIGHT TONIC_SWIFT TONIC_MIGHT
         FIREPOT CHOWDER TROUT_ROAST
+        RESIN
     }
 }
 
@@ -99,10 +100,11 @@ impl TileDef {
         if self.tier > tier {
             return (0.0, false);
         }
+        // Bare hands are about five times slower than a flint tool, and useless on stone.
         let bare = match self.tool {
             Tool::Hand => 0.6,
-            Tool::Shovel => 0.45,
-            Tool::Axe => 0.3,
+            Tool::Shovel => 0.3,
+            Tool::Axe => 0.18,
             Tool::Pick => 0.0,
         };
         let p = match (self.tool, have) {

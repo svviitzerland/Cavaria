@@ -14,3 +14,22 @@
 | 11 | Kin may discover places on their own | Makes the colony a source of wonder, and shows on the map |
 | 12 | Smallest window is 1180 x 700 | Panels need the room; smaller text would be unreadable |
 | 13 | The song for the next world is kept in its own file | It must outlive both the old world and the session |
+
+## 0.2 balance
+Checked by `balance_of_progress`, a bot that plays from bare hands to a Chimesilver Pick through real inputs (three seeds; raids and Hush Tides off).
+
+| Step | Before | After | Asserted |
+|---|---|---|---|
+| Workbench | 0.3–0.4 min | 1.0–2.7 min | 0.75–4 |
+| Flint tools | 2.2–2.7 min | 5.4–8.3 min | 4–10 |
+| Forge | 5.7–7.4 min | 10.4–12.6 min | |
+| Copper pick | 9.3–11.9 min | 13.6–20.5 min | 11–24 |
+| First silver | 16.8–22.7 min | 20–25.6 min | |
+| Silver pick | n/a | 27–39 min | 24–55 |
+
+- **Tools:** each tier is ×1.7 faster: wood 0.55, flint 1.0, copper 1.7, silver 2.9, steel 4.9, ember 8, heart 13. Bare hands: 0.18 on wood and 0.3 on earth (about five times slower than flint), and nothing on stone.
+- **Hardness:** each layer's stone takes about 1 s with that layer's pick (stone 1.5, chimestone 3.6, choirstone 5.5, emberrock 8.5, hushstone 14). The first ore of a tier takes about 3 s with the least pick that can cut it (copper 3.0, silver 6.5, deepsteel 9.5, emberglass 16, heartsong 26). A trunk takes 4.0 s with power 1, so about 22 s by hand.
+- **Costs:** Workbench 12 planks + 4 wood. Flint pick 14 stone, 4 wood, 4 fibre. Forge 40 stone, 14 clay, 6 coal. A silver bar is 4 ore. From silver up, tools need the bars of the tier below and something from another layer (quartz, chitin, obsidian, hushsilk).
+- **Scarcity:** a tree gives two logs in three. Metal ore never lies within 24 tiles of the grass. Surface copper ×0.4, Rootways copper 2.6→1.6, silver 2.0→1.4. The home copper seam is 28+ deep. Torches cost resin (from felled trees) or coal. Fresh food loses a sixth each dawn. Chests give half as much, and a charm half as often. The start kit is smaller.
+- **Kin:** fell trees only with an axe of their own or one in the Stores. With nothing to do they fetch and forage instead of idling. Farming continues until the larder holds 12 days.
+- **Raids:** Dimmers are thieves. When a raid ends, Kin they knocked down near the Hearth get back up, so an undefended colony loses Stores, not everyone.

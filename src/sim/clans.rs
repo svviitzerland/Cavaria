@@ -1541,8 +1541,9 @@ mod tests {
         // Disliked things are refused outright.
         let bad = d.dislikes[0];
         g.player.bag.add(bad, 1);
+        let held = g.player.bag.count(bad);
         g.command(crate::sim::game::Cmd::Clan(place, ClanCmd::Sell(bad, 1)));
-        assert_eq!(g.player.bag.count(bad), 1);
+        assert_eq!(g.player.bag.count(bad), held);
     }
 
     #[test]
