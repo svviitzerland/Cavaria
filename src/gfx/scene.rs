@@ -1,4 +1,5 @@
 //! Turns the simulation into sprites, light and globals for one frame.
+use super::anim::{self, Blow, Ctx, Face, Fig};
 use super::arrive::{self as arrival, Pose};
 use super::art::{self, Hold};
 use super::atlas::{Atlas, Spr};
@@ -138,19 +139,6 @@ impl Rig<'_> {
     fn world(&self, off: Vec2) -> Vec2 {
         self.feet + Vec2::from_angle(self.tilt).rotate(vec2(off.x * self.dir, off.y * self.squash))
     }
-    /// The same pose drawing into another batch, for swing trails.
-    fn ghost<'b>(&self, out: &'b mut Batch) -> Rig<'b> {
-        Rig {
-            out,
-            feet: self.feet,
-            dir: self.dir,
-            tilt: self.tilt,
-            white: 0.0,
-            glow: 0.0,
-            squash: self.squash,
-            alpha: 0,
-        }
-    }
     fn part(&mut self, s: Spr, off: Vec2, rot: f32, tint: [u8; 3]) {
         let p = self.world(off);
         self.out.at(
@@ -176,6 +164,40 @@ impl Rig<'_> {
     /// An upright held sprite (grip near the bottom) pointing along `dir`, centred `reach` from the hand.
     fn held(&mut self, s: Spr, hand: Vec2, dir: f32, reach: f32) {
         self.part(s, hand + Vec2::from_angle(dir) * reach, dir + FRAC_PI_2, [255; 3]);
+    }
+    /// `held`, squashed along its length by `k` (1 is as drawn) and widened to match: the head
+    /// of a tool at the instant it hits. The grip stays in the hand.
+    fn held_squashed(&mut self, s: Spr, hand: Vec2, dir: f32, reach: f32, k: f32) {
+        if k >= 1.0 {
+            self.held(s, hand, dir, reach);
+            return;
+        }
+        let (w, h) = (f32::from(s.w) * (1.0 + (1.0 - k) * 0.6), f32::from(s.h) * k);
+        let c = self.world(hand + Vec2::from_angle(dir) * (reach - f32::from(s.h) * (1.0 - k) * 0.5)).round();
+        let look = Look {
+            rot: (dir + FRAC_PI_2) * self.dir + self.tilt,
+            flip: self.dir < 0.0,
+            white: self.white,
+            glow: self.glow,
+            color: [255, 255, 255, self.alpha],
+        };
+        self.out.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, look);
+    }
+    /// An item's icon, `size` pixels across, centred at `off`.
+    fn icon(&mut self, s: Spr, off: Vec2, size: f32) {
+        let c = self.world(off).round();
+        let look = Look {
+            rot: self.tilt,
+            white: self.white,
+            color: [255, 255, 255, self.alpha],
+            ..Default::default()
+        };
+        self.out.rect(s, c.x - size * 0.5, c.y - size * 0.5, size, size, look);
+    }
+    /// One pixel of colour at `off`.
+    fn dot(&mut self, white: Spr, off: Vec2, c: [u8; 3]) {
+        let p = self.world(off).floor();
+        self.out.rect(white, p.x, p.y, 1.0, 1.0, Look::tint(c));
     }
 }
 
@@ -676,16 +698,7 @@ impl Frame {
                         );
                     }
                     if let Some(s) = arrival::dizzy(v) {
-                        let fade = (1.0 - s / 0.5).min(1.0);
-                        let c = feet - vec2(1.0, 24.0);
-                        for i in 0..3 {
-                            let a = s * 11.0 + i as f32 * std::f32::consts::TAU / 3.0;
-                            let p = (c + vec2(a.cos() * 6.0, a.sin() * 1.8)).round();
-                            let col = [255, 230, 120, (fade * 255.0) as u8];
-                            let look = Look { glow: 0.8, color: col, ..Default::default() };
-                            self.world.rect(at.white, p.x, p.y - 1.0, 1.0, 3.0, look);
-                            self.world.rect(at.white, p.x - 1.0, p.y, 3.0, 1.0, look);
-                        }
+                        self.stars(at.white, feet - vec2(1.0, 24.0), s * 2.0, (1.0 - s / 0.5).min(1.0));
                     }
                 }
                 Style::Cocoon => {
@@ -791,12 +804,12 @@ impl Frame {
         for k in &g.kin {
             let moving = k.step < k.route.len();
             let pose = fx.visit(k.id).and_then(|v| arrival::pose(v, moving, fx.flashes));
-            self.kin(k, at, time, g, k.body.shown(ov.between) * PX, pose);
+            let _ = self.kin(k, at, fx, g, k.body.shown(ov.between) * PX, pose, fx.fig(k.id), None);
         }
         // Folk of the other clans: drawn like the Kin, with a sash in their clan's colour.
         for (k, c) in g.ext.clans.people() {
             let feet = k.body.shown(ov.between) * PX;
-            self.kin(k, at, time, g, feet, None);
+            let _ = self.kin(k, at, fx, g, feet, None, None, None);
             if !k.asleep {
                 self.world.rect(
                     at.white,
@@ -824,12 +837,16 @@ impl Frame {
             let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };
             let look = Look {
                 flip: m.facing < 0,
-                white: if m.hurt > 0.06 { 0.85 } else { 0.0 },
+                white: if m.hurt > 0.06 { if fx.flashes { 0.85 } else { 0.4 } } else { 0.0 },
                 glow: if m.burn > 0.0 { 0.35 } else { 0.0 },
                 ..Default::default()
             };
             let p = vec2(feet.x + wind, feet.y - f32::from(s.h) * 0.5 + 1.0).round();
-            self.world.at(s, p, look);
+            // A blow squashes it flat and wide for an instant, feet on the ground.
+            let hit = (m.hurt / 0.18).clamp(0.0, 1.0);
+            let (w, hh) = (f32::from(s.w) * (1.0 + 0.2 * hit), f32::from(s.h) * (1.0 - 0.16 * hit));
+            let bottom = p.y + f32::from(s.h) * 0.5;
+            self.world.rect(s, (p.x - w * 0.5).round(), (bottom - hh).round(), w.round(), hh.round(), look);
             if d.light != [0.0; 3] {
                 let c = d.light.map(|v| (v * 255.0).min(255.0) as u8);
                 self.halo(at.soft, p, 40.0 + d.w * 20.0, [c[0], c[1], c[2], 60]);
@@ -952,7 +969,9 @@ impl Frame {
             Hold::Hammer if p.swing > 0.0 => Task::Build(at_tile),
             _ => Task::Idle,
         };
-        self.kin(&k, at, time, g, pos * PX, pose);
+        k.carry.clear();
+        let steer = Steer { held, aim: p.aim };
+        let hips = self.kin(&k, at, fx, g, pos * PX, pose, fx.fig(me.id), Some(steer));
         // Mid-air or not yet here, the Lantern is lost in the glow.
         if pose.is_some_and(|p| p.hidden || p.lift > 0.5) {
             return;
@@ -960,7 +979,7 @@ impl Frame {
         // The Lantern: a warm light at the hip that marks who you are steering.
         let dir = f32::from(p.facing);
         let sway = (p.walk * std::f32::consts::PI).sin() * 1.2;
-        let l = (pos * PX + vec2(-4.0 * dir + sway * dir, -6.0)).round();
+        let l = (pos * PX + vec2(-4.0 * dir + sway * dir, -6.0 + hips)).round();
         self.world.rect(at.white, l.x - 1.0, l.y - 4.0, 3.0, 1.0, Look::tint([70, 50, 40]));
         self.world.rect(
             at.white,
@@ -1002,17 +1021,27 @@ impl Frame {
         );
     }
 
-    fn kin(&mut self, k: &Kin, at: &Atlas, time: f32, g: &Game, feet: Vec2, arriving: Option<Pose>) {
+    #[allow(clippy::too_many_arguments)]
+    fn kin(
+        &mut self,
+        k: &Kin,
+        at: &Atlas,
+        fx: &Effects,
+        g: &Game,
+        feet: Vec2,
+        arriving: Option<Pose>,
+        fig: Option<&Fig>,
+        steer: Option<Steer>,
+    ) -> f32 {
         use crate::sim::db::item::{
-            AXE_COPPER, AXE_EMBER, AXE_FLINT, AXE_HEART, AXE_SILVER, AXE_STEEL, CLUB, HAMMER_COPPER,
+            AXE_COPPER, AXE_EMBER, AXE_FLINT, AXE_HEART, AXE_SILVER, AXE_STEEL, BREAD, CLUB, HAMMER_COPPER,
             HAMMER_SILVER, PICK_COPPER, PICK_EMBER, PICK_FLINT, PICK_HEART, PICK_SILVER, PICK_STEEL,
             SPEAR_COPPER, SPEAR_FLINT, SPEAR_STEEL,
         };
-        let shape = arriving.unwrap_or_default();
-        if shape.hidden {
-            return;
+        if arriving.is_some_and(|p| p.hidden) {
+            return 0.0;
         }
-        let bend = |plain: f32, to: f32| plain + (to - plain) * shape.limbs;
+        let time = fx.time;
         let part = |n: &str| at.parts[n];
         let h = k.look;
         let hair = HAIR[(h % 7) as usize];
@@ -1026,29 +1055,59 @@ impl Frame {
         let m = if moving { 1.0 } else { 0.0 };
         let down = k.downed > 0.0;
         let lying = down || k.asleep;
-        let dir = f32::from(k.facing);
         let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
         let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
         let singing = k.task == Task::Fireside || g.siege.is_some() && k.follow;
-        let bob = if singing {
-            (time * 5.0 + k.id as f32).sin() * 1.2
-        } else {
-            (time * 2.0 + k.id as f32).sin() * 0.4
-        };
-        let up = bob + (ph * 2.0).sin().abs() * m * 1.2 - shape.sink;
-        // Arriving, the upper body may lean forward of the hips.
-        let lean_px = vec2(shape.lean, 0.0);
-        let work = k.swing > 0.0;
         let tier = g.best_tier.min(6) as usize;
         let target = match k.task {
             Task::Dig(p) | Task::Build(p) | Task::Chop(p) | Task::Gather(p) | Task::Plant(p) => Some(p),
             _ => None,
         };
+        // The blow under way: a watched person keeps their rhythm, anyone else goes by the swing.
+        let rate = if steer.is_some() { 5.5 } else { 5.0 };
         let crafting = matches!(
             k.task,
             Task::Dig(_) | Task::Build(_) | Task::Chop(_) | Task::Gather(_) | Task::Plant(_) | Task::Cook(_)
         );
+        // A Kin's blow plays out only while they still do what it was for: one done with a block
+        // walks off with the pick at rest, not finishing a swing with a club.
+        let blow = fig
+            .map_or_else(|| Blow::from_swing(k.swing, rate), Fig::blow)
+            .filter(|_| steer.is_some() || fig.is_none_or(|f| f.fight != crafting));
+        let work = blow.is_some_and(|b| b.t < 1.0) || k.swing > 0.0;
         let fighting = work && !crafting;
+        let act = anim::act(
+            fig,
+            &Ctx {
+                time,
+                id: k.id,
+                moving: moving || k.body.vel.x.abs() > 0.5,
+                ground: if steer.is_some() { k.body.ground } else { anim::kin_ground(&k.body) },
+                wet: k.body.wet,
+                climbing: k.climbing,
+                vel: k.body.vel,
+                walk: ph,
+                task: k.task,
+                asleep: k.asleep,
+                downed: down,
+                striking: work,
+                load: k.carry.first().map(|s| s.id),
+            },
+        );
+        let shape = arriving.or(act.pose).unwrap_or_default();
+        let bend = |plain: f32, to: f32| plain + (to - plain) * shape.limbs;
+        let mut dir = f32::from(act.face_to.unwrap_or(k.facing));
+        if act.turn {
+            dir = -dir;
+        }
+        let bob = if singing {
+            (time * 5.0 + k.id as f32).sin() * 1.2
+        } else {
+            (time * 2.0 + k.id as f32).sin() * 0.5
+        };
+        let up = bob + (ph * 2.0).sin().abs() * m * 1.2 - shape.sink;
+        // Arriving, the upper body may lean forward of the hips.
+        let lean_px = vec2(shape.lean, 0.0);
         let is = |id: Option<ItemId>, want: &[Hold]| id.filter(|i| want.contains(&art::hold(*i)));
         let weapon = k.gear.weapon.or(if k.role == Role::Guard {
             Some(
@@ -1058,8 +1117,13 @@ impl Frame {
         } else {
             None
         });
-        let in_hand: Option<ItemId> = if lying || shape.limbs > 0.5 {
+        let tap = act.tap.filter(|_| !lying);
+        let in_hand: Option<ItemId> = if lying || arriving.is_some_and(|p| p.limbs > 0.5) {
             None
+        } else if let Some(s) = steer {
+            s.held
+        } else if tap.is_some() {
+            Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER })
         } else if fighting {
             weapon.or(Some(CLUB))
         } else if work || target.is_some() {
@@ -1083,40 +1147,80 @@ impl Frame {
         let hold = in_hand.map_or(Hold::Other, art::hold);
         // Where the work is, in the rig's mirrored space.
         let c = k.body.center();
-        let aim = target.map_or(0.35, |p| {
-            let d = vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5) - (c - vec2(0.0, 0.3));
+        let toward = |p: Vec2| {
+            let d = p - (c - vec2(0.0, 0.3));
             d.y.atan2(d.x * dir).clamp(-1.4, 1.4)
-        });
-        let (pose_arm, tool_dir, extra) = pose(hold, k.swing, aim, m * ph.sin());
-        let arm = if work {
-            pose_arm
-        } else if k.climbing {
+        };
+        let aim = match steer {
+            Some(s) if (s.aim - c).length() > 0.3 => toward(s.aim),
+            _ => target.map_or(0.35, |p| toward(vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5))),
+        };
+        let fist = steer.is_some() && in_hand.is_none();
+        let strike = match tap {
+            Some((hh, b)) => anim::strike(hh, false, b, 0.5),
+            None => blow.and_then(|b| anim::strike(hold, fist, b, aim)),
+        };
+        let (carry_arm, carry_dir, carry_reach) = carry(hold, aim, m * ph.sin());
+        let plain_arm = if k.climbing {
             -2.5 + ph.sin() * 0.5
         } else if singing {
             -1.9 + (time * 5.0 + k.id as f32).sin() * 0.25
         } else if in_hand.is_some() {
-            pose_arm
+            carry_arm
         } else {
             -ph.sin() * m * 0.8 - 0.15
         };
-        let arm = bend(arm, shape.arms[1]);
-        let back =
+        let mut arm = bend(plain_arm, shape.arms[1]);
+        let mut back =
             bend(if k.climbing { -2.5 - ph.sin() * 0.5 } else { ph.sin() * m * 0.8 + 0.1 }, shape.arms[0]);
-        let lean = if work && matches!(hold, Hold::Pick | Hold::Hammer | Hold::Axe) {
-            dir * (1.0 - k.swing).powf(0.5) * 0.12
-        } else {
-            0.0
-        };
+        if let Some((a, w)) = act.arms {
+            back += (a[0] - back) * w;
+            arm += (a[1] - arm) * w;
+        }
+        // The tool keeps its grip on the hand however the arm moves.
+        let (mut tool_dir, mut extra) = (carry_dir + (arm - carry_arm), carry_reach);
+        let (mut lean, mut lunge) = (0.0, 0.0);
+        if let Some(s) = strike {
+            let o = s.on;
+            let to = |a: f32, b: f32| a + (b - a) * o;
+            if s.fist {
+                if s.swap {
+                    (back, arm) = (to(back, s.arm), to(arm, anim::GUARD));
+                } else {
+                    (arm, back) = (to(arm, s.arm), to(back, anim::GUARD));
+                }
+            } else {
+                (arm, tool_dir, extra) = (to(arm, s.arm), to(tool_dir, s.dir), to(extra, s.reach));
+            }
+            lean = dir * s.lean * o;
+            lunge = s.lunge * o;
+        } else if steer.is_some() && k.body.ground && k.body.vel.x.abs() > 4.0 {
+            // Leaning into a run.
+            lean = dir * 0.07;
+        }
+        // A blow that glanced off: the hand stings.
+        let sting = if steer.is_some() { fx.time - fx.glanced } else { 9.0 };
+        if sting < 0.3 {
+            let k = 1.0 - sting / 0.3;
+            arm += (sting * 60.0).sin() * 0.14 * k;
+            if fist {
+                back += (sting * 60.0).sin() * 0.1 * k;
+            }
+        }
+        let face = if sting < 0.2 { Face::Shut } else { act.face };
+        let lean_px = lean_px + vec2(lunge, 0.0);
         // A flip turns round the middle of the body, not the feet.
         let mid = vec2(0.0, -8.0);
         let spun = mid - Vec2::from_angle(dir * shape.spin).rotate(mid);
+        let flash = if fx.flashes { 0.7f32 } else { 0.35 };
         let mut r = Rig {
             out: &mut self.world,
-            feet: feet + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO } - vec2(0.0, shape.lift)
+            feet: feet + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO }
+                - vec2(-act.jitter, shape.lift)
                 + spun,
             dir,
             tilt: if lying { dir * 1.45 } else { lean + dir * (shape.tilt + shape.spin) },
-            white: if k.hurt > 0.1 { 0.7f32 } else { 0.0 }.max(shape.white),
+            white: if k.hurt > 0.1 { flash } else { 0.0 }.max(shape.white),
             glow: 0.0,
             squash: shape.squash,
             alpha: 255,
@@ -1135,10 +1239,16 @@ impl Frame {
             Role::Guard => r.part(part("k_shield"), pack + vec2(-0.4, 0.4), 0.0, t([255; 3])),
             _ => r.part(part("k_roll"), pack + vec2(0.4, -1.0), 0.0, t([255; 3])),
         }
-        let back_shoulder = vec2(0.8, -10.4 - up) + lean_px;
+        // Arms raised lift the shoulders too, so hands get above the hat.
+        let shrug = |a: f32| vec2(0.0, -3.0 * (-a.cos()).max(0.0).powi(2));
+        let back_shoulder = vec2(0.8, -10.4 - up) + lean_px + shrug(back);
         let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
-        r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
-        r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+        // A jab with the back fist comes round in front of the body.
+        let back_front = strike.is_some_and(|s| s.swap);
+        if !back_front {
+            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
+            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+        }
         let strides =
             [(-1.6, -ph.sin() * m * 0.8, 0.75, shape.legs[0]), (1.6, ph.sin() * m * 0.8, 1.0, shape.legs[1])];
         for (x, a, c, to) in strides {
@@ -1178,6 +1288,11 @@ impl Frame {
             3 if role != Role::Guard => r.part(part("k_beard2"), head, nod, t(hair)),
             _ => {}
         }
+        match face {
+            Face::Open => {}
+            Face::Shut => r.part(part("k_shut"), head, nod, t(skin)),
+            Face::Wide => r.part(part("k_wide"), head, nod, t(skin)),
+        }
         match role {
             Role::Grower => r.part(part("k_straw"), head, nod, t([255; 3])),
             Role::Guard => r.part(part("k_helmet"), head, nod, t([255; 3])),
@@ -1185,42 +1300,101 @@ impl Frame {
             _ => r.part(part("k_hardhat"), head, nod, t(hat_col)),
         }
         r.part(part("k_lamp"), head, nod, [255; 3]);
-        let lamp = r.world(head + vec2(5.6, -4.0));
-        if k.asleep {
-            let z = (time * 0.7 + k.id as f32).fract();
-            let p = feet + vec2(4.0 + z * 6.0, -10.0 - z * 14.0);
-            self.world.rect(
-                at.white,
-                p.x.round(),
-                p.y.round(),
-                2.0,
-                2.0,
-                Look { glow: 1.0 - z, ..Look::tint([190, 200, 255]) },
-            );
-            return;
+        // A load on the shoulder, sticking out behind the head.
+        if let Some((it, false)) = act.load {
+            r.icon(at.items[it as usize], vec2(-4.8, -12.6 - up) + lean_px, 9.0);
         }
-        let shoulder = vec2(-0.2, -10.4 - up) + lean_px;
+        let lamp = r.world(head + vec2(5.6, -4.0));
+        let crown = r.world(head + vec2(-0.6, -8.0));
+        let brow = r.world(head + vec2(3.4, -1.0));
+        if k.asleep {
+            // Little z's drifting up, each a bit bigger than the last.
+            for i in 0..2 {
+                let z = (time * 0.6 + k.id as f32 * 0.3 + i as f32 * 0.5).fract();
+                let p = (feet + vec2(4.0 + z * 6.0, -10.0 - z * 14.0)).round();
+                let a = (255.0 * (1.0 - z) * (z * 5.0).min(1.0)) as u8;
+                letter_z(&mut self.world, at.white, p, if z > 0.5 { 4.0 } else { 3.0 }, [200, 210, 255, a]);
+            }
+            return 0.0;
+        }
+        let shoulder = vec2(-0.2, -10.4 - up) + lean_px + shrug(arm);
+        if back_front {
+            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
+            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+        }
         let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
         if let Some(id) = in_hand
             && !k.climbing
         {
             match at.held[id as usize] {
                 Some(s) => {
-                    let reach = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 } + extra;
-                    r.held(s, hand, tool_dir, reach);
-                    if k.swing > 0.3 && matches!(hold, Hold::Pick | Hold::Axe | Hold::Blade | Hold::Hammer) {
-                        let mut gr = r.ghost(&mut self.glow);
-                        gr.alpha = ((k.swing - 0.3) * 110.0) as u8;
-                        gr.held(s, hand, tool_dir - 0.5, reach);
+                    let base = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 };
+                    let squash = strike.map_or(1.0, |s| s.squash);
+                    r.held_squashed(s, hand, tool_dir, base + extra, squash);
+                    if let Some((d0, e0, k)) = strike.and_then(|s| s.smear) {
+                        // The arc the head just swept, as a streak of pale pixels.
+                        let len = base + f32::from(s.h) * 0.5 - 2.0;
+                        let tip = |d: f32, e: f32| {
+                            shoulder
+                                + Vec2::from_angle(d - FRAC_PI_2).rotate(vec2(0.0, 6.4))
+                                + Vec2::from_angle(d) * (len + e)
+                        };
+                        smear(
+                            &mut r,
+                            at.white,
+                            (d0, e0),
+                            (tool_dir, extra),
+                            tip,
+                            k * if fx.flashes { 1.0 } else { 0.6 },
+                        );
+                        let p = r.world(tip(tool_dir, extra - 2.5));
+                        spark(r.out, at.white, p, k, fx.flashes);
                     }
                 }
                 None => r.tool(at.items[id as usize], hand, arm + FRAC_PI_2, 4.6),
+            }
+        }
+        if let Some((d0, _, k)) = strike.filter(|s| s.fist).and_then(|s| s.smear) {
+            // Speed streak behind the fist.
+            let (to, joint) =
+                if strike.is_some_and(|s| s.swap) { (back, back_shoulder) } else { (arm, shoulder) };
+            let fist = |a: f32, _: f32| joint + Vec2::from_angle(a).rotate(vec2(0.0, 6.4));
+            let from = d0 - FRAC_PI_2 + (to - (d0 - FRAC_PI_2)) * 0.55;
+            smear(&mut r, at.white, (from, 0.0), (to, 0.0), fist, k * if fx.flashes { 0.7 } else { 0.4 });
+            let p = r.world(joint + Vec2::from_angle(to).rotate(vec2(0.0, 8.4)));
+            spark(r.out, at.white, p, k, fx.flashes);
+        }
+        if act.food {
+            r.icon(at.items[BREAD as usize], hand + vec2(0.6, 0.0), 7.0);
+        }
+        if act.ladle {
+            let d = Vec2::from_angle(arm).rotate(vec2(0.0, 1.0));
+            for i in 0..6 {
+                r.dot(at.white, hand + d * i as f32, if i < 4 { [176, 128, 84] } else { [210, 210, 220] });
             }
         }
         r.limb(part("k_sleeve"), shoulder, 5.0, arm, t(shirt));
         r.limb(part("k_arm"), shoulder, 5.0, arm, t(skin));
         if matches!(role, Role::Guard | Role::Builder) {
             r.limb(part("k_glove"), shoulder, 5.0, arm, t([255; 3]));
+        }
+        if let Some((it, true)) = act.load {
+            r.icon(at.items[it as usize], head + vec2(-0.4, -9.0), 9.0);
+        }
+        if act.stars > 0.0 {
+            self.stars(at.white, crown - vec2(0.0, 2.0), time * 2.0, act.stars);
+        }
+        if let Some(s) = act.sweat {
+            let p = (brow + vec2(dir * s, s * 6.0)).round();
+            let a = (255.0 * (1.0 - s)) as u8;
+            self.world.rect(
+                at.white,
+                p.x,
+                p.y,
+                1.0,
+                2.0,
+                Look { glow: 0.3, color: [170, 214, 255, a], ..Default::default() },
+            );
         }
         if down {
             let p = feet - vec2(0.0, 14.0);
@@ -1230,7 +1404,63 @@ impl Frame {
             let dark = dark_at(g, k.body.pos);
             self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
         }
+        shape.sink - shape.lift
     }
+
+    /// Dizzy stars wheeling round `c`, at `s` (in turns of a few seconds) and opacity `fade`.
+    fn stars(&mut self, white: Spr, c: Vec2, s: f32, fade: f32) {
+        for i in 0..3 {
+            let a = s * 5.5 + i as f32 * std::f32::consts::TAU / 3.0;
+            let p = (c + vec2(a.cos() * 6.0, a.sin() * 1.8)).round();
+            let col = [255, 230, 120, (fade * 255.0) as u8];
+            let look = Look { glow: 0.8, color: col, ..Default::default() };
+            self.world.rect(white, p.x, p.y - 1.0, 1.0, 3.0, look);
+            self.world.rect(white, p.x - 1.0, p.y, 3.0, 1.0, look);
+        }
+    }
+}
+
+/// The steered person's own say in how they are drawn: what is in hand and where they aim.
+#[derive(Clone, Copy)]
+struct Steer {
+    held: Option<ItemId>,
+    aim: Vec2,
+}
+
+/// A streak of pale pixels along a swept path, `at` giving the rig-space point for an angle
+/// and reach between `from` and `to`. Brightest and widest where the sweep ends.
+fn smear(r: &mut Rig, white: Spr, from: (f32, f32), to: (f32, f32), at: impl Fn(f32, f32) -> Vec2, k: f32) {
+    let n = ((to.0 - from.0).abs() / 0.1).max((to.1 - from.1).abs() / 1.2).ceil().clamp(2.0, 30.0) as i32;
+    for i in 1..=n {
+        let f = i as f32 / n as f32;
+        let p = r.world(at(from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f)).floor();
+        let a = (k * 210.0 * f.powf(1.4)) as u8;
+        let size = if f > 0.55 { 2.0 } else { 1.0 };
+        r.out.rect(white, p.x, p.y, size, size, Look { color: [255, 250, 236, a], ..Default::default() });
+    }
+}
+
+/// The little burst where a blow lands: a bright cross with four corner specks.
+fn spark(out: &mut Batch, white: Spr, p: Vec2, k: f32, flashes: bool) {
+    let p = p.floor();
+    let a = (k * if flashes { 255.0 } else { 150.0 }) as u8;
+    let look =
+        Look { glow: if flashes { 0.9 } else { 0.3 }, color: [255, 248, 220, a], ..Default::default() };
+    out.rect(white, p.x - 2.0, p.y, 5.0, 1.0, look);
+    out.rect(white, p.x, p.y - 2.0, 1.0, 5.0, look);
+    for (dx, dy) in [(-2.0, -2.0), (2.0, -2.0), (-2.0, 2.0), (2.0, 2.0)] {
+        out.rect(white, p.x + dx, p.y + dy, 1.0, 1.0, Look { color: [255, 236, 180, a / 2], ..look });
+    }
+}
+
+/// A small pixel "z", `s` pixels wide, top left at `p`.
+fn letter_z(out: &mut Batch, white: Spr, p: Vec2, s: f32, c: [u8; 4]) {
+    let look = Look { glow: 0.6, color: c, ..Default::default() };
+    out.rect(white, p.x, p.y, s, 1.0, look);
+    for i in 1..s as i32 - 1 {
+        out.rect(white, p.x + s - 1.0 - i as f32, p.y + i as f32, 1.0, 1.0, look);
+    }
+    out.rect(white, p.x, p.y + s - 1.0, s, 1.0, look);
 }
 
 /// Climates either side of the camera and where the border between them lies, so the backdrop
@@ -1258,48 +1488,22 @@ fn dark_at(g: &Game, p: Vec2) -> f32 {
     (1.0 - g.daylight()).max(under)
 }
 
-/// Arm angle, tool direction and extra reach for a held thing. `swing` runs from 1 at the blow to 0,
-/// `aim` is the direction of the work in the rig's mirrored space, `walk` sways the resting pose.
-fn pose(h: Hold, swing: f32, aim: f32, walk: f32) -> (f32, f32, f32) {
-    use std::f32::consts::PI;
+/// Arm angle, tool direction and extra reach for a held thing carried at rest. `aim` is the
+/// direction of the work in the rig's mirrored space, `walk` sways it.
+fn carry(h: Hold, aim: f32, walk: f32) -> (f32, f32, f32) {
     let along = |d: f32| (d - FRAC_PI_2, d, 0.0);
-    if swing <= 0.0 {
-        let (arm, d) = match h {
-            // Carried low and forward, head out in front where it reads.
-            Hold::Pick | Hold::Hammer => (-0.35 - walk * 0.3, -0.6 - walk * 0.1),
-            Hold::Axe => (-0.3 - walk * 0.3, -0.7 - walk * 0.1),
-            Hold::Blade => (-0.75 - walk * 0.35, -0.95),
-            Hold::Spear => (-1.35 - walk * 0.2, -1.5),
-            Hold::Shovel => (-0.35 - walk * 0.3, -1.25),
-            Hold::Torch => (-1.25 - walk * 0.15, -1.45),
-            Hold::Rod => (-0.9, -0.9),
-            Hold::Bow => return (aim - FRAC_PI_2, aim - FRAC_PI_2, 0.0),
-            Hold::Horn => return along(aim),
-            Hold::Other => (-0.4 - walk * 0.5, -1.0),
-        };
-        return (arm, d, 0.0);
-    }
-    let u = 1.0 - swing.clamp(0.0, 1.0);
-    match h {
-        // Wound far back over the shoulder, then driven down through the target.
-        Hold::Pick => along(aim - 2.4 + u.powf(0.4) * 3.1),
-        Hold::Hammer => along(aim - 2.2 + u.powf(0.45) * 2.9),
-        // A flatter chop.
-        Hold::Axe => along(aim - 1.9 + u.powf(0.5) * 2.5),
-        // A fast slash that follows through.
-        Hold::Blade | Hold::Torch | Hold::Other => along(aim - 2.3 + u.powf(0.35) * 3.4),
-        // Straight thrust and slower recovery.
-        Hold::Spear => {
-            let e = if u < 0.25 { u / 0.25 } else { 1.0 - (u - 0.25) / 0.75 };
-            let (a, d, _) = along(aim);
-            (a, d, e * 7.0 - 2.0)
-        }
-        // Dig in low, then heave up.
-        Hold::Shovel => {
-            let (a, d, _) = along(aim + 0.6 - (u * PI).sin() * 1.4);
-            (a, d, (u * PI).sin() * 2.5)
-        }
-        Hold::Bow => (aim - FRAC_PI_2, aim - FRAC_PI_2, 0.0),
-        Hold::Horn | Hold::Rod => along(aim),
-    }
+    let (arm, d) = match h {
+        // Carried low and forward, head out in front where it reads.
+        Hold::Pick | Hold::Hammer => (-0.35 - walk * 0.3, -0.6 - walk * 0.1),
+        Hold::Axe => (-0.3 - walk * 0.3, -0.7 - walk * 0.1),
+        Hold::Blade => (-0.75 - walk * 0.35, -0.95),
+        Hold::Spear => (-1.35 - walk * 0.2, -1.5),
+        Hold::Shovel => (-0.35 - walk * 0.3, -1.25),
+        Hold::Torch => (-1.25 - walk * 0.15, -1.45),
+        Hold::Rod => (-0.9, -0.9),
+        Hold::Bow => return (aim - FRAC_PI_2, aim - FRAC_PI_2, 0.0),
+        Hold::Horn => return along(aim),
+        Hold::Other => (-0.4 - walk * 0.5, -1.0),
+    };
+    (arm, d, 0.0)
 }

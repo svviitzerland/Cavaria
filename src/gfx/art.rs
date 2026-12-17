@@ -1933,7 +1933,7 @@ const TEAL: Rgb = [42, 138, 142];
 
 /// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Cantor,
 /// `g_` and `pg_` are worn garb laid over them.
-pub const PARTS: [&str; 43] = [
+pub const PARTS: [&str; 45] = [
     "k_head",
     "k_head_soot",
     "k_hair",
@@ -1977,6 +1977,8 @@ pub const PARTS: [&str; 43] = [
     "egg_crack",
     "egg_hi",
     "egg_lo",
+    "k_shut",
+    "k_wide",
 ];
 
 /// The pod a newcomer arrives in: a speckled egg, whole, cracked, or as its two halves.
@@ -2045,6 +2047,20 @@ pub fn part(name: &str) -> Canvas {
             c.px(10, 9, [34, 22, 40]);
             c.px(9, 7, [120, 90, 90]);
             c.px(10, 7, [120, 90, 90]);
+            return c;
+        }
+        // Laid over a Kin head: eyes shut (a lid and a lash line), or the mouth open wide.
+        "k_shut" => {
+            c.px(10, 8, SKIN);
+            c.px(10, 9, [60, 40, 52]);
+            c.px(9, 9, [60, 40, 52]);
+            return c;
+        }
+        "k_wide" => {
+            c.px(10, 11, [92, 36, 44]);
+            c.px(11, 11, [92, 36, 44]);
+            c.px(10, 12, [150, 60, 66]);
+            c.px(11, 12, [92, 36, 44]);
             return c;
         }
         "k_hair" => {
@@ -2369,6 +2385,10 @@ pub fn held(id: ItemId) -> Option<Canvas> {
                 t,
             );
             c.lit(0).rect(9, 2, 2, 4, mix(t, [40, 30, 50], 0.35));
+            // A bright upper edge and a leather wrap where the hand goes.
+            c.line((5.0, 4.0), (9.0, 2.6), 0.8, mix(t, [255, 255, 255], 0.45));
+            c.line((11.0, 2.6), (15.2, 3.8), 0.8, mix(t, [255, 255, 255], 0.45));
+            c.rect(9, 15, 2, 3, LEATHER);
             c.finish(1.2, true)
         }
         Hold::Axe => {
@@ -2377,6 +2397,9 @@ pub fn held(id: ItemId) -> Option<Canvas> {
             edge(&mut c);
             c.poly(&[(7.0, 3.0), (12.0, 1.0), (15.4, 3.0), (15.4, 10.6), (12.0, 9.6), (7.0, 8.0)], t);
             c.lit(0).rect(4, 3, 3, 4, mix(t, [40, 30, 50], 0.3));
+            // The honed edge catches the light.
+            c.line((15.0, 3.2), (15.0, 10.0), 0.9, mix(t, [255, 255, 255], 0.55));
+            c.rect(6, 15, 2, 3, LEATHER);
             c.finish(1.2, true)
         }
         Hold::Shovel => {
@@ -2385,6 +2408,7 @@ pub fn held(id: ItemId) -> Option<Canvas> {
             edge(&mut c);
             c.poly(&[(3.4, 9.6), (3.6, 3.0), (7.0, 0.4), (10.4, 3.0), (10.6, 9.6)], t);
             c.lit(0).rect(6, 8, 2, 3, mix(t, [40, 30, 50], 0.3));
+            c.line((4.2, 3.4), (6.6, 1.2), 0.8, mix(t, [255, 255, 255], 0.45));
             c.finish(1.2, true)
         }
         Hold::Spear => {
