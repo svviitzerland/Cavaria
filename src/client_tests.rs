@@ -140,7 +140,7 @@ fn every_jump_press_counts_on_a_fast_screen() {
         k.hit.push(KeyCode::Space);
         k.held.insert(KeyCode::Space);
         for f in 0..140 {
-            c.update(DT * 0.5, &mut k, WIN);
+            c.update(DT * 0.5, &k, WIN);
             k.end_frame();
             if f == 6 {
                 k.held.clear();
