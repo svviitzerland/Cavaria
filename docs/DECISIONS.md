@@ -22,6 +22,9 @@
 | 19 | Colony, clan and nature state is saved by field name (save v3) | These systems change most; a new field must never break a save |
 | 20 | A press is held until the world steps | On fast screens half the frames have no step and presses were lost |
 | 21 | Clans trade by tally and trust, never by currency | Keeps barter readable and makes trust the thing you earn |
+| 22 | Hands and stations craft in different places: a pouch in the pack, and a view of its own per station | Players found one recipe list with different contents confusing; a station should feel like that station, and the few hand recipes should be one click away and point at the Workbench |
+| 23 | Station makes take a short moment (0.9 s) in the view; hand makes are instant | The blow, sparks and sound make a make feel earned without slowing anything; nothing is spent until the moment ends, so leaving costs nothing |
+| 24 | Kin fill station orders from the Stores through the Cook job | Reuses the cooking task and priorities instead of a new job column; orders sit in `Ext.work`, so saves keep their layout |
 
 ## 0.2 balance
 Checked by `balance_of_progress`, a bot that plays from bare hands to a Chimesilver Pick through real inputs (three seeds; raids and Hush Tides off).

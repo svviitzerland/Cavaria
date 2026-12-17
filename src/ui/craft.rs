@@ -105,6 +105,10 @@ fn tinted(a: u8) -> Look {
     Look { color: [255, 255, 255, a], ..Default::default() }
 }
 /// A black cut-out of an item not yet found.
+/// The same on a dark panel, where black would vanish.
+fn ghost() -> Look {
+    Look { color: [92, 80, 108, 255], ..Default::default() }
+}
 fn shadow() -> Look {
     Look { color: [0, 0, 0, 170], ..Default::default() }
 }
@@ -416,7 +420,7 @@ impl Panels {
         p.border(c, 2.0, if near { rgba(st.accent, 220) } else { [70, 58, 84, 255] });
         let icon = tile_def(t).item.unwrap_or(item::WORKBENCH);
         let ic = rect(c.x + (c.w - 48.0) * 0.5, c.y + 8.0, 48.0, 48.0);
-        p.sprite(p.at.items[icon as usize], ic, if have { Look::default() } else { shadow() });
+        p.sprite(p.at.items[icon as usize], ic, if have { Look::default() } else { ghost() });
         if !have {
             lock(p, ic.x + ic.w - 6.0, ic.y + ic.h - 12.0);
         }
@@ -448,7 +452,7 @@ impl Panels {
             let n = picks.len() as f32;
             let x0 = c.x + (c.w - n * 26.0 + 4.0) * 0.5;
             for (i, r) in picks.into_iter().enumerate() {
-                let look = if have && self.lead(g, r) { tinted(200) } else { shadow() };
+                let look = if have && self.lead(g, r) { tinted(200) } else { ghost() };
                 let ir = rect(x0 + i as f32 * 26.0, c.y + c.h - 34.0, 22.0, 22.0);
                 p.sprite(p.at.items[db().recipes[r].out as usize], ir, look);
             }
@@ -565,7 +569,9 @@ impl Panels {
             .collect();
         list.sort_by_key(|r| (!self.lead(g, *r), *r));
         if self.pick.is_none_or(|r| db().recipes.get(r).is_none_or(|x| x.at != s)) {
-            self.pick = list.iter().copied().find(|r| g.can_craft(*r)).or(list.first().copied());
+            // The next step's recipe if it is made here, else the first thing that can be made.
+            let step = next_step(g).find.and_then(recipe_of).filter(|r| db().recipes[*r].at == s);
+            self.pick = step.or(list.iter().copied().find(|r| g.can_craft(*r))).or(list.first().copied());
         }
         // The grid of recipes, laid on the surface.
         let teasers = self.teasers(g, s);

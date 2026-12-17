@@ -615,8 +615,8 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 c.update(DT, &keys, win);
             }
         }
-        "craft_hand" | "craft_bench" | "craft_bench_make" | "craft_furnace" | "craft_furnace_hit"
-        | "craft_kitchen" | "craft_loom" | "craft_far" => {
+        "craft_hand" | "craft_bench" | "craft_bench_early" | "craft_bench_make" | "craft_furnace"
+        | "craft_furnace_hit" | "craft_kitchen" | "craft_loom" | "craft_far" => {
             craft_setup(&mut c, screen);
             // Out of the way, so no tooltip covers the view.
             keys.mouse = win - vec2(4.0, 4.0);
@@ -662,7 +662,7 @@ fn craft_setup(c: &mut Client, screen: &str) {
         take(g, id);
     }
     let st = match screen {
-        "craft_bench" | "craft_bench_make" | "craft_far" => Station::Workbench,
+        "craft_bench" | "craft_bench_early" | "craft_bench_make" | "craft_far" => Station::Workbench,
         "craft_furnace" | "craft_furnace_hit" => Station::Forge,
         "craft_kitchen" => Station::Kitchen,
         "craft_loom" => Station::Loom,
@@ -697,6 +697,18 @@ fn craft_setup(c: &mut Client, screen: &str) {
     }
     if screen == "craft_far" {
         g.player.teleport(vec2(px as f32 + 0.5 - 30.0, py as f32));
+    }
+    if screen == "craft_bench_early" {
+        // Just after the first Workbench: wood, planks, a little stone, and most still unknown.
+        g.stores = Default::default();
+        g.player.bag = Default::default();
+        g.player.bag.add(item::WOOD, 9);
+        g.player.bag.add(item::PLANKS, 8);
+        g.player.bag.add(item::STONE, 5);
+        c.panels = Default::default();
+        c.panels.discover(&c.game);
+        c.panels.show(Screen::Station(st));
+        return;
     }
     for (id, n) in [
         (item::PLANKS, 26),
