@@ -186,13 +186,17 @@ impl ApplicationHandler for App {
     }
 }
 
-pub fn run(smoke: Option<f32>) -> Result<(), String> {
+/// Opens the window. `connect` is a server address and player name to join straight away.
+pub fn run(smoke: Option<f32>, connect: Option<(String, String)>) -> Result<(), String> {
     let el = EventLoop::new().map_err(|e| e.to_string())?;
     el.set_control_flow(ControlFlow::Poll);
     let mut client = Client::new(Audio::new(), Settings::load());
     if smoke.is_some() {
         client.save_enabled = false;
         client.enter(crate::sim::game::Game::new(7, None), None);
+    }
+    if let Some((addr, name)) = connect {
+        client.join(&addr, &name).map_err(|e| e.to_string())?;
     }
     let mut app = App {
         client,

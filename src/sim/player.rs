@@ -15,7 +15,7 @@ const BUILD_REACH: f32 = 6.0;
 pub const SWINGS: f32 = 3.2;
 
 /// Controls for one tick. `*_hit` is true only on the tick of the press.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Input {
     pub x: f32,
     pub up: bool,

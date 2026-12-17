@@ -403,7 +403,7 @@ pub struct Market {
     pub trader: Kin,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClanCmd {
     Buy(ItemId, u32),
     Sell(ItemId, u32),

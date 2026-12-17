@@ -146,6 +146,34 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                 s.run(g, DT * 1.01, &i);
             }
         }
+        "together" => {
+            // Two friends join: each steers a Kin of their own, one digging, one walking off.
+            g.time = 0.3;
+            let host = g.player.body.pos;
+            for (peer, dx) in [(1, 4.0), (2, -5.0)] {
+                let i = g.add_guest(peer);
+                let p = &mut g.ext.guests[i].player;
+                p.teleport(host + vec2(dx, -1.0));
+                p.bag.0[0] = Some(crate::sim::inv::Stack { id: item::PICK_FLINT, n: 1 });
+            }
+            for t in 0..60 * 4 {
+                let dig = |p: &crate::sim::player::Player| Input {
+                    main: true,
+                    aim: p.body.center() + vec2(0.4, 1.6),
+                    ..Default::default()
+                };
+                let walk = Input { x: if t < 90 { -1.0 } else { 0.0 }, ..Default::default() };
+                let guests = [dig(&g.ext.guests[0].player), walk];
+                g.step_with(&aim(g, vec2(3.0, 0.0)), &guests);
+                s.fx.tick(&g.world);
+                for f in std::mem::take(&mut g.fx) {
+                    s.fx.handle(&f);
+                }
+            }
+            // What the first player's screen shows: the others walk among the Kin.
+            *g = crate::sim::save::decode(&g.view_as(None, crate::sim::save::encode)).expect("a view loads");
+            s.cam.pos = g.player.body.center();
+        }
         "call" => {
             to_place(g, s, PlaceKind::Gallery, 0);
             s.run(g, 2.0, &aim(g, vec2(2.0, 0.0)));

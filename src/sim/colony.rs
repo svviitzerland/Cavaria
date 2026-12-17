@@ -88,6 +88,8 @@ pub struct Ext {
     pub me: Option<Kin>,
     /// Prompts the player has learned, by id from hints.ron; never shown again in this world.
     pub hints: Vec<String>,
+    /// Other people steering Kin of their own in a shared world (multiplayer).
+    pub guests: Vec<super::guests::Guest>,
     #[serde(skip)]
     pub turrets: Vec<(P, f32)>,
     /// Orders left at stations for the Kin: recipe index and how many more to make.
@@ -125,6 +127,8 @@ impl Game {
         if self.ext.next_raid == 0 {
             self.ext.next_raid = (self.day + 1).max(2);
         }
+        // Nobody is connected to a world that was just loaded.
+        self.fold_guests();
         for (id, g) in std::mem::take(&mut self.ext.gear) {
             if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
                 k.gear = g;

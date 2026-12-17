@@ -1,3 +1,4 @@
+#![cfg(feature = "client")]
 //! Creating, leaving and returning to a world through the real client and real files.
 use cavaria::audio::Audio;
 use cavaria::client::{Client, Keys};

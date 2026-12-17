@@ -62,6 +62,9 @@ Players asked for the player and the Kin to be the same size and the same kind o
 - **Death.** If the Lantern-bearer falls, the Lantern goes to the nearest living Kin, and the loss is mourned like any other. With nobody left, the mountain falls silent and the world ends.
 - **Old saves.** The old Cantor becomes the first Lantern-bearer, with a look rolled from the save's seed.
 
+### Together (0.3)
+A shared world runs on a dedicated server. Everyone who joins carries a Lantern of their own: a Kin from the colony, steered by them, with their own pack. The colony, its Stores, songs, raids and bells are shared. Leaving hands your Kin back to the colony and your pack to the Stores. See docs/DECISIONS.md and the Cavaria-Server README.
+
 ### Director
 Tracks tension (recent damage, deaths, Stir) and time since the last beat, then picks an event whose conditions fit: wanderers, quakes, infestations, gifts, quarrels, feasts. It avoids piling onto a struggling colony.
 
@@ -69,4 +72,4 @@ Tracks tension (recent damage, deaths, Stir) and time since the last beat, then 
 A data-driven goal list shows up to three next steps from the first second to the last bell.
 
 ## Not doing (and why)
-Multiplayer (would dominate the engineering), gamepad in 1.0, durability (a chore), player hunger (a chore).
+Gamepad in 1.0, durability (a chore), player hunger (a chore).

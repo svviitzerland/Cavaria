@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 pub const DAY_SECS: f32 = 600.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Sfx {
     Step,
     Jump,
@@ -53,7 +53,7 @@ pub enum Sfx {
     Nibble,
     Taunt,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Panel {
     /// A crafting station's own view.
     Station(Station),
@@ -65,7 +65,7 @@ pub enum Panel {
     Clan,
 }
 /// Everything the simulation tells the outside world.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Fx {
     Strike { at: Vec2, tile: TileId, flow: u32, mine: bool },
     Break { at: Vec2, tile: TileId, flow: u32, mine: bool },
@@ -112,14 +112,14 @@ pub struct Stats {
     pub play_secs: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MarkKind {
     Dig,
     Build,
     Clear,
 }
 /// Requests from the interface.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Cmd {
     Craft(usize, u32),
     /// Ask the Kin to make a station recipe this many more times; negative takes orders back.
@@ -834,6 +834,7 @@ impl Game {
     pub fn keep_world(&mut self) {
         let mut at = vec![self.player.body.pos.x as i32, self.world.hearth.0];
         at.extend(self.kin.iter().map(|k| k.body.pos.x as i32));
+        at.extend(self.ext.guests.iter().map(|g| g.player.body.pos.x as i32));
         at.sort_unstable();
         at.dedup_by(|a, b| a.div_euclid(R) == b.div_euclid(R));
         self.world.keep_near(&at);
@@ -965,7 +966,7 @@ impl Game {
         }
     }
 
-    fn discover(&mut self) {
+    pub(super) fn discover(&mut self) {
         let p = self.player.body.center();
         let depth = self.world.depth_m(p.y);
         let old = self.stats.max_depth;

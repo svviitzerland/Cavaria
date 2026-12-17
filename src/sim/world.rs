@@ -143,6 +143,22 @@ pub struct World {
     pub popped: Vec<(i32, i32, TileId)>,
     /// Trunks that have lost their footing.
     pub toppled: Vec<(i32, i32)>,
+    /// Chunks (`CHUNK` tiles square) changed since this was last emptied. Only kept when someone
+    /// asks, by setting it to `Some`: a server sends these to its players.
+    pub dirty: Option<HashSet<(i32, i32)>>,
+}
+
+/// Side of a chunk, the unit in which changed ground is sent over the network.
+pub const CHUNK: i32 = 16;
+/// One chunk of ground as sent over the network: tiles, walls, per-tile state and liquid.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Chunk {
+    pub cx: i32,
+    pub cy: i32,
+    pub fg: Vec<u8>,
+    pub bg: Vec<u8>,
+    pub meta: Vec<u8>,
+    pub liq: Vec<u8>,
 }
 
 /// The shape worlds were saved in by the first release. Newer saves leave the grids empty here and
@@ -225,6 +241,7 @@ impl World {
             fallen: vec![],
             popped: vec![],
             toppled: vec![],
+            dirty: None,
         }
     }
     /// The same mountain without any ground in it: what the generator starts from.
@@ -470,6 +487,13 @@ impl World {
     pub fn set_meta(&mut self, x: i32, y: i32, m: u8) {
         if let Some((g, i)) = self.at_mut(x, y) {
             g.meta[i] = m;
+            self.touch(x, y);
+        }
+    }
+    #[inline]
+    fn touch(&mut self, x: i32, y: i32) {
+        if let Some(d) = &mut self.dirty {
+            d.insert((x.div_euclid(CHUNK), y.div_euclid(CHUNK)));
         }
     }
     /// Sets a tile without waking neighbours (world generation).
@@ -477,11 +501,13 @@ impl World {
         if let Some((g, i)) = self.at_mut(x, y) {
             g.fg[i] = t;
             g.meta[i] = 0;
+            self.touch(x, y);
         }
     }
     pub fn put_wall(&mut self, x: i32, y: i32, t: TileId) {
         if let Some((g, i)) = self.at_mut(x, y) {
             g.bg[i] = t;
+            self.touch(x, y);
         }
     }
     /// Sets a tile and lets the surroundings react.
@@ -510,7 +536,11 @@ impl World {
     }
     pub fn set_liquid(&mut self, x: i32, y: i32, amt: u8, lava: bool) {
         if let Some((g, i)) = self.at_mut(x, y) {
-            g.liq[i] = if amt == 0 { 0 } else { amt.min(FULL) | if lava { LAVA_BIT } else { 0 } };
+            let l = if amt == 0 { 0 } else { amt.min(FULL) | if lava { LAVA_BIT } else { 0 } };
+            if g.liq[i] != l {
+                g.liq[i] = l;
+                self.touch(x, y);
+            }
         }
     }
     pub fn biome_at(&self, x: i32, y: i32) -> BiomeId {
@@ -737,6 +767,55 @@ impl World {
 
     pub fn active_count(&self) -> usize {
         self.active.len()
+    }
+
+    // ---- sharing over the network ---------------------------------------------------------------
+
+    /// A region in memory, folded for sending.
+    pub fn region_bytes(&self, r: i32) -> Option<Vec<u8>> {
+        self.at(r * R, 0).map(|(g, _)| g.pack())
+    }
+    /// Puts a region received from elsewhere in place of whatever was there.
+    pub fn put_region_bytes(&mut self, r: i32, b: &[u8]) -> Result<(), String> {
+        let g = Region::unpack(b).ok_or_else(|| format!("region {r} is damaged"))?;
+        self.cold.remove(&r);
+        self.insert(r, g);
+        Ok(())
+    }
+    /// The ground of one chunk, if its region is in memory.
+    pub fn chunk(&self, cx: i32, cy: i32) -> Option<Chunk> {
+        let (x0, y0) = (cx * CHUNK, cy * CHUNK);
+        self.at(x0, y0)?;
+        let n = (CHUNK * CHUNK) as usize;
+        let mut c = Chunk { cx, cy, fg: vec![0; n], bg: vec![0; n], meta: vec![0; n], liq: vec![0; n] };
+        for dy in 0..CHUNK {
+            for dx in 0..CHUNK {
+                if let Some((g, i)) = self.at(x0 + dx, y0 + dy) {
+                    let j = (dy * CHUNK + dx) as usize;
+                    (c.fg[j], c.bg[j], c.meta[j], c.liq[j]) = (g.fg[i], g.bg[i], g.meta[i], g.liq[i]);
+                }
+            }
+        }
+        Some(c)
+    }
+    /// Writes a received chunk. Unknown tiles and chunks of regions not in memory are refused.
+    pub fn put_chunk(&mut self, c: &Chunk) -> bool {
+        let n = (CHUNK * CHUNK) as usize;
+        let sizes = [&c.fg, &c.bg, &c.meta, &c.liq].iter().all(|v| v.len() == n);
+        let known = c.fg.iter().chain(&c.bg).all(|t| (*t as usize) < tile::NAMES.len());
+        if !sizes || !known || self.at(c.cx * CHUNK, c.cy * CHUNK).is_none() {
+            return false;
+        }
+        for dy in 0..CHUNK {
+            for dx in 0..CHUNK {
+                let (x, y) = (c.cx * CHUNK + dx, c.cy * CHUNK + dy);
+                if let Some((g, i)) = self.at_mut(x, y) {
+                    let j = (dy * CHUNK + dx) as usize;
+                    (g.fg[i], g.bg[i], g.meta[i], g.liq[i]) = (c.fg[j], c.bg[j], c.meta[j], c.liq[j]);
+                }
+            }
+        }
+        true
     }
 }
 

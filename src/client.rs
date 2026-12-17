@@ -5,6 +5,7 @@ use crate::gfx::atlas::Atlas;
 use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
 use crate::gfx::scene::{Camera, Frame, Overlay};
+use crate::net::remote::{self, JoinError, Joining, Remote, Session};
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, item_def, tile_def};
 use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
@@ -118,12 +119,16 @@ pub struct Client {
     wheel: f32,
     pub save_enabled: bool,
     prep: Option<Prep>,
-    /// A multiplayer join in progress.
-    joining: Option<mpsc::Receiver<Result<(), String>>>,
     /// Black over everything, 0 to 1: the game fades in from it.
     fade: f32,
     typed: f32,
     mouse: Vec2,
+    /// Playing in someone else's world: the server steps it, this only shows it.
+    pub net: Option<Remote>,
+    /// A join under way in the background ("Connecting...").
+    joining: Option<Joining>,
+    /// Why the last join failed, for the interface to show once.
+    pub join_error: Option<JoinError>,
 }
 
 /// The living world behind the title screen.
@@ -183,13 +188,6 @@ fn paste() -> String {
     String::new()
 }
 
-/// The seam to multiplayer: the network client is built on another branch and replaces this
-/// at merge. Blocking is fine, it runs on its own thread. Errors are shown to the player as is.
-fn connect(addr: &str, player: &str) -> Result<(), String> {
-    let _ = (addr, player);
-    Err("Multiplayer server not available in this build.".into())
-}
-
 /// Numbers are used as they are; anything else is hashed, so words work as seeds.
 pub fn parse_seed(s: &str) -> u64 {
     let s = s.trim();
@@ -238,10 +236,12 @@ impl Client {
             wheel: 0.0,
             save_enabled: true,
             prep: None,
-            joining: None,
             fade: 1.0,
             typed: -9.0,
             mouse: Vec2::ZERO,
+            net: None,
+            joining: None,
+            join_error: None,
         };
         c.state.player = c.settings.player.clone();
         c.apply_settings();
@@ -322,6 +322,114 @@ impl Client {
             self.feed.toast("Could not save".into(), e.to_string(), [240, 112, 100]);
         }
     }
+    /// Joins a shared world on a Cavaria server ("host:port"). On success the world on screen
+    /// is the server's, and controls and commands go there instead of to a local world.
+    /// Blocks until joined; `start_join` is the version for menus.
+    pub fn join(&mut self, addr: &str, name: &str) -> Result<(), JoinError> {
+        self.leave_server();
+        let s = remote::connect(addr, name)?;
+        self.joined(s);
+        Ok(())
+    }
+    /// Starts joining in the background. While `joining()` is true the interface can show
+    /// "Connecting..." and offer `cancel_join()`; on success the shared world simply appears, on
+    /// failure `join_error` says why.
+    pub fn start_join(&mut self, addr: &str, name: &str) {
+        self.cancel_join();
+        self.join_error = None;
+        self.joining = Some(remote::join(addr, name));
+    }
+    pub fn joining(&self) -> bool {
+        self.joining.is_some()
+    }
+    pub fn cancel_join(&mut self) {
+        if let Some(j) = self.joining.take() {
+            j.cancel();
+        }
+    }
+    fn poll_join(&mut self) {
+        let Some(r) = self.joining.as_mut().and_then(Joining::poll) else { return };
+        self.joining = None;
+        match r {
+            Ok(s) => {
+                self.leave_server();
+                self.joined(s);
+            }
+            Err(e) => self.join_error = Some(e),
+        }
+    }
+    fn joined(&mut self, Session { remote: net, game: g }: Session) {
+        let world = g.world.name.clone();
+        let who = g.player.name.clone();
+        self.enter(g, None);
+        self.net = Some(net);
+        self.feed.banner = Some((world, format!("You are {who}"), [255, 214, 130], 0.0));
+    }
+    /// Leaves a shared world for the title screen.
+    pub fn leave_shared(&mut self) {
+        if self.net.is_some() {
+            self.act(Act::ToTitle);
+        }
+    }
+    pub fn online(&self) -> bool {
+        self.net.is_some()
+    }
+    fn leave_server(&mut self) {
+        if let Some(mut n) = self.net.take() {
+            n.leave();
+        }
+    }
+    /// A command from the interface: to the server when playing together, else to the world here.
+    fn command(&mut self, c: Cmd) {
+        match &mut self.net {
+            Some(n) => n.command(c),
+            None => self.game.command(c),
+        }
+    }
+    /// How far between the last two world states the screen is, 0..=1.
+    fn between(&self) -> f32 {
+        match &self.net {
+            Some(n) => n.last_state.map_or(1.0, |t| {
+                (t.elapsed().as_secs_f32() / (crate::net::STATE_EVERY as f32 * DT)).clamp(0.0, 1.0)
+            }),
+            None => (self.acc / DT).clamp(0.0, 1.0),
+        }
+    }
+    /// Together: controls go to the server once per tick, and whatever it sent is shown.
+    fn net_update(&mut self, dt: f32, mut input: Input) {
+        self.acc += dt;
+        let mut sent = false;
+        while self.acc >= DT {
+            self.acc -= DT;
+            let sel = self.game.player.sel;
+            if let Some(n) = &mut self.net {
+                n.input(&input, sel);
+            }
+            sent = true;
+            (input.jump_hit, input.call_hit, input.use_hit) = (false, false, false);
+            (input.main_hit, input.alt_hit, input.dash) = (false, false, 0);
+            self.fx.tick(&self.game.world);
+            let (l, m) = (&self.frame.light, crate::gfx::light::MARGIN);
+            let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
+            self.fx.weather(&self.game.world, &self.game.ext.nature.weather, view);
+        }
+        self.latch = if sent { Input::default() } else { input };
+        let (before, sel) = (self.game.player.body.pos, self.game.player.sel);
+        let got = self.net.as_mut().map_or(0, |n| n.poll(&mut self.game));
+        // The hotbar is chosen here; the server hears of it with the next controls.
+        self.game.player.sel = sel;
+        if got > 0 {
+            self.prev = before;
+        }
+        self.drain_fx();
+        self.feed.tick(dt);
+        if let Some(why) = self.net.as_ref().and_then(|n| n.closed.clone()) {
+            self.net = None;
+            self.act(Act::ToTitle);
+            self.feed.toast("Back from the shared world".into(), why, [240, 180, 120]);
+        }
+    }
+
     fn playing(&self) -> bool {
         self.menus.is_empty() && self.panels.open.is_none()
     }
@@ -338,6 +446,7 @@ impl Client {
     pub fn update(&mut self, dt: f32, keys: &Keys, win: Vec2) {
         let dt = dt.min(0.1);
         self.time += dt;
+        self.poll_join();
         self.fps += (1.0 / dt.max(0.001) - self.fps) * 0.05;
         self.cam.zoom = self.zoom(win);
         let title = self.menus.first() == Some(&Menu::Title);
@@ -388,8 +497,10 @@ impl Client {
             input.jump |= input.jump_hit;
         }
         let mut stepped = false;
-        // Panels pause the world: there is time to read and choose.
-        if self.playing() || title {
+        if self.net.is_some() {
+            // Shared worlds never pause; panels and menus only stop the controls.
+            self.net_update(dt, input);
+        } else if self.playing() || title {
             self.fx.stop -= dt;
             if self.fx.stop <= 0.0 {
                 self.acc += dt;
@@ -417,7 +528,7 @@ impl Client {
                 self.save();
             }
         }
-        let k = (self.acc / DT).clamp(0.0, 1.0);
+        let k = self.between();
         let now = self.game.player.body.pos;
         let pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
         if title {
@@ -615,7 +726,7 @@ impl Client {
             && !k.left
             && !k.right
         {
-            self.game.command(Cmd::Mark(kind, a, t));
+            self.command(Cmd::Mark(kind, a, t));
             self.drag = None;
         }
     }
@@ -805,7 +916,7 @@ impl Client {
 
     fn overlay(&self, aim: Vec2, title: bool) -> Overlay {
         let mut ov = Overlay { hide_player: title, drain: self.settings.drain, ..Default::default() };
-        ov.between = (self.acc / DT).clamp(0.0, 1.0);
+        ov.between = self.between();
         if !self.playing() || self.over {
             return ov;
         }
@@ -897,7 +1008,7 @@ impl Client {
             self.audio.click(up);
         }
         for c in cmds {
-            self.game.command(c);
+            self.command(c);
         }
         for (s, k) in std::mem::take(&mut self.panels.strikes) {
             self.audio.work(s, k);
@@ -917,7 +1028,7 @@ impl Client {
     /// Builds the world sprites and renders everything to `out`.
     pub fn render(&mut self, gpu: &mut Gpu, out: &wgpu::TextureView, win: Vec2, mouse: Vec2, dt: f32) {
         let title = self.menus.first() == Some(&Menu::Title);
-        let k = (self.acc / DT).clamp(0.0, 1.0);
+        let k = self.between();
         let now = self.game.player.body.pos;
         let pos = if self.prev.distance(now) > 3.0 { now } else { self.prev.lerp(now, k) };
         let aim = self.cam.to_world(mouse, win);
@@ -942,19 +1053,8 @@ impl Client {
         if std::mem::take(&mut self.state.servers_changed) && self.save_enabled {
             self.state.servers.save();
         }
-        let Some(rx) = &self.joining else { return };
-        match rx.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => {}
-            // Joined: the network side takes over from here once it exists.
-            Ok(Ok(())) => self.joining = None,
-            Ok(Err(e)) => {
-                self.state.conn.error = Some(e);
-                self.joining = None;
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.state.conn.error = Some("The connection attempt stopped.".into());
-                self.joining = None;
-            }
+        if let Some(e) = self.join_error.take() {
+            self.state.conn.error = Some(e.to_string());
         }
     }
 
@@ -1031,8 +1131,7 @@ impl Client {
             }
             Act::Back => {
                 if self.menus.pop() == Some(Menu::Connecting) {
-                    // Cancelling just stops listening; the attempt ends on its own.
-                    self.joining = None;
+                    self.cancel_join();
                 }
                 self.state.sel = 0;
                 self.state.focus = None;
@@ -1052,11 +1151,7 @@ impl Client {
                     crate::ui::servers::ConnView { name, addr: addr.clone(), ..Default::default() };
                 self.state.sel = 0;
                 self.menus.push(Menu::Connecting);
-                let (tx, rx) = mpsc::channel();
-                std::thread::spawn(move || {
-                    let _ = tx.send(connect(&addr, &player));
-                });
-                self.joining = Some(rx);
+                self.start_join(&addr, &player);
             }
             Act::Load(i) => {
                 let name = self.state.slots.get(i).cloned().flatten().map_or(String::new(), |s| s.name);
@@ -1097,6 +1192,7 @@ impl Client {
                 self.keep_carried();
             }
             Act::ToTitle => {
+                self.leave_server();
                 self.save();
                 self.slot = None;
                 self.enter(title_world(clock_seed()), None);
@@ -1104,7 +1200,10 @@ impl Client {
                 self.menus = vec![Menu::Title];
                 self.refresh_slots();
             }
-            Act::Quit => self.quit = true,
+            Act::Quit => {
+                self.leave_server();
+                self.quit = true;
+            }
         }
     }
 }

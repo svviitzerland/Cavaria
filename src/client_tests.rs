@@ -491,3 +491,70 @@ fn adding_a_server_and_joining_it_reports_a_plain_error() {
     press(&mut c, &mut k, KeyCode::Escape);
     assert_eq!(c.menus.last(), Some(&Menu::Multiplayer));
 }
+
+/// Playing in a shared world: a stand-in server on 127.0.0.1 that welcomes one player, moves
+/// them, digs a tile, and records what the client sends.
+#[test]
+fn a_joined_client_sends_controls_and_shows_the_servers_world() {
+    use crate::net::{self, Down, State, Up};
+    use std::io::{BufReader, BufWriter, Write};
+    use std::sync::mpsc::channel;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let (heard, ups) = channel::<Up>();
+    let server = std::thread::spawn(move || {
+        let (s, _) = listener.accept().unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut w = BufWriter::new(s);
+        let hello: Up = net::decode(&net::read_frame(&mut r, net::MAX_UP, false).unwrap()).unwrap();
+        assert!(matches!(hello, Up::Hello { ref name, .. } if name == "Ada"));
+        let mut g = Game::new(7, None);
+        net::write_msg(&mut w, &Down::Welcome { peer: 1, save: crate::sim::save::encode(&g) }).unwrap();
+        w.flush().unwrap();
+        // The world moves on without the player's help: they are carried, and a tile breaks.
+        g.player.body.pos.x += 3.0;
+        let (hx, hy) = g.world.hearth;
+        g.world.dirty = Some(std::collections::HashSet::default());
+        g.world.set(hx + 6, hy + 2, tile::AIR);
+        let chunks = g.world.dirty.take().unwrap().into_iter().filter_map(|(x, y)| g.world.chunk(x, y));
+        net::write_msg(&mut w, &Down::Chunks(chunks.collect())).unwrap();
+        net::write_msg(&mut w, &Down::State(Box::new(State::of(&g)))).unwrap();
+        w.flush().unwrap();
+        while let Ok(f) = net::read_frame(&mut r, net::MAX_UP, false) {
+            let m: Up = net::decode(&f).unwrap();
+            let bye = matches!(m, Up::Bye);
+            let _ = heard.send(m);
+            if bye {
+                break;
+            }
+        }
+    });
+    let (mut c, mut k) = (client(), Keys::default());
+    c.start_join(&addr, "Ada");
+    let start = std::time::Instant::now();
+    while c.joining() {
+        assert!(start.elapsed().as_secs() < 10, "joined in time");
+        run(&mut c, &mut k, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(c.online(), "{:?}", c.join_error);
+    let mut alone = Game::new(7, None);
+    let (hx, hy) = alone.world.hearth;
+    alone.player.body.pos.x += 3.0;
+    k.held.insert(KeyCode::KeyD);
+    for _ in 0..30 {
+        run(&mut c, &mut k, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(c.game.world.get(hx + 6, hy + 2), tile::AIR, "the server's digging shows");
+    assert_eq!(c.game.player.body.pos, alone.player.body.pos, "the server moves the player, not the client");
+    c.leave_shared();
+    server.join().unwrap();
+    let got: Vec<Up> = ups.try_iter().collect();
+    assert!(
+        got.iter().any(|u| matches!(u, Up::Input { input, .. } if input.x == 1.0)),
+        "controls reached the server"
+    );
+    assert!(matches!(got.last(), Some(Up::Bye)), "leaving says goodbye");
+    assert!(!c.online());
+}

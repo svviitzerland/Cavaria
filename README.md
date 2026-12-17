@@ -19,6 +19,12 @@ cargo run --release
 
 On macOS, `scripts/package-macos.sh` builds `dist/Cavaria.app`.
 
+To play together, run a [Cavaria Server](../Cavaria-Server) and join it:
+
+```sh
+cargo run --release -- --connect 192.168.1.20:7777 --name Ada
+```
+
 | Key | Action |
 |---|---|
 | A D W S, Space | Move, climb any wall, jump |

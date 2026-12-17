@@ -7,6 +7,7 @@ pub mod colony;
 pub mod db;
 pub mod director;
 pub mod game;
+pub mod guests;
 pub mod inv;
 pub mod kin;
 pub mod mobs;
