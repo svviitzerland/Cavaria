@@ -74,7 +74,7 @@
     Fire: ["Dilempar. Pecah jadi api.", "Thrown. Breaks into flames."],
   };
   const SRC = {
-    farm: ["Panen Barley yang matang. Tanam di Farm Soil dekat Hearth.", "Harvest ripe Barley. Plant it on Farm Soil near the Hearth."],
+    farm: ["Panen Barley yang matang. Tanam di Farm Soil dekat rumah.", "Harvest ripe Barley. Plant it on Farm Soil near home."],
     fish: ["Ditangkap dengan pancing: pegang lalu klik di air.", "Caught with a rod: hold it and click on water."],
     fish_lava: ["Ditangkap di lava dengan Emberglass Rod.", "Caught in lava with an Emberglass Rod."],
     tree: ["Kadang jatuh dari pohon yang ditebang.", "Sometimes drops from a felled tree."],
