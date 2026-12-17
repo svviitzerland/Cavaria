@@ -9,8 +9,10 @@ pub mod db;
 pub mod director;
 pub mod game;
 pub mod guests;
+pub mod help;
 pub mod inv;
 pub mod kin;
+pub mod manners;
 pub mod mobs;
 pub mod names;
 pub mod nature;
@@ -22,6 +24,7 @@ pub mod siege;
 pub mod songs;
 #[cfg(test)]
 mod tests;
+pub mod threat;
 pub mod trees;
 pub mod world;
 pub mod worldgen;

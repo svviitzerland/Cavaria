@@ -873,8 +873,8 @@ impl Game {
         let flow = self.player.flow;
         let noise = noise * self.noise_scale();
         if !wall {
-            // Free Kin notice what the Lantern bearer is working on.
-            self.ext.brain.struck = Some(((x, y), t, self.tick));
+            // Free Kin notice what a player is working on.
+            self.ext.brain.note_strike((x, y), t, self.tick);
         }
         if wall {
             let dmg = self.world.damage.entry((x, y)).or_insert(0.0);
@@ -1006,6 +1006,9 @@ impl Game {
         self.player.cooldown = 0.09;
         self.player.bag.take_slot(self.player.sel, 1);
         self.put_item(s.id, x, y, as_wall);
+        if !as_wall {
+            self.note_placed(s.id, x, y);
+        }
     }
     /// Places an item's tile, with effects. Shared by the player and the Kin.
     pub fn put_item(&mut self, id: ItemId, x: i32, y: i32, as_wall: bool) {

@@ -1486,7 +1486,7 @@ fn kin_scene(name: &str, g: &mut Game, s: &mut Studio) {
     let strike =
         Input { main: true, aim: vec2((x0 + 16) as f32 + 0.5, y as f32 + 0.5), ..Default::default() };
     for _ in 0..(12.0 / DT) as usize {
-        g.ext.brain.struck = Some(((x0 + 16, y), tile::COAL, g.tick));
+        g.ext.brain.note_strike((x0 + 16, y), tile::COAL, g.tick);
         s.run(g, DT * 1.01, &strike);
     }
 }
