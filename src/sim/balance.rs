@@ -303,7 +303,7 @@ fn gather(g: &mut Game, t: u8, want: super::db::ItemId, n: u32) -> f32 {
         // Stand in the nearest open tile or a little dug pocket.
         let stand = (-2..=2)
             .flat_map(|dx| (-1..=2).map(move |dy| (x + dx, y + dy)))
-            .find(|(a, b)| !g.world.solid(*a, *b) && !g.world.solid(*a, *b - 1))
+            .find(|(a, b)| !g.world.solid(*a, *b) && g.world.solid(*a, *b + 1))
             .unwrap_or_else(|| {
                 g.world.put(x - 1, y, tile::AIR);
                 g.world.put(x - 1, y - 1, tile::AIR);

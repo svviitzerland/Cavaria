@@ -145,6 +145,8 @@ pub enum Cmd {
     Rally,
     /// Clan commands, handled in clans.rs: place index and what.
     Clan(u32, super::clans::ClanCmd),
+    /// Pass the Lantern: steer this Kin; whoever held it goes back to the colony.
+    Take(u32),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -676,6 +678,7 @@ impl Game {
             Cmd::Give(id) => self.give(id),
             Cmd::TakeGear(id, slot) => self.take_gear(id, slot),
             Cmd::Invite(i) => self.invite(i),
+            Cmd::Take(id) => self.take_lantern(id),
             Cmd::Rally => {
                 self.ext.rally = !self.ext.rally;
                 for k in &mut self.kin {
@@ -785,6 +788,7 @@ impl Game {
         self.drops_tick();
         self.trees_tick();
         self.raid_tick();
+        self.hearth_guard();
         self.turrets_tick();
         self.clans_tick();
         self.nature_tick();

@@ -87,7 +87,7 @@ impl Player {
     pub fn new(pos: Vec2) -> Self {
         Player {
             name: "The Cantor".into(),
-            body: Body::new(pos, 0.7, 1.7),
+            body: Body::new(pos, super::kin::BODY.0, super::kin::BODY.1),
             hp: 100.0,
             facing: 1,
             bag: Bag::default(),
@@ -601,54 +601,76 @@ impl Game {
         }
     }
 
-    /// The tile a pick would strike: the one under the cursor, or the first in the way.
+    /// The tile a blow lands on: the first solid tile on the line from the eye towards the cursor,
+    /// within reach. Only what is in front of you can be struck; a corner sealed by two blocks
+    /// stops the line too.
     pub fn dig_target(&self, aim: Vec2) -> Option<(i32, i32)> {
-        let eye = self.player.body.center() - vec2(0.0, 0.25);
-        let diggable = |x: i32, y: i32| {
-            let d = tile_def(self.world.get(x, y));
-            self.world.get(x, y) != tile::AIR && d.hard >= 0.0
+        let eye = self.player.body.center();
+        let diggable = |c: (i32, i32)| {
+            self.world.get(c.0, c.1) != tile::AIR && tile_def(self.world.get(c.0, c.1)).hard >= 0.0
         };
-        let a = (aim.x.floor() as i32, aim.y.floor() as i32);
         let to = aim - eye;
-        if to.length() <= REACH && diggable(a.0, a.1) && self.reaches(eye, a) {
+        let len = to.length().min(REACH);
+        if len < 0.01 {
+            return None;
+        }
+        let dir = to / to.length();
+        let a = (aim.x.floor() as i32, aim.y.floor() as i32);
+        let wall = self.first_solid(eye, dir, len + 0.01);
+        // Trunks, plants and torches are not solid: they can be struck when nothing solid is in front.
+        if to.length() <= REACH && diggable(a) && !self.world.solid(a.0, a.1) && wall.is_none() {
             return Some(a);
         }
-        // Sweep head, chest and feet so holding a direction cuts a walkable tunnel.
-        let dir = to.normalize_or_zero();
-        let mut best: Option<(f32, (i32, i32))> = None;
-        for off in [0.0, 0.55, -0.55] {
-            let o = eye
-                + vec2(0.0, if dir.x.abs() > 0.5 { off * 1.35 + 0.1 } else { 0.0 })
-                + vec2(if dir.y.abs() > 0.8 { off * 0.5 } else { 0.0 }, 0.0);
-            let max = if to.length() < REACH { to.length() + 0.5 } else { REACH };
-            let mut t = 0.0;
-            while t < max {
-                let q = o + dir * t;
-                let c = (q.x.floor() as i32, q.y.floor() as i32);
-                if self.world.solid(c.0, c.1) {
-                    if diggable(c.0, c.1) && best.is_none_or(|b| t < b.0 - 0.05) {
-                        best = Some((t, c));
-                    }
-                    break;
-                }
-                t += 0.1;
-            }
-        }
-        best.map(|b| b.1)
-    }
-    /// Can the player touch this tile, i.e. is at least one of its faces exposed along the way?
-    fn reaches(&self, eye: Vec2, t: (i32, i32)) -> bool {
-        let c = tile_center(t.0, t.1);
-        let n = ((c - eye).length() * 4.0) as i32;
-        let hits = (1..n)
-            .map(|i| eye + (c - eye) * (i as f32 / n as f32))
-            .map(|q| (q.x.floor() as i32, q.y.floor() as i32))
-            .filter(|q| *q != t && self.world.solid(q.0, q.1))
-            .collect::<std::collections::HashSet<_>>()
-            .len();
-        hits == 0
+        wall.filter(|c| diggable(*c))
     }
 
+    /// Walks the grid cell by cell (DDA) from `from` along `dir` for `max` tiles and returns the
+    /// first solid cell. Passing exactly between two solid diagonal neighbours counts as a hit.
+    pub fn first_solid(&self, from: Vec2, dir: Vec2, max: f32) -> Option<(i32, i32)> {
+        let mut c = (from.x.floor() as i32, from.y.floor() as i32);
+        let step = (if dir.x > 0.0 { 1 } else { -1 }, if dir.y > 0.0 { 1 } else { -1 });
+        let next = |p: f32, d: f32, i: i32| {
+            if d.abs() < 1e-6 {
+                f32::INFINITY
+            } else {
+                let edge = if d > 0.0 { (i + 1) as f32 } else { i as f32 };
+                (edge - p) / d
+            }
+        };
+        let (dx, dy) = (
+            if dir.x.abs() < 1e-6 { f32::INFINITY } else { 1.0 / dir.x.abs() },
+            if dir.y.abs() < 1e-6 { f32::INFINITY } else { 1.0 / dir.y.abs() },
+        );
+        let (mut tx, mut ty) = (next(from.x, dir.x, c.0), next(from.y, dir.y, c.1));
+        loop {
+            let t = tx.min(ty);
+            if t > max {
+                return None;
+            }
+            if (tx - ty).abs() < 1e-4 {
+                // Through a corner: both side cells block, and the nearer of them is struck.
+                let (a, b) = ((c.0 + step.0, c.1), (c.0, c.1 + step.1));
+                if self.world.solid(a.0, a.1) {
+                    return Some(a);
+                }
+                if self.world.solid(b.0, b.1) {
+                    return Some(b);
+                }
+                c = (c.0 + step.0, c.1 + step.1);
+                tx += dx;
+                ty += dy;
+            } else if tx < ty {
+                c.0 += step.0;
+                tx += dx;
+            } else {
+                c.1 += step.1;
+                ty += dy;
+            }
+            if self.world.solid(c.0, c.1) {
+                return Some(c);
+            }
+        }
+    }
     pub fn dig_speed(&self) -> f32 {
         let p = &self.player;
         (1.0 + p.flow.min(25) as f32 * 0.016

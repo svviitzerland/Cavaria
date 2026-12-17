@@ -84,6 +84,8 @@ pub struct Ext {
     pub gear: Vec<(u32, Gear)>,
     pub clans: super::clans::Clans,
     pub nature: super::nature::Nature,
+    /// Who carries the Lantern: the person you steer, kept as a Kin while out of the colony.
+    pub me: Option<Kin>,
     #[serde(skip)]
     pub turrets: Vec<(P, f32)>,
 }
@@ -133,6 +135,88 @@ impl Game {
         if self.ext.wanderers.is_empty() {
             self.new_wanderers();
         }
+        // Everyone is one people: the one you steer is a Kin like the rest. Old saves and new
+        // worlds get theirs rolled here; an old Cantor keeps their name.
+        if self.ext.me.is_none() {
+            let i = self.spawn_kin(self.player.body.pos);
+            let mut me = self.kin.remove(i);
+            me.role = Role::Digger;
+            me.gear.jobs = Role::Digger.jobs();
+            if self.player.name != "The Cantor" {
+                me.name = self.player.name.clone();
+            }
+            self.player.name = me.name.clone();
+            self.ext.me = Some(me);
+        }
+        let (w, h) = super::kin::BODY;
+        self.player.body.w = w;
+        self.player.body.h = h;
+    }
+
+    /// The Hearth burns whatever hostile thing comes close while people shelter by it, harder the
+    /// more of them stand there. Great beasts and Wardens shrug it off. Safety by the fire is
+    /// what makes fleeing to it worth anything.
+    pub(super) fn hearth_guard(&mut self) {
+        if !self.tick.is_multiple_of(90) {
+            return;
+        }
+        let (hx, hy) = self.world.hearth;
+        let fire = vec2(hx as f32 + 0.5, hy as f32);
+        let voices =
+            self.kin.iter().filter(|k| k.downed <= 0.0 && k.body.center().distance(fire) < 9.0).count();
+        if voices == 0 && self.ext.raid.is_none() {
+            return;
+        }
+        let dmg = 4.0 + voices as f32 * 1.5;
+        let mut hit = false;
+        for i in 0..self.mobs.len() {
+            let m = &self.mobs[i];
+            let d = m.def();
+            if d.boss || d.dmg <= 0.0 || m.hp <= 0.0 || m.body.center().distance(fire) >= 9.0 {
+                continue;
+            }
+            if matches!(d.ai, Ai::Moth | Ai::Boar | Ai::Graze | Ai::Swim) && m.anger <= 0.0
+                || d.ai == Ai::Warden
+            {
+                continue;
+            }
+            self.hurt_mob(i, dmg, fire, 5.0, true);
+            hit = true;
+        }
+        if hit {
+            self.fx.push(Fx::Ring { at: fire, r: 9.0, color: [1.0, 0.7, 0.35], ping: false });
+        }
+    }
+
+    /// Passes the Lantern to Kin `id`. The pack goes with the Lantern; health carries over as a
+    /// share of each person's own maximum.
+    pub(super) fn take_lantern(&mut self, id: u32) {
+        let Some(i) = self.kin.iter().position(|k| k.id == id && k.downed <= 0.0) else { return };
+        let Some(mut old) = self.ext.me.take() else { return };
+        let mut new = self.kin.remove(i);
+        let share = (self.player.hp / self.max_hp()).clamp(0.05, 1.0);
+        old.body = super::body::Body::new(self.player.body.pos, old.body.w, old.body.h);
+        old.facing = self.player.facing;
+        old.hp = old.max_hp() * share;
+        old.follow = false;
+        old.asleep = false;
+        old.reset_task();
+        old.think("Back to work.");
+        self.kin.push(old);
+        new.asleep = false;
+        new.follow = false;
+        new.reset_task();
+        let share = (new.hp / new.max_hp()).clamp(0.05, 1.0);
+        self.player.body = super::body::Body::new(new.body.pos, new.body.w, new.body.h);
+        self.player.facing = new.facing;
+        self.player.climbing = false;
+        self.player.name = new.name.clone();
+        self.ext.me = Some(new);
+        self.player.hp = self.max_hp() * share;
+        self.player.invuln = self.player.invuln.max(0.5);
+        let at = self.player.body.center();
+        self.fx.push(Fx::Ring { at, r: 4.0, color: [1.0, 0.8, 0.45], ping: false });
+        self.fx_at(Sfx::Pickup, at);
     }
 
     /// Fresh food goes off overnight: a sixth of it each dawn. Cooked food keeps.
@@ -380,21 +464,6 @@ impl Game {
             return;
         };
         r.left -= DT;
-        // The Hearth burns anyone who comes to put it out, harder the more Kin stand by it.
-        if self.tick.is_multiple_of(90) {
-            let (hx, hy) = self.world.hearth;
-            let fire = vec2(hx as f32 + 0.5, hy as f32);
-            let voices =
-                self.kin.iter().filter(|k| k.downed <= 0.0 && k.body.center().distance(fire) < 9.0).count();
-            let dmg = 4.0 + voices as f32 * 1.5;
-            for i in 0..self.mobs.len() {
-                let m = &self.mobs[i];
-                if m.raider && m.def().ai == Ai::Raider && m.body.center().distance(fire) < 9.0 {
-                    self.hurt_mob(i, dmg, fire, 5.0, true);
-                }
-            }
-            self.fx.push(Fx::Ring { at: fire, r: 9.0, color: [1.0, 0.7, 0.35], ping: false });
-        }
         let alive = self.mobs.iter().filter(|m| m.def().ai == Ai::Raider && m.raider && m.hp > 0.0).count();
         if r.left <= 0.0 {
             for m in self.mobs.iter_mut().filter(|m| m.def().ai == Ai::Raider) {

@@ -9,6 +9,10 @@ use super::names;
 use super::path::{self, P};
 use super::songs::{DeedKind, Theme, short};
 use super::world::World;
+
+/// Every person, the one you steer included: wide enough to read, short enough for a one-tile
+/// tunnel. Whatever a Kin can walk through, so can you.
+pub const BODY: (f32, f32) = (0.6, 0.95);
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -266,7 +270,7 @@ impl Game {
             name,
             look,
             traits: [a, b],
-            body: Body::new(at, 0.6, 0.95),
+            body: Body::new(at, BODY.0, BODY.1),
             facing: 1,
             hp: 60.0,
             food: 80.0,

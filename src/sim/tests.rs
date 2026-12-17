@@ -346,3 +346,34 @@ fn a_sleeper_falls_and_wakes_when_the_floor_is_dug_away() {
     assert!(!k.asleep, "woke when the floor went");
     assert!(k.body.pos.y > (y + 2) as f32, "fell into the hole: y {} floor was {}", k.body.pos.y, y + 1);
 }
+
+#[test]
+fn only_what_is_in_front_can_be_struck() {
+    let mut g = Game::new(6, None);
+    let (hx, hy) = g.world.hearth;
+    let (x, y) = (hx + 30, hy - 30);
+    for dx in -3..8 {
+        for dy in -3..3 {
+            g.world.set(x + dx, y + dy, tile::AIR);
+        }
+    }
+    g.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
+    let eye_row = y;
+    g.world.set(x + 2, eye_row, tile::STONE);
+    g.world.set(x + 3, eye_row, tile::STONE);
+    // Aiming at the second block hits the first.
+    let aim = vec2(x as f32 + 3.5, eye_row as f32 + 0.5);
+    assert_eq!(g.dig_target(aim), Some((x + 2, eye_row)));
+    // A corner sealed by two blocks stops the line: the block behind it is out of reach.
+    g.world.set(x + 2, eye_row, tile::AIR);
+    g.world.set(x + 3, eye_row, tile::AIR);
+    g.world.set(x + 1, eye_row - 1, tile::STONE);
+    g.world.set(x, eye_row - 1, tile::AIR);
+    g.world.set(x + 1, eye_row, tile::AIR);
+    g.world.set(x + 2, eye_row - 2, tile::STONE);
+    g.world.set(x + 1, eye_row - 2, tile::STONE);
+    g.world.set(x + 2, eye_row - 1, tile::STONE);
+    let behind = vec2(x as f32 + 2.5, eye_row as f32 - 1.5);
+    let hit = g.dig_target(behind);
+    assert!(hit != Some((x + 2, eye_row - 2)), "struck through a sealed corner: {hit:?}");
+}
