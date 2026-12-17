@@ -87,6 +87,8 @@ pub struct MenuState {
     pub slots: Vec<Option<SlotInfo>>,
     pub slot: usize,
     pub seed: String,
+    /// The seed box has the keyboard.
+    pub focus: bool,
     confirm: Option<usize>,
     pub carried: Option<Song>,
     pub note: String,
@@ -123,6 +125,61 @@ fn count(n: u32, one: &str) -> String {
 }
 
 pub const SLOTS: usize = 4;
+
+/// Two words, so a rolled seed is easy to say out loud and share.
+pub fn random_seed() -> String {
+    const A: [&str; 16] = [
+        "amber", "hollow", "quiet", "copper", "mossy", "deep", "ringing", "frost", "ember", "lantern", "old",
+        "silver", "crooked", "drowned", "sleepy", "thunder",
+    ];
+    const B: [&str; 16] = [
+        "bell", "stair", "root", "hearth", "vein", "choir", "hill", "barrow", "spring", "gate", "hymn",
+        "warren", "moth", "kettle", "anvil", "echo",
+    ];
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos());
+    let n = (n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+    format!("{} {}", A[(n & 15) as usize], B[(n >> 4 & 15) as usize])
+}
+
+/// A die face with `n` pips.
+fn die(p: &mut Pen, c: glam::Vec2, n: u32) {
+    let r = rect(c.x - 13.0, c.y - 13.0, 26.0, 26.0);
+    p.solid(r, INK);
+    p.border(r, 2.0, [190, 170, 150, 255]);
+    let at = |i: f32, j: f32| (c.x - 2.0 + i * 7.0, c.y - 2.0 + j * 7.0);
+    let pips: &[(f32, f32)] = match n {
+        1 => &[(0.0, 0.0)],
+        2 => &[(-1.0, -1.0), (1.0, 1.0)],
+        3 => &[(-1.0, -1.0), (0.0, 0.0), (1.0, 1.0)],
+        4 => &[(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)],
+        5 => &[(-1.0, -1.0), (1.0, -1.0), (0.0, 0.0), (-1.0, 1.0), (1.0, 1.0)],
+        _ => &[(-1.0, -1.0), (1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (1.0, 1.0)],
+    };
+    for (i, j) in pips {
+        let (x, y) = at(*i, *j);
+        p.solid(rect(x, y, 4.0, 4.0), [40, 28, 44]);
+    }
+}
+
+/// Keys and what they do, shown in How to play and the Almanac.
+pub const CONTROLS: [(&str, &str); 16] = [
+    ("A D, W S", "Move; climb any wall by holding towards it"),
+    ("Space", "Jump. From a wall, jump away"),
+    ("Left mouse", "Dig, chop, strike, place what you hold"),
+    ("Right mouse", "Use things; place or dig background walls"),
+    ("1 to 0, wheel", "Choose what you hold"),
+    ("Q", "Call: light up ore and hidden places"),
+    ("E", "Use: hearth, stations, doors, Kin, bells"),
+    ("H (hold)", "Homeward Hymn: home, or travel from home"),
+    ("B", "Plan digging and building for the Kin"),
+    ("C / Tab", "Pack, crafting and Stores"),
+    ("K", "Kin: jobs, roles, gear, newcomers, rally"),
+    ("T  M  J", "Songs, map, saga"),
+    ("L", "Almanac: everything about this world"),
+    ("Double-tap A/D", "Dash, with the right charm"),
+    ("Shift", "Dash. Shift-click: make ten, take one"),
+    ("Esc", "Close, pause"),
+];
 
 fn column(p: &mut Pen, y: f32, items: &[(&str, bool)]) -> Option<usize> {
     let mut hit = None;
@@ -211,18 +268,26 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
             p.panel(f);
             p.text(f.x + 24.0, f.y + 14.0, 40.0, "A new mountain", GOLD);
             p.para(f.x + 24.0, f.y + 62.0, 512.0, "Type a seed, or leave it empty and let chance decide. Every mountain has its own name, layers, climate and omen.", DIM);
-            let b = rect(f.x + 24.0, f.y + 132.0, 512.0, 40.0);
-            p.fill(b, [14, 10, 24, 255]);
-            p.border(b, 2.0, [146, 110, 84, 255]);
-            let shown = if st.seed.is_empty() { "chance".to_string() } else { st.seed.clone() };
-            let w = p.text(b.x + 12.0, b.y + 9.0, 20.0, &shown, if st.seed.is_empty() { DIM } else { INK });
-            if (p.time * 2.0).fract() < 0.5 && !st.seed.is_empty() {
-                p.solid(rect(b.x + 14.0 + w, b.y + 9.0, 2.0, 22.0), INK);
+            p.text(f.x + 24.0, f.y + 112.0, 20.0, "Seed", INK);
+            let b = rect(f.x + 24.0, f.y + 136.0, 456.0, 40.0);
+            p.field(b, &st.seed, "chance (leave empty)", &mut st.focus);
+            let dice = rect(b.x + b.w + 8.0, b.y, 48.0, 40.0);
+            let (h, c) = p.hit(dice);
+            p.fill(dice, if h { [66, 52, 82, 255] } else { [40, 34, 52, 255] });
+            p.border(dice, 2.0, if h { [255, 208, 120, 255] } else { [146, 110, 84, 255] });
+            die(p, dice.center(), if h { (p.time * 6.0) as u32 % 6 + 1 } else { 5 });
+            if h {
+                p.tip("Roll a random seed", GOLD);
             }
+            if c {
+                st.seed = random_seed();
+                st.focus = true;
+            }
+            p.text(f.x + 24.0, f.y + 182.0, 20.0, "Enter to begin · Esc to go back", DIM);
             if let Some(s) = &st.carried {
                 p.text(
                     f.x + 24.0,
-                    f.y + 190.0,
+                    f.y + 218.0,
                     20.0,
                     &format!("You bring a song with you: \"{}\"", s.title),
                     s.theme.color(),
@@ -292,45 +357,35 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
             let f = rect(cx - 480.0, p.h * 0.5 - 290.0, 960.0, 580.0);
             p.panel(f);
             p.text(f.x + 24.0, f.y + 14.0, 40.0, "How to play", GOLD);
-            let keys = [
-                ("A D, W S", "Move; climb any wall by holding towards it"),
-                ("Space", "Jump. From a wall, jump away"),
-                ("Left mouse", "Dig, strike, place what you hold"),
-                ("Right mouse", "Use things; place or dig background walls"),
-                ("1 to 0, wheel", "Choose what you hold"),
-                ("Q", "Call: light up ore and hidden places"),
-                ("E", "Use: hearth, stations, doors, Kin, bells"),
-                ("H (hold)", "Homeward Hymn: home, or travel from home"),
-                ("B", "Plan digging and building for the Kin"),
-                ("C  T  K  M  J", "Pack, songs, Kin, map, saga"),
-                ("Double-tap A/D", "Dash, with the right charm"),
-                ("Esc", "Close, pause"),
-            ];
-            for (i, (k, d)) in keys.iter().enumerate() {
+            for (i, (k, d)) in CONTROLS.iter().enumerate() {
                 let y = f.y + 68.0 + i as f32 * 24.0;
                 p.text(f.x + 24.0, y, 20.0, k, TEAL);
-                p.text(f.x + 190.0, y, 20.0, d, INK);
+                p.text(f.x + 180.0, y, 20.0, d, INK);
             }
-            let x = f.x + 590.0;
+            let x = f.x + 580.0;
             let mut y = f.y + 68.0;
             for (h, t) in [
-                ("Listen", "Noise wakes things, loosens rubble and raises the Stir. Quiet lets it settle."),
-                ("Flow", "Strike without pausing and each note climbs. High Flow digs much faster."),
+                (
+                    "First steps",
+                    "Hold left mouse on a tree for wood. Make planks, then a Workbench, in the Pack (C).",
+                ),
+                ("Listen", "Noise wakes things and raises the Stir. Quiet lets it settle."),
                 (
                     "Deeds and songs",
-                    "What really happens becomes a Deed. Weave Deeds at the Hearth into songs that give power and ring bells.",
+                    "What really happens becomes a Deed. Weave Deeds at the Hearth into songs that ring bells.",
                 ),
                 (
                     "The Kin",
-                    "They eat, sleep, dig what you mark and build what you plan. Beds and meals lift spirits. Up to three will follow you.",
+                    "Set roles and jobs on the Kin panel (K). Newcomers join when there is a bed and food.",
                 ),
                 (
-                    "Hush Tides",
-                    "Every few nights the Hush comes to the Hearth. Light, walls and company help.",
+                    "Dimmers and the Hush",
+                    "Thieves raid from Day 2, Hush Tides from night 3. The sky corner warns you.",
                 ),
+                ("Lost?", "The Almanac (L) answers everything else."),
             ] {
                 p.text(x, y, 20.0, h, GOLD);
-                y = p.para(x, y + 20.0, 346.0, t, INK) + 8.0;
+                y = p.para(x, y + 20.0, 356.0, t, INK) + 8.0;
             }
             if p.button(rect(f.x + f.w - 150.0, f.y + f.h - 56.0, 120.0, 38.0), "Back", true) {
                 return Some(Act::Back);
