@@ -375,7 +375,8 @@ pub struct HudView<'a> {
     pub plan: Option<MarkKind>,
     pub lyric: Option<(String, Rgb)>,
     pub words: &'a [crate::gfx::fx::Word],
-    pub fps: Option<f32>,
+    /// Frames a second and CPU milliseconds a frame, when the readout is on.
+    pub fps: Option<(f32, f32)>,
 }
 
 /// Draws the HUD. Returns a hotbar slot if one was clicked.
@@ -517,8 +518,8 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
             [244, 234, 214, 255],
         );
     }
-    if let Some(f) = v.fps {
-        p.text(16.0, p.h - 30.0, 20.0, &format!("{f:.0} fps"), DIM);
+    if let Some((f, ms)) = v.fps {
+        p.text(16.0, p.h - 30.0, 20.0, &format!("{f:.0} fps   {ms:.1} ms"), DIM);
     }
     picked
 }

@@ -160,7 +160,17 @@ impl Atlas {
         }
         a.beam = a.add(&art::beam());
         a.load_fonts();
+        // Keep only the rows in use: about half the sheet, so half the memory here and on the GPU.
+        let n = a.rows() * SIZE * 4;
+        for v in [&mut a.color, &mut a.normal] {
+            v.truncate(n);
+            v.shrink_to_fit();
+        }
         a
+    }
+    /// Rows of the sheet holding sprites, rounded up a little. Always `SIZE` wide.
+    pub fn rows(&self) -> usize {
+        (self.shelf.1 + self.shelf.2 + 2).next_multiple_of(64).min(SIZE)
     }
 
     fn alloc(&mut self, w: usize, h: usize) -> (usize, usize) {
@@ -217,6 +227,12 @@ impl Atlas {
     }
     pub fn fill(&self) -> f32 {
         self.shelf.1 as f32 / SIZE as f32
+    }
+    /// Frees the pixels once the GPU holds its own copy. Where each sprite sits is kept,
+    /// which is all drawing needs.
+    pub fn release_pixels(&mut self) {
+        self.color = Vec::new();
+        self.normal = Vec::new();
     }
     /// Material whose sheet a tile should use; ores borrow their host rock.
     pub fn sheet_of(&self, t: TileId, host: TileId) -> Spr {

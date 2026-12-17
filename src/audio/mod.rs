@@ -148,8 +148,9 @@ fn open(rx: Receiver<Msg>) -> Option<cpal::Stream> {
     let conf: cpal::StreamConfig = conf.into();
     let ch = conf.channels as usize;
     let mut syn = Synth::new(conf.sample_rate as f32);
+    // Reused for every buffer: the sound thread never allocates while playing.
     let mut tmp: Vec<f32> = vec![];
-    let mut fill = move |frames: usize| -> Vec<f32> {
+    let mut fill = move |frames: usize, out: &mut dyn FnMut(&[f32])| {
         for m in rx.try_iter() {
             match m {
                 Msg::Play(Sound::Tone(v)) => syn.play(v),
@@ -162,7 +163,7 @@ fn open(rx: Receiver<Msg>) -> Option<cpal::Stream> {
         }
         tmp.resize(frames * 2, 0.0);
         syn.render(&mut tmp);
-        tmp.clone()
+        out(&tmp);
     };
     let err = |e| eprintln!("audio: {e}");
     let spread = move |s: &[f32], f: usize, c: usize| match c {
@@ -174,10 +175,11 @@ fn open(rx: Receiver<Msg>) -> Option<cpal::Stream> {
         cpal::SampleFormat::F32 => dev.build_output_stream(
             conf,
             move |d: &mut [f32], _: &_| {
-                let s = fill(d.len() / ch);
-                for (i, v) in d.iter_mut().enumerate() {
-                    *v = spread(&s, i / ch, i % ch);
-                }
+                fill(d.len() / ch, &mut |s| {
+                    for (i, v) in d.iter_mut().enumerate() {
+                        *v = spread(s, i / ch, i % ch);
+                    }
+                });
             },
             err,
             None,
@@ -185,10 +187,11 @@ fn open(rx: Receiver<Msg>) -> Option<cpal::Stream> {
         cpal::SampleFormat::I16 => dev.build_output_stream(
             conf,
             move |d: &mut [i16], _: &_| {
-                let s = fill(d.len() / ch);
-                for (i, v) in d.iter_mut().enumerate() {
-                    *v = (spread(&s, i / ch, i % ch) * 32000.0) as i16;
-                }
+                fill(d.len() / ch, &mut |s| {
+                    for (i, v) in d.iter_mut().enumerate() {
+                        *v = (spread(s, i / ch, i % ch) * 32000.0) as i16;
+                    }
+                });
             },
             err,
             None,

@@ -18,6 +18,7 @@ use crate::ui::servers::Mode;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
 
+mod perf;
 mod show;
 
 pub struct Studio {
@@ -62,11 +63,11 @@ impl Studio {
         let pos = g.player.body.pos;
         // A first pass with a long step lets slow colour fades settle.
         self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, 60.0);
-        let (mut globals, map) = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
+        let mut globals = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
         globals.win = win.into();
         let t = self.gpu.offscreen(self.size.0, self.size.1);
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
-        self.gpu.frame(&globals, &map, [&self.frame.world, &self.frame.glow, ui], &v);
+        self.gpu.frame(&globals, &self.frame.light.map, [&self.frame.world, &self.frame.glow, ui], &v);
         let px = self.gpu.read(&t);
         write_png(path, &px, self.size);
     }
@@ -676,6 +677,14 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             c.panels.show(Screen::Map);
         }
         "saga" => c.panels.show(Screen::Saga),
+        // The F3 readout in the corner.
+        "fps" => {
+            c.settings.fps = true;
+            c.work_ms = 0.6;
+            for _ in 0..120 {
+                c.update(DT, &keys, win);
+            }
+        }
         "almanac" | "items" | "creatures" | "places" | "dangers" | "controls" => {
             c.panels.show(Screen::Almanac);
             c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "controls"]
@@ -1326,6 +1335,13 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
 pub fn main(args: &[String]) {
     if args.first().is_some_and(|a| a == "bench") {
         bench((2560, 1440));
+        return;
+    }
+    if args.first().is_some_and(|a| a == "perf") {
+        match args.get(1).map(String::as_str) {
+            Some("mem") => perf::memory(),
+            _ => perf::run(),
+        }
         return;
     }
     let name = args.first().map_or("noon", |s| s.as_str());

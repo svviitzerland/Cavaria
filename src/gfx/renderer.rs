@@ -136,6 +136,7 @@ pub struct Gpu {
     inst: [(Buffer, usize); 3],
 }
 
+#[derive(Default)]
 pub struct LightMap {
     pub w: u32,
     pub h: u32,
@@ -265,12 +266,12 @@ impl Gpu {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let s = SIZE as u32;
+        let (s, rows) = (SIZE as u32, atlas.rows() as u32);
         let bind = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
-        let at = tex(&device, s, s, ALBEDO, bind);
-        upload(&queue, &at, s, s, 4, &atlas.color);
-        let nt = tex(&device, s, s, NORMAL, bind);
-        upload(&queue, &nt, s, s, 4, &atlas.normal);
+        let at = tex(&device, s, rows, ALBEDO, bind);
+        upload(&queue, &at, s, rows, 4, &atlas.color);
+        let nt = tex(&device, s, rows, NORMAL, bind);
+        upload(&queue, &nt, s, rows, 4, &atlas.normal);
         let (av, nv) = (view(&at), view(&nt));
         let sprite_bg = [
             group(
