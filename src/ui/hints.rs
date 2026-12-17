@@ -92,8 +92,8 @@ pub enum Stat {
     Orders,
     Marks,
     Calls,
-    Songs,
-    Deeds,
+    Rooms,
+    Homes,
     Raids,
     Tides,
 }
@@ -223,8 +223,8 @@ impl Ctx {
             g.ext.orders,
             s.marks,
             s.calls,
-            g.songs.len() as u32,
-            g.deeds.len() as u32,
+            g.ext.rooms.list.len() as u32,
+            g.homes() as u32,
             g.ext.raids,
             s.tides,
         ];
@@ -706,7 +706,7 @@ mod tests {
     #[test]
     fn learned_prompts_are_saved_with_the_world() {
         use crate::sim::save;
-        let mut g = Game::new(3, None);
+        let mut g = Game::new(3);
         let mut h = Hints::default();
         h.seen.moved = true;
         g.player.teleport(g.player.body.pos);

@@ -218,4 +218,10 @@
  (name:"trout_roast", label:"Roast Trout", kind:Food(heal:32.0, buff:Swift, secs:180.0, nourish:5.0), stack:999, desc:"Crisp. Mind the bones."),
  // 0.2 balance
  (name:"resin", label:"Resin", kind:Material, stack:999, desc:"Tree blood, slow and golden. A torch's other half."),
+ (name:"storechest", label:"Store Chest", kind:Place("storechest"), stack:999, desc:"Put one in a room and the room becomes a Storeroom: a door to the Stores."),
+ (name:"key_root", label:"Root Key", kind:Material, stack:9, desc:"Opens the first seal. Set it in the shrine at the foot of the Rootways."),
+ (name:"key_vein", label:"Vein Key", kind:Material, stack:9, desc:"Opens the second seal."),
+ (name:"key_deep", label:"Deep Key", kind:Material, stack:9, desc:"Opens the third seal."),
+ (name:"key_ember", label:"Ember Key", kind:Material, stack:9, desc:"Opens the fourth seal."),
+ (name:"key_heart", label:"Heart Key", kind:Material, stack:9, desc:"Opens the last seal, at the heart of the mountain."),
 ]

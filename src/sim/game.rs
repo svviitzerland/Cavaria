@@ -7,9 +7,10 @@ use super::inv::{Bag, Stores};
 use super::kin::{Kin, MarkEntry, Role};
 use super::mobs::{Mob, Shot};
 use super::player::{Input, Player};
+use super::renown::{Boon, Boons};
 use super::rng::Rng;
 use super::siege::{Shatter, Siege};
-use super::songs::{Deed, DeedKind, Powers, Song, Theme, preview, weave};
+use super::tales::{Deed, Lost, Tale, Tone};
 use super::world::{H, Omen, PlaceKind, R, World};
 use super::worldgen;
 use glam::{Vec2, vec2};
@@ -40,11 +41,9 @@ pub enum Sfx {
     Gong,
     Crumble,
     Chatter,
-    Hum,
     Growl,
     Chest,
     Roar,
-    Hymn,
     TreeCrack,
     TreeFall,
     /// A step on this tile.
@@ -52,14 +51,18 @@ pub enum Sfx {
     Cast,
     Nibble,
     Taunt,
+    /// A warm chime: someone home, a friend made.
+    Welcome,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Panel {
     /// A crafting station's own view.
     Station(Station),
-    Songs,
+    /// The colony: renown, perks, goals and rooms.
+    Colony,
     Kin,
-    Bell,
+    /// A seal shrine: the key it takes.
+    Seal,
     Travel,
     /// The Hold in `ext.clans.talk`.
     Clan,
@@ -118,8 +121,6 @@ pub enum Fx {
     Stop(f32),
     Sound(Sfx, Vec2),
     Open(Panel),
-    SongStart(usize),
-    SongStop,
     Morning,
     Ending,
     /// Someone appears: see arrive.rs. `top` is the feet height the fall starts from, `fall`
@@ -169,7 +170,7 @@ pub enum MarkKind {
     Clear,
 }
 /// Requests from the interface.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Cmd {
     Craft(usize, u32),
     /// Ask the Kin to make a station recipe this many more times; negative takes orders back.
@@ -183,9 +184,10 @@ pub enum Cmd {
     Mark(MarkKind, (i32, i32), (i32, i32)),
     SetRole(u32, Role),
     Follow(u32),
-    Weave(Vec<u32>),
-    ToggleSong(usize),
-    Perform(usize),
+    /// Set the key in the seal shrine beside you.
+    Unseal,
+    /// Take one of the perks on offer (the host only).
+    Perk(usize),
     Travel(i32, i32),
     Finish(bool),
     /// Kin id, job index, priority 0..=3.
@@ -194,7 +196,6 @@ pub enum Cmd {
     Give(u32),
     /// Kin id and slot: 0 tool, 1 weapon, 2 garb.
     TakeGear(u32, u8),
-    Invite(usize),
     Rally,
     /// Clan commands, handled in clans.rs: place index and what.
     Clan(u32, super::clans::ClanCmd),
@@ -220,10 +221,11 @@ pub struct Game {
     /// How loudly the deep is listening, 0..=100.
     pub stir: f32,
     pub quiet_t: f32,
+    /// Kept from saves before 0.3, unread.
     pub deeds: Vec<Deed>,
-    pub songs: Vec<Song>,
-    /// Indices into `songs` that are currently lending power.
-    pub active: Vec<usize>,
+    pub lost: Vec<Lost>,
+    pub unused: Vec<usize>,
+    /// Seals broken, top to bottom.
     pub rung: Vec<bool>,
     pub siege: Option<Siege>,
     pub shatter: Option<Shatter>,
@@ -232,7 +234,7 @@ pub struct Game {
     pub director: Director,
     pub goals: Goals,
     pub stats: Stats,
-    pub chronicle: Vec<(u32, String, Theme)>,
+    pub chronicle: Vec<(u32, String, Tone)>,
     pub best_tier: u8,
     pub next_id: u32,
     pub ended: bool,
@@ -244,8 +246,9 @@ pub struct Game {
     /// Noises made this tick: position and loudness.
     #[serde(skip)]
     pub noises: Vec<(Vec2, f32)>,
+    /// What the colony's perks add up to; see renown.rs.
     #[serde(skip)]
-    pub powers: Powers,
+    pub boons: Boons,
 }
 
 pub fn tile_center(x: i32, y: i32) -> Vec2 {
@@ -253,7 +256,7 @@ pub fn tile_center(x: i32, y: i32) -> Vec2 {
 }
 
 impl Game {
-    pub fn new(seed: u64, carried: Option<Song>) -> Self {
+    pub fn new(seed: u64) -> Self {
         let world = worldgen::generate(seed);
         let (hx, hy) = world.hearth;
         let mut g = Game {
@@ -272,8 +275,8 @@ impl Game {
             stir: 0.0,
             quiet_t: 0.0,
             deeds: vec![],
-            songs: vec![],
-            active: vec![],
+            lost: vec![],
+            unused: vec![],
             rung: vec![false; 5],
             siege: None,
             shatter: None,
@@ -288,7 +291,7 @@ impl Game {
             ended: false,
             fx: vec![],
             noises: vec![],
-            powers: Powers::default(),
+            boons: Boons::default(),
             ext: Ext::default(),
         };
         // Nothing to dig stone with: the first tree comes down by hand.
@@ -302,16 +305,6 @@ impl Game {
             let at = vec2(hx as f32 - 3.0 + i as f32 * 2.2, hy as f32 + 1.0);
             g.spawn_kin(at);
         }
-        if let Some(mut s) = carried {
-            s.carried = true;
-            g.chronicle.push((
-                1,
-                format!("The Cantor brought a song from far away: \"{}\".", s.title),
-                s.theme,
-            ));
-            g.songs.push(s);
-            g.active.push(0);
-        }
         g.refresh();
         g.ext_fit();
         g
@@ -320,16 +313,12 @@ impl Game {
     /// Recomputes everything that is not saved.
     pub fn refresh(&mut self) {
         self.stores.fit();
-        let scale = if self.world.omen == Omen::Ringing { 1.2 } else { 1.0 };
-        self.powers = Powers::from_songs(self.active.iter().filter_map(|i| self.songs.get(*i)), scale);
+        self.boons = self.boons_now();
     }
 
     pub fn id(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id
-    }
-    pub fn song_slots(&self) -> usize {
-        3 + self.rung.iter().filter(|r| **r).count()
     }
     pub fn night_start(&self) -> f32 {
         if self.world.omen == Omen::LongNights { 0.58 } else { 0.68 }
@@ -376,28 +365,16 @@ impl Game {
         }
     }
 
-    pub fn record(&mut self, kind: DeedKind, who: &str, what: &str, place: &str, n: i32) {
-        let id = self.id();
-        let late = self.world.omen == Omen::LongNights && self.is_night();
-        let d = Deed {
-            id,
-            kind,
-            who: who.into(),
-            what: what.into(),
-            place: place.into(),
-            n,
-            day: self.day,
-            weight: kind.weight() + u32::from(late),
-        };
-        let theme = d.theme();
-        self.chronicle.push((self.day, d.summary(), theme));
-        self.toast(format!("Deed: {}", kind.title()), d.summary(), theme.color());
-        self.deeds.push(d);
-        // Small stories fade if never sung.
-        if self.deeds.len() > 24
-            && let Some(i) = self.deeds.iter().position(|d| d.weight <= 1).or(Some(0))
-        {
-            self.deeds.remove(i);
+    /// Puts what happened in the chronicle, and tells everyone when it is big.
+    pub fn tell(&mut self, kind: Tale, who: &str, what: &str, place: &str, n: i32) {
+        let line = kind.line(who, what, place, n);
+        let tone = kind.tone();
+        self.chronicle.push((self.day, line.clone(), tone));
+        if kind.big() {
+            self.toast(kind.title(), line, tone.color());
+        }
+        if self.chronicle.len() > 400 {
+            self.chronicle.remove(0);
         }
     }
 
@@ -490,7 +467,7 @@ impl Game {
     }
 
     pub fn luck(&self) -> f32 {
-        self.powers.of(Theme::Mischief) * 0.5 + if self.player.charm(Charm::Luck) { 0.3 } else { 0.0 }
+        self.boons.of(Boon::Luck) + if self.player.charm(Charm::Luck) { 0.3 } else { 0.0 }
     }
 
     /// Ordinary loot for pots (tier 0) and chests (tier 1).
@@ -625,7 +602,7 @@ impl Game {
         let k = &item_def(id).kind;
         if k.tool().is_some() || matches!(k, ItemKind::Garb(_) | ItemKind::Horn { .. }) {
             let maker = self.player.name.clone();
-            self.record(DeedKind::Craft, &maker, &item_def(id).label, "", 0);
+            self.tell(Tale::Craft, &maker, &item_def(id).label, "", 0);
         }
     }
 
@@ -721,18 +698,8 @@ impl Game {
                     }
                 }
             }
-            Cmd::Weave(ids) => self.weave_song(&ids),
-            Cmd::ToggleSong(i) => {
-                if let Some(p) = self.active.iter().position(|a| *a == i) {
-                    self.active.remove(p);
-                } else if self.active.len() < self.song_slots() && i < self.songs.len() {
-                    self.active.push(i);
-                } else {
-                    self.fx_at(Sfx::Deny, at);
-                }
-                self.refresh();
-            }
-            Cmd::Perform(i) => self.begin_siege(i),
+            Cmd::Unseal => self.begin_siege(),
+            Cmd::Perk(i) => self.choose_perk(i),
             Cmd::Travel(x, y) => {
                 self.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
                 self.keep_world();
@@ -751,15 +718,6 @@ impl Game {
             }
             Cmd::Give(id) => self.give(id),
             Cmd::TakeGear(id, slot) => self.take_gear(id, slot),
-            Cmd::Invite(i) => {
-                let n = self.kin.len();
-                self.invite(i);
-                if self.kin.len() > n
-                    && let Some(id) = self.kin.last().map(|k| k.id)
-                {
-                    self.arrive(id, super::arrive::Style::Pod);
-                }
-            }
             Cmd::Take(id) => {
                 self.take_lantern(id);
                 if self.ext.me.as_ref().is_some_and(|m| m.id == id) {
@@ -774,7 +732,7 @@ impl Game {
                     }
                 }
                 let (t, b) = if self.ext.rally {
-                    ("Everyone to the Hearth!", "The Kin drop what they are doing and come home.")
+                    ("Everyone home!", "The Kin drop what they are doing and go home.")
                 } else {
                     ("Back to work", "The Kin go back to their jobs.")
                 };
@@ -786,7 +744,7 @@ impl Game {
 
     pub fn arrive_fx(&mut self) {
         let at = self.player.body.center();
-        self.fx_at(Sfx::Hymn, at);
+        self.fx_at(Sfx::Whisper, at);
         self.fx.push(Fx::Ring { at, r: 12.0, color: [1.0, 0.85, 0.5], ping: false });
     }
 
@@ -808,46 +766,6 @@ impl Game {
             _ => return,
         }
         self.fx_at(Sfx::Door, self.player.body.center());
-    }
-
-    pub fn weave_song(&mut self, ids: &[u32]) {
-        let picked: Vec<&Deed> =
-            ids.iter().filter_map(|i| self.deeds.iter().find(|d| d.id == *i)).take(3).collect();
-        if preview(&picked).is_none() {
-            return;
-        }
-        let best = self
-            .kin
-            .iter()
-            .filter(|k| k.muted <= 0.0 && k.downed <= 0.0)
-            .max_by(|a, b| a.singing().total_cmp(&b.singing()));
-        let (singer, skill) =
-            best.map_or((self.player.name.clone(), 0), |k| (k.name.clone(), k.singing() as u32));
-        let Some(song) = weave(&picked, &singer, skill, self.day, &mut self.rng) else { return };
-        self.deeds.retain(|d| !ids.contains(&d.id));
-        let idx = self.songs.len();
-        self.chronicle.push((
-            self.day,
-            format!("\"{}\" was sung for the first time.", song.title),
-            song.theme,
-        ));
-        self.toast(
-            format!("\"{}\"", song.title),
-            format!("A song of {}, power {}.", song.theme.label(), song.power),
-            song.theme.color(),
-        );
-        self.songs.push(song);
-        if self.active.len() < self.song_slots() {
-            self.active.push(idx);
-        }
-        for k in &mut self.kin {
-            k.spirits = (k.spirits + 8.0).min(100.0);
-            if k.name == singer {
-                k.train(5, 2.0);
-            }
-        }
-        self.fx.push(Fx::SongStart(idx));
-        self.refresh();
     }
 
     // ---- tick ----------------------------------------------------------------------------------
@@ -881,6 +799,7 @@ impl Game {
         self.turrets_tick();
         self.clans_tick();
         self.nature_tick();
+        self.rooms_tick();
         if self.tick.is_multiple_of(20) {
             self.keep_world();
         }
@@ -890,6 +809,7 @@ impl Game {
         }
         self.siege_tick();
         self.director_tick();
+        self.renown_tick();
         // About as many tiles a second per region as the first, smaller world had in all.
         for r in self.world.hot_regions() {
             for _ in 0..75 {
@@ -1077,8 +997,8 @@ impl Game {
             self.stats.max_depth = depth;
             // A record is worth telling every fifty fathoms.
             if depth / 50 > old / 50 && self.player.dead <= 0.0 {
-                let who = self.companion_or_cantor();
-                self.record(DeedKind::Depth, &who, "", "", depth / 50 * 50);
+                let who = self.companion_or_me();
+                self.tell(Tale::Depth, &who, "", "", depth / 50 * 50);
             }
         }
         for i in 0..self.world.places.len() {
@@ -1088,7 +1008,7 @@ impl Game {
             }
             self.world.places[i].found = true;
             let (name, kind) = (self.world.places[i].name.clone(), self.world.places[i].kind);
-            let who = self.companion_or_cantor();
+            let who = self.companion_or_me();
             self.fx.push(Fx::Ring { at: p, r: 16.0, color: [0.6, 0.95, 0.9], ping: true });
             if kind == PlaceKind::Hold {
                 self.meet_hold(i);
@@ -1099,16 +1019,16 @@ impl Game {
             } else if kind == PlaceKind::Hut {
                 self.toast(name, "Nobody has lived here for a long time.", [210, 190, 150]);
             } else if kind == PlaceKind::Vault || kind == PlaceKind::Camp {
-                self.chronicle.push((self.day, format!("{who} came upon {name}."), Theme::Wonder));
+                self.chronicle.push((self.day, format!("{who} came upon {name}."), Tone::Wonder));
                 self.toast(name, "Discovered", [150, 230, 220]);
             } else {
-                self.record(DeedKind::Place, &who, "", &name, 0);
+                self.tell(Tale::Place, &who, "", &name, 0);
             }
         }
     }
 
     /// Credits a companion half the time, so Kin who come along become part of the story.
-    pub fn companion_or_cantor(&mut self) -> String {
+    pub fn companion_or_me(&mut self) -> String {
         let names: Vec<String> =
             self.kin.iter().filter(|k| k.follow && k.downed <= 0.0).map(|k| k.name.clone()).collect();
         if !names.is_empty() && self.rng.chance(0.6) {

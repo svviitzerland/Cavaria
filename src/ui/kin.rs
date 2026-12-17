@@ -29,7 +29,7 @@ pub fn tag_style(tag: &str) -> (&'static str, Rgb) {
         "make" => ("Make", [236, 200, 120]),
         "light" => ("Light", [255, 214, 130]),
         "eat" => ("Eat", [255, 190, 120]),
-        "sing" => ("Sing", TEAL),
+        "rest" => ("Rest", TEAL),
         "chat" => ("Chat", [230, 194, 150]),
         _ => ("", INK),
     }
@@ -239,7 +239,7 @@ impl Panels {
         }
         if p.hover(l.rally) {
             p.tip("Rally", GOLD);
-            p.tip("Everyone stops work and gathers at the Hearth fire. Click again to send them back.", INK);
+            p.tip("Everyone stops work and goes home to shelter. Click again to send them back.", INK);
         }
         if self.kin_tab == 1 {
             self.newcomers(p, g, f, out);
@@ -261,7 +261,7 @@ impl Panels {
         let food = g.food_days();
         let facts = [
             (format!("Marked {}", g.marks.len()), DIM),
-            (format!("Beds {}", g.beds()), DIM),
+            (format!("Homes {}", g.homes()), DIM),
             (format!("Food {food:.1} days"), if food < 1.5 { BAD } else { DIM }),
         ];
         let total: f32 = facts.iter().map(|(t, _)| p.width(t, 20.0) + 22.0).sum();
@@ -506,9 +506,10 @@ impl Panels {
     }
 
     fn newcomers(&mut self, p: &mut Pen, g: &Game, f: Rect, out: &mut Vec<Cmd>) {
-        p.text(f.x + 22.0, f.y + 70.0, 20.0, "People on the road. A new group passes each morning.", DIM);
-        let ready = g.welcome().iter().all(|w| w.1);
-        let why = g.welcome().iter().find(|w| !w.1).map(|w| w.0.clone());
+        let _ = out;
+        let head =
+            "People on the road who have heard of the Kin. The first comes at the next level of renown.";
+        p.text(f.x + 22.0, f.y + 70.0, 20.0, head, DIM);
         let n = g.ext.wanderers.len().max(1) as f32;
         let gap = 16.0;
         let cw = ((f.w - 40.0 - gap * (n - 1.0)) / n).min(360.0);
@@ -533,15 +534,8 @@ impl Panels {
             y += 4.0;
             p.text(x, y, 20.0, &format!("Would make a good {}", k.role.label()), TEAL);
             p.para(x, y + 20.0, w, k.role.text(), DIM);
-            let b = rect(x, c.y + c.h - 46.0, w, 34.0);
-            if p.primary(b, &format!("Invite {}", crate::sim::songs::short(&k.name)), ready) {
-                out.push(Cmd::Invite(i));
-            }
-            if p.hover(b)
-                && let Some(w) = &why
-            {
-                p.tip("Not yet", BAD);
-                p.tip(w.clone(), INK);
+            if i == 0 {
+                p.text(x, c.y + c.h - 34.0, 20.0, "Next to come", GOLD);
             }
         }
         if g.ext.wanderers.is_empty() {
@@ -549,9 +543,15 @@ impl Panels {
         }
         // What it takes.
         let mut y = top + ch + 16.0;
-        p.text(f.x + 20.0, y, 20.0, "To welcome someone", GOLD);
+        p.text(f.x + 20.0, y, 20.0, "For someone to come", GOLD);
         y += 24.0;
-        for (t, ok) in g.welcome() {
+        let cap = g.kin_cap();
+        let need = [
+            ("A new level of renown. Reach goals to earn it.".to_string(), g.ext.renown.coming > 0),
+            ("A free bed in a room.".to_string(), g.free_bed().is_some()),
+            (format!("Room in the colony ({} of {cap} Kin).", g.kin.len()), g.kin.len() < cap),
+        ];
+        for (t, ok) in need {
             p.check(f.x + 24.0, y + 3.0, ok);
             p.text(f.x + 48.0, y, 20.0, &t, if ok { INK } else { BAD });
             y += 22.0;
@@ -561,7 +561,7 @@ impl Panels {
             f.x + 20.0,
             y + 30.0,
             f.w - 40.0,
-            "Cut people free from Silk Cocoons deep below (press E). Each bell you ring makes room for two more Kin.",
+            "Cut people free from Silk Cocoons deep below (press E). They need no renown, only a bed.",
             DIM,
         );
     }

@@ -55,7 +55,7 @@ impl Pad {
     pub fn of(i: &Input) -> Pad {
         let b = [
             i.up, i.down, i.jump, i.jump_hit, i.main, i.main_hit, i.alt, i.alt_hit, i.use_hit, i.call_hit,
-            i.hymn,
+            i.home,
         ];
         let bits = (0..BUTTONS).filter(|k| b[*k]).fold(0u16, |a, k| a | 1 << k);
         let x = if i.x.is_finite() { (i.x.clamp(-1.0, 1.0) * 127.0).round() as i8 } else { 0 };
@@ -76,7 +76,7 @@ impl Pad {
             alt_hit: b(7),
             use_hit: b(8),
             call_hit: b(9),
-            hymn: b(10),
+            home: b(10),
             aim: vec2(unfix(self.aim.0, 16.0), unfix(self.aim.1, 16.0)),
         }
     }
@@ -168,7 +168,7 @@ pub struct Vitals {
     pub breath: u8,
     /// Tenths of a second: dead, hymn, call cooldown, invulnerable, and each buff.
     pub dead: u16,
-    pub hymn: u16,
+    pub home_t: u16,
     pub call_cd: u16,
     pub invuln: u16,
     pub buffs: Vec<u16>,
@@ -182,7 +182,7 @@ impl Vitals {
             hp: fix(p.hp, 2.0),
             breath: (p.breath.clamp(0.0, 5.0) * 50.0).round() as u8,
             dead: tenths(p.dead),
-            hymn: tenths(p.hymn),
+            home_t: tenths(p.home_t),
             call_cd: tenths(p.call_cd),
             invuln: tenths(p.invuln),
             buffs: p.buffs.iter().map(|(_, t)| tenths(*t)).collect(),
@@ -192,7 +192,8 @@ impl Vitals {
         p.hp = unfix(self.hp, 2.0);
         p.breath = f32::from(self.breath) / 50.0;
         let t = |v: u16| f32::from(v) / 10.0;
-        (p.dead, p.hymn, p.call_cd, p.invuln) = (t(self.dead), t(self.hymn), t(self.call_cd), t(self.invuln));
+        (p.dead, p.home_t, p.call_cd, p.invuln) =
+            (t(self.dead), t(self.home_t), t(self.call_cd), t(self.invuln));
         for (b, v) in p.buffs.iter_mut().zip(&self.buffs) {
             b.1 = t(*v);
         }
@@ -708,14 +709,14 @@ mod tests {
             jump_hit: true,
             main: true,
             dash: 1,
-            hymn: true,
+            home: true,
             aim: vec2(103.25, -7.5),
             ..Default::default()
         };
         let p = Pad::of(&i);
         let back = p.input();
         assert_eq!(
-            (back.x, back.jump, back.jump_hit, back.main, back.dash, back.hymn),
+            (back.x, back.jump, back.jump_hit, back.main, back.dash, back.home),
             (-1.0, true, true, true, 1, true)
         );
         assert!(!back.alt && !back.use_hit && !back.up);
@@ -773,7 +774,7 @@ mod tests {
 
     #[test]
     fn the_slow_part_goes_as_small_patches_and_comes_back_whole() {
-        let mut g = Game::new(4, None);
+        let mut g = Game::new(4);
         let mut sent = Sent::default();
         let mut got = vec![];
         let first = sent.full(&mut g).unwrap();
@@ -795,7 +796,7 @@ mod tests {
 
     #[test]
     fn ground_goes_as_changed_tiles() {
-        let mut w = Game::new(3, None).world;
+        let mut w = Game::new(3).world;
         let (hx, hy) = w.hearth;
         let (cx, cy) = (hx.div_euclid(CHUNK), (hy + 4).div_euclid(CHUNK));
         let old = w.chunk(cx, cy).unwrap();

@@ -1,12 +1,11 @@
 //! Pacing: days, Hush Tides, story events and goals.
 use super::body::DT;
-use super::db::{find_item, find_tile};
+
 use super::game::{Fx, Game, Sfx};
-use super::songs::{DeedKind, Theme};
+use super::tales::{Tale, Tone};
 use super::world::{Omen, PlaceKind};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
 
 /// Fragments of the old world, heard at echo shrines.
 pub const LORE: &[&str] = &[
@@ -50,86 +49,14 @@ pub struct Tide {
     pub harm: f32,
 }
 
+/// Goals as saves before 0.3 kept them: one tick per line of the old list. Read and ignored;
+/// renown keeps its own.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Goals {
     pub done: Vec<bool>,
 }
-#[derive(Clone, Debug, Deserialize)]
-pub enum Test {
-    Broken(u32),
-    Calls(u32),
-    Placed(String),
-    Crafted(String),
-    Marks(u32),
-    Songs(usize),
-    BellFound(usize),
-    Rung(usize),
-    Rescued(u32),
-    Tides(u32),
-    Charms(usize),
-    Depth(i32),
-    Felled(u32),
-    Orders(u32),
-    Raids(u32),
-    Holds(usize),
-    Fished(u32),
-    Giants(u32),
-    Allies(usize),
-}
-#[derive(Clone, Debug, Deserialize)]
-pub struct Goal {
-    pub text: String,
-    pub hint: String,
-    pub test: Test,
-    pub after: usize,
-}
-pub fn goals() -> &'static [Goal] {
-    static G: OnceLock<Vec<Goal>> = OnceLock::new();
-    G.get_or_init(|| ron::from_str(include_str!("../../assets/data/goals.ron")).expect("goals.ron"))
-}
 
 impl Game {
-    fn goal_met(&self, t: &Test) -> bool {
-        let s = &self.stats;
-        let rung = self.rung.iter().filter(|r| **r).count();
-        match t {
-            Test::Broken(n) => s.broken >= *n,
-            Test::Calls(n) => s.calls >= *n,
-            Test::Placed(p) => s.placed.contains(&find_tile(p)),
-            Test::Crafted(i) => s.crafted.contains(&find_item(i)),
-            Test::Marks(n) => s.marks >= *n,
-            Test::Songs(n) => self.songs.len() >= *n,
-            Test::BellFound(i) => self.world.places.iter().any(|p| {
-                matches!(p.kind, PlaceKind::Bell | PlaceKind::Heartbell)
-                    && p.found
-                    && self.world.layer_index(p.y) == *i
-            }),
-            Test::Rung(n) => rung >= *n,
-            Test::Rescued(n) => s.rescued >= *n,
-            Test::Tides(n) => s.tides >= *n,
-            Test::Charms(n) => self.player.charms.iter().flatten().count() >= *n,
-            Test::Depth(m) => s.max_depth >= *m,
-            Test::Felled(n) => self.ext.felled >= *n,
-            Test::Orders(n) => self.ext.orders >= *n,
-            Test::Raids(n) => self.ext.raids >= *n,
-            Test::Holds(n) => self.ext.clans.met.len() >= *n,
-            Test::Fished(n) => self.ext.nature.fished >= *n,
-            Test::Giants(n) => self.ext.nature.giants >= *n,
-            Test::Allies(n) => self.ext.clans.allies() >= *n,
-        }
-    }
-    /// The next few unfinished goals.
-    pub fn current_goals(&self) -> Vec<&'static Goal> {
-        let rung = self.rung.iter().filter(|r| **r).count();
-        goals()
-            .iter()
-            .enumerate()
-            .filter(|(i, g)| !self.goals.done.get(*i).copied().unwrap_or(false) && g.after <= rung)
-            .map(|(_, g)| g)
-            .take(3)
-            .collect()
-    }
-
     pub(super) fn new_day(&mut self) {
         self.fx.push(Fx::Morning);
         self.new_wanderers();
@@ -149,16 +76,7 @@ impl Game {
         if std::mem::take(&mut self.director.crushed) && self.director.caved_day != self.day {
             self.director.caved_day = self.day;
             let who = self.player.name.clone();
-            self.record(DeedKind::CaveIn, &who, "", "", 0);
-        }
-        if self.tick.is_multiple_of(30) {
-            self.goals.done.resize(goals().len(), false);
-            for (i, g) in goals().iter().enumerate() {
-                if !self.goals.done[i] && self.goal_met(&g.test) {
-                    self.goals.done[i] = true;
-                    self.toast("Goal reached", g.text.clone(), [170, 230, 150]);
-                }
-            }
+            self.tell(Tale::CaveIn, &who, "", "", 0);
         }
         self.tide_tick();
         self.night_tick();
@@ -208,14 +126,14 @@ impl Game {
                 self.spawn_raid("muffler", 1, fire, 26.0);
             }
         }
-        // The fire itself fights, as strongly as the songs the Kin know.
+        // The fire itself fights, harder as the colony's renown grows.
         if self.tick.is_multiple_of(90) {
-            let voices = self
+            let hands = self
                 .kin
                 .iter()
                 .filter(|k| k.muted <= 0.0 && k.downed <= 0.0 && k.body.center().distance(fire) < 9.0)
                 .count() as f32;
-            let dmg = 2.0 + voices * 1.2 + self.powers.0.iter().sum::<f32>() * 5.0;
+            let dmg = 2.0 + hands * 1.2 + self.ext.renown.level as f32 * 0.6;
             for i in 0..self.mobs.len() {
                 if self.mobs[i].raider && self.mobs[i].body.center().distance(fire) < 10.0 {
                     self.hurt_mob(i, dmg, fire, 4.0, true);
@@ -227,7 +145,7 @@ impl Game {
             self.mobs.retain(|m| !m.raider);
             self.stats.tides += 1;
             let n = self.day as i32;
-            self.record(DeedKind::Tide, "", "", "", n);
+            self.tell(Tale::Tide, "", "", "", n);
             for k in &mut self.kin {
                 k.spirits = (k.spirits + 15.0).min(100.0);
             }
@@ -239,15 +157,13 @@ impl Game {
     /// Picks one event whose conditions fit, avoiding repeats and kicking people who are down.
     fn story_beat(&mut self) {
         let strained = self.director.strain > 0.35;
-        let rung = self.rung.iter().filter(|r| **r).count();
-        let room = self.kin.len() < self.kin_cap().min(5 + rung * 2);
         let deep =
             self.player.body.pos.y > self.world.surface_at(self.player.body.pos.x as i32) as f32 + 20.0;
         let happy = self.kin.iter().filter(|k| k.spirits > 60.0).count() >= 3;
         let plenty = if self.world.omen == Omen::Plenty { 2 } else { 1 };
         let mut pool: Vec<(u8, u32)> = vec![(0, 2)];
-        if room && self.kin.len() >= 2 {
-            pool.push((1, 3 * plenty));
+        if self.kin.len() >= 2 {
+            pool.push((1, 2 * plenty));
         }
         if !strained && deep {
             pool.push((2, 3));
@@ -305,7 +221,17 @@ impl Game {
         let k = if self.kin.is_empty() { 0 } else { self.rng.int(0, self.kin.len() as i32) as usize };
         let day = self.day;
         match e {
-            1 => self.arrive_newcomer("followed the singing"),
+            1 => {
+                // A traveller passes, trades news for a meal, and leaves something behind.
+                let gift = [(BREAD, 4), (TORCH, 8), (ROPE, 6), (ARROW, 12)][self.rng.int(0, 4) as usize];
+                self.stores.add(gift.0, gift.1);
+                let what = super::db::item_def(gift.0).label.clone();
+                self.toast(
+                    "A traveller passed",
+                    format!("They heard of the Kin, and left {} {what}.", gift.1),
+                    [230, 200, 150],
+                );
+            }
             2 => {
                 // Quake: shakes ceilings, shows new ways.
                 self.toast("The mountain shrugs", "Mind your head.", [220, 180, 150]);
@@ -313,9 +239,9 @@ impl Game {
                 self.fx_at(Sfx::Crumble, me);
                 let (x, y) = self.player.body.tile();
                 self.world.loosen(x, y, 26);
-                let who = self.companion_or_cantor();
+                let who = self.companion_or_me();
                 let d = self.day as i32;
-                self.record(DeedKind::Quake, &who, "", "", d);
+                self.tell(Tale::Quake, &who, "", "", d);
             }
             3 => {
                 self.say(me - vec2(0.0, 2.2), "Wings, a lot of wings.", [220, 190, 170]);
@@ -365,7 +291,7 @@ impl Game {
                 for f in [BREAD, BERRY, ROAST] {
                     self.stores.take(f, 3);
                 }
-                self.record(DeedKind::Feast, &name, "", "", 0);
+                self.tell(Tale::Feast, &name, "", "", 0);
             }
             6 => {
                 self.toast(
@@ -381,7 +307,7 @@ impl Game {
                 if let Some(i) = self.kin.iter().position(|k| k.spirits < 12.0 && !k.follow) {
                     let k = self.kin.remove(i);
                     let line = format!("{} packed a bag and left before dawn.", k.name);
-                    self.chronicle.push((day, line.clone(), Theme::Sorrow));
+                    self.chronicle.push((day, line.clone(), Tone::Loss));
                     self.toast("Someone has gone", line, [150, 160, 220]);
                 }
             }
@@ -455,7 +381,7 @@ impl Game {
         self.fx_at(Sfx::Boom, at);
         let way = if side < 0 { "west" } else { "east" };
         let line = format!("A star came down on the {way}ern slope, still humming.");
-        self.chronicle.push((self.day, line.clone(), Theme::Wonder));
+        self.chronicle.push((self.day, line.clone(), Tone::Wonder));
         self.toast("A falling star", line, [200, 220, 255]);
     }
 
@@ -522,7 +448,7 @@ impl Game {
                 }
                 self.kin[k].remember(day, format!("I found {place}, all by myself."));
                 self.kin[k].spirits = 100.0;
-                self.record(DeedKind::Place, &name, "", &place, 0);
+                self.tell(Tale::Place, &name, "", &place, 0);
             }
             _ => {
                 self.stores.add(super::db::item::COPPER_ORE, 6);
@@ -560,8 +486,8 @@ impl Game {
             k.remember(day, format!("We planted a tree for {name}."));
         }
         let line = format!("The Kin planted a tree for {name}.");
-        self.chronicle.push((self.day, line.clone(), Theme::Sorrow));
-        self.toast("A quiet morning", line, Theme::Sorrow.color());
-        self.fx_at(Sfx::Hymn, vec2(hx as f32, hy as f32));
+        self.chronicle.push((self.day, line.clone(), Tone::Loss));
+        self.toast("A quiet morning", line, Tone::Loss.color());
+        self.fx_at(Sfx::Welcome, vec2(hx as f32, hy as f32));
     }
 }

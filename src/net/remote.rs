@@ -1015,7 +1015,7 @@ mod tests {
 
     #[test]
     fn prediction_converges_after_a_correction() {
-        let mut here = Game::new(5, None);
+        let mut here = Game::new(5);
         let mut server = save::decode(&save::encode(&here)).unwrap();
         let mut r = offline();
         let walk = Input { x: 1.0, ..Default::default() };

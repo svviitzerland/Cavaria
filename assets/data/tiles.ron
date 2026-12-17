@@ -97,5 +97,6 @@
  (name:"vase", label:"Vase", hard:0.1, solid:false, drop:"vase", timbre:Glass, needs:Below, color:(96,140,170)),
  (name:"painting", label:"Painting", hard:0.1, solid:false, drop:"painting", timbre:Wood, needs:Any, color:(190,150,90)),
  (name:"trophy", label:"Trophy", tool:Axe, hard:0.3, solid:false, drop:"trophy", timbre:Wood, needs:Any, color:(220,180,90)),
+ (name:"storechest", label:"Store Chest", tool:Axe, hard:0.4, solid:false, drop:"storechest", timbre:Wood, needs:Below, color:(150,104,62)),
  (name:"paperlamp", label:"Paper Lantern", hard:0.1, solid:false, drop:"paperlamp", timbre:Soft, needs:Above, color:(255,150,110), light:(1.15,0.6,0.4)),
 ]

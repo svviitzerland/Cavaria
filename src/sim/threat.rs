@@ -9,7 +9,7 @@ use super::kin::{Role, Task, Trait};
 use super::manners::kin_data;
 use super::mobs::Mob;
 use super::path::{self, P};
-use super::songs::Theme;
+use super::renown::Boon;
 use glam::Vec2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl Game {
         let shared = || self.stores.iter().filter_map(|(it, _)| value(it)).max_by(|a, b| a.0.total_cmp(&b.0));
         let (arm, bow) = own.or_else(shared).unwrap_or((4.0 + f32::from(self.best_tier) * 2.0, false));
         let strong = if k.has(Trait::Strong) { 1.35 } else { 1.0 };
-        ((arm + k.skills[4] * 1.2) * strong * (1.0 + self.powers.of(Theme::Valor)), bow)
+        ((arm + k.skills[4] * 1.2) * strong * (1.0 + self.boons.of(Boon::Might)), bow)
     }
 
     /// Damage per second Kin `i` deals to something with this armour.

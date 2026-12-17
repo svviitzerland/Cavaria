@@ -5,18 +5,8 @@ use super::db::{Ai, ItemId, ItemKind, TileId, db, item, item_def, tile, tile_def
 use super::game::{Cmd, Game};
 use super::inv::{HOTBAR, Stack};
 use super::player::Input;
-use super::songs::{DeedKind, Theme};
 use super::world::PlaceKind;
 use glam::{Vec2, vec2};
-
-const THEMED: [DeedKind; 6] = [
-    DeedKind::Depth,
-    DeedKind::Rescue,
-    DeedKind::CantorFell,
-    DeedKind::Feast,
-    DeedKind::Place,
-    DeedKind::Tumble,
-];
 
 struct Fight {
     won: bool,
@@ -31,7 +21,7 @@ struct Fight {
 
 /// A game in which the player stands at a bell with gear fit for that layer.
 fn ready(seed: u64, layer: usize) -> Game {
-    let mut g = Game::new(seed, None);
+    let mut g = Game::new(seed);
     g.next_tide = 9999;
     for i in 0..layer {
         g.rung[i] = true;
@@ -48,28 +38,10 @@ fn ready(seed: u64, layer: usize) -> Game {
     g.player.sel = g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == blade)).unwrap_or(0);
     g.player.garb = Some(garb);
     g.best_tier = layer as u8 + 2;
-    let mut song = |t: Theme, power: u32| {
-        let kind = THEMED[t as usize];
-        g.record(kind, "Bo Wick", "a thing", "the Deep", 100);
-        let id = g.deeds.last().map_or(0, |d| d.id);
-        g.command(Cmd::Weave(vec![id]));
-        if let Some(s) = g.songs.last_mut() {
-            s.power = power;
-            s.theme = t;
-        }
-    };
-    song(Theme::Valor, 3 + layer as u32 * 2);
-    if layer > 0 {
-        song(Theme::Sorrow, 2 + layer as u32 * 2);
-    }
-    let (want, power) = g.bell_wants(layer);
-    g.record(DeedKind::Depth, "Bo Wick", "", "", 100);
-    let id = g.deeds.last().map_or(0, |d| d.id);
-    g.command(Cmd::Weave(vec![id]));
-    if let Some(s) = g.songs.last_mut() {
-        s.power = power.max(s.power);
-        s.theme = want.first().copied().unwrap_or(s.theme);
-    }
+    // The perks a colony has picked by the time it reaches this seal, and its key.
+    let perks = ["hitters", "thick", "menders", "delvers", "lamps"];
+    g.ext.renown.perks = perks.iter().take(1 + layer).map(|p| (*p).to_string()).collect();
+    g.stores.add(super::siege::KEYS[layer], 1);
     g.refresh();
     for i in 0..3 {
         g.kin[i].follow = true;
@@ -91,8 +63,7 @@ fn ready(seed: u64, layer: usize) -> Game {
 
 fn fight(seed: u64, layer: usize) -> Fight {
     let mut g = ready(seed, layer);
-    let last = g.songs.len() - 1;
-    g.command(Cmd::Perform(last));
+    g.command(Cmd::Unseal);
     let bell = g.siege.as_ref().map(|s| s.bell).expect("the siege begins");
     let home = vec2(bell.0 as f32 + 0.5, bell.1 as f32);
     let mut f = Fight { won: false, secs: 0.0, low: 1.0, deaths: 0, strokes: 0, warden: 1.0 };
@@ -168,7 +139,7 @@ fn balance_of_bells() {
 fn balance_of_ore() {
     // Every mountain must hold several sets of gear of each tier.
     for seed in 0..4 {
-        let g = Game::new(seed, None);
+        let g = Game::new(seed);
         for (name, t, need) in [
             ("coal", tile::COAL, 60),
             ("copper", tile::COPPER, 120),
@@ -192,7 +163,7 @@ fn balance_of_ore() {
 /// A new world with the basic village an idle player would lay out: a workbench, a kitchen,
 /// three beds and a row of planters with a handful of seed.
 fn village(seed: u64) -> Game {
-    let mut g = Game::new(seed, None);
+    let mut g = Game::new(seed);
     let (hx, hy) = g.world.hearth;
     for (dx, t) in
         [(-8, tile::WORKBENCH), (7, tile::KITCHEN), (10, tile::BED), (13, tile::BED), (-12, tile::BED)]
@@ -262,7 +233,7 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
                 {
                     worked += DT;
                 }
-                if k.task == super::kin::Task::Fireside
+                if k.task == super::kin::Task::Rest
                     && g.time < g.night_start() - 0.06
                     && g.tide.is_none()
                     && g.ext.raid.is_none()
@@ -327,10 +298,10 @@ fn balance_of_colony() {
             g.stores.get(item::COPPER_ORE)
         );
         println!(
-            "seed {seed}: {} Kin, {died} died, {} story lines, {} deeds kept, food {:.1} days, spirits {:.0}",
+            "seed {seed}: {} Kin, {died} died, {} story lines, renown {}, food {:.1} days, spirits {:.0}",
             g.kin.len(),
             g.chronicle.len(),
-            g.deeds.len(),
+            g.ext.renown.level,
             g.food_days(),
             g.kin.iter().map(|k| k.spirits).sum::<f32>() / g.kin.len().max(1) as f32
         );
@@ -394,7 +365,7 @@ fn gather(g: &mut Game, t: u8, want: ItemId, n: u32) -> f32 {
 
 #[test]
 fn balance_of_first_hour() {
-    let mut g = Game::new(21, None);
+    let mut g = Game::new(21);
     g.next_tide = 9999;
     let (hx, hy) = g.world.hearth;
     let mut log = vec![];
@@ -432,14 +403,10 @@ fn balance_of_first_hour() {
     for _ in 0..60 {
         g.step(&Input::default());
     }
-    // The first pick is a Deed, so a first song is always within reach.
-    assert!(!g.deeds.is_empty());
-    let mut ids: Vec<(u32, u32)> = g.deeds.iter().map(|d| (d.weight, d.id)).collect();
-    ids.sort_unstable_by(|a, b| b.cmp(a));
-    g.command(Cmd::Weave(ids.iter().take(3).map(|d| d.1).collect()));
-    println!("first song: {:?} power {}", g.songs[0].title, g.songs[0].power);
-    let done = g.goals.done.iter().filter(|d| **d).count();
-    assert!(done >= 4, "{done} goals done: {:?}", g.goals.done);
+    let r = &g.ext.renown;
+    println!("renown {} ({} points): {:?}", r.level, r.points, r.done);
+    assert!(r.done.len() >= 4, "{} goals done: {:?}", r.done.len(), r.done);
+    assert!(r.level >= 1, "the first goals reach the first level");
 }
 fn item_name(id: ItemId) -> &'static str {
     &item_def(id).label
@@ -448,7 +415,7 @@ fn item_name(id: ItemId) -> &'static str {
 /// One fight with a lured beast, with the gear a player would have when they can make its lure.
 fn beast(seed: u64, k: usize) -> Fight {
     let name = super::nature::GIANTS[k];
-    let mut g = Game::new(seed, None);
+    let mut g = Game::new(seed);
     g.next_tide = 9999;
     g.ext.next_raid = 9999;
     g.stand_in([0, 1, 3, 2][k]);
@@ -565,7 +532,7 @@ struct Bot {
 
 impl Bot {
     fn new(seed: u64) -> Self {
-        let mut g = Game::new(seed, None);
+        let mut g = Game::new(seed);
         // Pacing only: raids and the Hush are measured elsewhere.
         g.next_tide = 9999;
         g.ext.next_raid = 9999;
@@ -926,7 +893,7 @@ impl Bot {
             return;
         }
         for _ in 0..(2.4 / DT) as usize {
-            self.tick(Input { hymn: true, ..Default::default() });
+            self.tick(Input { home: true, ..Default::default() });
         }
         self.tick(Input::default());
     }
@@ -1247,12 +1214,8 @@ impl Bot {
     }
 
     fn ring_first_bell(&mut self) {
-        if self.g.songs.is_empty() {
-            let mut ids: Vec<(u32, u32)> = self.g.deeds.iter().map(|d| (d.weight, d.id)).collect();
-            ids.sort_unstable_by(|a, b| b.cmp(a));
-            self.home();
-            self.g.command(Cmd::Weave(ids.iter().take(3).map(|d| d.1).collect()));
-            self.wait(3.0);
+        if !self.g.has_key(0) {
+            self.make(item::KEY_ROOT, 1);
         }
         // Friends, and something to eat.
         self.home();
@@ -1280,10 +1243,9 @@ impl Bot {
                 break;
             }
         }
-        let Some(song) = (0..self.g.songs.len()).max_by_key(|i| self.g.songs[*i].power) else { return };
-        self.g.command(Cmd::Perform(song));
+        self.g.command(Cmd::Unseal);
         if self.g.siege.is_none() {
-            println!("  the bell would not take the song at {:.0}s", self.secs);
+            println!("  the shrine would not take the key at {:.0}s", self.secs);
             return;
         }
         let home = vec2(bx as f32 + 0.5, by as f32);

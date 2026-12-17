@@ -4,7 +4,7 @@ use super::synth::{MAX_PER_GROUP, MAX_SHOTS};
 use super::*;
 use crate::sim::db::db;
 
-const ALL: [Sfx; 38] = [
+const ALL: [Sfx; 37] = [
     Sfx::Step,
     Sfx::Jump,
     Sfx::Land,
@@ -25,11 +25,10 @@ const ALL: [Sfx; 38] = [
     Sfx::Gong,
     Sfx::Crumble,
     Sfx::Chatter,
-    Sfx::Hum,
     Sfx::Growl,
     Sfx::Chest,
     Sfx::Roar,
-    Sfx::Hymn,
+    Sfx::Welcome,
     Sfx::TreeCrack,
     Sfx::TreeFall,
     Sfx::Footstep(tile::GRASS),
@@ -238,7 +237,6 @@ use glam::vec2;
 
 #[test]
 fn mix_is_balanced() {
-    use crate::sim::songs::{Deed, DeedKind, weave};
     // The score at the Hearth over two minutes: a phrase or two at most.
     let mut home = mood(-1.0, false, Weather::default());
     home.home = true;
@@ -246,7 +244,7 @@ fn mix_is_balanced() {
     let mut a = Audio::recorder();
     a.phrase_cd = 0.0;
     for f in 0..120 * 60 {
-        a.tick(1.0 / 60.0, &home, false);
+        a.tick(1.0 / 60.0, &home);
         for mut v in take_log(&mut a) {
             *v.delay_mut() += f as f32 / 60.0;
             score.push(v);
@@ -258,28 +256,10 @@ fn mix_is_balanced() {
     let mut a = Audio::recorder();
     let away = mood(20.0, false, Weather::default());
     for _ in 0..120 * 60 {
-        a.tick(1.0 / 60.0, &away, false);
+        a.tick(1.0 / 60.0, &away);
     }
     assert!(take_log(&mut a).is_empty(), "no music while digging");
 
-    let deeds: Vec<Deed> = [DeedKind::Depth, DeedKind::Rescue]
-        .into_iter()
-        .map(|kind| Deed {
-            id: 1,
-            kind,
-            who: "Bo".into(),
-            what: "Al".into(),
-            place: "x".into(),
-            n: 5,
-            day: 1,
-            weight: 2,
-        })
-        .collect();
-    let refs: Vec<&Deed> = deeds.iter().collect();
-    let song = weave(&refs, "Bo", 2, 1, &mut Rng::new(3)).expect("a song");
-    let mut a = Audio::recorder();
-    a.sing(&song, 0, true, 3);
-    let singing = rms(&bounce(a.log.as_ref().expect("recording"), LINE));
     let mut a = Audio::recorder();
     let dig = digging(&mut a, 6.0);
     let digging = rms(&bounce(&dig, 6.0));
@@ -287,12 +267,9 @@ fn mix_is_balanced() {
     let cave = rms(&bounce_with(&[], ambience(&mood(80.0, false, Weather::default())), 10.0)[96000..]);
     let rain = Weather { rain: 1.0, ..Default::default() };
     let rain = rms(&bounce_with(&[], ambience(&mood(0.0, false, rain)), 10.0)[96000..]);
-    println!(
-        "rms: score {music:.4}, singing {singing:.3}, digging {digging:.3}, day {day:.3}, cave {cave:.3}, rain {rain:.3}"
-    );
+    println!("rms: score {music:.4}, digging {digging:.3}, day {day:.3}, cave {cave:.3}, rain {rain:.3}");
     assert!(digging > 0.04 && digging < 0.3, "digging is clearly heard");
     assert!(music < digging * 0.1, "the score is a whisper");
-    assert!(singing > digging * 0.2 && singing < digging * 1.2, "songs sit under the digging");
     for (name, v) in [("day", day), ("cave", cave), ("rain", rain)] {
         assert!(v > digging * 0.1 && v < digging * 0.6, "{name} ambience sits in the background");
     }
@@ -373,7 +350,6 @@ fn thunder_follows_lightning() {
         a.tick(
             1.0 / 60.0,
             &mood(0.0, false, Weather { storm: true, rain: 1.0, flash, ..Default::default() }),
-            false,
         );
         thunder += take_log(&mut a)
             .iter()
@@ -381,8 +357,8 @@ fn thunder_follows_lightning() {
             .count();
     }
     assert_eq!(thunder, 2, "one roll per strike");
-    a.tick(1.0 / 60.0, &mood(0.0, false, Weather { flash: 2.0, ..Default::default() }), false);
-    a.tick(1.0 / 60.0, &mood(0.0, false, Weather { flash: -1.0, ..Default::default() }), false);
+    a.tick(1.0 / 60.0, &mood(0.0, false, Weather { flash: 2.0, ..Default::default() }));
+    a.tick(1.0 / 60.0, &mood(0.0, false, Weather { flash: -1.0, ..Default::default() }));
     assert!(take_log(&mut a).is_empty(), "no thunder without a storm");
 }
 
@@ -395,7 +371,7 @@ fn rain_from_the_simulation() {
     use crate::ui::menu::Settings;
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
-    c.enter(Game::new(7, None), None);
+    c.enter(Game::new(7), None);
     let k = Keys::default();
     let rain = AMB.iter().position(|g| *g == G::AmbRain).expect("rain loop");
     c.game.ext.nature.weather.rain = 0.9;

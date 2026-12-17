@@ -9,7 +9,7 @@ use super::game::{Fx, Game, Panel, Sfx};
 use super::kin::{Kin, Role};
 use super::names;
 use super::rng::hash2;
-use super::songs::{DeedKind, Theme};
+use super::tales::{Tale, Tone};
 use super::world::{PlaceKind, R};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -537,7 +537,7 @@ impl Game {
                 self.chronicle.push((
                     self.day,
                     format!("The Cantor met the {} at {name}.", d.name),
-                    Theme::Wonder,
+                    Tone::Wonder,
                 ));
                 self.gain_trust(c, 3);
             }
@@ -884,9 +884,9 @@ impl Game {
         self.chronicle.push((
             self.day,
             format!("The Cantor did a favour for the {} of {name}.", d.name),
-            Theme::Hearth,
+            Tone::Home,
         ));
-        self.fx_at(Sfx::Hymn, self.player.body.center());
+        self.fx_at(Sfx::Welcome, self.player.body.center());
     }
 
     fn give_player(&mut self, id: ItemId, n: u32) {
@@ -919,7 +919,7 @@ impl Game {
             self.chronicle.push((
                 self.day,
                 format!("The {} began to call the Cantor {}.", d.name, TIERS[after as usize]),
-                Theme::Hearth,
+                Tone::Home,
             ));
         }
     }
@@ -953,8 +953,8 @@ impl Game {
                     self.ext.clans.rescues += 1;
                     let wary = if d.temper == Temper::Wary { 2 } else { 1 };
                     self.gain_trust(c, 15 * wary);
-                    let who = self.companion_or_cantor();
-                    self.record(DeedKind::Rescue, &who, &name, "", 0);
+                    let who = self.companion_or_me();
+                    self.tell(Tale::Rescue, &who, &name, "", 0);
                     let ware = d.wares.iter().find(|w| w.n > 1).map_or(item::ARROW, |w| w.id);
                     let n = (120 / value(ware).max(1)).max(1);
                     self.give_player(ware, n);
@@ -1405,9 +1405,9 @@ impl Game {
         };
         self.toast(title, body, d.color);
         if days.is_none() {
-            self.record(DeedKind::Newcomer, &name, "", "", 0);
+            self.tell(Tale::Newcomer, &name, "", "", 0);
         }
-        self.fx_at(Sfx::Hymn, at);
+        self.fx_at(Sfx::Welcome, at);
     }
 }
 
@@ -1457,7 +1457,7 @@ mod tests {
     }
     /// A world with the Cantor standing in a Hold, met. Returns its place index.
     fn at_hold(seed: u64) -> (Game, u32) {
-        let mut g = Game::new(seed, None);
+        let mut g = Game::new(seed);
         g.time = 0.25;
         let hx = g.world.hearth.0;
         for d in [400, -400, 800, -800] {
@@ -1515,7 +1515,7 @@ mod tests {
     fn trade_round_trip_conserves_value() {
         // Nobody ever pays more for something than they would sell it for.
         for c in 0..CLANS.len() {
-            let mut g = Game::new(1, None);
+            let mut g = Game::new(1);
             for trust in [0, 20, 50, 90] {
                 g.ext.clans.trust[c] = trust;
                 for id in 0..db().items.len() as ItemId {
@@ -1603,7 +1603,7 @@ mod tests {
 
     #[test]
     fn allies_arrive_in_a_raid_and_go_home_after() {
-        let mut g = Game::new(3, None);
+        let mut g = Game::new(3);
         let n = g.kin.len();
         g.begin_raid();
         assert_eq!(g.kin.len(), n, "nobody comes for strangers");

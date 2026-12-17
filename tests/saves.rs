@@ -3,9 +3,8 @@
 use cavaria::audio::Audio;
 use cavaria::client::{Client, Keys};
 use cavaria::sim::body::DT;
-use cavaria::sim::game::{Cmd, Fx, Game};
+use cavaria::sim::game::{Fx, Game};
 use cavaria::sim::save;
-use cavaria::sim::songs::DeedKind;
 use cavaria::ui::menu::{Menu, Settings};
 use glam::vec2;
 use winit::keyboard::KeyCode;
@@ -30,7 +29,7 @@ fn a_world_survives_leaving_and_returning() {
     let win = vec2(1280.0, 720.0);
     let mut c = Client::new(Audio::recorder(), Settings::load());
     let mut k = Keys::default();
-    c.enter(Game::new(5, None), Some(1));
+    c.enter(Game::new(5), Some(1));
     k.held.insert(KeyCode::KeyD);
     for _ in 0..120 {
         c.update(DT, &k, win);
@@ -51,21 +50,16 @@ fn a_world_survives_leaving_and_returning() {
     c.settings.save();
     assert_eq!(Settings::load().music, 0.25);
 
-    // The story ends: pick a song with the mouse, then stay a while.
+    // The story ends, then stay a while.
     k.held.clear();
     c.menus.clear();
-    c.game.record(DeedKind::Depth, "Bo Wick", "", "", 100);
-    let id = c.game.deeds.last().expect("a deed").id;
-    c.game.command(Cmd::Weave(vec![id]));
-    let title = c.game.songs[0].title.clone();
+    c.game.ext.renown.perks = vec!["delvers".into()];
     c.game.ended = true;
     c.game.fx.push(Fx::Ending);
     for _ in 0..60 * 9 {
         c.update(DT, &k, win);
     }
     assert_eq!(c.menus.last(), Some(&Menu::Ending));
-    click(&mut c, &mut k, 500.0, 304.0);
-    assert_eq!(c.state.carried.as_ref().map(|s| &s.title), Some(&title));
     // Staying must not lose the ending: the pause menu leads back to it.
     click(&mut c, &mut k, 355.0, 613.0);
     assert!(c.menus.is_empty());
@@ -76,9 +70,8 @@ fn a_world_survives_leaving_and_returning() {
     assert_eq!(c.menus.last(), Some(&Menu::Ending));
     drop(c);
 
-    // A fresh launch still has the song, and a new world takes it exactly once.
+    // A fresh launch makes a new world from the menu.
     let mut c = Client::new(Audio::recorder(), Settings::load());
-    assert_eq!(c.state.carried.as_ref().map(|s| &s.title), Some(&title));
     c.state.slot = 3;
     c.menus.push(Menu::NewWorld);
     click(&mut c, &mut k, 520.0, 0.0);
@@ -94,9 +87,7 @@ fn a_world_survives_leaving_and_returning() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert!(c.menus.is_empty(), "the new world opens");
-    assert!(c.game.songs.iter().any(|s| s.carried && s.title == title));
-    assert!(Client::new(Audio::recorder(), Settings::load()).state.carried.is_none());
-    assert!(save::load(&save::slot(3)).expect("readable").songs[0].carried);
+    assert!(save::load(&save::slot(3)).is_ok());
 
     // A damaged file is reported, never loaded.
     std::fs::write(save::slot(2), b"CAVRgarbage").expect("write");

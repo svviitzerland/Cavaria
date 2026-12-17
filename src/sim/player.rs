@@ -1,10 +1,12 @@
-//! The Cantor: movement, digging, building, fighting and calling.
+//! The one you steer: movement, digging, building, fighting and calling.
 use super::body::{Body, DT, GRAVITY, Move};
 use super::db::{Buff, Charm, ItemId, ItemKind, Needs, Pot, Tool, db, item, item_def, tile, tile_def};
 use super::game::{Fx, Game, Panel, Sfx, tile_center};
 use super::inv::{Bag, Stack};
 use super::mobs::{Shot, ShotKind};
-use super::songs::{DeedKind, Theme};
+use super::renown::Boon;
+use super::rooms::Kind;
+use super::tales::{Tale, Tone};
 use super::world::PlaceKind;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -29,7 +31,8 @@ pub struct Input {
     pub alt_hit: bool,
     pub use_hit: bool,
     pub call_hit: bool,
-    pub hymn: bool,
+    /// Held to go home.
+    pub home: bool,
     /// World position under the cursor, in tiles.
     pub aim: Vec2,
 }
@@ -50,7 +53,10 @@ pub struct Player {
     pub flow_t: f32,
     /// Seconds until respawn while dead.
     pub dead: f32,
-    pub hymn: f32,
+    /// How long the home key has been held, in halves of the two seconds it takes; -1 until it
+    /// is let go. Saved under its old name.
+    #[serde(rename = "hymn")]
+    pub home_t: f32,
     pub call_cd: f32,
     pub climbing: bool,
     /// Swing progress: counts down from 1 to 0.
@@ -86,7 +92,7 @@ pub struct Player {
 impl Player {
     pub fn new(pos: Vec2) -> Self {
         Player {
-            name: "The Cantor".into(),
+            name: String::new(),
             body: Body::new(pos, super::kin::BODY.0, super::kin::BODY.1),
             hp: 100.0,
             facing: 1,
@@ -99,7 +105,7 @@ impl Player {
             flow: 0,
             flow_t: 0.0,
             dead: 0.0,
-            hymn: 0.0,
+            home_t: 0.0,
             call_cd: 0.0,
             climbing: false,
             swing: 0.0,
@@ -199,17 +205,17 @@ pub struct Motion {
 impl Game {
     pub fn max_hp(&self) -> f32 {
         100.0
-            + self.powers.of(Theme::Sorrow) * 90.0
+            + self.boons.of(Boon::Tough) * 100.0
             + if self.player.charm(Charm::Vigor) { 40.0 } else { 0.0 }
             + self.rung.iter().filter(|r| **r).count() as f32 * 10.0
     }
     pub fn call_radius(&self) -> f32 {
-        13.0 + self.powers.of(Theme::Wonder) * 16.0 + if self.player.charm(Charm::Echo) { 11.0 } else { 0.0 }
+        13.0 * (1.0 + self.boons.of(Boon::Light)) + if self.player.charm(Charm::Echo) { 11.0 } else { 0.0 }
     }
     /// Light the player carries: colour and reach.
     pub fn player_light(&self) -> [f32; 3] {
         let p = &self.player;
-        let mut l: f32 = 0.66 + self.powers.of(Theme::Wonder) * 0.35;
+        let mut l: f32 = 0.66 + self.boons.of(Boon::Light) * 0.5;
         if p.charm(Charm::Lamp) {
             l += 0.35;
         }
@@ -245,7 +251,7 @@ impl Game {
         if self.player.dead > 0.0 {
             return;
         }
-        self.hymn(input.hymn);
+        self.homeward(input.home);
         let p = &mut self.player;
         p.aim = input.aim;
         p.cooldown -= DT;
@@ -255,7 +261,7 @@ impl Game {
         if p.flow_t <= 0.0 && p.flow > 0 {
             if p.flow >= 60 {
                 let (n, who) = (p.flow as i32, p.name.clone());
-                self.record(DeedKind::GreatDig, &who, "", "", n);
+                self.tell(Tale::GreatDig, &who, "", "", n);
             }
             self.player.flow = 0;
         }
@@ -375,7 +381,7 @@ impl Game {
     }
 
     fn movement(&mut self, input: &Input) {
-        let mischief = self.powers.of(Theme::Mischief);
+        let mischief = self.boons.of(Boon::Stride);
         let p = &mut self.player;
         let swift = if p.buff(Buff::Swift) { 1.2 } else { 1.0 };
         let speed = 8.0 * (1.0 + mischief * 0.25) * swift * if p.body.wet { 0.65 } else { 1.0 };
@@ -521,7 +527,7 @@ impl Game {
                 self.hurt_player(dmg, at, "Fell a very long way.");
                 if self.player.dead <= 0.0 && fell > 15.0 {
                     let who = self.player.name.clone();
-                    self.record(DeedKind::Tumble, &who, "", "", fell as i32);
+                    self.tell(Tale::Tumble, &who, "", "", fell as i32);
                 }
             }
         }
@@ -530,8 +536,8 @@ impl Game {
 
     fn vitals(&mut self) {
         let max = self.max_hp();
-        let hearth = self.powers.of(Theme::Hearth);
-        let near_fire = self.near_tile(tile::HEARTH, 10);
+        let hearth = self.boons.of(Boon::Mend);
+        let near_fire = self.near_tile(tile::HEARTH, 10) || self.near_tile(tile::CAMPFIRE, 6);
         let under = self.player.body.head_under(&self.world);
         let gills = self.player.charm(Charm::Gills);
         let depth_food = self.player.buff(Buff::Depth);
@@ -545,7 +551,7 @@ impl Game {
         }
         p.buffs.retain(|b| b.1 > 0.0);
         let rate = if p.since_hurt > 6.0 { 2.0 } else { 0.3 }
-            * (1.0 + hearth * 3.0)
+            * (1.0 + hearth)
             * if vigor { 1.8 } else { 1.0 }
             * if near_fire { 4.0 } else { 1.0 };
         p.hp = (p.hp + rate * DT).min(max);
@@ -571,7 +577,7 @@ impl Game {
     }
 
     pub fn hurt_player(&mut self, dmg: f32, from: Vec2, cause: &str) {
-        let guard = 1.0 - self.powers.of(Theme::Sorrow) * 0.25;
+        let guard = 1.0 - self.boons.of(Boon::Tough);
         let p = &mut self.player;
         if p.invuln > 0.0 || p.dead > 0.0 {
             return;
@@ -581,7 +587,7 @@ impl Game {
         p.hp -= d;
         p.invuln = 0.65;
         p.since_hurt = 0.0;
-        p.hymn = 0.0;
+        p.home_t = 0.0;
         p.flow = p.flow.min(10);
         let c = p.body.center();
         if !fall {
@@ -625,15 +631,19 @@ impl Game {
         }
         let cause = std::mem::take(&mut self.player.last_cause);
         let who = self.player.name.clone();
-        self.record(DeedKind::CantorFell, &who, &cause, "", 0);
+        self.tell(Tale::Fell, &who, &cause, "", 0);
         for k in &mut self.kin {
             k.spirits = (k.spirits - 8.0).max(0.0);
         }
     }
 
-    /// Firm ground by the Hearth to arrive on, so a pit dug under the doorstep is never a death trap.
+    /// Firm ground by the first campfire to arrive on, so a pit dug under the doorstep is never a
+    /// death trap.
     pub fn home_spot(&self) -> (i32, i32) {
-        let (hx, hy) = self.world.hearth;
+        self.spot_by(self.world.hearth)
+    }
+    /// Firm ground next to a place, to arrive on.
+    pub fn spot_by(&self, (hx, hy): (i32, i32)) -> (i32, i32) {
         let w = &self.world;
         let ok = |x: i32, y: i32| w.solid(x, y + 1) && !w.solid(x, y) && !w.solid(x, y - 1);
         (0..14)
@@ -649,7 +659,7 @@ impl Game {
             }
             return;
         }
-        let (x, y) = self.home_spot();
+        let (x, y) = self.wake_spot();
         self.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
         self.player.hp = self.max_hp() * 0.6;
         self.player.breath = 1.0;
@@ -661,39 +671,57 @@ impl Game {
         }
     }
 
-    fn hymn(&mut self, held: bool) {
+    /// Where the one you steer wakes after a fall: their own bed if it is still in a room, else
+    /// the campfire nearest to where they fell, else the first campfire.
+    pub fn wake_spot(&self) -> (i32, i32) {
+        if let Some(b) = self.ext.me.as_ref().and_then(|m| m.bed).filter(|b| self.is_home(*b)) {
+            return self.spot_by(b);
+        }
+        let at = self.player.body.tile();
+        let fire = self.campfires().into_iter().min_by_key(|c| (c.0 - at.0).abs() + (c.1 - at.1).abs());
+        self.spot_by(fire.unwrap_or(self.world.hearth))
+    }
+    /// Campfires in the land that is loaded, the first one included.
+    pub fn campfires(&self) -> Vec<(i32, i32)> {
+        let mut v = self.world.find_all(tile::CAMPFIRE);
+        v.push(self.world.hearth);
+        v
+    }
+
+    /// Holding the home key a moment takes you and your company home: to your bed, or to the
+    /// first campfire. At home it opens the list of places to go instead.
+    fn homeward(&mut self, held: bool) {
         let p = &mut self.player;
         if !held || p.body.vel.length() > 2.5 {
-            p.hymn = 0.0;
+            p.home_t = 0.0;
             return;
         }
-        if p.hymn < 0.0 {
+        if p.home_t < 0.0 {
             return; // already used, wait for release
         }
-        let before = p.hymn;
-        p.hymn += DT / 2.0;
+        let before = p.home_t;
+        p.home_t += DT / 2.0;
         let at = p.body.center();
-        if (before * 5.0).floor() != (p.hymn * 5.0).floor() {
+        if (before * 5.0).floor() != (p.home_t * 5.0).floor() {
             self.fx.push(Fx::Ring { at, r: 2.0 + before * 5.0, color: [1.0, 0.85, 0.5], ping: false });
-            self.fx_at(Sfx::Hum, at);
+            self.fx_at(Sfx::Whisper, at);
         }
-        if self.player.hymn < 1.0 {
+        if self.player.home_t < 1.0 {
             return;
         }
-        self.player.hymn = -1.0;
+        self.player.home_t = -1.0;
         if self.siege.is_some() {
-            self.say(at, "The bell holds you here.", [255, 200, 120]);
+            self.say(at, "The shrine holds you here.", [255, 200, 120]);
             return;
         }
-        let (hx, hy) = self.world.hearth;
-        if (at.x - hx as f32).abs() < 30.0 && (at.y - hy as f32).abs() < 22.0 {
+        let (hx, hy) = self.wake_spot();
+        if (at.x - hx as f32).abs() < 20.0 && (at.y - hy as f32).abs() < 14.0 {
             self.fx.push(Fx::Open(Panel::Travel));
         } else {
-            let (x, y) = self.home_spot();
-            self.command(super::game::Cmd::Travel(x, y));
+            self.command(super::game::Cmd::Travel(hx, hy));
         }
     }
-    /// Waystones and rung bells you can travel to from the Hearth.
+    /// Waystones, open seals and the first campfire: places to travel to from home.
     pub fn destinations(&self) -> Vec<(String, i32, i32)> {
         let mut out = vec![];
         for p in &self.world.places {
@@ -704,10 +732,23 @@ impl Game {
             }
         }
         for (x, y) in self.world.find_all(tile::WAYSTONE) {
+            out.push((format!("Waystone, {} fathoms", self.world.depth_m(y as f32)), x, y));
+        }
+        // Outposts: homes and storerooms well down in the mountain.
+        let mut deep: Vec<(i32, i32)> = vec![];
+        for r in &self.ext.rooms.list {
+            let (x, y) = r.center();
+            let d = self.world.depth_m(y as f32);
+            if matches!(r.kind, Kind::Bedroom | Kind::Storeroom)
+                && d >= 40
+                && !deep.iter().any(|q| (q.0 - x).abs() + (q.1 - y).abs() < 30)
             {
-                out.push((format!("Waystone, {} fathoms", self.world.depth_m(y as f32)), x, y));
+                deep.push((x, y));
+                out.push((format!("{}, {d} fathoms", r.kind.label()), x, y));
             }
         }
+        let (hx, hy) = self.home_spot();
+        out.push(("The first campfire".into(), hx, hy));
         out
     }
 
@@ -835,12 +876,12 @@ impl Game {
     pub fn dig_speed(&self) -> f32 {
         let p = &self.player;
         (1.0 + p.flow.min(25) as f32 * 0.016
-            + self.powers.of(Theme::Delving) * 0.9
+            + self.boons.of(Boon::Dig)
             + if p.buff(Buff::Swift) { 0.1 } else { 0.0 })
             * if p.charm(Charm::Delver) { 1.2 } else { 1.0 }
     }
     fn damage_scale(&self) -> f32 {
-        1.0 + self.powers.of(Theme::Valor) * 0.9 + if self.player.buff(Buff::Might) { 0.25 } else { 0.0 }
+        1.0 + self.boons.of(Boon::Might) + if self.player.buff(Buff::Might) { 0.25 } else { 0.0 }
     }
 
     fn use_held(&mut self, input: &Input) {
@@ -938,7 +979,7 @@ impl Game {
                 }
                 if s.id == item::MUSHROOM && self.rng.chance(0.06) {
                     let who = self.player.name.clone();
-                    self.record(DeedKind::BadMushroom, &who, "", "", 0);
+                    self.tell(Tale::BadMushroom, &who, "", "", 0);
                     self.player.buffs.push((Buff::Glow, 60.0));
                 }
                 self.player.bag.take_slot(self.player.sel, 1);
@@ -1061,9 +1102,9 @@ impl Game {
         }
         if d.ore && !self.stats.seen_ores.contains(&t) {
             self.stats.seen_ores.push(t);
-            let who = self.companion_or_cantor();
+            let who = self.companion_or_me();
             let what = d.label.to_lowercase().replace(" vein", "").replace(" seam", "");
-            self.record(DeedKind::Riches, &who, &what, "", 0);
+            self.tell(Tale::Riches, &who, &what, "", 0);
         }
         self.fx.push(Fx::Shake(if d.ore { 0.16 } else { 0.05 + d.hard * 0.02 }));
         if d.ore || d.hard > 1.4 {
@@ -1233,9 +1274,9 @@ impl Game {
                     self.fx.push(Fx::Open(Panel::Station(s)));
                 }
             }
-            tile::HEARTH => self.fx.push(Fx::Open(Panel::Songs)),
+            tile::HEARTH => self.fx.push(Fx::Open(Panel::Colony)),
             tile::WAYSTONE => {
-                let (x, y) = self.home_spot();
+                let (x, y) = self.wake_spot();
                 self.command(super::game::Cmd::Travel(x, y));
             }
             tile::BELL => {
@@ -1247,7 +1288,7 @@ impl Game {
                     self.fx_at(Sfx::Gong, at);
                     self.fx.push(Fx::Ring { at, r: 22.0, color: [1.0, 0.85, 0.5], ping: true });
                 } else {
-                    self.fx.push(Fx::Open(Panel::Bell));
+                    self.fx.push(Fx::Open(Panel::Seal));
                 }
             }
             tile::ECHOSTONE => {
@@ -1255,7 +1296,7 @@ impl Game {
                     return false;
                 }
                 self.world.set_meta(x, y, 1);
-                let who = self.companion_or_cantor();
+                let who = self.companion_or_me();
                 let place = self
                     .world
                     .places
@@ -1264,7 +1305,7 @@ impl Game {
                     .map_or("the dark".into(), |p| p.name.clone());
                 self.fx_at(Sfx::Gong, at);
                 self.fx.push(Fx::Ring { at, r: 30.0, color: [0.7, 0.6, 1.0], ping: true });
-                self.record(DeedKind::Memory, &who, "", &place, 0);
+                self.tell(Tale::Memory, &who, "", &place, 0);
                 let lore = *self.rng.pick(super::director::LORE);
                 self.toast("The shrine remembers", lore, [186, 170, 255]);
             }
@@ -1290,7 +1331,7 @@ impl Game {
                     .chronicle
                     .iter()
                     .rev()
-                    .find(|c| c.2 == Theme::Sorrow && c.1.contains(" died."))
+                    .find(|c| c.2 == Tone::Loss && c.1.contains(" died."))
                     .map_or("Somebody rests here.".to_string(), |c| c.1.clone());
                 self.toast("A grave", txt, [160, 170, 220]);
             }
@@ -1351,7 +1392,7 @@ impl Game {
         self.noise(at, 3.0, true);
         if !self.chronicle.iter().any(|c| c.0 == self.day && c.1.contains("explosives")) {
             let who = self.player.name.clone();
-            self.record(DeedKind::Bomb, &who, "", "", 0);
+            self.tell(Tale::Bomb, &who, "", "", 0);
         }
     }
 

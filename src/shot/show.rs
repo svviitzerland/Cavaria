@@ -392,7 +392,7 @@ fn hero(g: &mut Game, s: &mut Studio, close: bool) {
     }
 
     let actors = [
-        actor(hx as f32 - 1.6, y, 1, Role::Helper, 11).task(Task::Fireside),
+        actor(hx as f32 - 1.6, y, 1, Role::Helper, 11).task(Task::Rest),
         actor(hx as f32 + 1.8, y, -1, Role::Guard, 23).weapon(SPEAR_COPPER).garb(GARB_COPPER),
         actor((h0 + 5) as f32 + 0.5, y, 1, Role::Helper, 31).task(Task::Cook(item::STEW)),
         actor((l + 22) as f32 + 0.3, y, 1, Role::Helper, 47).tool(AXE_SILVER).task(Task::Chop((l + 24, y))),
@@ -914,7 +914,7 @@ fn fell(g: &mut Game, s: &mut Studio, climate: u8, extra: f32) {
         actor(fx + 2.4, y, 1, Role::Helper, 47).tool(AXE_STEEL),
         actor(fx - 3.0, y, 1, Role::Builder, 59).tool(SHOVEL_STEEL).walking(),
         actor(fx + 8.0, y, 1, Role::Guard, 71).weapon(SPEAR_COPPER),
-        actor(fx + 10.3, y, -1, Role::Grower, 83).task(Task::Fireside),
+        actor(fx + 10.3, y, -1, Role::Grower, 83).task(Task::Rest),
     ];
     cast(g, &actors);
     g.player.teleport(vec2(fx - 7.0, top as f32));
@@ -974,7 +974,7 @@ fn fishing(g: &mut Game, s: &mut Studio, extra: f32) {
     crate::sim::worldgen::grow_tree(&mut g.world, x0 + 36, y, 8);
     let fx = x0 as f32;
     let actors = [
-        actor(fx - 4.4, y, 1, Role::Grower, 19).task(Task::Fireside),
+        actor(fx - 4.4, y, 1, Role::Grower, 19).task(Task::Rest),
         actor(fx - 1.4, y, -1, Role::Helper, 33).task(Task::Eat),
     ];
     cast(g, &actors);

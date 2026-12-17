@@ -197,7 +197,7 @@ mod tests {
 
     /// A world with the Cantor standing still by the Hearth.
     fn ready() -> (Game, u32) {
-        let mut g = Game::new(11, None);
+        let mut g = Game::new(11);
         for _ in 0..60 {
             g.step(&Input::default());
         }

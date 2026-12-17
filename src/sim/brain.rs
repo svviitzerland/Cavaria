@@ -11,7 +11,7 @@ use super::game::{Fx, Game, tile_center};
 use super::kin::{Mark, MarkEntry, Role, Task};
 use super::manners::{kin_data, wild};
 use super::path::{self, P};
-use super::songs::{DeedKind, short};
+use super::tales::{Tale, short};
 use glam::vec2;
 use std::cell::Cell;
 
@@ -1342,7 +1342,7 @@ impl Game {
         self.stats.crafted.push(out);
         if item_def(out).kind.tool().is_some() {
             let who = self.kin[i].name.clone();
-            self.record(DeedKind::Craft, &who, &item_def(out).label, "", 0);
+            self.tell(Tale::Craft, &who, &item_def(out).label, "", 0);
             let at = self.kin[i].body.center();
             self.fx.push(Fx::Ring { at, r: 4.0, color: [1.0, 0.85, 0.5], ping: false });
         }

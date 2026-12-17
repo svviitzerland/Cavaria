@@ -19,10 +19,12 @@ pub mod names;
 pub mod nature;
 pub mod path;
 pub mod player;
+pub mod renown;
 pub mod rng;
+pub mod rooms;
 pub mod save;
 pub mod siege;
-pub mod songs;
+pub mod tales;
 #[cfg(test)]
 mod tests;
 pub mod threat;

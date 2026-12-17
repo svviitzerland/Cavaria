@@ -20,7 +20,7 @@ fn colony() -> Game {
     if let Ok(g) = save::load(&path) {
         return g;
     }
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (hx, hy) = g.world.hearth;
     for i in 0..12 {
         g.spawn_kin(vec2((hx - 6 + i) as f32 + 0.5, hy as f32));
@@ -83,7 +83,7 @@ pub fn run() {
     let mut made = vec![];
     for seed in 1..=5 {
         let t = Instant::now();
-        let g = Game::new(seed, None);
+        let g = Game::new(seed);
         made.push(ms(t.elapsed()));
         drop(g);
     }

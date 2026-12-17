@@ -1,19 +1,23 @@
-//! Performing at a bell: the song must be sung to the end while the Hush tries to silence it.
+//! Breaking a seal. Each layer of stillstone has its shrine; a key made from that layer's
+//! riches is set in it, and the shrine must be held while the Hush and the layer's Warden come
+//! for it. When the last stroke rings the seal breaks across the world. The last seal ends it.
 use super::body::DT;
 use super::db::{Ai, creature, db, tile};
+use super::db::{ItemId, item};
 use super::game::{Fx, Game, Sfx, tile_center};
-use super::songs::{DeedKind, Song, Theme};
+use super::tales::{Tale, Tone};
 use super::world::{PlaceKind, R};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
 
-/// Seconds of undisturbed singing between strokes of the bell.
+/// Seconds of undisturbed holding between strokes of the shrine.
 pub const STROKE: f32 = 9.0;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Siege {
     pub bell: (i32, i32),
     pub index: usize,
+    /// Unused since 0.3; kept so saves keep their shape.
     pub song: usize,
     pub progress: f32,
     pub strokes: u32,
@@ -32,6 +36,9 @@ pub struct Shatter {
 }
 
 const WARDENS: [&str; 5] = ["mother_root", "chimeking", "cantor_drowned", "cinderstag", "silence"];
+/// The key each seal takes, top to bottom.
+pub const KEYS: [ItemId; 5] =
+    [item::KEY_ROOT, item::KEY_VEIN, item::KEY_DEEP, item::KEY_EMBER, item::KEY_HEART];
 
 impl Game {
     pub fn bell_index(&self, x: i32, y: i32) -> usize {
@@ -43,7 +50,7 @@ impl Game {
             .min_by_key(|p| (p.x - x).pow(2) + (p.y - y).pow(2));
         p.map_or(0, |p| self.world.layer_index(p.y))
     }
-    /// Index and position of the closest bell the player stands beside.
+    /// Index and position of the closest seal shrine the player stands beside.
     pub fn bell_here(&self) -> Option<(usize, (i32, i32))> {
         let (px, py) = self.player.body.tile();
         self.world
@@ -53,37 +60,28 @@ impl Game {
             .find(|p| (p.x - px).abs() < 8 && (p.y - py).abs() < 7)
             .map(|p| (self.world.layer_index(p.y), (p.x, p.y)))
     }
-    /// What a bell wants to hear: accepted themes (empty means any) and least power.
-    pub fn bell_wants(&self, index: usize) -> (Vec<Theme>, u32) {
-        let power = [4, 8, 11, 14, 17][index];
-        if index == 0 || index == 4 {
-            return (vec![], power);
-        }
-        let h = super::rng::hash2(self.world.seed as i32, index as i32) as usize;
-        let a = h % 6;
-        let b = (a + 1 + (h / 7) % 5) % 6;
-        (vec![Theme::ALL[a], Theme::ALL[b]], power)
-    }
-    pub fn song_fits(&self, s: &Song, index: usize) -> bool {
-        let (themes, power) = self.bell_wants(index);
-        s.power >= power && (themes.is_empty() || themes.contains(&s.theme))
+    /// Does the colony hold the key for this seal, in a pack or in the Stores?
+    pub fn has_key(&self, index: usize) -> bool {
+        KEYS.get(index).is_some_and(|k| self.player.bag.count(*k) > 0 || self.stores.get(*k) > 0)
     }
 
-    pub fn begin_siege(&mut self, song: usize) {
+    /// Sets the key in the shrine beside the player, and the holding begins.
+    pub fn begin_siege(&mut self) {
         let Some((index, bell)) = self.bell_here() else { return };
-        let Some(s) = self.songs.get(song) else { return };
-        if self.siege.is_some() || self.rung[index] || !self.song_fits(s, index) {
+        if self.siege.is_some() || self.rung[index] || !self.has_key(index) {
             self.fx_at(Sfx::Deny, self.player.body.center());
             return;
         }
-        let title = s.title.clone();
-        let color = s.theme.color();
+        let key = KEYS[index];
+        if self.player.bag.take(key, 1) == 0 {
+            self.stores.take(key, 1);
+        }
         self.bring_followers();
         self.mobs.clear();
         self.siege = Some(Siege {
             bell,
             index,
-            song,
+            song: 0,
             progress: 0.0,
             strokes: 0,
             need: 5 + index as u32,
@@ -93,16 +91,15 @@ impl Game {
             t: 0.0,
         });
         let at = tile_center(bell.0, bell.1);
-        self.fx.push(Fx::SongStart(song));
         self.fx.push(Fx::Ring { at, r: 30.0, color: [1.0, 0.85, 0.5], ping: true });
-        self.toast(format!("\"{title}\""), "Keep the Hush off the bell until the song is done.", color);
+        self.fx_at(Sfx::Gong, at);
+        self.toast("The key turns", "Keep the Hush off the shrine until the seal breaks.", [255, 214, 140]);
     }
 
     pub fn fail_siege(&mut self, why: &str) {
         if self.siege.take().is_some() {
             self.mobs.retain(|m| !m.raider);
-            self.fx.push(Fx::SongStop);
-            self.toast("The song broke off", why, [200, 140, 150]);
+            self.toast("The seal holds", why, [200, 140, 150]);
         }
     }
 
@@ -114,19 +111,20 @@ impl Game {
         // Checked here, not at the moment of death, because creatures are mid-turn then.
         if self.player.dead > 0.0 {
             self.siege = Some(s);
-            self.fail_siege("The Cantor fell, and the song stopped.");
+            self.fail_siege("You fell, and the key slipped out. Make another and try again.");
             return;
         }
         if self.player.body.center().distance(at) > 42.0 {
             self.siege = Some(s);
-            self.fail_siege("You went too far from the bell.");
+            self.fail_siege("You went too far from the shrine, and the key slipped out.");
             return;
         }
         let touching =
             self.mobs.iter().filter(|m| m.def().ai == Ai::Hush && m.body.center().distance(at) < 2.6).count();
         s.muffled = touching > 0;
-        let choir = 1.0 + self.kin.iter().filter(|k| k.follow && k.downed <= 0.0).count() as f32 * 0.08;
-        s.progress += if s.muffled { -0.5 } else { choir } * DT;
+        // Friends at your side turn the key faster.
+        let hands = 1.0 + self.kin.iter().filter(|k| k.follow && k.downed <= 0.0).count() as f32 * 0.08;
+        s.progress += if s.muffled { -0.5 } else { hands } * DT;
         s.progress = s.progress.max(s.strokes as f32 * STROKE);
 
         s.wave_t -= DT;
@@ -191,14 +189,14 @@ impl Game {
         for i in 0..self.mobs.len() {
             self.hurt_mob(i, 9999.0, at, 0.0, false);
         }
-        let who = self.songs[s.song].singer.clone();
+        let who = self.player.name.clone();
         let name = self
             .world
             .places
             .iter()
             .find(|p| (p.x, p.y) == s.bell)
-            .map_or("The bell".to_string(), |p| p.name.clone());
-        self.record(DeedKind::Bell, &who, "", &name, 0);
+            .map_or("the shrine".to_string(), |p| p.name.clone());
+        self.tell(Tale::Seal, &who, "", &name, 0);
         let bottom = self.world.layers[s.index].bottom;
         if let Some(w) = self.world.woken.get_mut(s.index) {
             *w = true;
@@ -213,21 +211,16 @@ impl Game {
         if s.index == 4 {
             self.ended = true;
             self.fx.push(Fx::Ending);
-            self.chronicle.push((
-                self.day,
-                "The Heartbell rang, and Cavaria remembered its song.".into(),
-                Theme::Wonder,
-            ));
+            self.chronicle.push((self.day, "The last seal broke, and Cavaria woke.".into(), Tone::Wonder));
             return;
         }
         let gift = [
-            "The seal below is broken. One more song may be kept in heart.",
+            "The seal below is broken. Silver lies beneath it.",
             "The seal is broken. Water remembers how to move.",
             "The seal is broken. You can feel heat from below.",
             "The last seal is broken. Below it, there is no sound at all.",
         ][s.index];
-        self.toast(format!("{name} rings"), gift, [255, 220, 140]);
-        self.arrive_newcomer("heard the bell");
+        self.toast(format!("{name} is open"), gift, [255, 220, 140]);
     }
 
     /// The seal breaks outwards from the bell across the whole world.

@@ -2,7 +2,6 @@
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::servers::{self, ConnView, Form, Servers};
 use crate::sim::game::Game;
-use crate::sim::songs::Song;
 use crate::sim::worldgen::{Preview, preview};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -138,7 +137,6 @@ pub enum Act {
     },
     Delete(usize),
     Settings,
-    Carry(usize),
     ToTitle,
     Quit,
 }
@@ -151,9 +149,7 @@ pub struct MenuState {
     pub name: String,
     pub focus: Option<Field>,
     confirm: Option<usize>,
-    pub carried: Option<Song>,
     pub note: String,
-    scroll: f32,
     /// The highlighted row of the open menu.
     pub sel: usize,
     pub nav: Nav,
@@ -174,26 +170,8 @@ pub struct MenuState {
 }
 
 impl MenuState {
-    fn carried_path() -> std::path::PathBuf {
-        crate::sim::save::dir().join("carried.ron")
-    }
-    /// A carried song waits on disk until a new world takes it.
     pub fn load() -> Self {
-        let carried = std::fs::read_to_string(Self::carried_path()).ok().and_then(|s| ron::from_str(&s).ok());
-        Self { carried, servers: Servers::load(), ..Self::default() }
-    }
-    pub fn save_carried(&self) {
-        let p = Self::carried_path();
-        let done = match &self.carried {
-            Some(s) => ron::to_string(s)
-                .map_err(std::io::Error::other)
-                .and_then(|t| crate::sim::save::write_atomic(&p, t.as_bytes())),
-            None if p.exists() => std::fs::remove_file(&p),
-            None => Ok(()),
-        };
-        if let Err(e) = done {
-            eprintln!("could not save the carried song: {e}");
-        }
+        Self { servers: Servers::load(), ..Self::default() }
     }
     /// The world Continue opens: the one played last.
     pub fn last(&self) -> Option<usize> {
@@ -603,7 +581,7 @@ pub fn draw(
             return go;
         }
         Menu::NewWorld => {
-            let tall = if st.carried.is_some() { 540.0 } else { 510.0 };
+            let tall = 510.0;
             let f = rect((cx - 330.0).round(), (p.h * 0.5 - tall * 0.5).round(), 660.0, tall);
             p.frame(f);
             p.centered(cx, f.y + 18.0, 40.0, "New World", [255, 214, 130, 255]);
@@ -677,11 +655,6 @@ pub fn draw(
                 st.seed = random_seed();
                 st.focus = None;
             }
-            if let Some(s) = &st.carried {
-                let t = format!("♪ You bring \"{}\"", s.title);
-                let c = s.theme.color();
-                p.centered(cx, y1 + 66.0, 20.0, &t, [c[0], c[1], c[2], 255]);
-            }
             let by = f.y + f.h - 78.0;
             let begin = rect(f.x + 30.0, by, f.w - 60.0 - 170.0, 54.0);
             let (_, go) = p.plate(begin, "Create World", 30.0, true, true);
@@ -725,7 +698,7 @@ pub fn draw(
             let mut items =
                 vec![("Resume", true), ("How to play", true), ("Settings", true), ("Save and leave", true)];
             if g.ended {
-                items.push(("Carry a song", true));
+                items.push(("The end", true));
             }
             let y = (p.h * 0.32).round();
             match list(p, st, cx, y, &items) {
@@ -838,52 +811,31 @@ pub fn draw(
             p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 170]);
             let f = rect(cx - 400.0, p.h * 0.5 - 290.0, 800.0, 580.0);
             p.frame(f);
-            p.centered(cx, f.y + 16.0, 40.0, "The mountain remembers", [255, 214, 130, 255]);
+            p.centered(cx, f.y + 16.0, 40.0, "The mountain wakes", [255, 214, 130, 255]);
             let s = &g.stats;
-            p.para(f.x + 30.0, f.y + 66.0, 740.0, "The Heartbell rang, and one by one the others answered. Colour is coming back to the deep places. Somewhere above, the Kin are already arguing about the second verse.", INK);
+            p.para(f.x + 30.0, f.y + 66.0, 740.0, "The last seal broke. Colour is coming back to the deep places, and the Hush is going quiet. Somewhere above, the Kin are already arguing about who gets the best room.", INK);
+            let r = &g.ext.renown;
             let line = format!(
-                "{} · {} · {} Kin · {} broken · {} rescued · {} held · deepest {} fathoms",
+                "{} · renown {} · {} Kin · {} homes · {} broken · {} rescued · {} held · deepest {} fathoms",
                 count(g.day, "day"),
-                count(g.songs.len() as u32, "song"),
-                g.kin.len(),
+                r.level,
+                g.kin.len() + 1,
+                g.homes(),
                 count(s.broken, "tile"),
                 s.rescued,
                 count(s.tides, "tide"),
                 s.max_depth
             );
             p.para(f.x + 30.0, f.y + 136.0, 740.0, &line, TEAL);
-            p.text(f.x + 30.0, f.y + 190.0, 20.0, "Choose one song to carry to your next mountain:", GOLD);
-            let v = rect(f.x + 30.0, f.y + 218.0, 740.0, 250.0);
-            p.scroll(v, g.songs.len() as f32 * 36.0, &mut st.scroll);
-            for (i, q) in g.songs.iter().enumerate() {
-                let y = v.y + i as f32 * 36.0 - st.scroll;
-                if y < v.y - 1.0 || y + 36.0 > v.y + v.h + 1.0 {
-                    continue;
-                }
-                let r = rect(v.x, y, v.w - 12.0, 32.0);
-                let (h, c) = p.hit(r);
-                let on = st.carried.as_ref().is_some_and(|c| c.seed == q.seed);
-                p.fill(
-                    r,
-                    if on {
-                        [112, 76, 62, 255]
-                    } else if h {
-                        [56, 44, 70, 255]
-                    } else {
-                        [36, 29, 52, 255]
-                    },
-                );
-                p.text(r.x + 12.0, r.y + 5.0, 20.0, &q.title, INK);
-                p.right(
-                    r.x + r.w - 12.0,
-                    r.y + 5.0,
-                    20.0,
-                    &format!("{} {}", q.theme.label(), q.power),
-                    q.theme.color(),
-                );
-                if c {
-                    return Some(Act::Carry(i));
-                }
+            p.text(f.x + 30.0, f.y + 200.0, 20.0, "What the Kin became known for:", GOLD);
+            for (i, id) in r.perks.iter().enumerate() {
+                let Some(k) = crate::sim::renown::perk(id) else { continue };
+                let (col, row) = ((i % 2) as f32, (i / 2) as f32);
+                let (x, y) = (f.x + 30.0 + col * 370.0, f.y + 232.0 + row * 34.0);
+                p.text(x, y, 20.0, &k.label, INK);
+            }
+            if r.perks.is_empty() {
+                p.text(f.x + 30.0, f.y + 232.0, 20.0, "Nothing yet. They did it the hard way.", DIM);
             }
             if p.button(rect(f.x + 30.0, f.y + 524.0, 230.0, 38.0), "Stay a while", true) {
                 return Some(Act::Resume);

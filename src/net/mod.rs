@@ -25,7 +25,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped whenever a message changes shape. Both sides must agree exactly.
 /// 1: v0.1.0, whole states 20 times a second. 2: deltas, prediction, sessions and heartbeats.
 /// 3: cracks, falling trees and fishing lines in each step, and effects routed to their owner.
-pub const PROTOCOL: u16 = 3;
+/// 4: songs gone; renown, perks and seal keys in their place.
+pub const PROTOCOL: u16 = 4;
 /// The customary port for a Cavaria server.
 pub const PORT: u16 = 7777;
 /// Largest frame a player may send.
@@ -36,7 +37,7 @@ pub const MAX_DOWN: usize = 64 << 20;
 pub const NAME_MAX: usize = 24;
 /// The world is sent every this many ticks (20 times a second).
 pub const SNAP_EVERY: u64 = 3;
-/// The slow part of the game (songs, deeds, clans, weather, the Kin in full) is looked at every
+/// The slow part of the game (renown, clans, weather, the Kin in full) is looked at every
 /// this many ticks, and sent when it changed.
 pub const FULL_EVERY: u64 = 120;
 /// Most controls a player sends in one frame (they send two ticks at a time, sooner on a press).

@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn every_arrival_plays_out_and_ends_with_few_particles() {
-        let g = Game::new(3, None);
+        let g = Game::new(3);
         for style in [Style::Hero, Style::Guest, Style::Pod, Style::Cocoon, Style::Hop] {
             let mut fx = Effects::default();
             arrive(&mut fx, style, 0.3);
@@ -530,7 +530,7 @@ mod tests {
     fn falling_figures_come_down_and_land_on_their_spot() {
         let mut fx = Effects::default();
         arrive(&mut fx, Style::Hero, 0.0);
-        let g = Game::new(3, None);
+        let g = Game::new(3);
         let mut last = 0.0;
         for _ in 0..30 {
             fx.tick(&g.world);
@@ -554,7 +554,7 @@ mod tests {
         let mut fx = Effects::default();
         fx.flashes = false;
         arrive(&mut fx, Style::Hero, 0.0);
-        let g = Game::new(3, None);
+        let g = Game::new(3);
         for _ in 0..60 {
             fx.tick(&g.world);
             if let Some(p) = fx.visit(7).and_then(|v| pose(v, false, fx.flashes)) {

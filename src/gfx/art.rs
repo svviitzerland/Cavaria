@@ -459,7 +459,7 @@ pub fn object(t: TileId, v: i32) -> Option<Canvas> {
 fn furniture(t: TileId, v: i32) -> Option<Canvas> {
     use tile::{
         BARREL, BOOKCASE, CACTUS, CAMPFIRE, CHAIR, CLOCK, LADDER, LAMPPOST, PAINTING, PAPERLAMP, RUG, SHELF,
-        STATUE, STUMP, TROPHY, TURRET, VASE,
+        STATUE, STORECHEST, STUMP, TROPHY, TURRET, VASE,
     };
     let col = tile_def(t).color;
     let h = |k: i32| hash2(v * 13 + k, i32::from(t));
@@ -505,6 +505,21 @@ fn furniture(t: TileId, v: i32) -> Option<Canvas> {
             }
             if v == 1 {
                 c.rect(5, 6, 4, 4, [214, 206, 180]).rect(6, 7, 2, 2, [176, 62, 74]);
+            }
+            c
+        }
+        STORECHEST => {
+            if v > 0 {
+                return None;
+            }
+            // Plain boards and iron bands: a working chest, not a treasure.
+            let mut c = Canvas::new(22, 16);
+            c.rect(1, 5, 20, 11, col).rect(1, 2, 20, 4, mix(col, [255, 240, 210], 0.15));
+            c.rect(1, 5, 20, 1, DARKWOOD).rect(4, 2, 2, 14, METAL).rect(16, 2, 2, 14, METAL);
+            c.rect(10, 6, 2, 3, METAL);
+            let mut c = c.finish(1.4, true);
+            for y in [9, 12] {
+                c.line((2.0, y as f32 + 0.5), (20.0, y as f32 + 0.5), 0.4, mix(col, [40, 26, 40], 0.35));
             }
             c
         }

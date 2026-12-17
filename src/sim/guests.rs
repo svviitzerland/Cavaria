@@ -299,8 +299,9 @@ impl Game {
                     |p: (i32, i32)| vec2(p.0 as f32, p.1 as f32).distance(self.player.body.center()) < 200.0;
                 fits && near(*a) && (*kind == MarkKind::Clear || near(*b))
             }
-            Cmd::Weave(ids) => ids.len() <= 3,
-            Cmd::ToggleSong(i) | Cmd::Perform(i) => *i < self.songs.len(),
+            Cmd::Unseal => true,
+            // Perks are the host's to choose.
+            Cmd::Perk(_) => false,
             Cmd::Travel(x, y) => {
                 let (hx, hy) = self.world.hearth;
                 let (px, py) = self.player.body.tile();
@@ -318,7 +319,6 @@ impl Game {
                 };
                 ok && (*place as usize) < self.world.places.len()
             }
-            Cmd::Invite(i) => *i < self.ext.wanderers.len(),
             // Orders go to the colony's own Kin only, never to a Kin another person steers.
             Cmd::SetRole(id, _)
             | Cmd::Follow(id)
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn a_guest_digs_with_their_own_pack_and_goes_home_on_leaving() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let kin = g.kin.len();
         let i = g.add_guest(9);
         assert_eq!(g.kin.len(), kin - 1, "a Kin from the colony carries the guest's Lantern");
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn views_show_each_person_themselves_and_the_others_as_kin() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let host = g.ext.me.as_ref().unwrap().id;
         g.add_guest(1);
         let gid = g.ext.guests[0].me.as_ref().unwrap().id;
@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn remote_commands_are_checked() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let i = g.add_guest(1);
         for c in [
             Cmd::Swap(0, 999),
@@ -465,7 +465,7 @@ mod tests {
             Cmd::Withdraw(u16::MAX, 1),
             Cmd::Travel(100_000, 10),
             Cmd::Finish(true),
-            Cmd::Weave(vec![1, 2, 3, 4, 5]),
+            Cmd::Perk(0),
             Cmd::Mark(MarkKind::Clear, (i32::MIN, 0), (i32::MAX, 0)),
         ] {
             assert!(!g.allowed(&c), "{c:?}");
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn a_guest_can_lead_a_free_kin_but_not_someone_else_steers() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let host = g.ext.me.as_ref().unwrap().id;
         let i = g.add_guest(1);
         let was = g.ext.guests[i].me.as_ref().unwrap().id;

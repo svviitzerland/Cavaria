@@ -1,0 +1,423 @@
+//! Colony Renown: how the colony grows. Goals from `renown.ron` bring renown; each level of it
+//! brings a newcomer who walks in when a bed is free in a real room, room for one more Kin, and
+//! a perk the host chooses from three, so no two colonies grow alike.
+//!
+//! Perks and rooms are where the colony's strengths come from: `Boons` adds them up for the
+//! rest of the game to read.
+use super::db::{find_item, find_tile};
+use super::game::{Fx, Game, Sfx, tile_center};
+use super::path::{self, P};
+use super::rooms::Kind;
+use super::tales::{Tale, Tone};
+use glam::vec2;
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Boon {
+    Dig,
+    Might,
+    Tough,
+    Mend,
+    Crops,
+    Light,
+    Luck,
+    Stride,
+    Thrift,
+    Calm,
+    Appetite,
+    Craft,
+}
+const BOONS: usize = 12;
+
+/// Everything the colony is good at right now, from its perks. Read by the rest of the game.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Boons(pub [f32; BOONS]);
+impl Boons {
+    pub fn of(&self, b: Boon) -> f32 {
+        self.0[b as usize]
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub enum Test {
+    Felled(u32),
+    Placed(String),
+    Crafted(String),
+    Orders(u32),
+    Marks(u32),
+    Calls(u32),
+    /// Rooms of any kind.
+    Rooms(usize),
+    Room(Kind),
+    /// A room of at least this many stars.
+    Stars(u8),
+    /// Kin with a bed in a real room.
+    Homes(usize),
+    /// A Bedroom at least this many fathoms down.
+    Outpost(i32),
+    Depth(i32),
+    Food(u32),
+    Slain(u32),
+    Rescued(u32),
+    /// Different things made.
+    Made(usize),
+    Raids(u32),
+    Tides(u32),
+    Seals(usize),
+    Charms(usize),
+    Holds(usize),
+    Fished(u32),
+    Giants(u32),
+    Allies(usize),
+    Kin(usize),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Goal {
+    pub id: String,
+    pub text: String,
+    pub hint: String,
+    pub test: Test,
+    pub points: u32,
+    /// Seals that must be broken first.
+    #[serde(default)]
+    pub after: usize,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct Perk {
+    pub id: String,
+    pub label: String,
+    pub text: String,
+    pub boon: Boon,
+    pub amount: f32,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct Data {
+    pub levels: Vec<u32>,
+    pub kin_base: usize,
+    pub goals: Vec<Goal>,
+    pub perks: Vec<Perk>,
+}
+pub fn data() -> &'static Data {
+    static D: OnceLock<Data> = OnceLock::new();
+    D.get_or_init(|| ron::from_str(include_str!("../../assets/data/renown.ron")).expect("renown.ron"))
+}
+pub fn perk(id: &str) -> Option<&'static Perk> {
+    data().perks.iter().find(|p| p.id == id)
+}
+
+/// The colony's standing, saved in `Ext`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Renown {
+    /// Goals reached, by id.
+    pub done: Vec<String>,
+    pub points: u32,
+    pub level: u32,
+    /// Perks taken, by id.
+    pub perks: Vec<String>,
+    /// The perks to choose between now, by id. Empty when no choice is waiting.
+    pub offer: Vec<String>,
+    /// Levels reached whose perk is not chosen yet.
+    pub owed: u32,
+    /// Newcomers on their way, waiting for a free bed in a room.
+    pub coming: u32,
+    /// Goals were looked at once since loading: what is done then is done quietly.
+    #[serde(skip)]
+    pub primed: bool,
+}
+
+/// Newcomers who can wait at once for a bed. More would only pile up.
+const QUEUE: u32 = 3;
+
+impl Game {
+    pub fn seals_broken(&self) -> usize {
+        self.rung.iter().filter(|r| **r).count()
+    }
+    pub fn kin_cap(&self) -> usize {
+        data().kin_base + self.ext.renown.level as usize
+    }
+    /// Renown at which the next level comes, if there is one.
+    pub fn next_level_at(&self) -> Option<u32> {
+        data().levels.get(self.ext.renown.level as usize).copied()
+    }
+
+    fn goal_met(&self, t: &Test) -> bool {
+        let s = &self.stats;
+        let rooms = &self.ext.rooms.list;
+        match t {
+            Test::Felled(n) => self.ext.felled >= *n,
+            Test::Placed(p) => s.placed.contains(&find_tile(p)),
+            Test::Crafted(i) => s.crafted.contains(&find_item(i)),
+            Test::Orders(n) => self.ext.orders >= *n,
+            Test::Marks(n) => s.marks >= *n,
+            Test::Calls(n) => s.calls >= *n,
+            Test::Rooms(n) => rooms.len() >= *n,
+            Test::Room(k) => rooms.iter().any(|r| r.kind == *k),
+            Test::Stars(n) => rooms.iter().any(|r| r.stars >= *n),
+            Test::Homes(n) => self.homes() >= *n,
+            Test::Outpost(m) => rooms.iter().any(|r| {
+                r.kind == Kind::Bedroom && r.beds.iter().any(|b| self.world.depth_m(b.1 as f32) >= *m)
+            }),
+            Test::Depth(m) => s.max_depth >= *m,
+            Test::Food(d) => self.food_days() >= *d as f32,
+            Test::Slain(n) => s.slain >= *n,
+            Test::Rescued(n) => s.rescued >= *n,
+            Test::Made(n) => s.crafted.len() >= *n,
+            Test::Raids(n) => self.ext.raids >= *n,
+            Test::Tides(n) => s.tides >= *n,
+            Test::Seals(n) => self.seals_broken() >= *n,
+            Test::Charms(n) => self.player.charms.iter().flatten().count() >= *n,
+            Test::Holds(n) => self.ext.clans.met.len() >= *n,
+            Test::Fished(n) => self.ext.nature.fished >= *n,
+            Test::Giants(n) => self.ext.nature.giants >= *n,
+            Test::Allies(n) => self.ext.clans.allies() >= *n,
+            Test::Kin(n) => self.kin.len() + 1 >= *n,
+        }
+    }
+    /// The next few goals, in order.
+    pub fn current_goals(&self) -> Vec<&'static Goal> {
+        let seals = self.seals_broken();
+        data()
+            .goals
+            .iter()
+            .filter(|g| g.after <= seals && !self.ext.renown.done.contains(&g.id))
+            .take(3)
+            .collect()
+    }
+
+    /// Looks at the goals twice a second, and brings what each new level brings.
+    pub(super) fn renown_tick(&mut self) {
+        if !self.tick.is_multiple_of(30) {
+            return;
+        }
+        let quiet = !self.ext.renown.primed;
+        self.ext.renown.primed = true;
+        let seals = self.seals_broken();
+        for g in &data().goals {
+            if g.after > seals || self.ext.renown.done.contains(&g.id) || !self.goal_met(&g.test) {
+                continue;
+            }
+            self.ext.renown.done.push(g.id.clone());
+            self.ext.renown.points += g.points;
+            if !quiet {
+                self.toast("Goal reached", format!("{}  +{} renown", g.text, g.points), [170, 230, 150]);
+            }
+        }
+        while self.next_level_at().is_some_and(|at| self.ext.renown.points >= at) {
+            self.level_up(quiet);
+        }
+        if self.ext.renown.owed > 0 && self.ext.renown.offer.is_empty() {
+            self.offer_perks();
+        }
+        self.newcomers();
+    }
+
+    fn level_up(&mut self, quiet: bool) {
+        let r = &mut self.ext.renown;
+        r.level += 1;
+        r.owed += 1;
+        r.coming = (r.coming + 1).min(QUEUE);
+        let level = r.level;
+        let line = format!("The colony's renown grew to level {level}.");
+        self.chronicle.push((self.day, line, Tone::Home));
+        if !quiet {
+            let body = if self.free_bed().is_some() {
+                "Someone has heard of us and is on the way. Choose a perk: press T."
+            } else {
+                "Someone wants to join us. Make a bed in a room for them. Choose a perk: press T."
+            };
+            self.toast(format!("Renown {level}"), body, [255, 214, 120]);
+            self.fx_at(Sfx::Gong, self.player.body.center());
+        }
+    }
+
+    /// Three perks not yet taken, drawn from the world's own dice.
+    fn offer_perks(&mut self) {
+        let mut free: Vec<String> = data()
+            .perks
+            .iter()
+            .filter(|p| !self.ext.renown.perks.contains(&p.id))
+            .map(|p| p.id.clone())
+            .collect();
+        if free.is_empty() {
+            self.ext.renown.owed = 0;
+            return;
+        }
+        let mut offer = vec![];
+        while offer.len() < 3 && !free.is_empty() {
+            let i = self.rng.int(0, free.len() as i32) as usize;
+            offer.push(free.swap_remove(i));
+        }
+        self.ext.renown.offer = offer;
+    }
+
+    /// The host takes one of the perks on offer.
+    pub fn choose_perk(&mut self, i: usize) {
+        let Some(id) = self.ext.renown.offer.get(i).cloned() else { return };
+        let r = &mut self.ext.renown;
+        r.perks.push(id.clone());
+        r.offer.clear();
+        r.owed = r.owed.saturating_sub(1);
+        self.refresh();
+        if let Some(p) = perk(&id) {
+            self.toast(p.label.clone(), p.text.clone(), [255, 214, 120]);
+            let line = format!("The Kin became known as {}.", p.label);
+            self.chronicle.push((self.day, line, Tone::Home));
+        }
+        self.fx_at(Sfx::Craft, self.player.body.center());
+    }
+
+    /// Adds up the perks taken.
+    pub fn boons_now(&self) -> Boons {
+        let mut b = Boons::default();
+        for id in &self.ext.renown.perks {
+            if let Some(p) = perk(id) {
+                b.0[p.boon as usize] += p.amount;
+            }
+        }
+        b
+    }
+
+    // ---- homes and newcomers -------------------------------------------------------------------
+
+    /// Beds claimed by anyone, the people steered by players included.
+    fn claimed(&self) -> Vec<P> {
+        let guests = self.ext.guests.iter().filter_map(|g| g.me.as_ref());
+        self.kin.iter().chain(&self.ext.me).chain(guests).filter_map(|k| k.bed).collect()
+    }
+    /// A bed in a real room that nobody has claimed.
+    pub fn free_bed(&self) -> Option<P> {
+        let taken = self.claimed();
+        let (hx, hy) = self.world.hearth;
+        self.ext
+            .rooms
+            .list
+            .iter()
+            .filter(|r| r.kind == Kind::Bedroom)
+            .flat_map(|r| r.beds.iter().copied())
+            .filter(|b| !taken.contains(b))
+            .min_by_key(|b| (b.0 - hx).abs() + (b.1 - hy).abs())
+    }
+    /// People with a bed in a real room.
+    pub fn homes(&self) -> usize {
+        let guests = self.ext.guests.iter().filter_map(|g| g.me.as_ref());
+        self.kin
+            .iter()
+            .chain(&self.ext.me)
+            .chain(guests)
+            .filter(|k| k.bed.is_some_and(|b| self.is_home(b)))
+            .count()
+    }
+    /// Is this bed in a room right now?
+    pub fn is_home(&self, bed: P) -> bool {
+        self.ext.rooms.of(bed).is_some_and(|r| r.beds.contains(&bed))
+    }
+
+    /// Someone on the way arrives when there is a bed for them and room in the colony.
+    fn newcomers(&mut self) {
+        if self.ext.renown.coming == 0 || self.kin.len() >= self.kin_cap() {
+            return;
+        }
+        let Some(bed) = self.free_bed() else { return };
+        self.ext.renown.coming -= 1;
+        self.walk_in(bed);
+    }
+
+    /// A newcomer arrives where they can be seen coming: on the hill a short walk from a home near
+    /// the surface, or out of a tunnel near one deep down. Then they walk to their bed.
+    pub fn walk_in(&mut self, bed: P) {
+        let w = &self.world;
+        let near_top = bed.1 - w.surface_at(bed.0) < 30;
+        let side = if self.rng.chance(0.5) { 1 } else { -1 };
+        let (spot, style) = if near_top {
+            let x = bed.0 + side * 34;
+            ((x, w.surface_at(x) - 1), super::arrive::Style::Pod)
+        } else {
+            (self.tunnel_mouth(bed).unwrap_or(bed), super::arrive::Style::Hop)
+        };
+        let at = vec2(spot.0 as f32 + 0.5, spot.1 as f32 + 1.0);
+        // The first of those on the road this morning, if anyone is.
+        let i = if self.ext.wanderers.is_empty() {
+            self.spawn_kin(at)
+        } else {
+            let k = self.ext.wanderers.remove(0);
+            self.kin.push(k);
+            self.kin.len() - 1
+        };
+        let day = self.day;
+        let k = &mut self.kin[i];
+        k.body.pos = at;
+        k.body.was = at;
+        k.joined = day;
+        k.bed = Some(bed);
+        k.remember(day, "I heard of the Kin and came to stay.");
+        k.think("So this is the place. Which bed is mine?");
+        let (name, id) = (k.name.clone(), k.id);
+        self.tell(Tale::Newcomer, &name, "", "", 0);
+        self.arrive(id, style);
+        let from = self.kin[i].tile();
+        if let Some(r) = self.way(from, bed, 9000, |p| (p.0 - bed.0).abs() <= 1 && p.1 == bed.1) {
+            self.kin[i].go(r, super::kin::Task::Walk);
+        }
+        self.fx.push(Fx::Ring {
+            at: tile_center(bed.0, bed.1),
+            r: 3.0,
+            color: [1.0, 0.85, 0.6],
+            ping: false,
+        });
+    }
+
+    /// A place to stand some way off along the tunnels from a deep room, to walk in from.
+    fn tunnel_mouth(&self, from: P) -> Option<P> {
+        let w = &self.world;
+        let mut seen = std::collections::BTreeSet::from([from]);
+        let mut ring = vec![from];
+        let mut best = None;
+        for step in 0..40 {
+            let mut next = vec![];
+            for p in ring {
+                for n in [(p.0 + 1, p.1), (p.0 - 1, p.1), (p.0, p.1 - 1), (p.0, p.1 + 1)] {
+                    if path::open(w, n.0, n.1) && seen.insert(n) && seen.len() < 4000 {
+                        next.push(n);
+                    }
+                }
+            }
+            if let Some(&p) =
+                next.iter().find(|p| path::stands(w, p.0, p.1, true) && self.ext.rooms.at(**p).is_none())
+            {
+                best = Some(p);
+                if step >= 14 {
+                    break;
+                }
+            }
+            if next.is_empty() {
+                break;
+            }
+            ring = next;
+        }
+        best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_data_reads_and_every_goal_can_be_named() {
+        let d = data();
+        assert!(d.levels.windows(2).all(|w| w[0] < w[1]));
+        let mut ids: Vec<&str> = d.goals.iter().map(|g| g.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), d.goals.len(), "goal ids are unique");
+        let g = Game::new(1);
+        for goal in &d.goals {
+            // Names in the tests resolve, or this panics.
+            let _ = g.goal_met(&goal.test);
+        }
+        assert!(d.perks.len() >= 6);
+    }
+}

@@ -255,7 +255,7 @@ fn kin_line(
             Task::Cook(recipe(Station::Workbench)),
             Task::Plant((x, y + 1)),
             Task::Eat,
-            Task::Fireside,
+            Task::Rest,
             Task::Chat(0),
         ],
         _ => vec![Task::Idle; 4],

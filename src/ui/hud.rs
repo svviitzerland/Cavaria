@@ -7,11 +7,10 @@ use crate::gfx::scene::Camera;
 use crate::sim::db::{
     Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item, item_def, tile, tile_def,
 };
-use crate::sim::director::Test;
 use crate::sim::game::{Game, MarkKind};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::Task;
-use crate::sim::songs::Theme;
+use crate::sim::renown::Test;
 use glam::{Vec2, vec2};
 
 /// What an alert is about, which decides its colour, icon, place in the queue and how long it stays.
@@ -341,7 +340,7 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
     near.into_iter().find_map(|(x, y)| {
         let t = g.world.get(x, y);
         let verb = match t {
-            tile::HEARTH => "Songs at the Hearth",
+            tile::HEARTH => "The colony",
             tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
                 return Some(format!("Craft at the {}", tile_def(t).label));
             }
@@ -373,7 +372,6 @@ pub struct HudView<'a> {
     pub win: Vec2,
     pub aim: Vec2,
     pub plan: Option<MarkKind>,
-    pub lyric: Option<(String, Rgb)>,
     pub words: &'a [crate::gfx::fx::Word],
     /// Frames a second and CPU milliseconds a frame, when the readout is on.
     pub fps: Option<(f32, f32)>,
@@ -433,18 +431,6 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         }
         y += 22.0;
     }
-    if !g.active.is_empty() {
-        for (i, s) in g.active.iter().filter_map(|i| g.songs.get(*i)).enumerate() {
-            let r = rect(16.0 + i as f32 * 26.0, y + 2.0, 22.0, 22.0);
-            note(p, r, s.theme.color());
-            if p.hover(r) {
-                p.tip(format!("\"{}\"", s.title), s.theme.color());
-                p.tip(format!("{} · power {}", s.theme.label(), s.power), DIM);
-                p.tip(s.theme.power_text(), INK);
-            }
-        }
-        y += 28.0;
-    }
     let alerts_top = y + 14.0;
 
     right_column(p, g);
@@ -496,15 +482,6 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         p.sprite(p.at.items[*id as usize], rect(p.w - 46.0 - w, y - 1.0, 22.0, 22.0), l);
     }
     alerts(p, v.feed, alerts_top);
-    if let Some((l, c)) = &v.lyric {
-        let y = y0 - if v.plan.is_some() { 142.0 } else { 104.0 };
-        // A sung line is a subtitle, not a shout: modest size, the theme only tinting cream text.
-        let w = p.width(l, 24.0).min(p.w - 40.0);
-        p.fill(rect((p.w - w) * 0.5 - 14.0, y + 8.0, w + 28.0, 32.0), [14, 10, 8, 110]);
-        let ink = |a: u8, b: u8| ((u16::from(a) * 2 + u16::from(b)) / 3) as u8;
-        let tint = [ink(244, c[0]), ink(234, c[1]), ink(214, c[2]), 235];
-        p.centered(p.w * 0.5, y + 12.0, 24.0, l, tint);
-    }
     if let Some((a, b, c, t)) = &v.feed.banner {
         let al = fade(*t * 0.5, 2.25);
         p.centered(p.w * 0.5, p.h * 0.24, 40.0, a, [c[0], c[1], c[2], al]);
@@ -541,15 +518,6 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         }
     }
     picked
-}
-
-pub fn note(p: &mut Pen, r: Rect, c: Rgb) {
-    p.fill(r, [30, 23, 18, 220]);
-    p.border(r, 2.0, [c[0], c[1], c[2], 255]);
-    let k = r.w / 22.0;
-    p.solid(rect(r.x + 6.0 * k, r.y + 12.0 * k, 5.0 * k, 4.0 * k), c);
-    p.solid(rect(r.x + 10.0 * k, r.y + 5.0 * k, 2.0 * k, 10.0 * k), c);
-    p.solid(rect(r.x + 12.0 * k, r.y + 5.0 * k, 4.0 * k, 3.0 * k), c);
 }
 
 /// One row of the right column: an icon on the rail at the screen edge and words to its left.
@@ -665,47 +633,67 @@ fn right_column(p: &mut Pen, g: &Game) {
     }
 }
 
-/// The next goal as one short line with progress. Hovering opens the how and what follows.
+/// Renown: a bar to the next level, then the next three goals. Hovering a goal shows how.
 fn objective(p: &mut Pen, g: &Game, y: f32) {
-    let goals = g.current_goals();
-    let Some(q) = goals.first() else { return };
     let r = p.w - 16.0;
-    let bob = ((p.time * 2.0).sin() * 1.0).round();
-    let row = rail(p, y, Icon::Flag, &q.text, with_a(GOLD, 1.0), INK);
-    p.icon(Icon::Flag, r - 18.0, y + 2.0 + bob, 18.0, with_a(GOLD, 1.0));
-    let mut bottom = y + 24.0;
-    if let Some((label, k)) = goal_progress(g, &q.test) {
-        let col = if k >= 1.0 { GOOD } else { DIM };
-        let w = p.width(&label, 20.0);
-        shade(p, y + 22.0, w + 92.0, 22.0);
-        p.text(r - 28.0 - w, y + 22.0, 20.0, &label, col);
-        let bar = rect(r - 28.0 - w - 64.0, y + 30.0, 56.0, 6.0);
-        p.fill(bar, [21, 16, 13, 200]);
-        p.solid(rect(bar.x, bar.y, bar.w * k.clamp(0.0, 1.0), bar.h), if k >= 1.0 { GOOD } else { GOLD });
-        bottom += 22.0;
+    let rn = &g.ext.renown;
+    let (from, to) = renown_span(g);
+    let head = format!("Renown {}", rn.level);
+    let row = rail(p, y, Icon::Star, &head, with_a(GOLD, 1.0), GOLD);
+    let bar = rect(row.x - 92.0, y + 8.0, 84.0, 7.0);
+    shade(p, y, r - bar.x - 16.0, 24.0);
+    p.fill(bar, [21, 16, 13, 200]);
+    let k = if to > from { rn.points.saturating_sub(from) as f32 / (to - from) as f32 } else { 1.0 };
+    p.solid(rect(bar.x, bar.y, bar.w * k.clamp(0.0, 1.0), bar.h), GOLD);
+    if p.hover(rect(bar.x, y - 2.0, r - bar.x, 24.0)) {
+        p.tip(format!("Renown {} · {}/{to}", rn.level, rn.points), GOLD);
+        p.tip("Each level brings someone new, if a bed in a room is free, and a perk to choose.", INK);
     }
-    let area = rect(row.x.min(r - 200.0), y - 4.0, r - row.x.min(r - 200.0) + 8.0, bottom - y + 6.0);
-    if !p.hover(area) {
-        return;
+    let mut y = y + 26.0;
+    if !rn.offer.is_empty() {
+        let pulse = 0.75 + (p.time * 3.0).sin() * 0.25;
+        rail(p, y, Icon::Star, "Choose a perk  (T)", with_a(GOLD, pulse), GOLD);
+        y += 24.0;
     }
-    // Expanded: how to do it, and what comes after, in a small card under the line.
-    let lines = p.wrap(&q.hint, 250.0, 20.0);
-    let rest: Vec<&str> = goals.iter().skip(1).map(|g| g.text.as_str()).collect();
-    let h = lines.len() as f32 * 20.0 + rest.len() as f32 * 20.0 + if rest.is_empty() { 16.0 } else { 26.0 };
-    let card = rect(r - 274.0, bottom + 4.0, 274.0, h);
-    p.fill(card, [24, 18, 14, 225]);
-    p.fill(rect(card.x + card.w - 3.0, card.y, 3.0, card.h), with_a(GOLD, 1.0));
-    let mut ty = card.y + 7.0;
-    for l in &lines {
-        p.text(card.x + 12.0, ty, 20.0, l, INK);
-        ty += 20.0;
+    if rn.coming > 0 && g.kin.len() < g.kin_cap() && g.free_bed().is_none() {
+        let row = rail(p, y, Icon::Warn, "Someone needs a bed", with_a([255, 190, 120], 1.0), INK);
+        if p.hover(row) {
+            p.tip("A newcomer is waiting. Put a bed in a room with walls, a roof, a door and a light.", INK);
+        }
+        y += 24.0;
     }
-    ty += 10.0;
-    for t in rest {
-        p.border(rect(card.x + 14.0, ty + 6.0, 9.0, 9.0), 2.0, with_a(DIM, 1.0));
-        p.text(card.x + 30.0, ty, 20.0, t, DIM);
-        ty += 20.0;
+    for (i, q) in g.current_goals().into_iter().enumerate() {
+        let (ic, tc) = if i == 0 { (with_a(GOLD, 1.0), INK) } else { (with_a(DIM, 1.0), DIM) };
+        let text = format!("{}  +{}", q.text, q.points);
+        let row = rail(p, y, Icon::Flag, &text, ic, tc);
+        let mut bottom = y + 22.0;
+        if i == 0
+            && let Some((label, k)) = goal_progress(g, &q.test)
+        {
+            let col = if k >= 1.0 { GOOD } else { DIM };
+            let w = p.width(&label, 20.0);
+            shade(p, y + 22.0, w + 92.0, 22.0);
+            p.text(r - 28.0 - w, y + 22.0, 20.0, &label, col);
+            let bar = rect(r - 28.0 - w - 64.0, y + 30.0, 56.0, 6.0);
+            p.fill(bar, [21, 16, 13, 200]);
+            p.solid(rect(bar.x, bar.y, bar.w * k.clamp(0.0, 1.0), bar.h), if k >= 1.0 { GOOD } else { GOLD });
+            bottom += 22.0;
+        }
+        let left = row.x.min(r - 200.0);
+        if p.hover(rect(left, y - 2.0, r - left + 8.0, bottom - y + 2.0)) {
+            p.tip(q.text.clone(), GOLD);
+            p.tip(q.hint.clone(), INK);
+        }
+        y = bottom + 2.0;
     }
+}
+
+/// Renown at the start of this level and at the next.
+pub fn renown_span(g: &Game) -> (u32, u32) {
+    let levels = &crate::sim::renown::data().levels;
+    let l = g.ext.renown.level as usize;
+    let from = if l == 0 { 0 } else { levels.get(l - 1).copied().unwrap_or(0) };
+    (from, g.next_level_at().unwrap_or(from))
 }
 
 /// How far along a goal is, as a short label and a fraction, when that can be counted.
@@ -715,7 +703,12 @@ pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
         |have: u32, need: u32| Some((format!("{}/{need}", have.min(need)), have as f32 / need.max(1) as f32));
     match t {
         Test::Felled(n) => count(g.ext.felled, *n),
-        Test::Broken(n) => count(s.broken, *n),
+        Test::Slain(n) => count(s.slain, *n),
+        Test::Homes(n) => count(g.homes() as u32, *n as u32),
+        Test::Rooms(n) => count(g.ext.rooms.list.len() as u32, *n as u32),
+        Test::Kin(n) => count(g.kin.len() as u32 + 1, *n as u32),
+        Test::Made(n) => count(s.crafted.len() as u32, *n as u32),
+        Test::Food(d) => count(g.food_days() as u32, *d),
         Test::Calls(n) => count(s.calls, *n),
         Test::Marks(n) => count(s.marks, *n),
         Test::Orders(n) => count(g.ext.orders, *n),
@@ -724,7 +717,6 @@ pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
         Test::Raids(n) => count(g.ext.raids, *n),
         Test::Fished(n) => count(g.ext.nature.fished, *n),
         Test::Giants(n) => count(g.ext.nature.giants, *n),
-        Test::Songs(n) => count(g.songs.len() as u32, *n as u32),
         Test::Charms(n) => count(g.player.charms.iter().flatten().count() as u32, *n as u32),
         Test::Holds(n) => count(g.ext.clans.met.len() as u32, *n as u32),
         Test::Depth(m) => {
@@ -902,18 +894,17 @@ fn siege(p: &mut Pen, v: &HudView) {
     let g = v.g;
     let mut y = raid(p, g, 16.0);
     if let Some(s) = &g.siege {
-        let song = &g.songs[s.song];
         let w = 420.0;
         let x = (p.w - w) * 0.5;
-        p.centered(p.w * 0.5, y - 4.0, 20.0, &format!("\"{}\"", song.title), [255, 226, 170, 255]);
+        p.centered(p.w * 0.5, y - 4.0, 20.0, "Hold the shrine", [255, 226, 170, 255]);
         let k = s.progress / (s.need as f32 * crate::sim::siege::STROKE);
-        p.bar(rect(x, y + 20.0, w, 18.0), k, if s.muffled { [130, 130, 150] } else { song.theme.color() });
+        p.bar(rect(x, y + 20.0, w, 18.0), k, if s.muffled { [130, 130, 150] } else { [255, 200, 120] });
         for i in 1..s.need {
             p.solid(rect(x + w * i as f32 / s.need as f32 - 1.0, y + 20.0, 2.0, 18.0), [21, 16, 13]);
         }
         y += 42.0;
         if s.muffled {
-            p.centered(p.w * 0.5, y, 20.0, "The Hush is smothering the bell!", [255, 130, 120, 255]);
+            p.centered(p.w * 0.5, y, 20.0, "The Hush is on the shrine!", [255, 130, 120, 255]);
             y += 22.0;
         }
     }
@@ -1057,13 +1048,6 @@ fn plan_bar(p: &mut Pen, g: &Game, k: MarkKind, y: f32) {
         p.text(x + 12.0, y + 3.0, 20.0, &n, if on { INK } else { DIM });
         x += bw + 10.0;
     }
-}
-
-pub fn theme_list(t: &[Theme]) -> String {
-    if t.is_empty() {
-        return "any theme".into();
-    }
-    t.iter().map(|t| t.label()).collect::<Vec<_>>().join(" or ")
 }
 
 #[cfg(test)]

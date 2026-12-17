@@ -992,12 +992,12 @@ impl Frame {
         let beat = 0.5 + 0.5 * (time * 3.0).sin();
         self.halo(at.soft, l + vec2(0.5, -1.0), 18.0 + beat * 4.0, [255, 200, 110, 90]);
         self.halo(at.soft, pos * PX - vec2(0.0, 8.0), 46.0, [255, 200, 120, 22]);
-        if p.hymn > 0.0 {
+        if p.home_t > 0.0 {
             self.halo(
                 at.soft,
                 pos * PX - vec2(0.0, 8.0),
-                60.0 + p.hymn * 120.0,
-                [255, 214, 130, (p.hymn * 160.0) as u8],
+                60.0 + p.home_t * 120.0,
+                [255, 214, 130, (p.home_t * 160.0) as u8],
             );
         }
     }
@@ -1057,7 +1057,7 @@ impl Frame {
         let lying = down || k.asleep;
         let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
         let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
-        let singing = k.task == Task::Fireside || g.siege.is_some() && k.follow;
+        let singing = k.task == Task::Rest || g.siege.is_some() && k.follow;
         let tier = g.best_tier.min(6) as usize;
         let target = match k.task {
             Task::Dig(p) | Task::Build(p) | Task::Chop(p) | Task::Gather(p) | Task::Plant(p) => Some(p),

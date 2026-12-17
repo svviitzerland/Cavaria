@@ -256,7 +256,7 @@ pub fn run(smoke: Option<f32>, connect: Option<(String, String)>) -> Result<(), 
     let mut client = Client::new(Audio::new(), Settings::load());
     if smoke.is_some() {
         client.save_enabled = false;
-        client.enter(crate::sim::game::Game::new(7, None), None);
+        client.enter(crate::sim::game::Game::new(7), None);
     }
     if let Some((addr, name)) = connect {
         client.join(&addr, &name).map_err(|e| e.to_string())?;
