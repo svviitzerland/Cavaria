@@ -292,6 +292,9 @@ impl Game {
         if self.player.dead > 0.0 {
             return;
         }
+        // While landing the controls wait, as in `step`.
+        let still = Input { aim: input.aim, ..Input::default() };
+        let input = if self.landing() { &still } else { input };
         let keep = self.player.clone();
         let marks = (self.fx.len(), self.deeds.len(), self.chronicle.len(), self.noises.len(), self.next_id);
         self.movement(input);

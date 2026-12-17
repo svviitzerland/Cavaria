@@ -17,8 +17,9 @@ use super::wire::{self, Pad, Tick};
 use super::{
     Down, HEARTBEAT, MAX_DOWN, PADS_MAX, PROTOCOL, Refusal, ServerStatus, TIMEOUT, Up, decode, read_frame,
 };
+use crate::sim::arrive::Arriving;
 use crate::sim::body::DT;
-use crate::sim::game::{Cmd, Game};
+use crate::sim::game::{Cmd, Fx, Game};
 use crate::sim::inv::Stores;
 use crate::sim::player::{Input, Motion};
 use crate::sim::save;
@@ -436,6 +437,10 @@ impl Remote {
     fn guess(&mut self, g: &mut Game, input: &Input) -> Pad {
         let pad = Pad::of(input);
         g.predict(&pad.input());
+        for a in &mut g.ext.arrivals {
+            a.t += DT;
+        }
+        g.ext.arrivals.retain(|a| !a.done());
         // Things that fly or animate on their own keep going between updates.
         for s in &mut g.shots {
             s.pos += s.vel * DT;
@@ -672,6 +677,17 @@ impl Remote {
             v.apply(&mut g.player);
         }
         g.tick = t.tick;
+        // Our own landing holds the controls there, so the guess here holds them too.
+        let me = g.ext.me.as_ref().map(|m| m.id);
+        for f in &t.fx {
+            if let Fx::Arrive { id, style, at, fall, wait, .. } = f
+                && Some(*id) == me
+            {
+                g.ext.arrivals.retain(|a| a.id != *id);
+                let (style, at, fall, t) = (*style, *at, *fall, -wait);
+                g.ext.arrivals.push(Arriving { id: *id, style, t, at, fall });
+            }
+        }
         g.fx.extend(t.fx);
         self.reconcile(g, t.ack, t.me.map(|m| m.motion()));
     }
@@ -714,6 +730,7 @@ impl Remote {
         fresh.fx = std::mem::take(&mut g.fx);
         fresh.ext.turrets = std::mem::take(&mut g.ext.turrets);
         fresh.ext.seats = std::mem::take(&mut g.ext.seats);
+        fresh.ext.arrivals = std::mem::take(&mut g.ext.arrivals);
         fresh.player = g.player.clone();
         fresh.tick = g.tick;
         (fresh.mobs, fresh.drops, fresh.shots) =
