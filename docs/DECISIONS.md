@@ -85,6 +85,17 @@ The README and site shots were plain captures: the crew in a row on flat ground,
 - **No tool advice.** Hovering or striking a block says what it is, how long it takes, or that it is too hard. It never names the tool to use. The owner wants players to find that out themselves.
 - **Kin orders are a stepper.** "Ask the Kin" sits under the make button with - and + around the count. The old - button used a minus sign the pixel font lacks, so it showed as "?".
 
+## Smarter Kin (0.3)
+Players saw a Kin singing in mid-air over a shaft they had just dug, and Kin that stood about in holes. They wanted helpers that seem to think.
+
+- **Only hands-on work may cling.** Kin climb anything with rock beside or a wall behind, and the settle check let any awake Kin hold on that way. So a singer whose floor was dug clung to the side of the new shaft and hung there. Now only digging, chopping, building and planting may hang on; anyone else waiting about needs ground, a platform or a ladder, falls otherwise, and drops what they were doing. Waiting spots (the fire, beds on the floor, strolls, following) must be firm and not at the lip of a drop.
+- **Routes jump.** A route may hop a gap of one to three tiles (landing up to one higher or two lower, with head room checked) or step straight up a one-tile ledge. Nobody walks from one corner hold to the next across air any more. Jumps are only looked for where the very next tile has no floor, so flat ground costs the search nothing. Kin still move along tiles, not by physics: a hop is drawn as an arc between two route tiles.
+- **Routes are checked as they go.** A route is planned once; if the ground under the next step has gone, the Kin stops, falls and thinks again. A Kin stuck in one tile on a route for four seconds also gives up the route. One that fails to find a way home twice cuts a step through rock instead of waiting to be carried home.
+- **Songs are for the evening.** Daytime practice was a third to almost half of Kin time. Now a free Kin sings by day rarely and briefly; evenings at the Hearth are unchanged. Measured with `balance_of_colony` (12 days, idle player, four seeds): daytime practice 33-46% before, 5-7% after. Other waking time (work, meals, evenings) stayed about the same (38-52% before, 39-53% after); the freed time is rest and chat, since a colony with an idle player and no near trees has nothing left to do.
+- **Help the Lantern bearer.** Free Kin within 40 tiles: run to fight beside them when a creature is on them (timid ones excepted), bring two of the best food from the Stores when they are below half health, mine the same seam or fell the next tree when they are at it (two helpers at most), and put a torch where they stand in the dark underground. With nothing to do at home, up to two go along with them when they are out. Checks run when a Kin is choosing what to do, and every second for those singing, chatting or running errands; searches are capped at 3000 tiles.
+- **Short lines.** Bubbles say what they are doing in a few words: "I'll take this side.", "Dark here. I'll light it.", "Need a pick." The full reason stays in the Kin panel.
+- **Stock lines doubled** (torches 24, fibre 60, wood 300, planks 60, coal 60), so a free day goes on filling them when there are trees in reach.
+- **Lava bites at once.** It used to hurt on a fixed beat, so a Kin who hopped straight out could be unharmed.
 ## One look for the panels
 The owner found the purple panels unattractive, and on the Kin panel the Lead button was hidden behind the detail pane.
 

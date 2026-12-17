@@ -8,15 +8,16 @@
 use super::body::{Body, DT};
 use super::db::{ItemId, Station, TileId, Tool, db, item, item_def, tile, tile_def};
 use super::game::{Fx, Game, tile_center};
-use super::kin::{Mark, MarkEntry, Role, Task};
+use super::kin::{Mark, MarkEntry, Role, Task, Trait};
 use super::path::{self, P};
 use super::songs::{DeedKind, short};
 use glam::vec2;
 
 /// What the colony likes to keep in the Stores. Anyone free tops these up, in this order. Raw
 /// things come from the land; made things only from what is above its own line.
+/// Kept generous, so a free day goes on filling them rather than on idle songs.
 pub const STOCK: [(ItemId, u32); 5] =
-    [(item::TORCH, 12), (item::FIBER, 40), (item::WOOD, 150), (item::PLANKS, 30), (item::COAL, 30)];
+    [(item::TORCH, 24), (item::FIBER, 60), (item::WOOD, 300), (item::PLANKS, 60), (item::COAL, 60)];
 /// Days of food the colony gathers and grows towards.
 pub const LARDER_DAYS: f32 = 30.0;
 /// Trees worth keeping near home before saplings go in.
@@ -33,6 +34,27 @@ const SURVEY_EVERY: u64 = 300;
 const LIGHT_R: i32 = 6;
 /// Ticks a blocked job keeps asking for a tool.
 const WANT_FOR: u64 = 3600;
+/// How far, across or up and down, a free Kin looks out for the Lantern bearer.
+const HELP_RANGE: i32 = 40;
+/// Kin helping the Lantern bearer with their work at one time; the rest keep the colony going.
+const HELPERS: usize = 2;
+/// Ticks after the Lantern bearer's last blow that they still count as at work.
+const BUSY_FOR: u64 = 360;
+
+/// Why a Kin is on its way to the Lantern bearer, so it knows what to do on arrival.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Aid {
+    #[default]
+    None,
+    /// Carrying food to someone hurt.
+    Feed,
+    /// Running to fight beside them.
+    Defend,
+    /// Mining, chopping or lighting beside them.
+    Work,
+    /// Nothing to do at home, so going along with them.
+    Company,
+}
 
 /// The survey, and what the colony has found itself short of. Rebuilt as needed, never saved.
 #[derive(Clone, Debug, Default)]
@@ -54,6 +76,8 @@ pub struct Brain {
     pub wanted: [(u64, u8); 4],
     /// Spots that could not be reached, and until when to leave them be.
     pub skip: Vec<(P, u64)>,
+    /// The block the Lantern bearer last struck, what it was, and when.
+    pub struck: Option<(P, TileId, u64)>,
 }
 
 impl Game {
@@ -166,10 +190,11 @@ impl Game {
 
     /// Is this spot lit: open sky by day, or a light close by?
     pub fn lit(&self, x: i32, y: i32) -> bool {
+        self.player.body.center().distance(tile_center(x, y)) < LIGHT_R as f32 || self.lit_still(x, y)
+    }
+    /// Lit without the Lantern: by the sky or by something that stays put.
+    fn lit_still(&self, x: i32, y: i32) -> bool {
         if y <= self.world.surface_at(x) + 1 && self.daylight() > 0.3 {
-            return true;
-        }
-        if self.player.body.center().distance(tile_center(x, y)) < LIGHT_R as f32 {
             return true;
         }
         (y - LIGHT_R..=y + LIGHT_R).any(|ty| {
@@ -520,6 +545,211 @@ impl Game {
         false
     }
 
+    // ---- the Lantern bearer --------------------------------------------------------------------
+
+    /// Is the Lantern bearer close enough to this tile to go to?
+    fn bearer_near(&self, from: P) -> Option<P> {
+        let me = self.player.body.tile();
+        let near = (me.0 - from.0).abs() <= HELP_RANGE && (me.1 - from.1).abs() <= HELP_RANGE;
+        (self.player.dead <= 0.0 && near).then_some(me)
+    }
+    fn aiding(&self, a: Aid) -> usize {
+        self.kin.iter().filter(|k| k.gear.aid == a).count()
+    }
+    /// A creature at the Lantern bearer's throat.
+    pub(super) fn bearer_threatened(&self) -> bool {
+        let at = self.player.body.center();
+        self.mobs.iter().any(|m| {
+            let d = m.def();
+            d.dmg > 0.0
+                && m.hp > 0.0
+                && (!matches!(d.ai, super::db::Ai::Moth | super::db::Ai::Boar) || m.anger > 0.0)
+                && m.body.center().distance(at) < 7.0
+        })
+    }
+    fn go_to_bearer(&mut self, i: usize, from: P, me: P, aid: Aid, line: &str) -> bool {
+        let w = &self.world;
+        let r = path::find(w, from, me, 3000, |q| {
+            (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::stands(w, q.0, q.1, true)
+        });
+        let Some(r) = r else { return false };
+        let k = &mut self.kin[i];
+        k.think(line);
+        k.go(r, Task::Walk);
+        k.gear.aid = aid;
+        true
+    }
+
+    /// The Lantern bearer in trouble comes first: a hand in a fight, food when hurt.
+    pub(super) fn aid_bearer(&mut self, i: usize, from: P) -> bool {
+        let Some(me) = self.bearer_near(from) else { return false };
+        let k = &self.kin[i];
+        if k.gear.aid != Aid::None || k.downed > 0.0 {
+            return false;
+        }
+        let brave = !k.has(Trait::Timid) && k.hp > k.max_hp() * 0.5;
+        if brave && self.aiding(Aid::Defend) < 3 && self.bearer_threatened() {
+            return self.go_to_bearer(i, from, me, Aid::Defend, "Hold on, I'm coming!");
+        }
+        let hurt = self.player.hp < self.max_hp() * 0.5;
+        if hurt
+            && self.aiding(Aid::Feed) == 0
+            && let Some((it, _)) = self.best_food()
+            && self.go_to_bearer(i, from, me, Aid::Feed, "You look hurt. Food's coming.")
+        {
+            let n = self.stores.take(it, 2);
+            self.kin[i].pocket(it, n);
+            return true;
+        }
+        false
+    }
+
+    /// Hands over the food a Kin brought, if the Lantern bearer is in reach.
+    pub(super) fn hand_food(&mut self, i: usize) {
+        if self.kin[i].body.pos.distance(self.player.body.pos) > 3.5 {
+            return;
+        }
+        let carry = std::mem::take(&mut self.kin[i].carry);
+        let mut gave = false;
+        for s in carry {
+            let food = matches!(item_def(s.id).kind, super::db::ItemKind::Food { .. });
+            let left = if food { self.player.bag.add(s.id, s.n) } else { s.n };
+            gave |= left < s.n;
+            if left > 0 {
+                self.kin[i].pocket(s.id, left);
+            }
+        }
+        if gave {
+            self.kin[i].think("Here. Eat something.");
+            let at = self.kin[i].body.center();
+            self.fx_at(super::game::Sfx::Pickup, at);
+        }
+    }
+
+    /// Works beside the Lantern bearer: the same seam, the next tree, a torch in their dark.
+    pub(super) fn help_bearer(&mut self, i: usize, from: P) -> bool {
+        let Some(me) = self.bearer_near(from) else { return false };
+        if self.kin[i].role == Role::Guard || self.aiding(Aid::Work) >= HELPERS {
+            return false;
+        }
+        self.survey();
+        let work = self.ext.brain.struck.filter(|s| self.tick < s.2 + BUSY_FOR);
+        let started = match work {
+            Some((p, t, _)) if tile_def(t).ore => self.help_mine(i, from, p, t),
+            Some((p, t, _)) if tile_def(t).choppable => self.help_chop(i, from, p),
+            _ => false,
+        };
+        let started = started || self.help_light(i, from, me);
+        if started {
+            self.kin[i].gear.aid = Aid::Work;
+        }
+        started
+    }
+
+    /// With nothing to do at home, a free Kin or two go along with the Lantern bearer when they
+    /// are out, to be at hand for the next seam, tree or dark corner.
+    pub(super) fn keep_company(&mut self, i: usize, from: P) -> bool {
+        let Some(me) = self.bearer_near(from) else { return false };
+        let (hx, hy) = self.world.hearth;
+        let away = (me.0 - hx).abs() > 14 || (me.1 - hy).abs() > 6;
+        let close = (me.0 - from.0).abs() <= 6 && (me.1 - from.1).abs() <= 4;
+        if !away || close || self.kin[i].role == Role::Guard || self.aiding(Aid::Company) >= HELPERS {
+            return false;
+        }
+        self.go_to_bearer(i, from, me, Aid::Company, "I'll come along.")
+    }
+
+    fn help_mine(&mut self, i: usize, from: P, at: P, t: TileId) -> bool {
+        let d = tile_def(t);
+        if !d.power(self.kin_tool(i, d.tool)).1 {
+            self.want_tool(d.tool, d.tier);
+            self.kin[i].think(format!("Need {}.", d.tool.label()));
+            return false;
+        }
+        let mut c: Vec<P> = (at.1 - 4..=at.1 + 4)
+            .flat_map(|y| (at.0 - 5..=at.0 + 5).map(move |x| (x, y)))
+            .filter(|p| self.world.get(p.0, p.1) == t && self.exposed(p.0, p.1))
+            .filter(|p| !self.taken(*p) && !self.skipped(*p))
+            .collect();
+        c.sort_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
+        for p in c.into_iter().take(3) {
+            match self.route_beside(from, p, 3000) {
+                Some(r) => {
+                    self.kin[i].think("I'll take this side.");
+                    self.kin[i].go(r, Task::Dig(p));
+                    return true;
+                }
+                None => self.skip(p),
+            }
+        }
+        false
+    }
+
+    fn help_chop(&mut self, i: usize, from: P, at: P) -> bool {
+        if !self.has_tool(i, Tool::Axe, 0) {
+            self.want_tool(Tool::Axe, 0);
+            self.kin[i].think("Need an axe.");
+            return false;
+        }
+        let mut trees: Vec<P> = self
+            .ext
+            .brain
+            .trees
+            .iter()
+            .copied()
+            .filter(|p| (p.0 - at.0).abs() <= 14 && p.0 != at.0 && (p.1 - at.1).abs() <= 8)
+            .collect();
+        trees.sort_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
+        for p in trees.into_iter().take(3) {
+            if self.world.get(p.0, p.1) != tile::TRUNK || self.taken(p) || self.skipped(p) {
+                continue;
+            }
+            match self.route_beside(from, p, 3000) {
+                Some(r) => {
+                    self.kin[i].think("I'll get this one.");
+                    self.kin[i].go(r, Task::Chop(p));
+                    return true;
+                }
+                None => self.skip(p),
+            }
+        }
+        false
+    }
+
+    /// A torch where the Lantern bearer works in the dark, so the way back stays lit.
+    fn help_light(&mut self, i: usize, from: P, me: P) -> bool {
+        if me.1 <= self.world.surface_at(me.0) + 2 || self.lit_still(me.0, me.1) {
+            return false;
+        }
+        if self.stores.get(item::TORCH) == 0 {
+            self.kin[i].think("Need a torch.");
+            return false;
+        }
+        let lighting = self.marks.iter().any(|(p, m)| {
+            m.mark == Mark::Build(item::TORCH)
+                && (p.0 - me.0).abs() <= LIGHT_R
+                && (p.1 - me.1).abs() <= LIGHT_R
+        });
+        if lighting {
+            return false;
+        }
+        let spot = (me.1 - 2..=me.1 + 2)
+            .flat_map(|y| (me.0 - 3..=me.0 + 3).map(move |x| (x, y)))
+            .filter(|p| self.world.solid(p.0, p.1 + 1) && self.can_place(item::TORCH, p.0, p.1, false))
+            .filter(|p| !self.tile_taken(*p) && !self.skipped(*p))
+            .min_by_key(|p| (p.0 - me.0).abs() + (p.1 - me.1).abs());
+        let Some(p) = spot else { return false };
+        let Some(r) = self.route_beside(from, p, 3000) else {
+            self.skip(p);
+            return false;
+        };
+        let id = self.kin[i].id;
+        self.marks.insert(p, MarkEntry { mark: Mark::Build(item::TORCH), by: id, retry: 0 });
+        self.kin[i].think("Dark here. I'll light it.");
+        self.kin[i].go(r, Task::Build(p));
+        true
+    }
+
     // ---- trouble -------------------------------------------------------------------------------
 
     /// Is anybody standing in this tile?
@@ -593,7 +823,11 @@ impl Game {
             lv && l > 20
         };
         let burning = a > 20 && lava;
-        if burning && self.tick.is_multiple_of(20) {
+        // Lava bites at the first touch, then three times a second.
+        let g = &mut self.kin[i].gear;
+        g.burn = if burning { g.burn - DT } else { 0.0 };
+        if burning && g.burn <= 0.0 {
+            g.burn = 20.0 * DT;
             self.hurt_kin(i, 20.0, "Walked into lava.");
         }
         let head = self.kin[i].body.head_under(&self.world);
@@ -622,7 +856,9 @@ impl Game {
                 && ![(1, 0), (-1, 0), (0, -1), (0, 1)].iter().any(|(a, b)| hot(self, p.0 + a, p.1 + b))
                 && path::footing(w, p.0, p.1)
         };
-        let r = path::find(w, (x, y), (x, y - 4), 1200, safe);
+        // Somewhere to stand, not to cling to: a Kin that lets go must not drop back in.
+        let r = path::find(w, (x, y), (x, y - 4), 1200, |p| safe(p) && path::stands(w, p.0, p.1, true))
+            .or_else(|| path::find(w, (x, y), (x, y - 4), 1200, safe));
         let k = &mut self.kin[i];
         if let Some(r) = r {
             k.think(if near_lava { "Hot! Hot hot hot!" } else { "Air! Need air!" });
@@ -667,8 +903,10 @@ impl Game {
     }
 
     /// Walled in with no way home: dig towards it. Only when truly sealed, never as a short cut.
-    pub(super) fn dig_out(&mut self, i: usize, from: P, to: P) -> bool {
-        if path::reach(&self.world, from, 400) >= 400 {
+    /// `stuck` digs even when the pocket is open: a Kin that has failed to find a way several
+    /// times over cuts a step rather than wait to be carried home.
+    pub(super) fn dig_out(&mut self, i: usize, from: P, to: P, stuck: bool) -> bool {
+        if !stuck && path::reach(&self.world, from, 400) >= 400 {
             return false;
         }
         let w = &self.world;

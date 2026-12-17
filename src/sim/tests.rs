@@ -842,3 +842,200 @@ fn a_club_strikes_the_top_block_not_the_one_under_it() {
         "a top block took the blows"
     );
 }
+
+// ---- smarter Kin: gravity, gaps, pits, helping -------------------------------------------------
+
+#[test]
+fn a_busy_kin_falls_when_the_ground_is_dug_from_under_it() {
+    for wall in [0, tile::PLANKS] {
+        for task in [Task::Fireside, Task::Idle, Task::Cook(0)] {
+            let mut g = Game::new(7, None);
+            alone(&mut g, &[0]);
+            let (x, y) = room(&mut g, 30, -30, 14);
+            for tx in x - 2..x + 16 {
+                for ty in y - 8..=y + 6 {
+                    g.world.put_wall(tx, ty, wall);
+                }
+            }
+            stand(&mut g, 0, x + 6, y);
+            g.kin[0].task = task;
+            g.kin[0].wait = 30.0;
+            run(&mut g, 0.5, &Input::default());
+            // A two-wide shaft opens right under them, as a player digs it.
+            for d in 1..=3 {
+                g.world.set(x + 6, y + d, tile::AIR);
+                g.world.set(x + 7, y + d, tile::AIR);
+            }
+            run(&mut g, 1.5, &Input::default());
+            let k = &g.kin[0];
+            assert!(
+                k.body.pos.y > (y + 3) as f32,
+                "{task:?} wall {wall}: hangs in the air at {} {:?} {:?} {} x {}",
+                k.body.pos,
+                k.task,
+                &k.route[k.step.min(k.route.len())..],
+                k.thought,
+                x
+            );
+            assert!(k.task != task || task == Task::Idle, "{task:?}: kept at it while falling");
+        }
+    }
+}
+
+/// Sends Kin `i` along a fresh route to `to` and plays until it gets there or time runs out.
+/// Returns the lowest point (largest y) its feet reached on the way.
+fn walk_to(g: &mut Game, i: usize, to: (i32, i32), secs: f32) -> f32 {
+    let from = g.kin[i].tile();
+    let r = super::path::find(&g.world, from, to, 4000, |p| p == to).expect("a way there");
+    g.kin[i].go(r, Task::Walk);
+    let mut low = g.kin[i].body.pos.y;
+    for _ in 0..(secs / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        low = low.max(g.kin[i].body.pos.y);
+        if g.kin[i].tile() == to {
+            break;
+        }
+    }
+    low
+}
+
+#[test]
+fn kin_jump_gaps_instead_of_climbing_through_them() {
+    for gap in 1..=3 {
+        let mut g = Game::new(7, None);
+        alone(&mut g, &[0]);
+        let (x, y) = room(&mut g, 30, -30, 20);
+        // A gap down to open air: nothing to climb, a long way to fall.
+        for d in 1..=3 {
+            for c in 0..gap {
+                g.world.set(x + 8 + c, y + d, tile::AIR);
+            }
+        }
+        stand(&mut g, 0, x + 3, y);
+        let r = super::path::find(&g.world, (x + 3, y), (x + 15, y), 4000, |p| p == (x + 15, y)).unwrap();
+        assert!(r.iter().all(|p| p.1 <= y), "gap {gap}: went down into it: {r:?}");
+        let low = walk_to(&mut g, 0, (x + 15, y), 6.0);
+        assert_eq!(g.kin[0].tile(), (x + 15, y), "gap {gap}: did not get across");
+        assert!(low < (y + 1) as f32 + 0.05, "gap {gap}: dipped to {low}");
+    }
+}
+
+#[test]
+fn kin_step_up_a_ledge_and_climb_out_of_a_pit() {
+    let mut g = Game::new(7, None);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 20);
+    g.world.set(x + 6, y, tile::STONE);
+    g.world.set(x + 7, y, tile::STONE);
+    stand(&mut g, 0, x + 3, y);
+    let r = super::path::find(&g.world, (x + 3, y), (x + 7, y - 1), 4000, |p| p == (x + 7, y - 1)).unwrap();
+    assert!(r.contains(&(x + 6, y - 1)) && !r.contains(&(x + 5, y - 1)), "climbed the face: {r:?}");
+    walk_to(&mut g, 0, (x + 7, y - 1), 4.0);
+    assert_eq!(g.kin[0].tile(), (x + 7, y - 1));
+    // A pit three deep and three wide, no back wall to hold.
+    let (x, y) = room(&mut g, 60, -30, 20);
+    for d in 1..=3 {
+        for c in 0..3 {
+            g.world.set(x + 8 + c, y + d, tile::AIR);
+        }
+    }
+    for c in 7..12 {
+        g.world.set(x + c, y + 4, tile::STONE);
+    }
+    stand(&mut g, 0, x + 9, y + 3);
+    run(&mut g, 0.3, &Input::default());
+    walk_to(&mut g, 0, (x + 15, y), 8.0);
+    assert_eq!(g.kin[0].tile(), (x + 15, y), "still in the pit: {}", g.kin[0].thought);
+}
+
+#[test]
+fn free_kin_help_a_mining_bearer_and_bring_food_when_hurt() {
+    let mut g = Game::new(7, None);
+    g.next_tide = 99;
+    alone(&mut g, &[0, 1]);
+    let (x, y) = room(&mut g, 30, -30, 20);
+    // A seam of coal at the end of the room, which the Lantern bearer is working at.
+    for ty in y - 3..=y {
+        for tx in x + 14..x + 17 {
+            g.world.set(tx, ty, tile::COAL);
+        }
+    }
+    g.player.teleport(vec2(x as f32 + 13.5, (y + 1) as f32));
+    g.keep_world();
+    for (i, at) in [(0, x + 2), (1, x + 4)] {
+        stand(&mut g, i, at, y);
+        g.kin[i].gear.jobs = [0; 5];
+        g.kin[i].gear.tool = Some(item::PICK_FLINT);
+    }
+    let coal = |g: &Game| {
+        (y - 3..=y)
+            .flat_map(|ty| (x + 14..x + 17).map(move |tx| (tx, ty)))
+            .filter(|p| g.world.get(p.0, p.1) == tile::COAL)
+            .count()
+    };
+    let before = coal(&g);
+    g.stores.add(item::BREAD, 200);
+    let mut said = String::new();
+    for _ in 0..(25.0 / DT) as usize {
+        if g.tick.is_multiple_of(60) {
+            g.ext.brain.struck = Some(((x + 14, y), tile::COAL, g.tick));
+        }
+        g.step(&Input::default());
+        g.fx.clear();
+        if g.kin[0].task != Task::Idle && said.is_empty() {
+            said = g.kin[0].thought.clone();
+        }
+    }
+    assert!(coal(&g) + 2 <= before, "nobody helped mine: {} of {before} left; said {said:?}", coal(&g));
+    // Hurt and far from home: someone brings food from the Stores. (This room floats in the sky,
+    // so put them back in it first.)
+    stand(&mut g, 0, x + 2, y);
+    stand(&mut g, 1, x + 4, y);
+    for k in &mut g.kin {
+        k.carry.clear();
+    }
+    g.player.hp = 20.0;
+    let had = g.player.bag.0.iter().flatten().filter(|s| s.id == item::BREAD).map(|s| s.n).sum::<u32>();
+    run(&mut g, 12.0, &Input::default());
+    let has = g.player.bag.0.iter().flatten().filter(|s| s.id == item::BREAD).map(|s| s.n).sum::<u32>();
+    assert!(has > had, "no food came: {:?} {}", g.kin[0].task, g.kin[0].thought);
+}
+
+#[test]
+fn singers_at_the_hearth_fall_into_a_shaft_dug_under_them() {
+    for seed in [7, 3] {
+        let mut g = Game::new(seed, None);
+        g.next_tide = 99;
+        g.time = g.night_start() - 0.05;
+        run(&mut g, 20.0, &Input::default());
+        // As in a player's report: a two-wide shaft opens under whoever sits at the fire.
+        let singers: Vec<usize> =
+            (0..g.kin.len()).filter(|i| g.kin[*i].task == Task::Fireside && g.kin[*i].arrived()).collect();
+        assert!(!singers.is_empty(), "seed {seed}: nobody at the fire");
+        for &i in &singers {
+            let (x, y) = g.kin[i].tile();
+            for d in 1..=4 {
+                g.world.set(x, y + d, tile::AIR);
+                g.world.set(x + 1, y + d, tile::AIR);
+            }
+        }
+        // Count ticks each Kin spends still, awake, not at work and with nothing underfoot.
+        let mut hang = vec![0; g.kin.len()];
+        for _ in 0..(20.0 / DT) as usize {
+            g.step(&Input::default());
+            g.fx.clear();
+            for (i, k) in g.kin.iter().enumerate().take(hang.len()) {
+                let (x, y) = k.tile();
+                let busy = matches!(k.task, Task::Dig(_) | Task::Chop(_) | Task::Build(_) | Task::Plant(_));
+                let still = k.arrived() && k.body.vel == glam::Vec2::ZERO;
+                if still && !busy && k.downed <= 0.0 && !super::path::stands(&g.world, x, y, true) {
+                    hang[i] += 1;
+                    assert!(hang[i] < 30, "seed {seed}: {} hangs at {:?} doing {:?}", k.name, (x, y), k.task);
+                } else {
+                    hang[i] = 0;
+                }
+            }
+        }
+    }
+}

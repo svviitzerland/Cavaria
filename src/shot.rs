@@ -448,6 +448,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 2.5, &aim(g, vec2(4.0, -1.0)));
         }
+        "shaft" | "helpers" => kin_scene(name, g, s),
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "bell4", "camp0", "vault1", "shrine1"
             let (kind, layer) = n.split_at(n.len() - 1);
@@ -1360,4 +1361,66 @@ pub fn main(args: &[String]) {
     stage(name, &mut g, &mut s);
     let ui = if name.starts_with("show:") { show::words(&s) } else { Batch::default() };
     s.snap(&mut g, &Overlay::default(), &ui, &out);
+}
+
+/// Kin around the Lantern bearer. "shaft": a singer whose floor is dug away drops into the shaft
+/// rather than hang over it. "helpers": free Kin come to a dark tunnel where the Lantern bearer
+/// is mining coal, take the other side of the seam and put up a torch.
+fn kin_scene(name: &str, g: &mut Game, s: &mut Studio) {
+    use crate::sim::kin::Task;
+    g.time = 0.3;
+    let (hx, _) = g.world.hearth;
+    let aim = |g: &Game| Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    if name == "shaft" {
+        let x = hx + 6;
+        let y = g.world.surface_at(x) - 1;
+        teleport(g, s, x - 3, y);
+        let k = &mut g.kin[0];
+        k.body.pos = vec2(x as f32 + 0.5, (y + 1) as f32);
+        k.body.was = k.body.pos;
+        k.reset_task();
+        k.task = Task::Fireside;
+        s.run(g, 1.0, &aim(g));
+        for d in 1..=4 {
+            g.world.set(x, y + d, tile::AIR);
+            g.world.set(x + 1, y + d, tile::AIR);
+        }
+        s.run(g, 1.2, &aim(g));
+        return;
+    }
+    // A tunnel two high under the hills, unlit, with a coal seam at its end.
+    let x0 = hx + 40;
+    let y = g.world.surface_at(x0) + 14;
+    for x in x0 - 2..x0 + 22 {
+        for ty in y - 3..=y + 2 {
+            g.world.set(x, ty, tile::STONE);
+        }
+        for ty in y - 1..=y {
+            g.world.set(x, ty, tile::AIR);
+        }
+    }
+    for x in x0 + 16..x0 + 20 {
+        for ty in y - 1..=y {
+            g.world.set(x, ty, tile::COAL);
+        }
+    }
+    teleport(g, s, x0 + 15, y);
+    g.stores.add(item::TORCH, 10);
+    g.stores.add(item::BREAD, 40);
+    g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::PICK_FLINT, n: 1 });
+    g.player.sel = 0;
+    for (i, dx) in [(0, 2), (1, 4), (2, 0)] {
+        let k = &mut g.kin[i];
+        k.body.pos = vec2((x0 + dx) as f32 + 0.5, (y + 1) as f32);
+        k.body.was = k.body.pos;
+        k.gear.tool = Some(item::PICK_FLINT);
+        k.gear.jobs = [0; 5];
+        k.reset_task();
+    }
+    let strike =
+        Input { main: true, aim: vec2((x0 + 16) as f32 + 0.5, y as f32 + 0.5), ..Default::default() };
+    for _ in 0..(12.0 / DT) as usize {
+        g.ext.brain.struck = Some(((x0 + 16, y), tile::COAL, g.tick));
+        s.run(g, DT * 1.01, &strike);
+    }
 }

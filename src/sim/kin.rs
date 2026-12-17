@@ -187,6 +187,7 @@ impl Kin {
         self.work = 0.0;
         self.wait = 0.0;
         self.asleep = false;
+        self.gear.aid = super::brain::Aid::None;
     }
     pub fn think(&mut self, t: impl Into<String>) {
         self.thought = t.into();
@@ -226,6 +227,7 @@ impl Kin {
         }
     }
     pub(super) fn go(&mut self, route: Vec<P>, task: Task) {
+        self.gear.still = 0.0;
         self.route = route;
         self.step = 0;
         self.work = 0.0;
@@ -499,6 +501,14 @@ impl Game {
                 if idle && phase && self.kin[i].wait <= 0.0 {
                     self.kin_decide(i);
                 }
+                // Songs and chatter stop when the Lantern bearer needs a hand.
+                let k = &self.kin[i];
+                let loose = matches!(k.task, Task::Fireside | Task::Chat(_) | Task::Deposit | Task::Fetch(_))
+                    || k.task == Task::Walk && k.gear.aid == super::brain::Aid::None && !k.follow;
+                if loose && phase && self.tick.is_multiple_of(3) && self.tide.is_none() {
+                    let from = self.kin[i].tile();
+                    self.aid_bearer(i, from);
+                }
                 self.kin_follow_check(i);
             }
             self.kin_move(i);
@@ -600,10 +610,12 @@ impl Game {
         let Some((j, dist)) = foe else { return false };
         let valor = self.powers.of(Theme::Valor);
         let tier = f32::from(self.best_tier);
+        // Beside the Lantern bearer, anyone but the timid stands and fights.
+        let beside = self.player.dead <= 0.0 && self.player.body.center().distance(at) < 7.0;
         let k = &mut self.kin[i];
         k.asleep = false;
         let coward = k.has(Trait::Timid) || k.hp < k.max_hp() * 0.3 && !k.has(Trait::Brave);
-        let fights = guard || k.follow || k.has(Trait::Brave) || dist < 2.0;
+        let fights = guard || k.follow || beside || k.has(Trait::Brave) || dist < 2.0;
         let to = self.mobs[j].body.center() - at;
         if coward || !fights {
             if k.task != Task::Walk || k.arrived() {
@@ -670,7 +682,9 @@ impl Game {
         let busy = !matches!(self.kin[i].task, Task::Idle | Task::Walk);
         if d > 4 && (!busy && stale || d > 12) && (self.tick + u64::from(self.kin[i].id)).is_multiple_of(15) {
             let route = path::find(&self.world, p, me, 2500, |q| {
-                (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::footing(&self.world, q.0, q.1)
+                (q.0 - me.0).abs() <= 2
+                    && (q.1 - me.1).abs() <= 2
+                    && path::stands(&self.world, q.0, q.1, true)
             });
             let k = &mut self.kin[i];
             match route {
@@ -704,8 +718,11 @@ impl Game {
                 return;
             }
         }
+        if self.aid_bearer(i, from) {
+            return;
+        }
         if follow {
-            if self.help_dig(i, from) {
+            if self.help_bearer(i, from) || self.help_dig(i, from) {
                 return;
             }
             self.kin[i].wait = 0.4;
@@ -725,7 +742,7 @@ impl Game {
             if let Some(r) = path::find(&self.world, from, goal, 6000, |p| {
                 (p.0 - goal.0).abs() <= near
                     && (p.1 - goal.1).abs() <= near
-                    && path::footing(&self.world, p.0, p.1)
+                    && (bed.is_some() || path::spot(&self.world, p.0, p.1))
             }) {
                 let t = if bed.is_some() { "My own bed. My own!" } else { "The floor is fine. I am fine." };
                 self.kin[i].think(t);
@@ -776,7 +793,11 @@ impl Game {
             self.kin[i].gear.stuck.clone()
         };
         self.kin[i].gear.stuck = why;
-        // Nothing asked of them: see to what the colony lacks.
+        // Nothing asked of them: lend the Lantern bearer a hand, else see to what the colony lacks.
+        if self.help_bearer(i, from) {
+            self.kin[i].gear.stuck.clear();
+            return;
+        }
         if self.kin_chores(i, from) {
             // Busy after all: "nothing to do" no longer holds.
             if self.kin[i].gear.stuck.starts_with("no ") {
@@ -791,11 +812,14 @@ impl Game {
         if self.kin[i].role != Role::Guard && (self.job_fetch(i, from) || self.job_forage(i, from)) {
             return;
         }
-        // Free time. Most of it goes on practising the songs at the Hearth, which the colony
-        // needs anyway; the rest on friends and a stroll.
+        // Free time. Songs belong to the evening at the Hearth (see above). By day a free hand
+        // goes along with the Lantern bearer, practises now and then, or sees friends.
+        if self.keep_company(i, from) {
+            return;
+        }
         if self.kin[i].role != Role::Guard
-            && self.rng.chance(0.7)
-            && self.walk_home(i, from, Task::Fireside, "Nothing needs doing. Time to practise.")
+            && self.rng.chance(0.08)
+            && self.walk_home(i, from, Task::Fireside, "A quick song, then.")
         {
             return;
         }
@@ -831,15 +855,18 @@ impl Game {
         true
     }
 
-    fn exposed(&self, x: i32, y: i32) -> bool {
+    pub(super) fn exposed(&self, x: i32, y: i32) -> bool {
         [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| !self.world.solid(x + a, y + b))
     }
     pub(super) fn route_beside(&self, from: P, t: P, max: usize) -> Option<Vec<P>> {
+        // Rock, trees and marked blocks may be worked hanging on; anything else from a floor.
+        let (k, d) = (self.world.get(t.0, t.1), tile_def(self.world.get(t.0, t.1)));
+        let grip = d.solid || d.choppable || d.frail || k == tile::AIR || self.marks.contains_key(&t);
         path::find(&self.world, from, t, max, |p| {
             (p.0 - t.0).abs() <= 1
                 && (p.1 - t.1).abs() <= 1
                 && p != t
-                && path::footing(&self.world, p.0, p.1)
+                && if grip { path::footing(&self.world, p.0, p.1) } else { path::stands(&self.world, p.0, p.1, true) }
                 // Do not stand on the very thing you are about to remove if you would fall far.
                 && (p.1 >= t.1 || self.world.wall(p.0, p.1) != 0 || self.world.solid(p.0, t.1 + 1) || p.0 != t.0)
         })
@@ -849,14 +876,14 @@ impl Game {
         let off = (self.kin[i].id % 9) as i32 - 4;
         let goal = (h.0 + off, h.1);
         let r = path::find(&self.world, from, goal, 9000, |p| {
-            (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 2 && path::footing(&self.world, p.0, p.1)
+            (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 2 && path::spot(&self.world, p.0, p.1)
         });
         if let Some(r) = r {
             self.kin[i].think(thought);
             self.kin[i].go(r, task);
             true
         } else {
-            if self.dig_out(i, from, goal) {
+            if self.dig_out(i, from, goal, self.kin[i].work >= 2.0) {
                 return true;
             }
             // Never strand anyone: after a while the Hearth calls them home.
@@ -969,7 +996,7 @@ impl Game {
                                 d.tool.label()
                             )
                         };
-                        self.kin[i].think(why.clone());
+                        self.kin[i].think(format!("Need {}.", d.tool.label()));
                         self.kin[i].gear.stuck = why;
                         if let Some(m) = self.marks.get_mut(&p) {
                             m.retry = tick + 600;
@@ -1192,9 +1219,9 @@ impl Game {
         let goal = (h.0 + self.rng.int(-11, 12), h.1);
         let t = self.muse(i);
         let r = path::find(&self.world, from, goal, 6000, |p| {
-            (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::footing(&self.world, p.0, p.1)
+            (p.0 - goal.0).abs() <= 1 && (p.1 - goal.1).abs() <= 3 && path::spot(&self.world, p.0, p.1)
         });
-        if r.is_none() && self.dig_out(i, from, h) {
+        if r.is_none() && self.dig_out(i, from, h, false) {
             return;
         }
         let k = &mut self.kin[i];
@@ -1219,7 +1246,11 @@ impl Game {
         if k.arrived() {
             // Settle: fall if nothing holds us, otherwise rest on the tile.
             k.climbing = false;
-            if path::rests(w, x, y, !k.asleep && k.downed <= 0.0) {
+            let awake = !k.asleep && k.downed <= 0.0;
+            // Hands on the rock may hold on to it; anyone else waiting about needs a floor.
+            let cling =
+                awake && matches!(k.task, Task::Dig(_) | Task::Chop(_) | Task::Build(_) | Task::Plant(_));
+            if path::stands(w, x, y, awake) || cling && path::rests(w, x, y, true) {
                 let floor = (y + 1) as f32;
                 let d = floor - k.body.pos.y;
                 k.body.pos.y += d.clamp(-6.0 * DT, 10.0 * DT);
@@ -1228,11 +1259,11 @@ impl Game {
                     k.climbing = true;
                 }
             } else {
-                if k.asleep && k.downed <= 0.0 {
-                    // The ground went: nobody sleeps through that.
+                if k.downed <= 0.0 && (k.asleep || k.task != Task::Idle) {
+                    // The ground went: nobody sleeps or sings through that.
                     k.asleep = false;
                     k.reset_task();
-                    k.think("Whoa! Who took the floor?");
+                    k.think("Whoa! The floor!");
                 }
                 // Land first, think after.
                 k.wait = k.wait.max(0.4);
@@ -1240,6 +1271,13 @@ impl Game {
                 k.body.vel.x = 0.0;
                 let before = k.body.vel.y;
                 k.body.step(w, super::body::Move::default());
+                // Caught on the lip of a ledge, half over the drop: step onto the side that holds.
+                if k.body.ground
+                    && let Some(s) = [-1, 1].into_iter().find(|s| path::stands(w, x + s, y, awake))
+                {
+                    let to = (x + s) as f32 + 0.5;
+                    k.body.pos.x += (to - k.body.pos.x).clamp(-3.0 * DT, 3.0 * DT);
+                }
                 if k.body.landed > 19.0 {
                     let name = k.name.clone();
                     self.hurt_kin(i, (before - 17.0) * 3.0, "Fell a long way.");
@@ -1250,8 +1288,24 @@ impl Game {
             }
             return;
         }
+        // On the way but going nowhere: give up on this route and think again.
+        if k.gear.at == (x, y) {
+            k.gear.still += DT;
+        } else {
+            k.gear.at = (x, y);
+            k.gear.still = 0.0;
+        }
+        if k.gear.still > 4.0 {
+            k.gear.still = 0.0;
+            k.reset_task();
+            k.think("Hm. Not that way.");
+            return;
+        }
         let next = k.route[k.step];
-        if !path::open(w, next.0, next.1) {
+        let prev = if k.step > 0 { k.route[k.step - 1] } else { (x, y) };
+        let hop = path::hop(w, prev, next);
+        // The ground may have gone since the route was planned: stop, fall, think again.
+        if !path::open(w, next.0, next.1) || !hop && !path::step_ok(w, prev, next) {
             k.reset_task();
             return;
         }
@@ -1260,6 +1314,28 @@ impl Game {
             w.wake(next.0, next.1);
         }
         let target = vec2(next.0 as f32 + 0.5, next.1 as f32 + 1.0);
+        if hop {
+            // A jump: across at a run, along an arc, and down on the far side.
+            let start = vec2(prev.0 as f32 + 0.5, prev.1 as f32 + 1.0);
+            let span = target - start;
+            let v = 5.4 * nimble * hurry * sad;
+            let nx = k.body.pos.x + span.x.signum() * v * DT;
+            let f = ((nx - start.x) / span.x).clamp(0.0, 1.0);
+            // Over a gap: a long low arc. Up a ledge: up first, so the feet clear its edge.
+            let (arc, rise) = if span.x.abs() > 1.5 { (0.9, f) } else { (0.2, (f * 5.0).min(1.0)) };
+            k.facing = span.x.signum() as i8;
+            k.climbing = false;
+            k.walk += v * DT * 0.8;
+            k.body.vel = vec2(span.x.signum() * v, 0.0);
+            if f >= 1.0 {
+                k.body.pos = target;
+                k.step += 1;
+                k.gear.fall = 0;
+            } else {
+                k.body.pos = vec2(nx, start.y + span.y * rise - arc * 4.0 * f * (1.0 - f));
+            }
+            return;
+        }
         let d = target - k.body.pos;
         let on_floor = w.solid(next.0, next.1 + 1);
         k.climbing = !on_floor && d.y <= 0.05 || d.y < -0.3;
@@ -1334,6 +1410,9 @@ impl Game {
         match task {
             Task::Idle => {}
             Task::Walk => {
+                if self.kin[i].gear.aid == super::brain::Aid::Feed {
+                    self.hand_food(i);
+                }
                 self.kin[i].reset_task();
                 self.kin[i].wait = if self.kin[i].follow { 0.2 } else { self.rng.range(2.0, 6.0) };
             }
@@ -1557,7 +1636,9 @@ impl Game {
                     self.fx.push(Fx::Ring { at, r: 2.5, color: [1.0, 0.8, 0.5], ping: false });
                     self.kin[i].train(5, 0.05);
                 }
-                if work > 14.0 {
+                // A daytime song is a short one: there is work to see to.
+                let day = self.time < self.night_start() - 0.06 && self.tide.is_none();
+                if work > if day { 8.0 } else { 14.0 } {
                     self.kin[i].reset_task();
                 }
             }

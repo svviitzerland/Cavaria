@@ -872,6 +872,10 @@ impl Game {
         }
         let flow = self.player.flow;
         let noise = noise * self.noise_scale();
+        if !wall {
+            // Free Kin notice what the Lantern bearer is working on.
+            self.ext.brain.struck = Some(((x, y), t, self.tick));
+        }
         if wall {
             let dmg = self.world.damage.entry((x, y)).or_insert(0.0);
             *dmg += power;

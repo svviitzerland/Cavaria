@@ -1055,7 +1055,7 @@ impl Game {
                 let route = super::path::find(&self.world, from, goal, 6000, |p| {
                     (p.0 - goal.0).abs() <= 2
                         && (p.1 - goal.1).abs() <= 3
-                        && super::path::footing(&self.world, p.0, p.1)
+                        && super::path::stands(&self.world, p.0, p.1, true)
                 });
                 if let Some(r) = route {
                     k.route = r;

@@ -10,18 +10,67 @@ pub fn open(w: &World, x: i32, y: i32) -> bool {
     let t = w.get(x, y);
     World::inside(x, y) && (!tile_def(t).solid || t == tile::DOOR)
 }
-/// Can a Kin hold on here without falling?
+/// Can a Kin hold on here without falling? A corner below to one side counts, for stepping
+/// round the top of a ledge, but nobody walks from one corner hold to the next over a hole.
 pub fn footing(w: &World, x: i32, y: i32) -> bool {
+    holds(w, x, y) || w.solid(x - 1, y + 1) || w.solid(x + 1, y + 1)
+}
+/// Held without leaning on a corner: ground, a platform, rock beside, a back wall, a ladder or
+/// deep water.
+pub fn holds(w: &World, x: i32, y: i32) -> bool {
     w.solid(x, y + 1)
         || w.solid(x - 1, y)
         || w.solid(x + 1, y)
         || w.wall(x, y) != 0
-        || w.solid(x - 1, y + 1)
-        || w.solid(x + 1, y + 1)
         || w.liquid(x, y).0 > 50
         || tile_def(w.get(x, y)).climb
         || tile_def(w.get(x, y + 1)).platform
         || tile_def(w.get(x, y)).platform
+}
+/// Ground right underfoot, to jump from or land on.
+pub fn floor(w: &World, x: i32, y: i32) -> bool {
+    w.solid(x, y + 1) || tile_def(w.get(x, y + 1)).platform
+}
+/// Is the step from `a` to the next route tile `b` a hop: a jump over a gap, or a step up a ledge?
+pub fn hop(w: &World, a: P, b: P) -> bool {
+    (b.0 - a.0).abs() > 1 || b.1 < a.1 && b.0 != a.0 && w.solid(b.0, a.1) && w.get(b.0, a.1) != tile::DOOR
+}
+/// Can a route still go from `a` to the next tile `b`, as the ground is now? Routes are planned
+/// once; this catches the floor being dug away under someone on the way.
+pub fn step_ok(w: &World, a: P, b: P) -> bool {
+    if a == b || !open(w, b.0, b.1) {
+        return a == b;
+    }
+    if hop(w, a, b) {
+        return floor(w, b.0, b.1);
+    }
+    let dy = b.1 - a.1;
+    !(dy == 0 && !holds(w, a.0, a.1) && !holds(w, b.0, b.1) || dy < 0 && !footing(w, b.0, b.1))
+}
+/// Jumps from a floor over a gap of one to three tiles, landing up to one higher or two lower.
+/// Only looked for where the very next tile has no floor, so plain ground costs nothing extra.
+fn jumps(w: &World, p: P, out: &mut Vec<(P, i32)>) {
+    if !floor(w, p.0, p.1) || !open(w, p.0, p.1 - 1) {
+        return;
+    }
+    for s in [-1, 1] {
+        let next = (p.0 + s, p.1);
+        if !open(w, next.0, next.1) || floor(w, next.0, next.1) {
+            continue;
+        }
+        for d in 2..=4 {
+            for dy in -1..=2 {
+                let q = (p.0 + s * d, p.1 + dy);
+                if !open(w, q.0, q.1) || !floor(w, q.0, q.1) {
+                    continue;
+                }
+                let (top, bot) = (p.1.min(q.1) - 1, p.1.max(q.1));
+                if (1..d).all(|k| (top..=bot).all(|r| open(w, p.0 + s * k, r))) {
+                    out.push((q, 10 * d + 4 + if dy < 0 { 6 } else { 0 }));
+                }
+            }
+        }
+    }
 }
 
 /// Whether someone can rest on this tile without moving: ground or a platform right below, or
@@ -34,6 +83,17 @@ pub fn rests(w: &World, x: i32, y: i32, awake: bool) -> bool {
         || w.liquid(x, y).0 > 50
         || awake
             && (tile_def(w.get(x, y)).climb || w.solid(x - 1, y) || w.solid(x + 1, y) || w.wall(x, y) != 0)
+}
+
+/// Whether someone can stand here idle: ground, a platform or a ladder, never a bare wall.
+/// Hanging on to rock is for the moment of work, not for waiting about.
+pub fn stands(w: &World, x: i32, y: i32, awake: bool) -> bool {
+    rests(w, x, y, false) || awake && tile_def(w.get(x, y)).climb
+}
+
+/// A good place to wait, sit or sleep: firm underfoot and not at the lip of a drop.
+pub fn spot(w: &World, x: i32, y: i32) -> bool {
+    stands(w, x, y, true) && [-1, 1].iter().all(|s| !open(w, x + s, y) || floor(w, x + s, y))
 }
 
 /// Finds a path to any tile accepted by `goal`. `toward` only guides the search.
@@ -91,6 +151,7 @@ fn search(
     let mut heap = BinaryHeap::from([(Reverse(h(from)), from)]);
     let mut best: HashMap<P, (i32, P)> = HashMap::from([(from, (0, from))]);
     let mut seen = 0;
+    let mut leaps: Vec<(P, i32)> = Vec::with_capacity(8);
     // A tile is passable if it is open, or if it may be dug (at a price).
     let pass = |x: i32, y: i32| -> Option<i32> {
         if open(w, x, y) {
@@ -118,6 +179,25 @@ fn search(
         }
         let g = best[&p].0;
         let held = footing(w, p.0, p.1);
+        let firm = holds(w, p.0, p.1);
+        // Hops first: over a gap, or up onto a one-tile ledge without climbing its face.
+        leaps.clear();
+        jumps(w, p, &mut leaps);
+        if floor(w, p.0, p.1) && open(w, p.0, p.1 - 1) {
+            for s in [-1, 1] {
+                let q = (p.0 + s, p.1 - 1);
+                if w.solid(q.0, p.1) && w.get(q.0, p.1) != tile::DOOR && open(w, q.0, q.1) {
+                    leaps.push((q, 16));
+                }
+            }
+        }
+        for &(q, cost) in &leaps {
+            let ng = g + cost;
+            if best.get(&q).is_none_or(|b| ng < b.0) {
+                best.insert(q, (ng, p));
+                heap.push((Reverse(ng + h(q)), q));
+            }
+        }
         for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, -1), (-1, -1), (1, 1), (-1, 1)] {
             let q = (p.0 + dx, p.1 + dy);
             let Some(extra) = pass(q.0, q.1) else { continue };
@@ -131,6 +211,10 @@ fn search(
             }
             // Without footing you only go down.
             if !held && dy != 1 || dy < 0 && !footing(w, q.0, q.1) {
+                continue;
+            }
+            // Nobody strolls on air from one corner hold to the next.
+            if !firm && dy == 0 && !holds(w, q.0, q.1) {
                 continue;
             }
             let floor = w.solid(q.0, q.1 + 1);
