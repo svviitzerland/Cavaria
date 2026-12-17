@@ -865,26 +865,12 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
         }
     }
     let (txt, col) = if ok {
+        // Only what the block is and how long it takes. Which tool suits it is for the
+        // player to find out.
         let secs = d.hard / (power * g.dig_speed()).max(0.01);
-        let slow = tool.is_none_or(|t| t.0 != d.tool) && d.tool != crate::sim::db::Tool::Hand;
-        let s = if slow {
-            format!("{} · {secs:.1}s · faster with {}", d.label, lore::tool_words(d.tool))
-        } else {
-            format!("{} · {secs:.1}s", d.label)
-        };
-        (s, if slow { [230, 200, 160] } else { [244, 234, 214] })
-    } else if d.tier > tool.map_or(0, |t| t.2) && tool.is_some_and(|t| t.0 == d.tool) {
-        (
-            format!(
-                "{} · needs a stronger {} (tier {})",
-                d.label,
-                lore::tool_words(d.tool).trim_start_matches("a ").trim_start_matches("an "),
-                d.tier
-            ),
-            BAD,
-        )
+        (format!("{} · {secs:.1}s", d.label), [244, 234, 214])
     } else {
-        (format!("{} · needs {}", d.label, lore::tool_words(d.tool)), BAD)
+        (format!("{} · too hard", d.label), BAD)
     };
     let w = p.width(&txt, 20.0);
     let ty = c.y + rad + 4.0;

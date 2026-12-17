@@ -824,14 +824,8 @@ impl Game {
             self.fx.push(Fx::Strike { at: c, tile: tile::STILLSTONE, flow: 0, mine: true });
             self.player.flow = 0;
             if self.tick % 40 < 12 {
-                let need = if d.tier > tool.map_or(0, |t| t.2) && d.tool == Tool::Pick {
-                    format!("{} needs a better pick", d.label)
-                } else if d.tier > tool.map_or(0, |t| t.2) {
-                    format!("{} needs a better {}", d.label, d.tool.label().trim_start_matches("a "))
-                } else {
-                    format!("{} needs {}", d.label, d.tool.label())
-                };
-                self.say(c - vec2(0.0, 1.0), need, [230, 190, 170]);
+                // No advice on which tool to bring: finding that out is part of the game.
+                self.say(c - vec2(0.0, 1.0), "Too hard".to_string(), [230, 190, 170]);
             }
             return;
         }
@@ -872,7 +866,7 @@ impl Game {
             self.fx.push(Fx::Strike { at, tile: tile::STILLSTONE, flow: 0, mine: true });
             self.player.flow = 0;
             if self.tick % 40 < 12 {
-                self.say(at - vec2(0.0, 1.0), format!("{} needs a better pick", d.label), [230, 190, 170]);
+                self.say(at - vec2(0.0, 1.0), "Too hard".to_string(), [230, 190, 170]);
             }
             return;
         }

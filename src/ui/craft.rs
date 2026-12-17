@@ -137,7 +137,7 @@ pub fn next_step(g: &Game) -> Step {
         return step(
             1,
             "Gather wood",
-            "Hold the left mouse button on a tree. Bare hands work; an axe is faster.",
+            "Hold the left mouse button on a tree.",
             have(item::WOOD) + have(item::PLANKS) / 2,
             10,
             item::WOOD,
@@ -904,37 +904,52 @@ impl Panels {
             self.making = None;
         }
 
-        // Orders for the Kin, made from the Stores while you are away.
+        // Orders for the Kin, made from the Stores while you are away: one centred stepper,
+        // - and + around how many are asked for, under the make button.
         let y = b.y + b.h + 18.0;
         let home = s.tile().is_some_and(|x| at_home(g, x));
+        let can = home && known;
         let queued = g.ext.work.iter().find(|o| o.0 as usize == r).map_or(0, |o| o.1);
-        let ob = rect(v.x + 20.0, y, 200.0, 34.0);
         let add = times.max(1) as i32;
-        if p.button(ob, &format!("Ask the Kin ×{add}"), home && known) {
+        p.centered(cx, y, 20.0, "Ask the Kin", rgba(if can { DIM } else { [120, 110, 120] }, 255));
+        let row = y + 26.0;
+        let minus = rect(cx - 110.0, row, 44.0, 40.0);
+        let plus = rect(cx + 66.0, row, 44.0, 40.0);
+        let mid = rect(minus.x + minus.w + 8.0, row, plus.x - minus.x - minus.w - 16.0, 40.0);
+        p.fill(mid, [0, 0, 0, 90]);
+        p.border(mid, 2.0, if queued > 0 { rgba(TEAL, 200) } else { [90, 76, 96, 255] });
+        p.centered(
+            mid.x + mid.w * 0.5,
+            mid.y + 8.0,
+            20.0,
+            &queued.to_string(),
+            rgba(if queued > 0 { INK } else { DIM }, 255),
+        );
+        if p.button(minus, "-", queued > 0) {
+            out.push(Cmd::Order(r, -1));
+        }
+        if p.button(plus, "+", can) {
             out.push(Cmd::Order(r, add));
         }
-        if p.hover(ob) {
+        if p.hover(plus) || p.hover(mid) {
             p.tip(
                 if home {
                     "A Kin with the Cook job makes it here from the Stores."
                 } else {
-                    "The Kin can only work at stations near the Hearth."
+                    "The Kin only work at stations near the Hearth."
                 },
                 INK,
             );
         }
-        if queued > 0 {
-            kin_badge(p, ob.x + ob.w + 12.0, y + 4.0, queued);
-            p.text(ob.x + ob.w + 46.0, y + 5.0, 20.0, "ordered", INK);
-            if p.button(rect(v.x + v.w - 54.0, y, 34.0, 34.0), "−", true) {
-                out.push(Cmd::Order(r, -1));
-            }
+        if p.hover(minus) && queued > 0 {
+            p.tip("Ask for one fewer.", INK);
         }
+        let ob = rect(minus.x, row, plus.x + plus.w - minus.x, 40.0);
         // Everything waiting at this station.
         let mine: Vec<(u16, u32)> =
             g.ext.work.iter().copied().filter(|o| db().recipes[o.0 as usize].at == s).collect();
         if !mine.is_empty() {
-            let y = y + 46.0;
+            let y = ob.y + ob.h + 14.0;
             p.text(v.x + 20.0, y + 9.0, 20.0, "Orders", DIM);
             let mut x = v.x + 90.0;
             for (j, n) in mine {
