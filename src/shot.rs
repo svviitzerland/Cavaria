@@ -18,6 +18,7 @@ use crate::ui::servers::Mode;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
 
+mod arrive;
 mod perf;
 mod show;
 
@@ -1314,6 +1315,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
                 );
             }
         }
+        n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
             let time = n.split_once(':').and_then(|(_, t)| t.parse().ok()).unwrap_or(0.3);

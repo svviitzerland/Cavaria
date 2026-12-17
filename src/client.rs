@@ -258,6 +258,7 @@ impl Client {
         let s = &self.settings;
         self.audio.volumes(s.master, s.sfx, s.music);
         self.fx.shake_scale = s.shake;
+        self.fx.flashes = s.flashes;
     }
     fn refresh_slots(&mut self) {
         self.state.slots = (0..SLOTS)
@@ -319,6 +320,10 @@ impl Client {
             let w = &self.game.world;
             let (o, t) = w.omen.text();
             self.feed.banner = Some((w.name.clone(), format!("{o}. {t}"), [255, 214, 130], 0.0));
+            // A new world opens with the Cantor dropping in, once the screen has faded up.
+            if slot.is_some() {
+                self.game.arrive_start(0.6);
+            }
         }
     }
     pub fn save(&mut self) {
@@ -767,6 +772,7 @@ impl Client {
     fn drain_fx(&mut self) {
         let ear = self.game.player.body.center();
         self.audio.ear = ear;
+        self.fx.ear = Some(ear);
         for f in std::mem::take(&mut self.game.fx) {
             if self.menus.is_empty() {
                 self.audio.handle(&f);

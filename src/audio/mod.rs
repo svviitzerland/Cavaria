@@ -9,6 +9,7 @@ pub mod synth;
 #[cfg(test)]
 mod tests;
 
+use crate::sim::arrive::Style;
 use crate::sim::db::Timbre;
 use crate::sim::db::{BiomeDef, TileId, tile, tile_def};
 use crate::sim::game::{Fx, Sfx};
@@ -439,7 +440,79 @@ impl Audio {
                 );
             }
             Fx::Sound(s, at) => self.effect(*s, *at),
+            Fx::Arrive { style, at, fall, wait, .. } => self.arrival(*style, *at, *fall, *wait),
             _ => {}
+        }
+    }
+
+    /// Someone arriving (sim/arrive.rs): the whole cue is laid out at once, with delays, so it
+    /// keeps time with the picture without the world sending more. Kept soft: it happens often.
+    fn arrival(&mut self, style: Style, at: Vec2, fall: f32, wait: f32) {
+        let d = Voice { delay: wait, ..Voice::default() };
+        let p = Some(at);
+        let land = wait + fall;
+        match style {
+            Style::Hero | Style::Guest => {
+                // A rising whoosh as the ember drops, then a deep thump and a skitter of stones.
+                let rush =
+                    Voice { wave: Wave::Noise, vol: 0.05, atk: fall * 0.9, dec: 0.12, cut: 2400.0, ..d };
+                self.at(at, rush);
+                let glide = (fall * 0.8).max(0.05);
+                let whistle = Voice {
+                    wave: Wave::Tri,
+                    freq: 1100.0,
+                    to: 320.0,
+                    vol: 0.025,
+                    atk: 0.03,
+                    dec: glide,
+                    ..d
+                };
+                self.at(at, whistle);
+                let boom = Voice { freq: 92.0, to: 38.0, vol: 0.2, dec: 0.45, delay: land, ..d };
+                self.at(at, boom);
+                self.rec(p, G::Land, Shot { rate: 0.7, delay: land, ..sh(0.9) });
+                self.rec(p, G::DirtHit, Shot { rate: 0.8, cut: 2200.0, delay: land + 0.03, ..sh(0.35) });
+                if style == Style::Guest {
+                    let chime =
+                        Voice { wave: Wave::Fm(2.0, 0.4), freq: 660.0, vol: 0.05, dec: 0.6, wet: 0.6, ..d };
+                    self.at(at, Voice { delay: land + 0.12, ..chime });
+                    self.at(at, Voice { freq: 990.0, delay: land + 0.2, ..chime });
+                }
+            }
+            Style::Pod => {
+                // A falling whistle, a plop and a bounce, a crack, then a cheerful pop.
+                let whistle = Voice {
+                    wave: Wave::Tri,
+                    freq: 1300.0,
+                    to: 600.0,
+                    vol: 0.02,
+                    atk: 0.02,
+                    dec: fall.max(0.1),
+                    ..d
+                };
+                self.at(at, whistle);
+                self.rec(p, G::Land, Shot { rate: 1.35, delay: land, ..sh(0.55) });
+                self.rec(p, G::Land, Shot { rate: 1.7, delay: land + 0.2, ..sh(0.25) });
+                let crack = land + Style::Pod.hold();
+                self.rec(p, G::WoodHit, Shot { rate: 1.9, cut: 6000.0, delay: crack - 0.18, ..sh(0.18) });
+                self.rec(p, G::WoodBreak, Shot { rate: 1.8, cut: 6000.0, delay: crack, ..sh(0.3) });
+                let pop = Voice { freq: 320.0, to: 900.0, vol: 0.06, dec: 0.09, delay: crack + 0.02, ..d };
+                self.at(at, pop);
+            }
+            Style::Cocoon => {
+                // Silk rustles as it wobbles, then tears open.
+                for i in 0..3 {
+                    let r = Voice { wave: Wave::Noise, vol: 0.03, atk: 0.04, dec: 0.08, cut: 3200.0, ..d };
+                    self.at(at, Voice { delay: wait + i as f32 * 0.14, ..r });
+                }
+                let tear = wait + Style::Cocoon.hold();
+                self.at(at, Voice { wave: Wave::Noise, vol: 0.06, dec: 0.18, cut: 5000.0, delay: tear, ..d });
+                self.at(at, Voice { freq: 280.0, to: 820.0, vol: 0.06, dec: 0.1, delay: tear + 0.02, ..d });
+            }
+            Style::Hop => {
+                self.rec(p, G::StepDirt, Shot { rate: 1.1, delay: wait, ..sh(0.45) });
+                self.rec(p, G::Land, Shot { rate: 1.3, delay: wait + 0.3, ..sh(0.35) });
+            }
         }
     }
 

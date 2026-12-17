@@ -157,3 +157,13 @@ The owner asked why the downloads were zip and tar files. From the next release 
 - **`SHA256SUMS`** sits next to the files so a download can be checked.
 - **Old links keep working.** The site and the download page know the old names too, and use whichever the newest release has.
 - **The site guesses the Mac chip.** Chrome and Edge say the architecture. Other browsers name the graphics chip (Apple M2, or Intel or AMD graphics). Safari only says "Apple GPU", so there the download page asks, with one line on how to tell. The home button shows the guessed chip with a small Apple silicon or Intel switch under it. The README keeps three buttons and adds one line with both Mac links.
+
+## Arrivals
+The owner wanted people to appear in a fun way instead of just being there.
+
+- **Each arrival has its own moment.** The Cantor drops from the sky as an ember with a flip, lands on one knee and one fist, then stands. A guest does the same with a trail in their colour and their name. A newcomer Kin drops in a speckled pod that bounces, wobbles, cracks, and they pop out with dizzy stars. Someone cut from a Silk Cocoon makes it wobble and burst, then shakes like a wet dog. Taking the Lantern is a small hop.
+- **The body never moves.** The sim keeps the person on the spot where they land and only holds their controls (or the Kin brain) for a moment. The fall is drawn, not simulated, so it can not pass through tiles or break them. The fall starts at most 14 tiles up and always below the first solid tile over the head, so under a roof it is short.
+- **One event, one timeline.** `Fx::Arrive` carries the place, the start height, the fall time and any wait. Each screen draws, sounds and shakes from it on the same clock, so guests see what the host sees. The arrival state is `#[serde(skip)]` in `Ext`: loading mid-landing just shows them standing.
+- **Short.** About 1 to 1.3 s. The Cantor can move from 0.08 s after landing, and running off cuts the stand-up short.
+- **Gentle on the senses.** Flashes off removes the white-hot flash and dims sparks. Screen shake follows the setting and fades with distance. Sounds are quiet synth and clip layers with delays.
+- **`Game::arrive(kin_id, style)` is the one hook.** New worlds call `arrive_start`. Respawn, invites, newcomers, cocoons and passing the Lantern call it. A network join calls it with the guest's Kin id and `Style::Guest`.

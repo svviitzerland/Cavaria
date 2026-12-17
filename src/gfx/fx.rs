@@ -54,7 +54,13 @@ pub struct Effects {
     last_flash: f32,
     /// Seconds before the sky may flash again: storms stay rare flickers, never a strobe.
     bolt_rest: f32,
-    rng: Rng,
+    /// People arriving (gfx/arrive.rs).
+    pub arrivals: Vec<super::arrive::Visit>,
+    /// The Flashes setting: off tones down white flashes and glowing sparks.
+    pub flashes: bool,
+    /// Where the listener is, so far-off landings shake the screen less. None shakes fully.
+    pub ear: Option<Vec2>,
+    pub(super) rng: Rng,
 }
 impl Default for Effects {
     fn default() -> Self {
@@ -72,6 +78,9 @@ impl Default for Effects {
             wind: 0.0,
             last_flash: 0.0,
             bolt_rest: 0.0,
+            arrivals: vec![],
+            flashes: true,
+            ear: None,
             rng: Rng::new(99),
         }
     }
@@ -146,6 +155,18 @@ impl Effects {
             }
             Fx::Shake(s) => self.trauma = (self.trauma + s).min(1.3),
             Fx::Stop(s) => self.stop = self.stop.max(*s),
+            Fx::Arrive { id, style, at, top, fall, wait, color, tag } => {
+                self.arrive(super::arrive::Visit {
+                    id: *id,
+                    style: *style,
+                    t: -wait,
+                    at: *at,
+                    top: *top,
+                    fall: *fall,
+                    color: *color,
+                    tag: tag.clone(),
+                });
+            }
             _ => {}
         }
     }
@@ -269,6 +290,9 @@ impl Effects {
         self.trauma = (self.trauma - DT * 1.9).max(0.0);
         self.hurt = (self.hurt - DT * 1.6).max(0.0);
         self.flash = (self.flash - DT * 0.8).max(0.0);
+        if !self.arrivals.is_empty() {
+            self.arrivals_tick(w);
+        }
         let wind = self.wind * 6.0;
         for p in &mut self.parts {
             p.life -= DT;
