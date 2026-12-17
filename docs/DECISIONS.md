@@ -212,3 +212,10 @@ The owner played on a v0.1.0 server in Singapore from Indonesia. It cost 40 KB/s
 - **Every release explains itself.** `scripts/release-notes.py` groups Conventional Commit subjects since the last tag into New, Fixes, Faster and lighter, and Under the hood. Docs and tests are left out. A stable release compares with the last stable, so it lists everything its alphas brought.
 - **Highlights by hand.** Commit subjects are for developers. `docs/releases/<tag>.md` holds a short player-facing summary that goes on top. The server repo uses the same script and folder.
 - **No GitHub auto notes.** They only list pull requests, and work lands on `dev` without them, so they came out empty.
+
+## Each Kin keeps their own pack
+
+- **Leading a Kin hands you their things.** Before, the pack went with the Lantern, so a woodcutter's axe vanished the moment you led them. Now their tool, weapon and garb go to your hands and their stashed pack becomes yours. Letting go leaves your pack with the Kin you were, and the tool in hand and first weapon become their gear again.
+- **Packs are saved in `Ext::packs`** by Kin id, so no saved layout changes. Packs of Kin who are gone go to the Stores at dawn.
+- **A fall is different.** When the one you steer falls, the pack still goes with the Lantern and the heir's things are added. Losing everything on a fall would be too harsh.
+- **Lead works online.** Guests may take any standing colony Kin nobody steers. Tab and Alt+click now go to the server instead of the local copy, and the server tells everyone the new seats.

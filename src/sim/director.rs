@@ -135,6 +135,7 @@ impl Game {
         self.fx.push(Fx::Morning);
         self.new_wanderers();
         self.spoil();
+        self.tidy_packs();
         for k in &mut self.kin {
             k.spirits = (k.spirits + 5.0).min(100.0);
         }

@@ -494,18 +494,19 @@ impl Client {
             let alt = keys.any(&[KeyCode::AltLeft, KeyCode::AltRight]);
             if keys.took(KeyCode::Tab) && self.panels.open.is_none() {
                 if let Some(id) = self.next_bearer() {
-                    self.game.command(Cmd::Take(id));
+                    self.command(Cmd::Take(id));
                 }
             } else if alt && keys.left_hit && free {
                 let hit = self.game.kin.iter().find(|k| {
                     let b = &k.body;
                     k.downed <= 0.0
+                        && self.game.seat(k.id).is_none()
                         && (aim.x - b.pos.x).abs() < b.w * 0.5 + 0.2
                         && aim.y > b.pos.y - b.h - 0.2
                         && aim.y < b.pos.y + 0.1
                 });
-                if let Some(k) = hit {
-                    self.game.command(Cmd::Take(k.id));
+                if let Some(id) = hit.map(|k| k.id) {
+                    self.command(Cmd::Take(id));
                 }
                 input.main = false;
                 input.main_hit = false;
@@ -744,7 +745,13 @@ impl Client {
     /// order they joined, so pressing Tab walks through everyone and comes back round.
     fn next_bearer(&self) -> Option<u32> {
         let me = self.game.ext.me.as_ref().map_or(0, |m| m.id);
-        let mut ids: Vec<u32> = self.game.kin.iter().filter(|k| k.downed <= 0.0).map(|k| k.id).collect();
+        let mut ids: Vec<u32> = self
+            .game
+            .kin
+            .iter()
+            .filter(|k| k.downed <= 0.0 && self.game.seat(k.id).is_none())
+            .map(|k| k.id)
+            .collect();
         ids.sort_unstable();
         ids.iter().copied().find(|&id| id > me).or(ids.first().copied())
     }

@@ -86,6 +86,7 @@ impl Game {
         player.facing = me.facing;
         player.hp = 100.0 * share;
         player.invuln = 1.0;
+        super::colony::unpack(&mut player, &mut me, &mut self.ext.packs, &mut self.stores, false);
         let at = player.body.center();
         let name = me.name.clone();
         self.ext.guests.push(Guest { peer, me: Some(me), player });
@@ -99,23 +100,25 @@ impl Game {
         self.ext.guests.len() - 1
     }
 
-    /// Someone left: their Kin goes back to the colony and their pack into the Stores.
+    /// Someone left: their Kin goes back to the colony, keeping what they carried.
     pub fn drop_guest(&mut self, i: usize) {
         let g = self.ext.guests.remove(i);
-        let p = g.player;
-        for s in p.bag.0.iter().flatten() {
-            self.stores.add(s.id, s.n);
-        }
-        for id in p.garb.into_iter().chain(p.charms.into_iter().flatten()) {
-            self.stores.add(id, 1);
-        }
+        let mut p = g.player;
         if let Some(mut k) = g.me {
+            super::colony::stow(&mut p, &mut k, &mut self.ext.packs, &mut self.stores);
             k.body = super::body::Body::new(p.body.pos, k.body.w, k.body.h);
             k.facing = p.facing;
             k.hp = (k.max_hp() * (p.hp / 100.0)).clamp(1.0, k.max_hp());
             k.reset_task();
             k.think("Back to work.");
             self.kin.push(k);
+        } else {
+            for s in p.bag.0.iter().flatten() {
+                self.stores.add(s.id, s.n);
+            }
+            for id in p.garb.into_iter().chain(p.charms.into_iter().flatten()) {
+                self.stores.add(id, 1);
+            }
         }
     }
 
@@ -209,8 +212,11 @@ impl Game {
             | Cmd::Give(id)
             | Cmd::TakeGear(id, _) => self.kin.iter().any(|k| k.id == *id) && self.seat(*id).is_none(),
             Cmd::Rally | Cmd::Deposit => true,
-            // Each player already steers a Kin of their own; passing Lanterns is not shared yet.
-            Cmd::Take(_) => false,
+            // Any colony Kin who stands and nobody steers; a Kin another person steers is not in
+            // `kin` while they play, so it cannot be taken from them.
+            Cmd::Take(id) => {
+                self.kin.iter().any(|k| k.id == *id && k.downed <= 0.0) && self.seat(*id).is_none()
+            }
         }
     }
 
@@ -331,7 +337,8 @@ mod tests {
         let mut back = save::decode(&save::encode(&g)).unwrap();
         assert!(back.ext.guests.is_empty());
         assert!(back.kin.iter().any(|k| k.id == me));
-        assert!(back.stores.get(item::PICK_COPPER) >= 1, "the pack went to the Stores");
+        let home = back.kin.iter().find(|k| k.id == me).unwrap();
+        assert_eq!(home.gear.tool, Some(item::PICK_COPPER), "their Kin kept the pick");
         back.step(&Input::default());
         g.drop_guest(i);
         assert_eq!(g.kin.len(), kin);
@@ -375,5 +382,21 @@ mod tests {
         }
         assert!(g.allowed(&Cmd::Swap(0, 1)));
         assert!(!g.ended);
+    }
+
+    #[test]
+    fn a_guest_can_lead_a_free_kin_but_not_someone_else_steers() {
+        let mut g = Game::new(5, None);
+        let host = g.ext.me.as_ref().unwrap().id;
+        let i = g.add_guest(1);
+        let was = g.ext.guests[i].me.as_ref().unwrap().id;
+        assert!(!g.allowed(&Cmd::Take(host)), "the host's Kin is not free");
+        let k = g.kin.iter().find(|k| k.downed <= 0.0).unwrap().id;
+        g.kin.iter_mut().find(|x| x.id == k).unwrap().gear.tool = Some(item::AXE_COPPER);
+        g.guest_command(i, Cmd::Take(k));
+        assert_eq!(g.ext.guests[i].me.as_ref().map(|m| m.id), Some(k), "the guest leads them now");
+        assert_eq!(g.ext.guests[i].player.held().map(|s| s.id), Some(item::AXE_COPPER));
+        assert!(g.kin.iter().any(|x| x.id == was), "their old Kin went back to work");
+        assert_eq!(g.ext.me.as_ref().unwrap().id, host, "the host is untouched");
     }
 }

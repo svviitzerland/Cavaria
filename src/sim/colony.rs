@@ -2,9 +2,11 @@
 use super::body::DT;
 use super::db::{Ai, ItemId, ItemKind, creature, item, item_def, tile, tile_def};
 use super::game::{Fx, Game, Sfx, tile_center};
+use super::inv::{Bag, Stores};
 use super::kin::{Kin, Role, Task};
 use super::mobs::{Shot, ShotKind};
 use super::path::P;
+use super::player::Player;
 use super::songs::{DeedKind, short};
 use super::trees::Falling;
 use super::world::PlaceKind;
@@ -140,11 +142,106 @@ pub struct Ext {
     /// Blocks and saplings players put down, which no Kin takes unasked.
     pub placed: std::collections::BTreeSet<P>,
     pub planted: std::collections::BTreeSet<P>,
+    /// What each Kin carries while nobody steers them, by Kin id. Leading a Kin hands you
+    /// their pack; letting go leaves yours with them.
+    pub packs: Vec<(u32, Pack)>,
     #[serde(skip)]
     pub brain: super::brain::Brain,
     /// People landing right now (arrive.rs); never saved.
     #[serde(skip)]
     pub arrivals: Vec<super::arrive::Arriving>,
+}
+
+/// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.
+/// Their tool, weapon and garb live in their `Gear`, for the work they do alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Pack {
+    pub bag: Bag,
+    pub charms: [Option<ItemId>; 3],
+}
+
+fn is_tool(id: ItemId) -> bool {
+    matches!(item_def(id).kind, ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. })
+}
+fn is_weapon(id: ItemId) -> bool {
+    matches!(item_def(id).kind, ItemKind::Blade { .. } | ItemKind::Bow { .. })
+}
+
+/// Someone lets go of Kin `k`, whom they steered as `p`: everything stays with the Kin. The
+/// tool in hand (or else the first in the bag) and the first weapon become their gear again,
+/// the rest waits in their pack. Gear the Kin still wore is put in the bag first, so nothing
+/// is lost from worlds saved before packs.
+pub(super) fn stow(p: &mut Player, k: &mut Kin, packs: &mut Vec<(u32, Pack)>, stores: &mut Stores) {
+    for id in [k.gear.tool.take(), k.gear.weapon.take()].into_iter().flatten() {
+        stores.add(id, p.bag.add(id, 1));
+    }
+    if let Some(g) = k.gear.garb.take() {
+        if p.garb.is_none() {
+            p.garb = Some(g);
+        } else {
+            stores.add(g, p.bag.add(g, 1));
+        }
+    }
+    let slots = p.bag.0.len();
+    let order: Vec<usize> = std::iter::once(p.sel.min(slots - 1)).chain(0..slots).collect();
+    let mut first = |want: fn(ItemId) -> bool| {
+        let i = order.iter().copied().find(|&i| p.bag.0[i].as_ref().is_some_and(|s| want(s.id)))?;
+        let id = p.bag.0[i].as_ref().map(|s| s.id);
+        p.bag.take_slot(i, 1);
+        id
+    };
+    k.gear.tool = first(is_tool);
+    k.gear.weapon = first(is_weapon);
+    k.gear.garb = p.garb.take();
+    let pack = Pack { bag: std::mem::take(&mut p.bag), charms: std::mem::take(&mut p.charms) };
+    packs.retain(|(id, _)| *id != k.id);
+    if pack.bag.0.iter().any(Option::is_some) || pack.charms.iter().any(Option::is_some) {
+        packs.push((k.id, pack));
+    }
+}
+
+/// Someone takes up Kin `k` as `p`: they get the Kin's own pack, wear their garb and hold
+/// their tool, so leading a woodcutter puts their axe in your hand.
+/// With `keep`, what `p` already carries stays and the Kin's things are added to it.
+pub(super) fn unpack(
+    p: &mut Player,
+    k: &mut Kin,
+    packs: &mut Vec<(u32, Pack)>,
+    stores: &mut Stores,
+    keep: bool,
+) {
+    let pack =
+        packs.iter().position(|(id, _)| *id == k.id).map(|i| packs.swap_remove(i).1).unwrap_or_default();
+    if keep {
+        for s in pack.bag.0.iter().flatten() {
+            stores.add(s.id, p.bag.add(s.id, s.n));
+        }
+        for (mine, theirs) in p.charms.iter_mut().zip(pack.charms) {
+            match (mine.is_none(), theirs) {
+                (true, Some(c)) => *mine = Some(c),
+                (false, Some(c)) => stores.add(c, 1),
+                _ => {}
+            }
+        }
+        for id in [k.gear.tool.take(), k.gear.weapon.take(), k.gear.garb.take()].into_iter().flatten() {
+            stores.add(id, p.bag.add(id, 1));
+        }
+        return;
+    }
+    p.bag = pack.bag;
+    p.charms = pack.charms;
+    p.garb = k.gear.garb.take();
+    p.sel = 0;
+    let mut held = None;
+    for id in [k.gear.tool.take(), k.gear.weapon.take()].into_iter().flatten() {
+        stores.add(id, p.bag.add(id, 1));
+        if held.is_none() {
+            held = p.bag.0.iter().position(|s| s.as_ref().is_some_and(|s| s.id == id));
+        }
+    }
+    if let Some(i) = held {
+        p.sel = i;
+    }
 }
 
 /// What a bed still lacks to be a home.
@@ -257,6 +354,7 @@ impl Game {
         let Some(i) = self.kin.iter().position(|k| k.id == id && k.downed <= 0.0) else { return };
         let Some(mut old) = self.ext.me.take() else { return };
         let share = (self.player.hp / self.max_hp()).clamp(0.05, 1.0);
+        stow(&mut self.player, &mut old, &mut self.ext.packs, &mut self.stores);
         old.body = super::body::Body::new(self.player.body.pos, old.body.w, old.body.h);
         old.facing = self.player.facing;
         old.hp = old.max_hp() * share;
@@ -265,7 +363,7 @@ impl Game {
         old.reset_task();
         old.think("Back to work.");
         self.kin.push(old);
-        self.bear(i);
+        self.bear(i, false);
     }
 
     /// When the one you steer falls and someone else still stands, the Lantern passes to the
@@ -299,7 +397,8 @@ impl Game {
         old.think("Help...");
         let (fallen, heir) = (old.name.clone(), self.kin[i].name.clone());
         self.kin.push(old);
-        self.bear(i);
+        // The pack goes with the Lantern when someone falls, so a fall never costs the game.
+        self.bear(i, true);
         self.player.hp = self.player.hp.max(self.max_hp() * 0.3);
         self.player.invuln = if self.ext.raid.is_some() || self.tide.is_some() { 5.0 } else { 2.0 };
         self.chronicle.push((
@@ -310,9 +409,10 @@ impl Game {
         true
     }
 
-    /// Kin `i` becomes the one you steer.
-    fn bear(&mut self, i: usize) {
+    /// Kin `i` becomes the one you steer. With `keep` the pack stays, theirs added to it.
+    fn bear(&mut self, i: usize, keep: bool) {
         let mut new = self.kin.remove(i);
+        unpack(&mut self.player, &mut new, &mut self.ext.packs, &mut self.stores, keep);
         new.asleep = false;
         new.follow = false;
         new.reset_task();
@@ -328,6 +428,28 @@ impl Game {
         let at = self.player.body.center();
         self.fx.push(Fx::Ring { at, r: 4.0, color: [1.0, 0.8, 0.45], ping: false });
         self.fx_at(Sfx::Pickup, at);
+    }
+
+    /// Packs of Kin who are gone (buried, left, sent home) go to the Stores.
+    pub(super) fn tidy_packs(&mut self) {
+        let here = |g: &Game, id: u32| {
+            g.kin
+                .iter()
+                .chain(&g.ext.me)
+                .chain(g.ext.guests.iter().filter_map(|x| x.me.as_ref()))
+                .any(|k| k.id == id)
+        };
+        let (keep, gone): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.ext.packs).into_iter().partition(|(id, _)| here(self, *id));
+        self.ext.packs = keep;
+        for (_, p) in gone {
+            for s in p.bag.0.iter().flatten() {
+                self.stores.add(s.id, s.n);
+            }
+            for id in p.charms.into_iter().flatten() {
+                self.stores.add(id, 1);
+            }
+        }
     }
 
     /// Fresh food goes off overnight: a sixth of it each dawn. Cooked food keeps.

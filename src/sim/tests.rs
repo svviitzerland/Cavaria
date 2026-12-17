@@ -411,7 +411,7 @@ fn only_what_is_in_front_can_be_struck() {
 }
 
 #[test]
-fn the_lantern_passes_and_the_pack_goes_with_it() {
+fn the_lantern_passes_and_each_kin_keeps_their_own_pack() {
     let mut g = Game::new(8, None);
     let me = g.ext.me.as_ref().expect("a bearer").clone();
     assert_eq!(g.player.name, me.name);
@@ -419,7 +419,17 @@ fn the_lantern_passes_and_the_pack_goes_with_it() {
     let n = g.kin.len();
     let torches = g.player.bag.count(item::TORCH) + 7;
     g.player.bag.add(item::TORCH, 7);
+    g.kin[0].gear.tool = Some(item::AXE_COPPER);
     let other = g.kin[0].clone();
+    g.command(Cmd::Take(other.id));
+    assert_eq!(g.player.held().map(|s| s.id), Some(item::AXE_COPPER), "their axe is in your hand");
+    assert_eq!(g.player.bag.count(item::TORCH), 0, "your torches stayed with who carried them");
+    let left = g.kin.iter().find(|k| k.id == me.id).unwrap();
+    assert!(left.gear.tool.is_none_or(|t| t != item::AXE_COPPER));
+    g.command(Cmd::Take(me.id));
+    assert_eq!(g.player.bag.count(item::TORCH), torches, "back with your own pack");
+    let back = g.kin.iter().find(|k| k.id == other.id).unwrap();
+    assert_eq!(back.gear.tool, Some(item::AXE_COPPER), "and they have their axe again");
     g.command(Cmd::Take(other.id));
     assert_eq!(g.ext.me.as_ref().map(|m| m.id), Some(other.id));
     assert_eq!(g.player.name, other.name);
@@ -427,7 +437,6 @@ fn the_lantern_passes_and_the_pack_goes_with_it() {
     assert!(g.kin.iter().any(|k| k.id == me.id));
     assert!(!g.kin.iter().any(|k| k.id == other.id));
     assert!(g.player.body.pos.distance(other.body.pos) < 0.01, "you are where they stood");
-    assert_eq!(g.player.bag.count(item::TORCH), torches);
     // The world keeps running with the swapped people.
     for _ in 0..120 {
         g.step(&Input::default());
@@ -436,6 +445,10 @@ fn the_lantern_passes_and_the_pack_goes_with_it() {
     let bytes = save::encode(&g);
     let back = save::decode(&bytes).expect("loads");
     assert_eq!(back.ext.me.as_ref().map(|m| m.id), Some(other.id));
+    assert!(
+        back.ext.packs.iter().any(|(id, p)| *id == me.id && p.bag.count(item::TORCH) == torches),
+        "packs are saved"
+    );
 }
 
 #[test]
