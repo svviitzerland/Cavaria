@@ -22,6 +22,8 @@ pub enum Screen {
     Map,
     Saga,
     Almanac,
+    /// A Hold of another clan: trade, favours, hiring.
+    Clan,
 }
 
 #[derive(Default)]
@@ -49,6 +51,7 @@ pub struct Panels {
     /// Almanac page and the entry chosen on it.
     pub page: usize,
     pub(super) entry: usize,
+    clan: super::clan::ClanView,
 }
 
 #[derive(Default)]
@@ -100,6 +103,7 @@ impl Panels {
             Screen::Map => self.map(p, g),
             Screen::Saga => self.saga(p, g),
             Screen::Almanac => self.almanac(p, g),
+            Screen::Clan => self.clan.draw(p, g, &mut out),
         }
         tabs(p, self);
         out

@@ -429,6 +429,7 @@ impl Game {
                 k.reset_task();
             }
         }
+        self.allies_answer();
     }
     fn raider(&mut self, kind: &str, x: i32) -> usize {
         let y = self.world.surface_at(x);

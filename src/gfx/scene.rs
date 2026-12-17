@@ -528,6 +528,21 @@ impl Frame {
         for k in &g.kin {
             self.kin(k, at, time, g, k.body.shown(ov.between) * PX);
         }
+        // Folk of the other clans: drawn like the Kin, with a sash in their clan's colour.
+        for (k, c) in g.ext.clans.people() {
+            let feet = k.body.shown(ov.between) * PX;
+            self.kin(k, at, time, g, feet);
+            if !k.asleep {
+                self.world.rect(
+                    at.white,
+                    (feet.x - 3.0).round(),
+                    (feet.y - 8.0).round(),
+                    6.0,
+                    2.0,
+                    Look::tint(c),
+                );
+            }
+        }
         if g.player.dead <= 0.0 && !ov.hide_player {
             self.player(g, at, time, player);
         }
