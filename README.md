@@ -5,6 +5,14 @@
 <p align="center"><b>A 2D mining and colony game. Dig deep, build a base, and lead a small crew of miners in an endless world.</b></p>
 
 <p align="center">
+  <a href="https://svviitzerland.github.io/Cavaria/download.html?os=windows"><img src="docs/img/dl/windows.png" width="222" alt="Download for Windows"></a>
+  <a href="https://svviitzerland.github.io/Cavaria/download.html?os=macos"><img src="docs/img/dl/macos.png" width="222" alt="Download for macOS"></a>
+  <a href="https://svviitzerland.github.io/Cavaria/download.html?os=linux"><img src="docs/img/dl/linux.png" width="222" alt="Download for Linux"></a>
+  <br>
+  <a href="https://github.com/svviitzerland/Cavaria/releases">All releases</a>
+</p>
+
+<p align="center">
   <img src="docs/img/hero.png" alt="A colony at dusk: a house and campfire on top, miners working tunnels, a shaft and a lava pool below">
 </p>
 
@@ -41,7 +49,11 @@ Every world comes from a seed and never ends. Play alone or with friends.
 
 ## Download
 
-Coming soon on the [Releases](../../releases) page.
+Pick your system at the top of this page, or open the [Releases](../../releases) page. Builds marked Alpha or Beta are early and may have bugs.
+
+- **Windows:** unzip and run `Cavaria.exe`.
+- **macOS:** unzip and open `Cavaria.app`. The app is not signed yet. The first time, right-click it and pick Open.
+- **Linux:** unpack and run `Cavaria/cavaria`.
 
 ## Multiplayer
 
@@ -50,7 +62,9 @@ Open **Multiplayer** in the game, click **Add server**, and enter the address.
 ## Contributing
 
 - Found a bug or have an idea? Open an issue.
+- Work happens on the `dev` branch. Open pull requests against `dev`. `main` only holds released code.
 - Keep pull requests small and use [Conventional Commits](https://www.conventionalcommits.org).
+- Releases are made by the Release workflow in GitHub Actions. It picks the version (Alpha, Beta or stable) and builds every system.
 
 ## License
 

@@ -8,6 +8,7 @@ A 2D mining and colony game in Rust (wgpu, winit). The multiplayer server lives 
 - Keep it simple. A short subject in lower case with no full stop. Add a body of 1 to 3 lines only when it helps.
 - Examples: `feat(kin): craft a missing axe`, `fix(menu): stop the seed hint blinking`, `docs(readme): add screenshots`.
 - The owner pushes to GitHub. Do not push.
+- Work on `dev`. `main` holds released code. Releases and version numbers come only from the Release workflow in GitHub Actions (alpha, beta, stable). Do not make release tags by hand.
 
 ## Before every commit
 - `cargo fmt`

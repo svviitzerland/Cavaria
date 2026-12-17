@@ -85,3 +85,14 @@ The README and site shots were plain captures: the crew in a row on flat ground,
 - **No tool advice.** Hovering or striking a block says what it is, how long it takes, or that it is too hard. It never names the tool to use. The owner wants players to find that out themselves.
 - **Kin orders are a stepper.** "Ask the Kin" sits under the make button with - and + around the count. The old - button used a minus sign the pixel font lacks, so it showed as "?".
 - **Version on the title.** A small "v0.1.0 · Alpha" tag sits in the bottom right of the title screen. It comes from Cargo.toml, so it is always right, and it helps with bug reports and with joining a friend on the same build.
+
+## Releases and downloads
+- **Two branches.** Work lands on `dev`. `main` holds what was released. CI (fmt, clippy, tests, headless build) runs on both and on pull requests to them.
+- **Releases are made by Actions, never by hand.** The Release workflow takes a channel (alpha, beta, stable) and works out the version from the git tags and Cargo.toml (`scripts/next-version.py`): `0.1.0-alpha.N`, `0.1.0-beta.N`, then `0.1.0`. Stable only from `main`. Cargo.toml is a floor, so raising it starts a new version on purpose. The workflow never commits back, so the version lives only in tags.
+- **The tag is made last.** Builds run first. Only when Windows, macOS and Linux all pass does the release job create the tag and the release, so a failed run leaves nothing to clean up.
+- **The game reads its version from the build.** The workflow sets `CAVARIA_VERSION`. The title shows "v0.1.0 · Alpha 3", nothing after a stable version, and "Dev" for a build made by hand, so a bug report always says which build it was.
+- **Fixed file names.** `Cavaria-windows.zip`, `Cavaria-macos.zip` (one universal app), `Cavaria-linux.tar.gz`. Links stay the same from release to release. The Linux build is made on the oldest supported Ubuntu so it runs on older systems too.
+- **The site asks GitHub, live.** `/releases/latest` skips prereleases, and every build is a prerelease for now. So the Download button reads the newest five releases from the API, caches them for the visit and falls back to `releases.json`, which the Pages deploy writes. The Release workflow starts that deploy itself, because a release made with the workflow token starts no other workflow.
+- **One link per system for the README.** GitHub cannot detect a system, so the README buttons point at `download.html?os=...`, which finds the newest build and starts the download.
+- **Cache-busting.** Visitors with an old `site.css` saw new pages unstyled. `pages.py` now adds `?v=<hash>` to every css and js link, and site.js loads `id.js` with its hash too.
+- **Not signed yet.** Signing needs paid certificates. The site says how to open the Mac app the first time.
