@@ -107,7 +107,7 @@ fn tinted(a: u8) -> Look {
 /// A black cut-out of an item not yet found.
 /// The same on a dark panel, where black would vanish.
 fn ghost() -> Look {
-    Look { color: [92, 80, 108, 255], ..Default::default() }
+    Look { color: [74, 64, 90, 255], white: 1.0, ..Default::default() }
 }
 fn shadow() -> Look {
     Look { color: [0, 0, 0, 170], ..Default::default() }
