@@ -71,6 +71,9 @@ pub struct Gear {
     /// The dig under way was asked for (a mark, or digging out when walled in).
     #[serde(skip)]
     pub ordered: bool,
+    /// Searches in a row that found no way to the one they follow.
+    #[serde(skip)]
+    pub lost: u16,
 }
 impl Role {
     pub fn jobs(self) -> [u8; 5] {

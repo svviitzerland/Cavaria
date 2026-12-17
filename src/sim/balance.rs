@@ -334,9 +334,6 @@ fn balance_of_colony() {
             g.food_days(),
             g.kin.iter().map(|k| k.spirits).sum::<f32>() / g.kin.len().max(1) as f32
         );
-        if seed == 1 {
-            println!("{}", g.saga());
-        }
         if seed == 1 || g.kin.len() < 2 {
             for c in &g.chronicle {
                 println!("  day {} {}", c.0, c.1);

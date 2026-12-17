@@ -47,7 +47,6 @@ fn keys_open_and_close_every_panel() {
         (KeyCode::KeyT, Screen::Songs),
         (KeyCode::KeyK, Screen::Kin),
         (KeyCode::KeyM, Screen::Map),
-        (KeyCode::KeyJ, Screen::Saga),
     ] {
         press(&mut c, &mut k, key);
         assert_eq!(c.panels.open, Some(s));
@@ -152,7 +151,6 @@ fn layout_survives_odd_windows() {
             Screen::Songs,
             Screen::Kin,
             Screen::Map,
-            Screen::Saga,
             Screen::Travel,
         ] {
             c.panels.show(s);

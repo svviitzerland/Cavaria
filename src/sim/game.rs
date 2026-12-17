@@ -713,6 +713,7 @@ impl Game {
                 if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
                     if k.follow || n < 3 {
                         k.follow = !k.follow;
+                        k.gear.lost = 0;
                         k.reset_task();
                     } else {
                         self.toast("Three is a party", "Only three Kin can follow at once.", [220, 200, 160]);

@@ -6,7 +6,6 @@ use super::songs::{DeedKind, Theme};
 use super::world::{Omen, PlaceKind};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
-use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 /// Fragments of the old world, heard at echo shrines.
@@ -564,39 +563,5 @@ impl Game {
         self.chronicle.push((self.day, line.clone(), Theme::Sorrow));
         self.toast("A quiet morning", line, Theme::Sorrow.color());
         self.fx_at(Sfx::Hymn, vec2(hx as f32, hy as f32));
-    }
-
-    /// The whole story of this world as plain text, for sharing.
-    pub fn saga(&self) -> String {
-        let mut s = format!(
-            "THE SAGA OF {}\n{} — seed {}\n\n",
-            self.world.name.to_uppercase(),
-            self.world.omen.text().0,
-            self.world.seed
-        );
-        let mut day = 0;
-        for (d, line, _) in &self.chronicle {
-            if *d != day {
-                day = *d;
-                let _ = write!(s, "\nDay {day}\n");
-            }
-            let _ = writeln!(s, "  {line}");
-        }
-        s += "\n\nSONGS OF THE KIN\n";
-        for g in &self.songs {
-            let _ = write!(
-                s,
-                "\n\"{}\"\na song of {}, power {}, sung by {}\n\n",
-                g.title,
-                g.theme.label(),
-                g.power,
-                g.singer
-            );
-            for v in &g.verses {
-                let _ = write!(s, "{}\n{}\n\n", v[0], v[1]);
-            }
-            let _ = write!(s, "    {}\n    {}\n", g.chorus[0], g.chorus[1]);
-        }
-        s
     }
 }

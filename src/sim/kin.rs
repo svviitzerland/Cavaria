@@ -16,6 +16,8 @@ use super::world::World;
 pub const BODY: (f32, f32) = (0.6, 0.95);
 /// Ticks a work spot no way reached is left alone by Kin from the same stretch: 30 seconds.
 const UNREACHED_FOR: u64 = 1800;
+/// Searches without a way (about ten seconds) before a follower says they cannot reach you.
+const LOST: u16 = 40;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -435,9 +437,11 @@ impl Game {
         self.record(DeedKind::Death, &k.name, &cause, "", 0);
     }
 
+    /// Followers travel with you (a journey, a bell's song) and are seen to arrive beside you.
     pub fn bring_followers(&mut self) {
         let at = self.player.body.pos;
         let mut dx = -0.8;
+        let mut came = vec![];
         for k in self.kin.iter_mut().filter(|k| k.follow && k.downed <= 0.0) {
             k.body.pos = at + vec2(dx, 0.0);
             if !k.body.fits(&self.world) {
@@ -446,6 +450,10 @@ impl Game {
             dx += 0.8;
             k.body.vel = Vec2::ZERO;
             k.reset_task();
+            came.push(k.id);
+        }
+        for (n, id) in came.into_iter().enumerate() {
+            self.arrive_after(id, super::arrive::Style::Hop, 0.15 * n as f32);
         }
     }
 
@@ -682,29 +690,58 @@ impl Game {
         let me = self.player.body.tile();
         let p = self.kin[i].tile();
         let d = (me.0 - p.0).abs().max((me.1 - p.1).abs());
-        if d > 34 {
-            // Lost: they hum, the mountain carries them.
-            let pos = self.player.body.pos;
-            let k = &mut self.kin[i];
-            k.body.pos = pos;
-            k.reset_task();
-            self.fx.push(Fx::Burst { at: pos, color: [255, 220, 150], n: 14, up: 2.0 });
-            return;
-        }
+        // However far, they walk: a follower is never carried across the mountain. Someone who
+        // cannot find a way says so once, then keeps looking, less often.
+        let lost = self.kin[i].gear.lost;
+        let beat = if lost >= LOST { 120 } else { 15 };
         let stale = self.kin[i].route.last().is_none_or(|g| (g.0 - me.0).abs() + (g.1 - me.1).abs() > 6);
         let busy = !matches!(self.kin[i].task, Task::Idle | Task::Walk);
-        if d > 4 && (!busy && stale || d > 12) && (self.tick + u64::from(self.kin[i].id)).is_multiple_of(15) {
+        // Laying a platform or digging through to reach you: let them finish that step.
+        let k = &self.kin[i];
+        if k.gear.scaffold.is_some() && matches!(k.task, Task::Build(_))
+            || k.gear.ordered && matches!(k.task, Task::Dig(_))
+        {
+            return;
+        }
+        if d > 4 && (!busy && stale || d > 12) && (self.tick + u64::from(self.kin[i].id)).is_multiple_of(beat)
+        {
+            // Farther away needs a wider search; the brain's budget per tick still caps it.
+            let max = (d as usize * 120).clamp(2500, 12_000);
             let w = &self.world;
-            let route = self.way(p, me, 2500, |q| {
+            let route = self.way(p, me, max, |q| {
                 (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::stands(w, q.0, q.1, true)
             });
-            let k = &mut self.kin[i];
-            match route {
-                Some(r) => {
-                    k.think("Right behind you.");
-                    k.go(r, Task::Walk);
+            if let Some(r) = route {
+                let k = &mut self.kin[i];
+                k.gear.lost = 0;
+                k.think(if d > 30 { "On my way to you." } else { "Right behind you." });
+                k.go(r, Task::Walk);
+                return;
+            }
+            // No way on foot: lay platforms up the shaft, or dig a way through, as they would
+            // to get home.
+            let near = move |g: &Game, q: P, laid: bool| {
+                (q.0 - me.0).abs() <= 2
+                    && (q.1 - me.1).abs() <= 2
+                    && (laid || path::footing(&g.world, q.0, q.1))
+            };
+            let stuck = self.kin[i].gear.lost >= 4;
+            if self.build_way(i, p, me, near) || self.dig_out(i, p, me, stuck) {
+                let k = &mut self.kin[i];
+                k.gear.lost = 0;
+                k.think("Making my way up to you.");
+            } else {
+                let k = &mut self.kin[i];
+                k.gear.lost = k.gear.lost.saturating_add(1);
+                k.think("I cannot see a way to you.");
+                if k.gear.lost == LOST {
+                    let name = short(&k.name).to_string();
+                    self.toast(
+                        format!("{name} cannot reach you"),
+                        "They keep looking. A ladder, a platform or a tunnel will help.",
+                        [220, 200, 160],
+                    );
                 }
-                None => k.think("I cannot see a way to you."),
             }
         }
     }

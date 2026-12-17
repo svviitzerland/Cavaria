@@ -219,3 +219,10 @@ The owner played on a v0.1.0 server in Singapore from Indonesia. It cost 40 KB/s
 - **Packs are saved in `Ext::packs`** by Kin id, so no saved layout changes. Packs of Kin who are gone go to the Stores at dawn.
 - **A fall is different.** When the one you steer falls, the pack still goes with the Lantern and the heir's things are added. Losing everything on a fall would be too harsh.
 - **Lead works online.** Guests may take any standing colony Kin nobody steers. Tab and Alt+click now go to the server instead of the local copy, and the server tells everyone the new seats.
+
+## Followers walk, the Saga goes
+
+- **Nobody is pulled across the mountain.** A follower more than 34 tiles away used to vanish and appear beside you. Now they always walk, with a wider route search the farther they are. With no way on foot they lay platforms up or dig through, as they do to get home. After about ten seconds without a way they say so once ("X cannot reach you") and keep looking, less often.
+- **Dying no longer drags followers home.** They walk back after you.
+- **Journeys still bring followers along**, now with a small hop so you see them arrive.
+- **The Saga panel (J) and its text export are gone.** The owner found it unimportant. The chronicle stays, since Kin memories and events use it.

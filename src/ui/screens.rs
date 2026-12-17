@@ -1,4 +1,4 @@
-//! Full panels: pack and crafting, songs, Kin, bells, travel, map and saga.
+//! Full panels: pack and crafting, songs, Kin, bells, travel and map.
 use super::almanac::place_icon;
 use super::hud::{item_tip, note, theme_list};
 use super::lore;
@@ -8,7 +8,7 @@ use crate::gfx::renderer::Look;
 use crate::sim::db::{BiomeId, ItemId, Station, biome_def, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Game};
 use crate::sim::inv::HOTBAR;
-use crate::sim::songs::{Song, Theme, preview};
+use crate::sim::songs::{Song, preview};
 use crate::sim::world::{H, PlaceKind, R};
 use glam::{Vec2, vec2};
 use std::collections::HashSet;
@@ -21,7 +21,6 @@ pub enum Screen {
     Bell,
     Travel,
     Map,
-    Saga,
     Almanac,
     /// A Hold of another clan: trade, favours, hiring.
     Clan,
@@ -122,7 +121,6 @@ impl Panels {
             Screen::Bell => self.bell(p, g, &mut out),
             Screen::Travel => self.travel(p, g, &mut out),
             Screen::Map => self.map(p, g),
-            Screen::Saga => self.saga(p, g),
             Screen::Almanac => self.almanac(p, g),
             Screen::Clan => self.clan.draw(p, g, &mut out),
             Screen::Station(st) => self.station(p, g, st, &mut out),
@@ -679,39 +677,6 @@ impl Panels {
             x -= 34.0;
         }
     }
-
-    fn saga(&mut self, p: &mut Pen, g: &Game) {
-        let f = rect((p.w - 860.0) * 0.5, 64.0, 860.0, p.h - 94.0);
-        p.panel(f);
-        p.title(f, &format!("The Saga of {}", g.world.name));
-        let v = rect(f.x + 24.0, f.y + 72.0, 812.0, f.h - 92.0);
-        let mut rows: Vec<(u32, String, Theme)> = vec![];
-        for (d, t, th) in g.chronicle.iter().rev() {
-            for (i, l) in p.wrap(t, 690.0, 20.0).into_iter().enumerate() {
-                rows.push((if i == 0 { *d } else { 0 }, l, *th));
-            }
-        }
-        if rows.is_empty() {
-            p.text(v.x, v.y, 20.0, "Nothing has happened yet. That will change.", DIM);
-        }
-        let mut sc = self.scroll[0];
-        p.scroll(v, rows.len() as f32 * 24.0, &mut sc);
-        self.scroll[0] = sc;
-        let mut last = 0;
-        for (i, (d, t, th)) in rows.iter().enumerate() {
-            let y = v.y + i as f32 * 24.0 - sc;
-            let new = *d != 0 && *d != last;
-            last = if *d != 0 { *d } else { last };
-            if y < v.y - 1.0 || y + 24.0 > v.y + v.h + 1.0 {
-                continue;
-            }
-            if new {
-                p.text(v.x, y, 20.0, &format!("Day {d}"), DIM);
-            }
-            p.solid(rect(v.x + 74.0, y + 2.0, 4.0, 20.0), th.color());
-            p.text(v.x + 88.0, y, 20.0, t, INK);
-        }
-    }
 }
 
 /// The row of tabs above every panel, joined into one strip.
@@ -721,7 +686,6 @@ fn tabs(p: &mut Pen, s: &mut Panels) {
         (Screen::Songs, "Songs", "T"),
         (Screen::Kin, "Kin", "K"),
         (Screen::Map, "Map", "M"),
-        (Screen::Saga, "Saga", "J"),
         (Screen::Almanac, "Almanac", "L"),
     ];
     let w = 112.0;

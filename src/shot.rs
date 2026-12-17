@@ -677,7 +677,6 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             c.game.world.places.iter_mut().for_each(|p| p.found = true);
             c.panels.show(Screen::Map);
         }
-        "saga" => c.panels.show(Screen::Saga),
         // The F3 readout in the corner.
         "fps" => {
             c.settings.fps = true;

@@ -288,7 +288,7 @@ pub const CONTROLS: [(&str, &str); 18] = [
     ("C", "Pack, crafting and Stores"),
     ("Tab, Alt+click", "Steer another Kin: the next one, or the one you click"),
     ("K", "Kin: jobs, roles, gear, newcomers, rally"),
-    ("T  M  J", "Songs, map, saga"),
+    ("T  M", "Songs and map"),
     ("L", "Almanac: everything about this world"),
     ("Double-tap A/D", "Dash, with the right charm"),
     ("Shift", "Dash. Shift-click: make ten, take one"),

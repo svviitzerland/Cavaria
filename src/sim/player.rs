@@ -594,7 +594,7 @@ impl Game {
         self.player.breath = 1.0;
         self.player.invuln = if self.ext.raid.is_some() || self.tide.is_some() { 5.0 } else { 2.0 };
         self.stir *= 0.3;
-        self.bring_followers();
+        // Followers walk home after you; nobody is pulled through the rock.
         if let Some(id) = self.ext.me.as_ref().map(|m| m.id) {
             self.arrive(id, super::arrive::Style::Hero);
         }

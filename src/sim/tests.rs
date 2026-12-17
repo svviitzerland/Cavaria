@@ -165,6 +165,60 @@ fn followers_keep_up_and_come_along() {
     assert!(d < 12.0, "{d} {:?} {}", g.kin[0].task, g.kin[0].thought);
 }
 
+#[test]
+fn a_far_follower_walks_over_and_is_never_carried() {
+    let mut g = Game::new(9, None);
+    let id = g.kin[0].id;
+    // Put them well out of the old 34-tile pull, on open ground.
+    let (px, _) = g.player.body.tile();
+    let x = px + 45;
+    let y = (0..400)
+        .find(|&y| g.world.solid(x, y + 1) && !g.world.solid(x, y) && !g.world.solid(x, y - 1))
+        .unwrap();
+    g.kin[0].body.pos = vec2(x as f32 + 0.5, y as f32 + 1.0);
+    g.kin[0].reset_task();
+    g.command(Cmd::Follow(id));
+    let start = g.kin[0].body.pos.distance(g.player.body.pos);
+    let mut last = g.kin[0].body.pos;
+    for _ in 0..(40.0 / DT) as usize {
+        g.step(&Input::default());
+        let k = g.kin.iter().find(|k| k.id == id).unwrap();
+        assert!(k.body.pos.distance(last) < 1.5, "jumped {} in a tick", k.body.pos.distance(last));
+        last = k.body.pos;
+    }
+    let end = last.distance(g.player.body.pos);
+    assert!(end < start - 20.0, "walked from {start} to {end}");
+}
+
+#[test]
+fn a_follower_down_a_shaft_builds_a_way_up() {
+    let mut g = Game::new(9, None);
+    let id = g.kin[0].id;
+    g.stores.add(item::PLATFORM, 20);
+    // A sheer shaft, 12 deep, right beside the player: no way up on foot.
+    let (px, py) = g.player.body.tile();
+    let x = px + 4;
+    for y in py - 3..=py + 12 {
+        for dx in -1..=1 {
+            g.world.set(x + dx, y, tile::AIR);
+        }
+        g.world.set(x - 2, y, tile::STONE);
+        g.world.set(x + 2, y, tile::STONE);
+    }
+    g.world.set(x - 1, py + 13, tile::STONE);
+    g.world.set(x, py + 13, tile::STONE);
+    g.world.set(x + 1, py + 13, tile::STONE);
+    g.kin[0].body.pos = vec2(x as f32 + 0.5, (py + 13) as f32);
+    g.kin[0].reset_task();
+    g.command(Cmd::Follow(id));
+    let start = g.kin[0].body.pos.y;
+    for _ in 0..(90.0 / DT) as usize {
+        g.step(&Input::default());
+    }
+    let k = g.kin.iter().find(|k| k.id == id).unwrap();
+    assert!(k.body.pos.y < start - 6.0, "still at the bottom: {start} -> {} ({})", k.body.pos.y, k.thought);
+}
+
 fn armed(seed: u64) -> Game {
     let mut g = Game::new(seed, None);
     g.next_tide = 99;
@@ -267,7 +321,7 @@ fn a_fallen_kin_can_be_lost_and_is_mourned() {
     assert_eq!(g.kin.len(), 2);
     assert!(g.deeds.iter().any(|d| d.kind == DeedKind::Death));
     assert_ne!(g.world.find_all(tile::GRAVE), [] as [(i32, i32); 0]);
-    assert!(g.saga().contains("died."));
+    assert!(g.chronicle.iter().any(|c| c.1.contains("died.")));
 }
 
 #[test]
