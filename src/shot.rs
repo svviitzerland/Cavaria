@@ -152,6 +152,70 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 12.0, &aim(g, vec2(2.0, -1.0)));
         }
+        "house" => {
+            // A furnished room beside the hearth, to check the 0.2 furniture and blocks at scale.
+            g.time = 0.45;
+            let (hx, hy) = g.world.hearth;
+            let (x0, x1) = (hx + 8, hx + 30);
+            for x in x0 - 4..=x1 + 4 {
+                for y in hy - 12..=hy {
+                    g.world.set(x, y, tile::AIR);
+                }
+                for y in hy + 1..hy + 4 {
+                    g.world.set(x, y, if y == hy + 1 { tile::POLISHED } else { tile::STONE });
+                }
+            }
+            for x in x0..=x1 {
+                g.world.set(x, hy - 7, tile::PLANKS);
+                g.world.set(x, hy - 8, tile::ROOF);
+            }
+            for y in hy - 6..=hy {
+                let side = if y < hy - 3 { tile::SANDBRICK } else { tile::BULWARK };
+                g.world.set(x0, y, side);
+                g.world.set(
+                    x1,
+                    y,
+                    if (hy - 5..=hy - 4).contains(&y) { tile::GLASS } else { tile::COPPERPLATE },
+                );
+            }
+            for (dx, dy) in [(9, 0), (9, 1), (10, 0), (10, 1)] {
+                g.world.set(x0 + dx, hy - 5 + dy, tile::GLASS);
+            }
+            for (dx, dy, t) in [
+                (1, 0, tile::CLOCK),
+                (2, 0, tile::BOOKCASE),
+                (4, 0, tile::CHAIR),
+                (5, 0, tile::RUG),
+                (6, 0, tile::RUG),
+                (7, 0, tile::BARREL),
+                (8, 0, tile::VASE),
+                (11, 0, tile::STATUE),
+                (13, 0, tile::LAMPPOST),
+                (15, 0, tile::TURRET),
+                (17, 0, tile::CAMPFIRE),
+                (19, 0, tile::LADDER),
+                (19, -1, tile::LADDER),
+                (19, -2, tile::LADDER),
+                (19, -3, tile::LADDER),
+                (19, -4, tile::LADDER),
+                (19, -5, tile::LADDER),
+                (19, -6, tile::LADDER),
+                (1, -3, tile::SHELF),
+                (1, -5, tile::PAINTING),
+                (21, -3, tile::TROPHY),
+                (6, -6, tile::PAPERLAMP),
+                (15, -6, tile::PAPERLAMP),
+                (-2, 0, tile::STUMP),
+                (24, 0, tile::CACTUS),
+                (24, -1, tile::CACTUS),
+                (24, -2, tile::CACTUS),
+                (25, 0, tile::CACTUS),
+            ] {
+                g.world.set(x0 + dx, hy + dy, t);
+            }
+            teleport(g, s, x0 + 9, hy);
+            s.run(g, 2.0, &aim(g, vec2(2.0, -1.0)));
+        }
         "zoo" => {
             // Every creature of a layer lined up for inspection.
             g.time = 0.3;
@@ -285,6 +349,145 @@ fn icon(out: &str) {
     let n = 1024usize;
     let px: Vec<u8> = (0..n * n).flat_map(|i| c.rgba[(i / n / 32) * 32 + (i % n) / 32]).collect();
     write_png(out, &px, (n as u32, n as u32));
+    contact_sheets(out.trim_end_matches(".png"));
+}
+
+/// A plain RGBA image for contact sheets, drawn from the atlas on the CPU.
+struct Sheet {
+    w: usize,
+    h: usize,
+    px: Vec<u8>,
+}
+impl Sheet {
+    fn new(w: usize, h: usize, bg: [u8; 3]) -> Self {
+        Sheet { w, h, px: (0..w * h).flat_map(|_| [bg[0], bg[1], bg[2], 255]).collect() }
+    }
+    fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, c: [u8; 3]) {
+        for j in y..(y + h).min(self.h) {
+            for i in x..(x + w).min(self.w) {
+                let o = (j * self.w + i) * 4;
+                self.px[o..o + 3].copy_from_slice(&c);
+            }
+        }
+    }
+    /// Copies a sprite scaled by `k`, skipping transparent texels.
+    fn blit(&mut self, at: &Atlas, s: crate::gfx::atlas::Spr, x: usize, y: usize, k: usize) {
+        use crate::gfx::atlas::SIZE;
+        for sy in 0..s.h as usize {
+            for sx in 0..s.w as usize {
+                let o = ((s.y as usize + sy) * SIZE + s.x as usize + sx) * 4;
+                let p = &at.color[o..o + 4];
+                if p[3] < 128 {
+                    continue;
+                }
+                let c = [p[0], p[1], p[2]];
+                self.fill(x + sx * k, y + sy * k, k, k, c);
+            }
+        }
+    }
+    fn text(&mut self, at: &Atlas, s: &str, x: usize, y: usize) {
+        use crate::gfx::atlas::SIZE;
+        let f = &at.fonts[0];
+        let mut pen = x as f32;
+        for ch in s.chars() {
+            let Some(g) = f.glyphs.get(&ch) else { continue };
+            let (gx, gy) = ((pen + g.ox) as i32, (y as f32 + f.ascent + g.oy) as i32);
+            for j in 0..g.spr.h as i32 {
+                for i in 0..g.spr.w as i32 {
+                    let o = ((g.spr.y as usize + j as usize) * SIZE + g.spr.x as usize + i as usize) * 4;
+                    if at.color[o + 3] > 0 && gx + i >= 0 && gy + j >= 0 {
+                        self.fill((gx + i) as usize, (gy + j) as usize, 1, 1, [236, 228, 214]);
+                    }
+                }
+            }
+            pen += g.adv;
+        }
+    }
+    fn save(&self, path: &str) {
+        write_png(path, &self.px, (self.w as u32, self.h as u32));
+    }
+}
+
+/// Contact sheets of every item icon, and of every object and block texture, with names.
+fn contact_sheets(stem: &str) {
+    use crate::sim::db::db;
+    let at = Atlas::build();
+    let (cols, cw, ch) = (10, 150, 92);
+    let n = item::NAMES.len();
+    let mut s = Sheet::new(cols * cw, n.div_ceil(cols) * ch, [34, 28, 46]);
+    for (i, name) in item::NAMES.iter().enumerate() {
+        let (x, y) = ((i % cols) * cw, (i / cols) * ch);
+        s.fill(x + 41, y + 4, 68, 68, [58, 50, 74]);
+        s.blit(&at, at.items[i], x + 43, y + 6, 4);
+        s.text(&at, &name.to_lowercase(), x + 4, y + 72);
+    }
+    s.save(&format!("{stem}_items.png"));
+
+    // Objects: every variant at x3. Blocks: the inner texture at x2 and the edge shapes at x1.
+    let mut rows: Vec<(String, Vec<crate::gfx::atlas::Spr>, u8)> = vec![];
+    for (t, d) in db().tiles.iter().enumerate() {
+        if !at.objects[t].is_empty() {
+            rows.push((d.name.clone(), at.objects[t].clone(), 0));
+        } else if d.ore {
+            rows.push((d.name.clone(), at.ores[t].to_vec(), 1));
+        } else if at.sheets[t] != Default::default() {
+            rows.push((d.name.clone(), vec![at.sheets[t]], 2));
+        }
+    }
+    let (cols, cw) = (4, 520);
+    let heights: Vec<usize> = rows
+        .iter()
+        .map(
+            |(_, v, kind)| {
+                if *kind == 2 { 128 } else { v.iter().map(|s| s.h as usize * 3).max().unwrap_or(0) }
+            },
+        )
+        .collect();
+    let row_h: Vec<usize> = heights.chunks(cols).map(|c| c.iter().max().unwrap_or(&0) + 34).collect();
+    let mut s = Sheet::new(cols * cw, row_h.iter().sum(), [34, 28, 46]);
+    let mut y0 = 0;
+    for (r, chunk) in rows.chunks(cols).enumerate() {
+        for (c, (name, sprs, kind)) in chunk.iter().enumerate() {
+            let x0 = c * cw;
+            s.text(&at, name, x0 + 6, y0 + 2);
+            let top = y0 + 28;
+            if *kind == 2 {
+                let sp = sprs[0];
+                for k in 0..2usize {
+                    for j in 0..2usize {
+                        s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 6 + k * 64, top + j * 64, 1);
+                    }
+                }
+                s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 140, top, 2);
+                s.blit(&at, sp.sub(64, 0, 256, 64), x0 + 272, top, 1);
+                // The item icon for the block, if there is one.
+                if let Some(i) = item::NAMES.iter().position(|n| n.eq_ignore_ascii_case(name)) {
+                    s.blit(&at, at.items[i], x0 + 272, top + 70, 3);
+                }
+            } else {
+                let mut x = x0 + 6;
+                for sp in sprs {
+                    if x + sp.w as usize * 3 > x0 + cw - 4 {
+                        break;
+                    }
+                    if *kind == 1 {
+                        s.blit(
+                            &at,
+                            at.sheets[crate::sim::db::tile::STONE as usize].sub(0, 0, 16, 16),
+                            x,
+                            top,
+                            3,
+                        );
+                    }
+                    s.blit(&at, *sp, x, top + heights[r * cols + c] - sp.h as usize * 3, 3);
+                    x += sp.w as usize * 3 + 6;
+                }
+            }
+        }
+        y0 += row_h[r];
+    }
+    s.save(&format!("{stem}_objects.png"));
+    println!("atlas fill {:.0}%", at.fill() * 100.0);
 }
 
 /// Plays a busy scene headless and reports where each frame's time goes.

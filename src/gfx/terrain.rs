@@ -155,11 +155,147 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
             let (d1, d2, v) = cells(8, 2);
             if d2 - d1 < 0.1 { (4.0, 0.0, 130, Some([214, 190, 255])) } else { (1.6 + v, 1.2, 0, None) }
         }
+        GLASS => {
+            // Mostly clear (see `clear`); a pale frame on the tile grid and diagonal glints.
+            let (lx, ly) = (x % 16, y % 16);
+            let frame = lx == 0 || ly == 0 || lx == 15 || ly == 15;
+            let glint = (lx + ly == 10 || lx + ly == 12) && lx > 2 && ly > 2 && lx < 10;
+            if frame {
+                (2.6 + (lx == 0 || ly == 0) as i32 as f32 * 1.0, 1.0, 0, None)
+            } else if glint {
+                (4.0, 0.6, 30, None)
+            } else {
+                (2.0, 0.2, 0, None)
+            }
+        }
+        ROOF => {
+            // Overlapping clay shingles with rounded bottoms, offset each row.
+            let row = y / 6;
+            let lx = (x + (row % 2) * 4) % 8;
+            let ly = y % 6;
+            let round = (lx as f32 - 3.5).abs() > 2.6 && ly == 5;
+            let v = (hash2((x + (row % 2) * 4) / 8 % 8, row) & 255) as f32 / 255.0;
+            if lx == 7 || round {
+                (0.4, 0.0, 0, None)
+            } else if ly == 5 {
+                (1.0, 0.6, 0, None)
+            } else {
+                (
+                    1.9 + v * 0.6 + (ly == 0) as i32 as f32 * 0.9 - ly as f32 * 0.12,
+                    1.4 - ly as f32 * 0.15,
+                    0,
+                    None,
+                )
+            }
+        }
+        GRANITE | POLISHED => {
+            let (d, _, v) = cells(14, 5);
+            let fleck = d < 0.22;
+            let base = 1.8 + n(8, 2) * 0.5;
+            let tone = if fleck && v > 0.6 {
+                0.6
+            } else if fleck && v < 0.25 {
+                3.6
+            } else if grain > 0.93 {
+                0.9
+            } else {
+                base + (grain - 0.5) * 0.4
+            };
+            if t == GRANITE {
+                (tone, 1.2 + n(16, 3) * 0.6, 0, if fleck && v > 0.8 { Some([90, 84, 96]) } else { None })
+            } else {
+                // Cut into 16 px blocks with a soft sheen across each.
+                let (lx, ly) = (x % 16, y % 16);
+                if lx == 15 || ly == 15 {
+                    (0.5, 0.0, 0, None)
+                } else {
+                    let sheen = ((lx - ly) as f32).abs() < 2.0 && lx < 10;
+                    (
+                        tone * 0.6 + 0.9 + if sheen { 1.0 } else { 0.0 } + (lx == 0 || ly == 0) as i32 as f32,
+                        1.0,
+                        0,
+                        None,
+                    )
+                }
+            }
+        }
+        SANDSTONE => {
+            let b = ((fy + n(4, 6) * 6.0) / 2.6).sin();
+            let layer = ((fy + n(4, 6) * 6.0) / 8.0).floor();
+            let shade = (hash2(layer as i32, 4) & 255) as f32 / 255.0;
+            let seam = ((fy + n(4, 6) * 6.0) % 8.0) < 1.0;
+            (
+                1.1 + shade * 1.7 + b * 0.3 - seam as i32 as f32 * 0.6 + (grain > 0.95) as i32 as f32 * 0.6,
+                b * 0.4 + 1.0,
+                0,
+                None,
+            )
+        }
+        SANDBRICK => {
+            let row = y / 8;
+            let bx = (x + (row % 2) * 8) % 16;
+            let v = (hash2((x + (row % 2) * 8) / 16 % 4 + 3, row) & 255) as f32 / 255.0;
+            if y % 8 == 7 || bx == 15 {
+                (0.6, 0.0, 0, None)
+            } else {
+                let hi = (y % 8 == 0 || bx == 0) as i32 as f32 * 0.9;
+                let band = ((fy / 2.0 + n(4, 2) * 3.0).sin() > 0.7) as i32 as f32 * 0.35;
+                (1.7 + v * 0.5 + hi - band + (grain > 0.95) as i32 as f32 * 0.4, 1.3, 0, None)
+            }
+        }
+        BULWARK => {
+            // Heavy planks, bound with riveted copper straps.
+            let copper = Some([198, 118, 74]);
+            let (lx, ly) = (x % 16, y % 8);
+            if (6..10).contains(&lx) {
+                let rivet = (lx == 7 || lx == 8) && (y % 8 == 3 || y % 8 == 4);
+                let edge = lx == 6 || lx == 9;
+                (
+                    if rivet {
+                        4.0
+                    } else if edge {
+                        1.2
+                    } else {
+                        2.4
+                    },
+                    if rivet { 2.4 } else { 1.8 },
+                    0,
+                    copper,
+                )
+            } else if ly == 7 {
+                (0.3, 0.0, 0, None)
+            } else {
+                let g = ((fx * 0.4 + (y / 8 * 7) as f32).sin() * 1.3 + ly as f32 * 1.3).sin();
+                (1.5 + g * 0.35 + (ly == 0) as i32 as f32 * 0.8, 1.0, 0, None)
+            }
+        }
+        COPPERPLATE => {
+            let (lx, ly) = (x % 16, y % 16);
+            let rivet = (lx == 2 || lx == 13) && (ly == 2 || ly == 13);
+            let patina = n(6, 11) > 0.72 && grain > 0.5;
+            if lx == 15 || ly == 15 {
+                (0.5, 0.0, 0, None)
+            } else if rivet {
+                (4.0, 2.4, 0, None)
+            } else if patina {
+                (2.2, 1.2, 0, Some([92, 168, 140]))
+            } else {
+                let hi = (lx == 0 || ly == 0) as i32 as f32 * 1.0;
+                (1.8 + n(16, 9) * 0.5 + hi + ((lx + ly) % 7 == 0) as i32 as f32 * 0.3, 1.2, 0, None)
+            }
+        }
         _ => {
             let (_, _, v) = cells(8, 1);
             (1.6 + v, 1.0, 0, None)
         }
     }
+}
+
+/// Texels of glass that are see-through.
+fn clear(t: TileId, x: i32, y: i32) -> bool {
+    let (lx, ly) = (x % 16, y % 16);
+    let glint = (lx + ly == 10 || lx + ly == 12) && lx > 2 && ly > 2 && lx < 10;
+    t == GLASS && lx > 0 && ly > 0 && lx < 15 && ly < 15 && !glint
 }
 
 /// Distance in pixels from a quadrant texel to the exposed border for each shape.
@@ -183,7 +319,8 @@ pub fn sheet(t: TileId) -> Canvas {
     let col = tile_def(t).color;
     let col = if t == GRASS { tile_def(DIRT).color } else { col };
     let tones = ramp(col);
-    let built = matches!(t, PLANKS | BRICK | FARMSOIL);
+    let built =
+        matches!(t, PLANKS | BRICK | FARMSOIL | GLASS | ROOF | POLISHED | SANDBRICK | BULWARK | COPPERPLATE);
     let mut c = Canvas::new(SIDE * SHAPES, SIDE);
     c.wrap = SIDE;
     for s in 0..SHAPES {
@@ -217,7 +354,9 @@ pub fn sheet(t: TileId) -> Canvas {
                     let k = tone.clamp(0.0, 4.0);
                     tones[(k + 0.5) as usize % 5]
                 };
-                c.rgba[i] = [rgb[0], rgb[1], rgb[2], 255];
+                // Clear glass keeps its tint for the icon but lets the world show through.
+                let a = if d >= 1.0 && clear(t, x, y) { 0 } else { 255 };
+                c.rgba[i] = [rgb[0], rgb[1], rgb[2], a];
                 c.z[i] = z + 1.5;
                 c.glow[i] = glow;
             }
@@ -229,11 +368,12 @@ pub fn sheet(t: TileId) -> Canvas {
 /// Ore nuggets laid over the host rock. Echo rings make them shine.
 pub fn ore(t: TileId, variant: i32) -> Canvas {
     let col = tile_def(t).color;
-    let crystal = matches!(t, QUARTZ | HEARTSONG | AMBER | EMBERGLASS);
+    let crystal = matches!(t, QUARTZ | HEARTSONG | AMBER | EMBERGLASS | GARNET | SAPPHIRE);
     let mut c = Canvas::new(16, 16);
     let glow = match t {
         EMBERGLASS | HEARTSONG => 150,
         QUARTZ | AMBER => 70,
+        GARNET | SAPPHIRE => 40,
         _ => 0,
     };
     let n = 4 + variant % 2;
