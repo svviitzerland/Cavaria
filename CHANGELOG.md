@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+### Interface
+- Alerts redone: icon badge coloured by kind (danger, discovery, colony, news), a few words, slide in with a small bounce, repeats merge as ×N, danger pulses and stays longer; hover for the full text
+- Tidy right column: day and clock with a day track, depth, the Stir, a raid or tide only when close, and the next goal as one line with progress (for example "Planks 4/12"); hover to see how and what follows
+- One-line raid banner; vitals on an icon rail
+- Learn while playing: key prompts appear over the tree, the Workbench, an idle Kin or yourself when they matter, vanish once done and never repeat (20 prompts for the first hour; Settings > Hints while playing)
+
 ## 0.2.0 (unreleased)
 ### World
 - Endless: the land is made from the seed in 200-tile regions as you travel, prepared in the background and folded away when far; no edges
