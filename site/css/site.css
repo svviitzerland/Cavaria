@@ -269,6 +269,16 @@ kbd { font: 600 .72rem var(--mono); color: var(--mute); border: 1px solid var(--
 .dl-card .cta { justify-content: flex-start; }
 .dl-fire { display: grid; place-items: center; width: 160px; height: 160px; background: var(--slot); border: 2px solid var(--line); }
 .dl-fire img { animation: flicker 3s ease-in-out infinite; }
+.btn img.os, .os-btn img { width: 32px; height: 32px; flex: 0 0 auto; filter: drop-shadow(0 2px 0 #00000040); }
+.btn img[hidden], .btn svg[hidden] { display: none; }
+.dl-ver { margin: 0 0 14px; font-size: .95rem; }
+.dl-ver b { font: 400 1.5rem/1 var(--px); color: var(--gold); margin-left: 6px; }
+.os-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 14px; }
+.os-btn { justify-content: flex-start; min-width: 170px; text-align: left; }
+.os-btn small { text-transform: none; }
+.dl-note { margin: 16px 0 0; font-size: .86rem; color: var(--mute) !important; }
+.dl-page { padding-block: clamp(40px, 8vw, 96px); }
+.dl-page h1 { margin: 0 0 .3em; font-size: clamp(2rem, 5vw, 3rem); }
 @keyframes flicker { 50% { filter: drop-shadow(0 0 18px #ff9a3c) brightness(1.08); } }
 @media (max-width: 640px) {
   .dl-card { grid-template-columns: 1fr; }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-idv="766c7247">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,9 +20,9 @@
 <link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
 <link rel="apple-touch-icon" href="img/logo/icon-256.png">
 <link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/site.css?v=67968e08">
 <script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
-<script src="js/site.js" defer></script>
+<script src="js/site.js?v=0340141d" defer></script>
 </head>
 <body data-page="index">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -82,8 +82,8 @@
     <h1><img class="px hero-logo" src="img/logo/logo@4x.png" alt="Cavaria" width="580" height="128"></h1>
     <p class="tagline" data-i18n="home.tag">Dig deep, build a home and lead a small crew of miners in a world without end.</p>
     <div class="cta">
-      <a class="btn gold big" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span><b data-i18n="home.dl">Download</b><small data-i18n="home.soon">Coming soon</small></span></a>
-      <a class="btn ghost big" href="#wiki"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 2h13v-4"/></svg><span><b data-i18n="home.wiki">Open the wiki</b></span></a>
+      <a class="btn gold big dl-main" href="https://github.com/svviitzerland/Cavaria/releases" data-dl-main><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><img class="px os" src="img/os/windows.png" alt="" width="32" height="32" hidden><span><b>Download</b><small>Coming soon</small></span></a>
+      <a class="btn ghost big" href="https://github.com/svviitzerland/Cavaria/releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg><span><b data-i18n="home.all">All releases</b></span></a>
     </div>
     <ul class="facts-row">
       <li data-i18n="home.f1">Open source</li>
@@ -187,15 +187,23 @@
       <span class="dl-fire"><img class="px fit" src="img/icons/t_hearth.png" alt="" data-box="120" width="120" height="120" loading="lazy" decoding="async"></span>
       <div>
         <h2 data-i18n="dl.h">Get Cavaria</h2>
-        <p data-i18n="dl.p">The first build is coming soon. It will be on the Releases page on GitHub.</p>
-        <div class="cta">
-          <a class="btn gold big" href="https://github.com/svviitzerland/Cavaria/releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span><b data-i18n="dl.rel">Releases</b><small data-i18n="home.soon">Coming soon</small></span></a>
-          <a class="btn ghost big" href="https://github.com/svviitzerland/Cavaria"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg><span><b data-i18n="dl.src">Source code</b></span></a>
+        <p data-i18n="dl.p2">Free and open source. Pick your system.</p>
+        <p class="dl-ver"><span data-i18n="dl.newest">Newest build</span> <b data-dl-version>Coming soon</b></p>
+        <div class="os-row">
+          <a class="btn big os-btn" href="download.html?os=windows" data-dl-os="windows"><img class="px" src="img/os/windows.png" alt="" width="32" height="32"><span><b>Windows</b><small>.zip</small></span></a>
+          <a class="btn big os-btn" href="download.html?os=macos" data-dl-os="macos"><img class="px" src="img/os/macos.png" alt="" width="32" height="32"><span><b>macOS</b><small>.zip</small></span></a>
+          <a class="btn big os-btn" href="download.html?os=linux" data-dl-os="linux"><img class="px" src="img/os/linux.png" alt="" width="32" height="32"><span><b>Linux</b><small>.tar.gz</small></span></a>
         </div>
+        <div class="cta">
+          <a class="btn ghost" href="https://github.com/svviitzerland/Cavaria/releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg><span data-i18n="home.all">All releases</span></a>
+          <a class="btn ghost" href="https://github.com/svviitzerland/Cavaria"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg><span data-i18n="dl.src">Source code</span></a>
+        </div>
+        <p class="dl-note" data-i18n="dl.mac">The Mac app is not signed yet. The first time, right-click it and pick Open.</p>
       </div>
     </div>
   </section>
 </main>
+<script src="js/download.js?v=0cfd435f" defer></script>
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand">

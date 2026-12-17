@@ -13,7 +13,8 @@
     if (window.ID_TEXT) return Promise.resolve(window.ID_TEXT);
     return idText ??= new Promise((ok, fail) => {
       const s = document.createElement("script");
-      s.src = "js/id.js";
+      // pages.py stamps the page with id.js's hash, so a new deploy never reads an old cached copy.
+      s.src = root.dataset.idv ? `js/id.js?v=${root.dataset.idv}` : "js/id.js";
       s.onload = () => ok(window.ID_TEXT);
       s.onerror = fail;
       document.head.append(s);

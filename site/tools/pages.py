@@ -8,6 +8,7 @@ in when a visitor picks ID.
 
     python3 site/tools/pages.py      # from the repository root, after editing this file
 """
+import hashlib
 import json
 import os
 import re
@@ -52,6 +53,7 @@ ARROW_SVG = svg('<path d="M5 12h14m-6-6 6 6-6 6"/>')
 LEFT_SVG = svg('<path d="m15 6-6 6 6 6"/>')
 RIGHT_SVG = svg('<path d="m9 6 6 6-6 6"/>')
 CHEVRON_SVG = svg('<path d="m6 9 6 6 6-6"/>')
+TAG_SVG = svg('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>')
 GITHUB_SVG = svg('<path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/>', fill=True)
 
 
@@ -238,6 +240,17 @@ GALLERY = [
 ]
 
 
+OS = [("windows", "Windows", ".zip"), ("macos", "macOS", ".zip"), ("linux", "Linux", ".tar.gz")]
+
+
+def os_buttons(href):
+    """The three download buttons. download.js points them at the newest build."""
+    links = "\n".join(
+        f'          <a class="btn big os-btn" href="{href + key if href.endswith("=") else href}" data-dl-os="{key}"><img class="px" src="img/os/{key}.png" alt="" width="32" height="32"><span><b>{name}</b><small>{ext}</small></span></a>'
+        for key, name, ext in OS)
+    return f'        <div class="os-row">\n{links}\n        </div>'
+
+
 def home():
     feats = []
     for i, (sh, ic, k, (kie, kii), (he, hi), (pe, pi), page, (le, li)) in enumerate(FEATURES):
@@ -278,8 +291,8 @@ def home():
     <h1><img class="px hero-logo" src="img/logo/logo@4x.png" alt="Cavaria" width="580" height="128"></h1>
     <p class="tagline">[[home.tag::Dig deep, build a home and lead a small crew of miners in a world without end.::Gali sedalam mungkin, bangun rumah, dan pimpin sekelompok kecil penambang di dunia tanpa ujung.]]</p>
     <div class="cta">
-      <a class="btn gold big" href="#download">{DOWN_SVG}<span><b>[[home.dl::Download::Unduh]]</b><small>[[home.soon::Coming soon::Segera hadir]]</small></span></a>
-      <a class="btn ghost big" href="#wiki">{BOOK_SVG}<span><b>[[home.wiki::Open the wiki::Buka wiki]]</b></span></a>
+      <a class="btn gold big dl-main" href="{REPO}/releases" data-dl-main>{DOWN_SVG}<img class="px os" src="img/os/windows.png" alt="" width="32" height="32" hidden><span><b>Download</b><small>Coming soon</small></span></a>
+      <a class="btn ghost big" href="{REPO}/releases">{TAG_SVG}<span><b>[[home.all::All releases::Semua rilis]]</b></span></a>
     </div>
     <ul class="facts-row">
       <li>[[home.f1::Open source::Sumber terbuka]]</li>
@@ -326,15 +339,19 @@ def home():
       <span class="dl-fire">{icon("t_hearth", 120)}</span>
       <div>
         <h2>[[dl.h::Get Cavaria::Dapatkan Cavaria]]</h2>
-        <p>[[dl.p::The first build is coming soon. It will be on the Releases page on GitHub.::Versi pertama segera hadir. Nanti ada di halaman Releases di GitHub.]]</p>
+        <p>[[dl.p2::Free and open source. Pick your system.::Gratis dan sumber terbuka. Pilih sistemmu.]]</p>
+        <p class="dl-ver"><span>[[dl.newest::Newest build::Versi terbaru]]</span> <b data-dl-version>Coming soon</b></p>
+{os_buttons("download.html?os=")}
         <div class="cta">
-          <a class="btn gold big" href="{REPO}/releases">{DOWN_SVG}<span><b>[[dl.rel::Releases::Rilis]]</b><small>[[home.soon::Coming soon::Segera hadir]]</small></span></a>
-          <a class="btn ghost big" href="{REPO}">{GITHUB_SVG}<span><b>[[dl.src::Source code::Kode sumber]]</b></span></a>
+          <a class="btn ghost" href="{REPO}/releases">{TAG_SVG}<span>[[home.all::All releases::Semua rilis]]</span></a>
+          <a class="btn ghost" href="{REPO}">{GITHUB_SVG}<span>[[dl.src::Source code::Kode sumber]]</span></a>
         </div>
+        <p class="dl-note">[[dl.mac::The Mac app is not signed yet. The first time, right-click it and pick Open.::Aplikasi Mac belum ditandatangani. Saat pertama, klik kanan lalu pilih Open.]]</p>
       </div>
     </div>
   </section>
 </main>
+<script src="js/download.js" defer></script>
 """
 
 
@@ -599,6 +616,24 @@ NOTFOUND = page_head("t_spike", "nf", "404", "404", "Lorong buntu", "A dead end"
 <main id="main" class="wrap"><p class="cta"><a class="btn gold big" href="./"><span><b>[[nf.home::Back to the start::Kembali ke awal]]</b></span></a><button class="btn ghost big" type="button" data-search>""" + SEARCH_SVG + """<span><b>[[search.btn::Search::Cari]]</b></span></button></p></main>
 """
 
+DOWNLOAD = f"""
+<main id="main" class="wrap dl-page">
+  <section class="dl-card" data-dl-go>
+    <span class="dl-fire">{icon("t_hearth", 120)}</span>
+    <div>
+      <h1>Download Cavaria</h1>
+      <p data-dl-line>Looking for the newest build.</p>
+{os_buttons(REPO + "/releases")}
+      <div class="cta">
+        <a class="btn ghost" href="{REPO}/releases">{TAG_SVG}<span>[[home.all::All releases::Semua rilis]]</span></a>
+      </div>
+      <p class="dl-note">[[dl.mac::The Mac app is not signed yet. The first time, right-click it and pick Open.::Aplikasi Mac belum ditandatangani. Saat pertama, klik kanan lalu pilih Open.]]</p>
+    </div>
+  </section>
+</main>
+<script src="js/download.js" defer></script>
+"""
+
 PAGES = {
     # page: English title, Indonesian title, description, body
     "index": ("Cavaria", "Cavaria", "Cavaria is a 2D mining and colony game. Dig deep, build a home and lead a small crew of miners in an endless world.", home()),
@@ -610,6 +645,7 @@ PAGES = {
     "recipes": ("Recipes", "Resep", "Every recipe in Cavaria, by station.", RECIPES),
     "colony": ("Colony", "Koloni", "The Kin, their jobs, the Lantern, raids and other clans.", COLONY),
     "world": ("World", "Dunia", "The endless world: layers, weather, nights and places.", WORLD),
+    "download": ("Download", "Unduh", "Download Cavaria for Windows, macOS or Linux.", DOWNLOAD),
     "404": ("Not found", "Tidak ditemukan", "Page not found.", NOTFOUND),
 }
 
@@ -660,14 +696,29 @@ def visible(html):
     return re.sub(r"&\w+;|&#\d+;", " ", re.sub(r"<[^>]+>", " ", html))
 
 
+def stamp(html):
+    """Adds ?v=<hash> to local css and js links, and the id.js hash for site.js, so a visitor with
+    an old file in the cache never gets new HTML styled by old CSS."""
+    def digest(rel):
+        with open(os.path.join(SITE, rel), "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:8]
+    files = {f"js/{n}": digest(f"js/{n}") for n in os.listdir(os.path.join(SITE, "js")) if n.endswith(".js")}
+    files["css/site.css"] = digest("css/site.css")
+
+    def link(m):
+        return f'{m[1]}{m[2]}?v={files[m[2]]}"' if m[2] in files else m[0]
+    html = re.sub(r'((?:href|src)=")((?:css|js)/[\w.-]+\.(?:css|js))(?:\?v=\w+)?"', link, html)
+    return html.replace('<html lang="en">', f'<html lang="en" data-idv="{files["js/id.js"]}">', 1)
+
+
 def main():
+    out = {}
     for name, (ten, tid, desc, body) in PAGES.items():
         html = render(head(name, ten, tid, desc) + body + foot())
         text = visible(html)
         for bad in ("\u2014", "\u2013", ";"):
             assert bad not in text, f"{bad!r} in {name}: {text[max(0, text.index(bad) - 60):text.index(bad) + 20]!r}"
-        with open(os.path.join(SITE, f"{name}.html"), "w") as f:
-            f.write(html)
+        out[name] = html
     ID["lang.other"] = "EN"
     ID["lang.name"] = "English"
     for k, v in ID.items():
@@ -676,6 +727,10 @@ def main():
     with open(os.path.join(SITE, "js", "id.js"), "w") as f:
         f.write("// Indonesian for the static pages. Written by tools/pages.py: edit that file, not this one.\n")
         f.write("window.ID_TEXT = " + json.dumps(ID, ensure_ascii=False, indent=0, sort_keys=True) + ";\n")
+    # Last, once id.js and every script are final: the links carry their hashes.
+    for name, html in out.items():
+        with open(os.path.join(SITE, f"{name}.html"), "w") as f:
+            f.write(stamp(html))
     print(f"{len(PAGES)} pages, {len(ID)} strings")
 
 
