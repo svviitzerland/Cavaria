@@ -23,7 +23,7 @@ impl Default for Settings {
         Settings {
             master: 0.8,
             sfx: 0.9,
-            music: 0.7,
+            music: 0.45,
             shake: 1.0,
             drain: 1.0,
             flashes: true,

@@ -1,4 +1,5 @@
-//! A small software synthesiser. Everything the game plays is made of these voices.
+//! The mixer: a small software synthesiser plus playback of recorded clips and ambience loops.
+use super::bank::{AMB, Bank, G, bank};
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -58,6 +59,73 @@ impl Default for Voice {
     }
 }
 
+/// One recorded clip, played once.
+#[derive(Clone, Copy, Debug)]
+pub struct Shot {
+    /// Index into the bank.
+    pub clip: u16,
+    pub vol: f32,
+    pub pan: f32,
+    /// Playback speed; 1 is the recorded pitch.
+    pub rate: f32,
+    /// Low-pass cutoff in Hz.
+    pub cut: f32,
+    /// Reverb send.
+    pub wet: f32,
+    pub delay: f32,
+    pub bus: Bus,
+}
+impl Default for Shot {
+    fn default() -> Self {
+        Shot { clip: 0, vol: 1.0, pan: 0.0, rate: 1.0, cut: 18000.0, wet: 0.12, delay: 0.0, bus: Bus::Sfx }
+    }
+}
+
+/// Anything the mixer can be asked to play.
+#[derive(Clone, Copy, Debug)]
+pub enum Sound {
+    Tone(Voice),
+    Shot(Shot),
+}
+impl Sound {
+    pub fn delay(&self) -> f32 {
+        match self {
+            Sound::Tone(v) => v.delay,
+            Sound::Shot(s) => s.delay,
+        }
+    }
+    pub fn delay_mut(&mut self) -> &mut f32 {
+        match self {
+            Sound::Tone(v) => &mut v.delay,
+            Sound::Shot(s) => &mut s.delay,
+        }
+    }
+    pub fn bus(&self) -> Bus {
+        match self {
+            Sound::Tone(v) => v.bus,
+            Sound::Shot(s) => s.bus,
+        }
+    }
+}
+
+struct LiveShot {
+    s: Shot,
+    group: G,
+    t: f32,
+    pos: f64,
+    lp: f32,
+    /// Fades to nothing over 15 ms once a newer take of the same sound needs the room.
+    dying: bool,
+    amp: f32,
+}
+
+struct Loop {
+    clip: usize,
+    pos: f64,
+    gain: f32,
+    want: f32,
+}
+
 struct Live {
     v: Voice,
     t: f32,
@@ -76,6 +144,9 @@ const FORMANTS: [[f32; 3]; 5] = [
 ];
 
 const MAX_VOICES: usize = 320;
+/// Recorded clips sounding at once, and takes of one group at once.
+pub const MAX_SHOTS: usize = 40;
+pub const MAX_PER_GROUP: usize = 4;
 const LINES: [usize; 4] = [1687, 2053, 2477, 2903];
 
 pub struct Synth {
@@ -92,6 +163,9 @@ pub struct Synth {
     pub sfx: f32,
     pub music: f32,
     limit: f32,
+    bank: &'static Bank,
+    shots: Vec<LiveShot>,
+    loops: Vec<Loop>,
 }
 
 impl Synth {
@@ -110,7 +184,52 @@ impl Synth {
             sfx: 1.0,
             music: 1.0,
             limit: 1.0,
+            bank: bank(),
+            shots: Vec::with_capacity(MAX_SHOTS * 2),
+            loops: AMB
+                .iter()
+                .map(|g| Loop { clip: bank().first(*g), pos: 0.0, gain: 0.0, want: 0.0 })
+                .collect(),
         }
+    }
+    /// Starts a recorded clip. Older takes of the same sound make way, so rapid hits never pile up.
+    pub fn shot(&mut self, s: Shot) {
+        let Some(group) = self.bank.group_of.get(s.clip as usize).copied() else { return };
+        let same = self.shots.iter().filter(|l| !l.dying && l.group == group).count();
+        if same >= MAX_PER_GROUP
+            && let Some(old) = self
+                .shots
+                .iter_mut()
+                .filter(|l| !l.dying && l.group == group)
+                .max_by(|a, b| a.pos.total_cmp(&b.pos))
+        {
+            old.dying = true;
+        }
+        if self.shots.iter().filter(|l| !l.dying).count() >= MAX_SHOTS {
+            // Whatever has least left to give makes way.
+            let clips = &self.bank.clips;
+            let left =
+                |l: &LiveShot| l.s.vol * (1.0 - l.pos as f32 / clips[l.s.clip as usize].data.len() as f32);
+            if let Some(l) =
+                self.shots.iter_mut().filter(|l| !l.dying).min_by(|a, b| left(a).total_cmp(&left(b)))
+            {
+                l.dying = true;
+            }
+        }
+        if self.shots.len() >= MAX_SHOTS * 2 {
+            self.shots.swap_remove(0);
+        }
+        self.shots.push(LiveShot { s, group, t: -s.delay, pos: 0.0, lp: 0.0, dying: false, amp: 1.0 });
+    }
+    /// Sets how loud each ambience loop should be; they glide there over a second or two.
+    pub fn ambience(&mut self, want: [f32; 7]) {
+        for (l, w) in self.loops.iter_mut().zip(want) {
+            l.want = w.clamp(0.0, 2.0);
+        }
+    }
+    /// Recorded clips sounding now.
+    pub fn shots(&self) -> usize {
+        self.shots.iter().filter(|l| l.t >= 0.0).count()
     }
     pub fn play(&mut self, v: Voice) {
         if self.live.len() >= MAX_VOICES {
@@ -126,6 +245,8 @@ impl Synth {
     }
     /// Fades what is sounding and forgets what was still to come.
     pub fn stop(&mut self, bus: Bus) {
+        self.shots.retain(|l| l.s.bus != bus || l.t >= 0.0);
+        self.shots.iter_mut().filter(|l| l.s.bus == bus).for_each(|l| l.dying = true);
         self.live.retain(|l| l.v.bus != bus || l.t >= 0.0);
         for l in self.live.iter_mut().filter(|l| l.v.bus == bus) {
             l.v.hold = 0.0;
@@ -201,6 +322,50 @@ impl Synth {
                 r += s * ang.sin();
                 send += s * v.wet;
             }
+            for a in &mut self.shots {
+                a.t += dt;
+                if a.t < 0.0 {
+                    continue;
+                }
+                let c = &self.bank.clips[a.s.clip as usize];
+                let i = a.pos as usize;
+                if i + 1 >= c.data.len() || a.amp <= 0.0 {
+                    a.amp = 0.0;
+                    continue;
+                }
+                let fr = (a.pos - i as f64) as f32;
+                let raw = c.data[i] + (c.data[i + 1] - c.data[i]) * fr;
+                a.pos += c.rate as f64 / self.rate as f64 * a.s.rate as f64;
+                if a.dying {
+                    a.amp -= dt / 0.015;
+                }
+                let k = 1.0 - (-TAU * a.s.cut * dt).exp();
+                a.lp += (raw - a.lp) * k;
+                let bus = if a.s.bus == Bus::Music { self.music } else { self.sfx };
+                let s = a.lp * a.s.vol * a.amp.max(0.0) * bus;
+                let ang = (a.s.pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+                l += s * ang.cos();
+                r += s * ang.sin();
+                send += s * a.s.wet;
+            }
+            for a in &mut self.loops {
+                if a.gain < 1e-5 && a.want < 1e-5 {
+                    continue;
+                }
+                a.gain += (a.want - a.gain) * dt * 0.7;
+                let c = &self.bank.clips[a.clip];
+                let n = c.data.len();
+                // Reading the loop again half its length away gives a wide, uncorrelated stereo bed.
+                let read = |p: f64| {
+                    let i = p as usize % n;
+                    let fr = p.fract() as f32;
+                    c.data[i] + (c.data[(i + 1) % n] - c.data[i]) * fr
+                };
+                let g = a.gain * self.sfx * 0.75;
+                l += read(a.pos) * g;
+                r += read(a.pos + (n / 2) as f64) * g;
+                a.pos = (a.pos + c.rate as f64 / self.rate as f64) % n as f64;
+            }
             // Feedback delay network with a Householder mix.
             self.space_now += (self.space - self.space_now) * dt * 1.5;
             let fb = 0.62 + self.space_now * 0.30;
@@ -218,10 +383,11 @@ impl Synth {
             // Soft limiter so crowds of sounds never clip.
             let peak = l.abs().max(r.abs()) * self.master;
             let want = if peak > 0.85 { 0.85 / peak } else { 1.0 };
-            self.limit += (want - self.limit) * if want < self.limit { 0.2 } else { 0.0002 };
+            self.limit += (want - self.limit) * if want < self.limit { 0.5 } else { 0.0002 };
             frame[0] = (l * self.master * self.limit).clamp(-1.0, 1.0);
             frame[1] = (r * self.master * self.limit).clamp(-1.0, 1.0);
         }
         self.live.retain(|a| a.t < a.v.atk + a.v.hold + a.v.dec);
+        self.shots.retain(|a| a.amp > 0.0);
     }
 }
