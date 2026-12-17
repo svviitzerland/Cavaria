@@ -294,6 +294,8 @@ fn kin_line(
     }
     let i = Input { aim: g.player.body.center() + vec2(-3.0, 0.0), ..Input::default() };
     s.run(g, 0.5, &i);
+    // Newcomers' arrival poses would cover what is shown here.
+    s.fx.arrivals.clear();
     for f in 0..8 {
         for k in 0..tasks.len() {
             place(g, k);

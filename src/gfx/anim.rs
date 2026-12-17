@@ -847,7 +847,7 @@ pub fn act(f: Option<&Fig>, c: &Ctx) -> Act {
         a.pose = Some(Pose {
             lift: hop * 4.0,
             squash: 1.0 - arc(t - 0.32, 0.07) * 0.12 - arc(t - 0.72, 0.07) * 0.12,
-            arms: [-2.75 + wiggle, -2.75 - wiggle],
+            arms: [-3.3 + wiggle, -3.0 - wiggle],
             legs: [0.35 * hop, -0.35 * hop],
             limbs: 1.0 - smooth((t - 0.95) / 0.15),
             nod: -0.15,
@@ -870,7 +870,7 @@ pub fn act(f: Option<&Fig>, c: &Ctx) -> Act {
     if f.wave < 1.8 && !c.moving {
         let t = f.wave;
         let w = smooth(t / 0.15) * (1.0 - smooth((t - 1.6) / 0.2));
-        a.arms = Some(([0.1, -2.75 + (t * 13.0).sin() * 0.38], w));
+        a.arms = Some(([0.1, -3.0 + (t * 13.0).sin() * 0.4], w));
         a.face_to = Some(f.wave_dir);
         a.face = Face::Wide;
         return a;

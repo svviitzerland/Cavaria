@@ -1239,7 +1239,9 @@ impl Frame {
             Role::Guard => r.part(part("k_shield"), pack + vec2(-0.4, 0.4), 0.0, t([255; 3])),
             _ => r.part(part("k_roll"), pack + vec2(0.4, -1.0), 0.0, t([255; 3])),
         }
-        let back_shoulder = vec2(0.8, -10.4 - up) + lean_px;
+        // Arms raised lift the shoulders too, so hands get above the hat.
+        let shrug = |a: f32| vec2(0.0, -3.0 * (-a.cos()).max(0.0).powi(2));
+        let back_shoulder = vec2(0.8, -10.4 - up) + lean_px + shrug(back);
         let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
         // A jab with the back fist comes round in front of the body.
         let back_front = strike.is_some_and(|s| s.swap);
@@ -1315,7 +1317,7 @@ impl Frame {
             }
             return 0.0;
         }
-        let shoulder = vec2(-0.2, -10.4 - up) + lean_px;
+        let shoulder = vec2(-0.2, -10.4 - up) + lean_px + shrug(arm);
         if back_front {
             r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
             r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
