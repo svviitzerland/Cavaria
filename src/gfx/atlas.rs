@@ -49,6 +49,10 @@ pub struct Atlas {
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
     pub parts: HashMap<&'static str, Spr>,
+    /// Tools and weapons as held in hand, by item; empty where the icon is used instead.
+    pub held: Vec<Option<Spr>>,
+    /// Soft cone of headlamp light, apex at the left middle.
+    pub beam: Spr,
     pub fonts: Vec<Font>,
 }
 
@@ -72,6 +76,8 @@ impl Atlas {
             items: vec![],
             mobs: vec![],
             parts: HashMap::new(),
+            held: vec![],
+            beam: Spr::default(),
             fonts: vec![],
         };
         let mut w = Canvas::new(4, 4);
@@ -144,6 +150,11 @@ impl Atlas {
             let s = a.add(&art::part(p));
             a.parts.insert(p, s);
         }
+        for i in 0..item::NAMES.len() {
+            let s = art::held(i as ItemId).map(|c| a.add(&c));
+            a.held.push(s);
+        }
+        a.beam = a.add(&art::beam());
         a.load_fonts();
         a
     }
@@ -206,5 +217,15 @@ impl Atlas {
     /// Material whose sheet a tile should use; ores borrow their host rock.
     pub fn sheet_of(&self, t: TileId, host: TileId) -> Spr {
         if tile_def(t).ore { self.sheets[host as usize] } else { self.sheets[t as usize] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn atlas_has_room_to_spare() {
+        let a = super::Atlas::build();
+        assert!(a.fill() < 0.85, "atlas {:.0}% full", a.fill() * 100.0);
+        assert!(a.held[crate::sim::db::item::PICK_FLINT as usize].is_some());
     }
 }

@@ -1,17 +1,19 @@
 //! Turns the simulation into sprites, light and globals for one frame.
+use super::art::{self, Hold};
 use super::atlas::{Atlas, Spr};
 use super::canvas::mix;
 use super::fx::Effects;
 use super::light::{Lamp, Light};
 use super::renderer::{Batch, Globals, LightMap, Look, MAX_RINGS};
 use crate::sim::body::DT;
-use crate::sim::db::{Ai, BiomeId, ItemKind, TileId, item_def, tile, tile_def};
+use crate::sim::db::{Ai, BiomeId, ItemId, ItemKind, TileId, item_def, tile, tile_def};
 use crate::sim::game::Game;
-use crate::sim::kin::{Kin, Mark, Task};
+use crate::sim::kin::{Kin, Mark, Role, Task};
 use crate::sim::mobs::ShotKind;
 use crate::sim::rng::hash2;
 use crate::sim::world::World;
 use glam::{Vec2, vec2};
+use std::f32::consts::FRAC_PI_2;
 
 pub const PX: f32 = 16.0;
 
@@ -91,6 +93,15 @@ pub const HAIR: [[u8; 3]; 7] = [
     [172, 74, 66],
     [128, 92, 60],
 ];
+/// Skin tones, as tints over a near-white face.
+pub const SKIN: [[u8; 3]; 6] =
+    [[255, 222, 192], [240, 190, 150], [214, 156, 112], [170, 114, 80], [126, 84, 62], [255, 206, 178]];
+/// Dungarees and trousers.
+const DENIM: [[u8; 3]; 6] =
+    [[92, 118, 170], [74, 96, 140], [130, 104, 84], [104, 124, 96], [150, 96, 76], [96, 96, 118]];
+/// Hard hats.
+pub const HATS: [[u8; 3]; 6] =
+    [[255, 206, 64], [250, 150, 52], [226, 84, 64], [246, 244, 236], [96, 160, 220], [134, 200, 112]];
 pub const CLOTH: [[u8; 3]; 8] = [
     [196, 84, 78],
     [88, 136, 186],
@@ -111,11 +122,29 @@ struct Rig<'a> {
     white: f32,
     glow: f32,
     squash: f32,
+    /// Opacity, used by the faint copies that trail a swing.
+    alpha: u8,
 }
 impl Rig<'_> {
+    /// Where a rig-space offset lands in world pixels.
+    fn world(&self, off: Vec2) -> Vec2 {
+        self.feet + Vec2::from_angle(self.tilt).rotate(vec2(off.x * self.dir, off.y * self.squash))
+    }
+    /// The same pose drawing into another batch, for swing trails.
+    fn ghost<'b>(&self, out: &'b mut Batch) -> Rig<'b> {
+        Rig {
+            out,
+            feet: self.feet,
+            dir: self.dir,
+            tilt: self.tilt,
+            white: 0.0,
+            glow: 0.0,
+            squash: self.squash,
+            alpha: 0,
+        }
+    }
     fn part(&mut self, s: Spr, off: Vec2, rot: f32, tint: [u8; 3]) {
-        let off = vec2(off.x * self.dir, off.y * self.squash);
-        let p = self.feet + Vec2::from_angle(self.tilt).rotate(off);
+        let p = self.world(off);
         self.out.at(
             s,
             p.round(),
@@ -124,7 +153,7 @@ impl Rig<'_> {
                 flip: self.dir < 0.0,
                 white: self.white,
                 glow: self.glow,
-                ..Look::tint(tint)
+                color: [tint[0], tint[1], tint[2], self.alpha],
             },
         );
     }
@@ -135,6 +164,10 @@ impl Rig<'_> {
     fn tool(&mut self, s: Spr, hand: Vec2, angle: f32, reach: f32) {
         let d = Vec2::from_angle(angle);
         self.part(s, hand + d * reach, angle + std::f32::consts::FRAC_PI_4, [255; 3]);
+    }
+    /// An upright held sprite (grip near the bottom) pointing along `dir`, centred `reach` from the hand.
+    fn held(&mut self, s: Spr, hand: Vec2, dir: f32, reach: f32) {
+        self.part(s, hand + Vec2::from_angle(dir) * reach, dir + FRAC_PI_2, [255; 3]);
     }
 }
 
@@ -272,17 +305,34 @@ impl Frame {
 
     fn lamps(&self, k01: f32, g: &Game, player: Vec2, fx: &Effects) -> Vec<Lamp> {
         let mut v = vec![];
+        // Everyone wears a hat lamp; in the dark a second, dimmer lamp lights where they look.
         if g.player.dead <= 0.0 {
-            let c = player - vec2(0.0, 1.1);
-            v.push(Lamp { x: c.x, y: c.y, color: g.player_light() });
+            let c = player - vec2(0.0, 1.55);
+            let l = g.player_light();
+            v.push(Lamp { x: c.x, y: c.y, color: l });
+            let dark = dark_at(g, player);
+            if dark > 0.05 {
+                let d = (g.player.aim - c).normalize_or(vec2(g.player.facing as f32, 0.0));
+                let p = c + d * 2.6;
+                v.push(Lamp { x: p.x, y: p.y, color: l.map(|v| v * 0.6 * dark) });
+            }
         }
         for k in &g.kin {
-            let c = k.body.shown(k01) - vec2(0.0, k.body.h * 0.5);
-            v.push(Lamp {
-                x: c.x,
-                y: c.y,
-                color: if k.asleep { [0.10, 0.08, 0.06] } else { [0.52, 0.40, 0.26] },
-            });
+            let c = k.body.shown(k01) - vec2(0.0, 1.15);
+            let on = !k.asleep && k.downed <= 0.0;
+            let dark = if on { dark_at(g, k.body.pos) } else { 0.0 };
+            let color = if on {
+                std::array::from_fn(|i| {
+                    [0.52, 0.40, 0.26][i] + ([0.68, 0.62, 0.48][i] - [0.52, 0.40, 0.26][i]) * dark
+                })
+            } else {
+                [0.10, 0.08, 0.06]
+            };
+            v.push(Lamp { x: c.x, y: c.y, color });
+            if dark > 0.05 {
+                let p = c + vec2(k.facing as f32 * 2.2, 0.7);
+                v.push(Lamp { x: p.x, y: p.y, color: [0.40, 0.36, 0.27].map(|v| v * dark) });
+            }
         }
         for m in &g.mobs {
             let l = m.def().light;
@@ -433,7 +483,7 @@ impl Frame {
         let m = w.meta(x, y) as usize;
         let beat = (time * 8.0) as usize + h % 7;
         let v = match t {
-            tile::TORCH | tile::HEARTH => beat % 4,
+            tile::TORCH | tile::HEARTH | tile::CAMPFIRE => beat % 4,
             tile::BARLEY => m.min(3),
             tile::BERRYBUSH | tile::ECHOSTONE => (h % 4) + if m > 0 { 4 } else { 0 },
             _ => h % set.len(),
@@ -668,15 +718,6 @@ impl Frame {
         let idle = if run < 0.1 && b.ground { (time * 2.2).sin() * 0.6 } else { 0.0 };
         let blink = p.invuln > 0.0 && (time * 24.0).sin() > 0.3;
         let dir = p.facing as f32;
-        let mut r = Rig {
-            out: &mut self.world,
-            feet: pos * PX,
-            dir,
-            tilt: if p.dash_t > 0.0 { dir * 0.35 } else { 0.0 },
-            white: if blink { 0.7 } else { 0.0 },
-            glow: 0.10,
-            squash: 1.0,
-        };
         let air = !b.ground && !p.climbing;
         let (l1, l2) = if p.climbing {
             (ph.sin() * 0.6 - 0.5, -ph.sin() * 0.6 - 0.5)
@@ -690,52 +731,75 @@ impl Frame {
         // Aim in the rig's mirrored space.
         let aim = p.aim - (pos - vec2(0.0, 0.95));
         let ang = aim.y.atan2(aim.x * dir).clamp(-1.5, 1.5);
+        let held = p.held().map(|s| s.id);
+        let hold = held.map_or(Hold::Other, art::hold);
         let swing = p.swing;
-        let strike = if swing > 0.0 { -1.5 + (1.0 - swing).powf(0.5) * 2.3 } else { 0.0 };
-        let held = p.held().map(|s| (s.id, &item_def(s.id).kind));
-        let aims = matches!(held, Some((_, ItemKind::Bow { .. } | ItemKind::Horn { .. })));
+        // A heavy blow leans the whole body into it.
+        let lean = if swing > 0.0 && matches!(hold, Hold::Pick | Hold::Hammer | Hold::Axe) {
+            dir * (1.0 - swing).powf(0.5) * 0.12
+        } else {
+            0.0
+        };
+        let mut r = Rig {
+            out: &mut self.world,
+            feet: pos * PX,
+            dir,
+            tilt: if p.dash_t > 0.0 { dir * 0.35 } else { lean },
+            white: if blink { 0.7 } else { 0.0 },
+            glow: 0.10,
+            squash: 1.0,
+            alpha: 255,
+        };
+        let (pose_arm, tool_dir, extra) = pose(hold, swing, ang, run * ph.sin());
         let arm = if p.climbing {
             -2.4 + ph.sin() * 0.5
-        } else if swing > 0.0 || aims {
-            ang + strike - std::f32::consts::FRAC_PI_2
+        } else if swing > 0.0 || matches!(hold, Hold::Bow | Hold::Horn) {
+            pose_arm
         } else if air {
             -0.9
-        } else if matches!(held, Some((_, k)) if k.tool().is_some() || matches!(k, ItemKind::Blade { .. })) {
-            -0.75 - ph.sin() * run * 0.35
+        } else if held.is_some() && hold != Hold::Other {
+            pose_arm
         } else {
             -ph.sin() * run * 0.8 - 0.25
         };
         let back = if p.climbing { -2.4 - ph.sin() * 0.5 } else { ph.sin() * run * 0.8 + 0.15 };
+        r.part(part("p_pack"), vec2(-5.0, -14.0 - up), run * 0.05, [255; 3]);
         r.limb(part("p_arm"), vec2(1.0, -15.0 - up), 5.6, back, [150, 160, 176]);
         r.limb(part("p_leg"), vec2(-1.8, -8.4), 7.0, l2, [170, 170, 186]);
         r.limb(part("p_leg"), vec2(1.8, -8.4), 7.0, l1, [255; 3]);
         let flap = ((time * 7.0) as i32 % 2 == 0) && (run > 0.3 || air);
-        r.part(part(if flap { "p_cloak2" } else { "p_cloak" }), vec2(-0.4, -9.4 - up), run * 0.08, [255; 3]);
+        let coat = vec2(-0.4, -9.4 - up);
+        r.part(part(if flap { "p_coat2" } else { "p_coat" }), coat, run * 0.08, [255; 3]);
+        if let Some(gb) = p.garb {
+            let (n, c) = art::garb_look(gb);
+            r.part(part(&format!("pg_{n}")), coat, run * 0.08, c);
+        }
         let nod = (ang * 0.22).clamp(-0.3, 0.3);
-        r.part(part("p_head"), vec2(0.6, -20.6 - up * 1.3), nod + idle * 0.02, [255; 3]);
+        let head = vec2(0.6, -20.6 - up * 1.3);
+        r.part(part("p_head"), head, nod + idle * 0.02, [255; 3]);
         let shoulder = vec2(0.0, -15.0 - up);
         let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 7.6));
-        if let Some((id, kind)) = held
+        if let Some(id) = held
             && !p.climbing
         {
-            let s = at.items[id as usize];
-            let a = arm + std::f32::consts::FRAC_PI_2;
-            match kind {
-                ItemKind::Pick { .. }
-                | ItemKind::Axe { .. }
-                | ItemKind::Shovel { .. }
-                | ItemKind::Blade { .. } => {
-                    let a = if swing > 0.0 { a } else { -0.95 - ph.sin() * run * 0.12 };
-                    r.tool(s, hand, a, 5.0);
+            match at.held[id as usize] {
+                Some(s) => {
+                    let reach = if hold == Hold::Bow { 0.0 } else { s.h as f32 * 0.5 - 5.0 } + extra;
+                    r.held(s, hand, tool_dir, reach);
+                    if swing > 0.3 && matches!(hold, Hold::Pick | Hold::Axe | Hold::Blade | Hold::Hammer) {
+                        let mut gr = r.ghost(&mut self.glow);
+                        for (i, back) in [0.45f32, 0.9].iter().enumerate() {
+                            gr.alpha = ((swing - 0.3) * [110.0, 60.0][i]) as u8;
+                            gr.held(s, hand, tool_dir - back, reach);
+                        }
+                    }
                 }
-                ItemKind::Bow { .. } => r.part(s, hand, a + 0.2, [255; 3]),
-                ItemKind::Horn { .. } => r.tool(s, hand, a, 4.0),
-                _ => {
-                    let small = Spr { ..s };
+                None if hold == Hold::Horn => r.tool(at.items[id as usize], hand, arm + FRAC_PI_2, 4.0),
+                None => {
                     let off = vec2(hand.x * dir, hand.y);
                     let c = (pos * PX + off).round();
                     self.world.rect(
-                        small,
+                        at.items[id as usize],
                         c.x - 5.0,
                         c.y - 7.0,
                         10.0,
@@ -745,9 +809,22 @@ impl Frame {
                 }
             }
         }
-        let mut r =
-            Rig { out: &mut self.world, feet: pos * PX, dir, tilt: 0.0, white: 0.0, glow: 0.0, squash: 1.0 };
+        let mut r = Rig {
+            out: &mut self.world,
+            feet: pos * PX,
+            dir,
+            tilt: lean,
+            white: 0.0,
+            glow: 0.0,
+            squash: 1.0,
+            alpha: 255,
+        };
         r.limb(part("p_arm"), shoulder, 5.6, arm, [255; 3]);
+        // The lantern on the hat: a spark on the lens and, in the dark, a cone of light.
+        let dark = dark_at(g, pos);
+        let lamp = r.world(head + vec2(5.6, -4.6));
+        let look = if aim.x.abs() + aim.y.abs() > 0.1 { ang.clamp(-1.1, 1.1) } else { 0.2 };
+        self.headlamp(at, lamp, look, dir, dark, 1.0);
         // The bell at the collar always carries a little light.
         self.halo(at.soft, pos * PX - vec2(0.0, 14.0), 46.0, [255, 200, 120, 22]);
         if p.hymn > 0.0 {
@@ -760,13 +837,35 @@ impl Frame {
         }
     }
 
+    /// Lens glint and a soft beam from a hat lamp at `at_px`, pointing `ang` in mirrored space.
+    fn headlamp(&mut self, at: &Atlas, lamp: Vec2, ang: f32, dir: f32, dark: f32, strength: f32) {
+        if dark <= 0.02 {
+            return;
+        }
+        self.halo(at.soft, lamp, 12.0, [255, 236, 190, (dark * 150.0 * strength) as u8]);
+        let a = if dir < 0.0 { std::f32::consts::PI - ang } else { ang };
+        let (len, wide) = (64.0 * strength, 34.0 * strength);
+        let c = lamp + Vec2::from_angle(a) * (len * 0.5 - 1.0);
+        self.glow.rect(
+            at.beam,
+            c.x - len * 0.5,
+            c.y - wide * 0.5,
+            len,
+            wide,
+            Look { rot: a, color: [255, 232, 180, (dark * 46.0 * strength) as u8], ..Default::default() },
+        );
+    }
+
     fn kin(&mut self, k: &Kin, at: &Atlas, time: f32, g: &Game, feet: Vec2) {
+        use crate::sim::db::item::*;
         let part = |n: &str| at.parts[n];
         let h = k.look;
         let hair = HAIR[(h % 7) as usize];
-        let hat = h >> 4 & 3;
-        let cloth = CLOTH[(h >> 8 & 7) as usize];
-        let cap = if hat == 0 || hat == 2 { CLOTH[(h >> 12 & 7) as usize] } else { hair };
+        let skin = SKIN[(h >> 3) as usize % SKIN.len()];
+        let shirt = CLOTH[(h >> 8 & 7) as usize];
+        let denim = DENIM[(h >> 11) as usize % DENIM.len()];
+        let hat_col = HATS[(h >> 14) as usize % HATS.len()];
+        let accent = CLOTH[(h >> 21 & 7) as usize];
         let ph = k.walk * std::f32::consts::TAU * 0.5;
         let moving = k.step < k.route.len();
         let m = if moving { 1.0 } else { 0.0 };
@@ -782,37 +881,144 @@ impl Frame {
             (time * 2.0 + k.id as f32).sin() * 0.4
         };
         let up = bob + (ph * 2.0).sin().abs() * m * 1.2;
-        let mut r = Rig {
-            out: &mut self.world,
-            feet: feet + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO },
-            dir,
-            tilt: if lying { dir * 1.45 } else { 0.0 },
-            white: if k.hurt > 0.1 { 0.7 } else { 0.0 },
-            glow: 0.0,
-            squash: 1.0,
-        };
         let work = k.swing > 0.0;
+        let tier = g.best_tier.min(6) as usize;
+        let target = match k.task {
+            Task::Dig(p) | Task::Build(p) | Task::Chop(p) | Task::Gather(p) | Task::Plant(p) => Some(p),
+            _ => None,
+        };
+        let crafting = matches!(
+            k.task,
+            Task::Dig(_) | Task::Build(_) | Task::Chop(_) | Task::Gather(_) | Task::Plant(_) | Task::Cook(_)
+        );
+        let fighting = work && !crafting;
+        let is = |id: Option<ItemId>, want: &[Hold]| id.filter(|i| want.contains(&art::hold(*i)));
+        let weapon = k.gear.weapon.or(if k.role == Role::Guard {
+            Some(
+                [SPEAR_FLINT, SPEAR_FLINT, SPEAR_COPPER, SPEAR_COPPER, SPEAR_STEEL, SPEAR_STEEL, SPEAR_STEEL]
+                    [tier],
+            )
+        } else {
+            None
+        });
+        let in_hand: Option<ItemId> = if lying {
+            None
+        } else if fighting {
+            weapon.or(Some(CLUB))
+        } else if work || target.is_some() {
+            match k.task {
+                Task::Dig(_) => is(k.gear.tool, &[Hold::Pick, Hold::Shovel]).or(Some(
+                    [PICK_FLINT, PICK_FLINT, PICK_COPPER, PICK_SILVER, PICK_STEEL, PICK_EMBER, PICK_HEART]
+                        [tier],
+                )),
+                Task::Chop(_) => is(k.gear.tool, &[Hold::Axe]).or(Some(
+                    [AXE_FLINT, AXE_FLINT, AXE_COPPER, AXE_SILVER, AXE_STEEL, AXE_EMBER, AXE_HEART][tier],
+                )),
+                Task::Build(_) => Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER }),
+                Task::Gather(_) | Task::Plant(_) => is(k.gear.tool, &[Hold::Shovel]),
+                _ => None,
+            }
+        } else if k.role == Role::Guard || k.gear.weapon.is_some() && k.gear.tool.is_none() {
+            weapon
+        } else {
+            k.gear.tool
+        };
+        let hold = in_hand.map_or(Hold::Other, art::hold);
+        // Where the work is, in the rig's mirrored space.
+        let c = k.body.center();
+        let aim = target.map_or(0.35, |p| {
+            let d = vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5) - (c - vec2(0.0, 0.3));
+            d.y.atan2(d.x * dir).clamp(-1.4, 1.4)
+        });
+        let (pose_arm, tool_dir, extra) = pose(hold, k.swing, aim, m * ph.sin());
         let arm = if work {
-            -2.6 + (1.0 - k.swing) * 2.0
+            pose_arm
         } else if k.climbing {
             -2.5 + ph.sin() * 0.5
         } else if singing {
             -1.9 + (time * 5.0 + k.id as f32).sin() * 0.25
+        } else if in_hand.is_some() {
+            pose_arm
         } else {
             -ph.sin() * m * 0.8 - 0.15
         };
         let back = if k.climbing { -2.5 - ph.sin() * 0.5 } else { ph.sin() * m * 0.8 + 0.1 };
-        r.limb(part("arm"), vec2(0.8, -10.4 - up), 5.0, back, t(mix(cloth, [40, 30, 60], 0.35)));
-        r.limb(part("leg"), vec2(-1.6, -5.6), 6.0, -ph.sin() * m * 0.8, [190; 3]);
-        r.limb(part("leg"), vec2(1.6, -5.6), 6.0, ph.sin() * m * 0.8, [255; 3]);
-        r.part(part("torso"), vec2(0.0, -7.2 - up), 0.0, t(cloth));
-        let head = vec2(0.8, -15.2 - up * 1.3);
-        r.part(part("head"), head, 0.0, t([255; 3]));
-        let beard = ["beard0", "beard1", "beard2"][(h >> 16) as usize % 3];
-        if beard != "beard2" {
-            r.part(part(beard), head, 0.0, t(hair));
+        let lean = if work && matches!(hold, Hold::Pick | Hold::Hammer | Hold::Axe) {
+            dir * (1.0 - k.swing).powf(0.5) * 0.12
+        } else {
+            0.0
+        };
+        let mut r = Rig {
+            out: &mut self.world,
+            feet: feet + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO },
+            dir,
+            tilt: if lying { dir * 1.45 } else { lean },
+            white: if k.hurt > 0.1 { 0.7 } else { 0.0 },
+            glow: 0.0,
+            squash: 1.0,
+            alpha: 255,
+        };
+        let role = k.role;
+        let legs = match role {
+            Role::Guard => [70, 66, 84],
+            Role::Grower => mix(denim, [120, 160, 90], 0.5),
+            _ => denim,
+        };
+        let pack = vec2(-3.6, -8.6 - up);
+        match role {
+            Role::Digger => r.part(part("k_pack"), pack, 0.0, t([255; 3])),
+            Role::Grower => r.part(part("k_basket"), pack + vec2(-0.6, 0.0), 0.0, t([255; 3])),
+            Role::Guard => r.part(part("k_shield"), pack + vec2(-0.4, 0.4), 0.0, t([255; 3])),
+            _ => r.part(part("k_roll"), pack + vec2(0.4, -1.0), 0.0, t([255; 3])),
         }
-        r.part(part(["hair0", "hair1", "hair2", "hair3"][hat as usize]), head, 0.0, t(cap));
+        let back_shoulder = vec2(0.8, -10.4 - up);
+        let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
+        r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
+        r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+        for (x, a, c) in [(-1.6, -ph.sin() * m * 0.8, 0.75), (1.6, ph.sin() * m * 0.8, 1.0)] {
+            let shade = |v: [u8; 3]| t(mix([30, 24, 50], v, c));
+            r.limb(part("k_leg"), vec2(x, -5.6), 6.0, a, shade(legs));
+            r.limb(part("k_boot"), vec2(x, -5.6), 6.0, a, shade([255; 3]));
+        }
+        let torso = vec2(0.0, -7.2 - up);
+        r.part(part("k_shirt"), torso, 0.0, t(shirt));
+        match role {
+            Role::Digger | Role::Grower => r.part(part("k_overalls"), torso, 0.0, t(legs)),
+            Role::Guard => r.part(part("k_brig"), torso, 0.0, t([255; 3])),
+            Role::Builder => {
+                r.part(part("k_belt"), torso, 0.0, t([255; 3]));
+                r.part(part("k_apron"), torso, 0.0, t([255; 3]));
+                if hold != Hold::Hammer {
+                    r.part(part("k_hammer"), torso, 0.0, t([255; 3]));
+                }
+            }
+            Role::Helper => r.part(part("k_belt"), torso, 0.0, t([255; 3])),
+        }
+        if let Some(gb) = k.gear.garb {
+            let (n, c) = art::garb_look(gb);
+            r.part(part(&format!("g_{n}")), torso, 0.0, t(c));
+        }
+        if (h >> 19 & 3 == 0 || role == Role::Helper) && role != Role::Guard {
+            r.part(part("k_scarf"), torso, 0.0, t(accent));
+        }
+        let head = vec2(0.8, -15.2 - up * 1.3);
+        let soot = role == Role::Digger || h >> 24 & 3 == 0;
+        r.part(part(if soot { "k_head_soot" } else { "k_head" }), head, 0.0, t(skin));
+        r.part(part("k_hair"), head, 0.0, t(hair));
+        match h >> 17 & 3 {
+            1 => r.part(part("k_beard0"), head, 0.0, t(hair)),
+            2 => r.part(part("k_beard1"), head, 0.0, t(hair)),
+            3 if role != Role::Guard => r.part(part("k_beard2"), head, 0.0, t(hair)),
+            _ => {}
+        }
+        match role {
+            Role::Grower => r.part(part("k_straw"), head, 0.0, t([255; 3])),
+            Role::Guard => r.part(part("k_helmet"), head, 0.0, t([255; 3])),
+            Role::Helper => r.part(part("k_knit"), head, 0.0, t(accent)),
+            _ => r.part(part("k_hardhat"), head, 0.0, t(hat_col)),
+        }
+        r.part(part("k_lamp"), head, 0.0, [255; 3]);
+        let lamp = r.world(head + vec2(5.6, -4.0));
         if k.asleep {
             let z = (time * 0.7 + k.id as f32).fract();
             let p = feet + vec2(4.0 + z * 6.0, -10.0 - z * 14.0);
@@ -828,24 +1034,34 @@ impl Frame {
         }
         let shoulder = vec2(-0.2, -10.4 - up);
         let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
-        if work {
-            use crate::sim::db::item::*;
-            let tool = match k.task {
-                Task::Dig(_) | Task::Chop(_) => {
-                    [PICK_FLINT, PICK_FLINT, PICK_COPPER, PICK_SILVER, PICK_STEEL, PICK_EMBER, PICK_HEART]
-                        [g.best_tier.min(6) as usize]
+        if let Some(id) = in_hand
+            && !k.climbing
+        {
+            match at.held[id as usize] {
+                Some(s) => {
+                    let reach = if hold == Hold::Bow { 0.0 } else { s.h as f32 * 0.5 - 5.0 } + extra;
+                    r.held(s, hand, tool_dir, reach);
+                    if k.swing > 0.3 && matches!(hold, Hold::Pick | Hold::Axe | Hold::Blade | Hold::Hammer) {
+                        let mut gr = r.ghost(&mut self.glow);
+                        gr.alpha = ((k.swing - 0.3) * 110.0) as u8;
+                        gr.held(s, hand, tool_dir - 0.5, reach);
+                    }
                 }
-                Task::Build(_) | Task::Cook(_) => CLUB,
-                _ => [CLUB, CLUB, BLADE_COPPER, BLADE_SILVER, BLADE_STEEL, BLADE_EMBER, BLADE_HEART]
-                    [g.best_tier.min(6) as usize],
-            };
-            r.tool(at.items[tool as usize], hand, arm + std::f32::consts::FRAC_PI_2, 4.6);
+                None => r.tool(at.items[id as usize], hand, arm + FRAC_PI_2, 4.6),
+            }
         }
-        r.limb(part("arm"), shoulder, 5.0, arm, t(cloth));
+        r.limb(part("k_sleeve"), shoulder, 5.0, arm, t(shirt));
+        r.limb(part("k_arm"), shoulder, 5.0, arm, t(skin));
+        if matches!(role, Role::Guard | Role::Builder) {
+            r.limb(part("k_glove"), shoulder, 5.0, arm, t([255; 3]));
+        }
         if down {
             let p = feet - vec2(0.0, 14.0);
             let a = (140.0 + 100.0 * (time * 6.0).sin()) as u8;
             self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
+        } else {
+            let dark = dark_at(g, k.body.pos);
+            self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
         }
     }
 }
@@ -867,4 +1083,56 @@ fn climate_border(w: &World, x: i32) -> [f32; 4] {
         }
     }
     [a as f32, b as f32, hi as f32 * PX, 18.0 * PX]
+}
+
+/// 0 in open daylight, 1 underground or at night.
+fn dark_at(g: &Game, p: Vec2) -> f32 {
+    let under = ((p.y - g.world.surface_at(p.x as i32) as f32 - 2.0) / 4.0).clamp(0.0, 1.0);
+    (1.0 - g.daylight()).max(under)
+}
+
+/// Arm angle, tool direction and extra reach for a held thing. `swing` runs from 1 at the blow to 0,
+/// `aim` is the direction of the work in the rig's mirrored space, `walk` sways the resting pose.
+fn pose(h: Hold, swing: f32, aim: f32, walk: f32) -> (f32, f32, f32) {
+    use std::f32::consts::PI;
+    let along = |d: f32| (d - FRAC_PI_2, d, 0.0);
+    if swing <= 0.0 {
+        let (arm, d) = match h {
+            // Carried low and forward, head out in front where it reads.
+            Hold::Pick | Hold::Hammer => (-0.35 - walk * 0.3, -0.6 - walk * 0.1),
+            Hold::Axe => (-0.3 - walk * 0.3, -0.7 - walk * 0.1),
+            Hold::Blade => (-0.75 - walk * 0.35, -0.95),
+            Hold::Spear => (-1.35 - walk * 0.2, -1.5),
+            Hold::Shovel => (-0.35 - walk * 0.3, -1.25),
+            Hold::Torch => (-1.25 - walk * 0.15, -1.45),
+            Hold::Rod => (-0.9, -0.9),
+            Hold::Bow => return (aim - FRAC_PI_2, aim - FRAC_PI_2, 0.0),
+            Hold::Horn => return along(aim),
+            Hold::Other => (-0.4 - walk * 0.5, -1.0),
+        };
+        return (arm, d, 0.0);
+    }
+    let u = 1.0 - swing.clamp(0.0, 1.0);
+    match h {
+        // Wound far back over the shoulder, then driven down through the target.
+        Hold::Pick => along(aim - 2.4 + u.powf(0.4) * 3.1),
+        Hold::Hammer => along(aim - 2.2 + u.powf(0.45) * 2.9),
+        // A flatter chop.
+        Hold::Axe => along(aim - 1.9 + u.powf(0.5) * 2.5),
+        // A fast slash that follows through.
+        Hold::Blade | Hold::Torch | Hold::Other => along(aim - 2.3 + u.powf(0.35) * 3.4),
+        // Straight thrust and slower recovery.
+        Hold::Spear => {
+            let e = if u < 0.25 { u / 0.25 } else { 1.0 - (u - 0.25) / 0.75 };
+            let (a, d, _) = along(aim);
+            (a, d, e * 7.0 - 2.0)
+        }
+        // Dig in low, then heave up.
+        Hold::Shovel => {
+            let (a, d, _) = along(aim + 0.6 - (u * PI).sin() * 1.4);
+            (a, d, (u * PI).sin() * 2.5)
+        }
+        Hold::Bow => (aim - FRAC_PI_2, aim - FRAC_PI_2, 0.0),
+        Hold::Horn | Hold::Rod => along(aim),
+    }
 }

@@ -4,7 +4,7 @@ use super::hud::item_tip;
 use super::pen::*;
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
-use crate::gfx::scene::{CLOTH, HAIR};
+use crate::gfx::scene::{CLOTH, HAIR, HATS, SKIN};
 use crate::sim::colony::JOBS;
 use crate::sim::game::{Cmd, Game};
 use crate::sim::kin::{Kin, Role, SKILLS};
@@ -44,14 +44,15 @@ pub fn tag_pill(p: &mut Pen, x: f32, y: f32, tag: &str, alpha: u8) -> f32 {
 }
 
 /// Head and shoulders, drawn from the same parts and colours as in the world.
-pub fn portrait(p: &mut Pen, r: Rect, look: u32, grey: bool) {
+pub fn portrait(p: &mut Pen, r: Rect, look: u32, role: Role, grey: bool) {
     p.fill(r, [44, 34, 60, 255]);
     p.border(r, 2.0, [86, 70, 92, 255]);
     let h = look;
     let hair = HAIR[(h % 7) as usize];
-    let hat = h >> 4 & 3;
-    let cloth = CLOTH[(h >> 8 & 7) as usize];
-    let cap = if hat == 0 || hat == 2 { CLOTH[(h >> 12 & 7) as usize] } else { hair };
+    let skin = SKIN[(h >> 3) as usize % SKIN.len()];
+    let shirt = CLOTH[(h >> 8 & 7) as usize];
+    let hat = HATS[(h >> 14) as usize % HATS.len()];
+    let accent = CLOTH[(h >> 21 & 7) as usize];
     let t = |c: [u8; 3]| {
         let c = if grey {
             [(c[0] as u16 + 120) as u8 / 2, (c[1] as u16 + 120) as u8 / 2, (c[2] as u16 + 134) as u8 / 2]
@@ -64,18 +65,31 @@ pub fn portrait(p: &mut Pen, r: Rect, look: u32, grey: bool) {
     // Shoulders, then the head on top.
     p.fill(
         rect(r.x + 3.0 * k, r.y + r.h - 4.0 * k, 10.0 * k, 4.0 * k - 2.0),
-        [cloth[0], cloth[1], cloth[2], 255],
+        [shirt[0], shirt[1], shirt[2], 255],
     );
-    let head = rect(r.x + 1.0 * k, r.y + 0.5 * k, 14.0 * k, 14.0 * k);
+    let head = rect(r.x + 1.0 * k, r.y + 1.5 * k, 14.0 * k, 14.0 * k);
     let part = |n: &str| p.at.parts[n];
-    let (hd, hr) = (part("head"), part(["hair0", "hair1", "hair2", "hair3"][hat as usize]));
-    let beard = ["beard0", "beard1", "beard2"][(h >> 16) as usize % 3];
-    p.sprite(hd, head, t([255, 255, 255]));
-    if beard != "beard2" {
-        let b = part(beard);
-        p.sprite(b, head, t(hair));
+    let soot = role == Role::Digger || h >> 24 & 3 == 0;
+    let face = part(if soot { "k_head_soot" } else { "k_head" });
+    p.sprite(face, head, t(skin));
+    p.sprite(part("k_hair"), head, t(hair));
+    let beard = match h >> 17 & 3 {
+        1 => Some("k_beard0"),
+        2 => Some("k_beard1"),
+        3 if role != Role::Guard => Some("k_beard2"),
+        _ => None,
+    };
+    if let Some(b) = beard {
+        p.sprite(part(b), head, t(hair));
     }
-    p.sprite(hr, head, t(cap));
+    let (cap, c) = match role {
+        Role::Grower => ("k_straw", [255; 3]),
+        Role::Guard => ("k_helmet", [255; 3]),
+        Role::Helper => ("k_knit", accent),
+        _ => ("k_hardhat", hat),
+    };
+    p.sprite(part(cap), head, t(c));
+    p.sprite(part("k_lamp"), head, Look::tint([255; 3]));
 }
 
 /// Three pips for a job priority: none, low, normal, high.
@@ -206,7 +220,7 @@ impl Panels {
                     [36, 29, 52, 255]
                 },
             );
-            portrait(p, rect(row.x + 5.0, row.y + 5.0, 42.0, 42.0), k.look, k.muted > 0.0);
+            portrait(p, rect(row.x + 5.0, row.y + 5.0, 42.0, 42.0), k.look, k.role, k.muted > 0.0);
             p.text(row.x + 56.0, row.y + 2.0, 20.0, &k.name, if k.follow { GOLD } else { INK });
             let (what, tag) = g.doing(k);
             let tw = tag_pill(p, row.x + 56.0, row.y + 26.0, tag, 255);
@@ -253,7 +267,7 @@ impl Panels {
     fn one(&mut self, p: &mut Pen, g: &Game, k: &Kin, r: Rect, out: &mut Vec<Cmd>) {
         p.fill(r, [30, 23, 44, 255]);
         let (x, dw) = (r.x + 14.0, r.w - 28.0);
-        portrait(p, rect(x, r.y + 12.0, 60.0, 60.0), k.look, k.muted > 0.0);
+        portrait(p, rect(x, r.y + 12.0, 60.0, 60.0), k.look, k.role, k.muted > 0.0);
         let name = p.clip(&k.name, dw - 80.0);
         p.text(x + 72.0, r.y + 6.0, 30.0, &name, INK);
         p.text(
@@ -394,7 +408,7 @@ impl Panels {
             p.fill(c, [36, 29, 52, 255]);
             let x = c.x + 14.0;
             let w = cw - 28.0;
-            portrait(p, rect(x, c.y + 12.0, 52.0, 52.0), k.look, false);
+            portrait(p, rect(x, c.y + 12.0, 52.0, 52.0), k.look, k.role, false);
             let name = p.clip(&k.name, w - 64.0);
             p.text(x + 64.0, c.y + 12.0, 20.0, &name, INK);
             let b = best_skill(k);

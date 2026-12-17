@@ -315,6 +315,49 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 0.05, &aim(g, vec2(2.0, -1.0)));
         }
+        "crew" | "crew_dark" | "tools" => crew(name, g, s),
+        "zoo2" => {
+            // The Dimmers, the new wildlife and the regional bosses.
+            g.time = 0.3;
+            s.cam.zoom = 3.0;
+            let (hx, _) = g.world.hearth;
+            let names = [
+                "hare",
+                "boar",
+                "frostwolf",
+                "scuttler",
+                "dimmer",
+                "dimmer_slinger",
+                "dimmer_sapper",
+                "dimmer_brute",
+                "madam_snuff",
+            ];
+            let bosses = ["thunderhog", "rime_mother", "dune_maw", "moth_regent"];
+            g.mobs.clear();
+            g.kin.clear();
+            let x0 = hx as f32 + 5.0;
+            let put = |g: &mut Game, n: &str, x: f32| {
+                let y = g.world.surface_at(x as i32) as f32;
+                let i = g.spawn_mob(creature(n), vec2(x, y), false);
+                g.mobs[i].facing = 1;
+            };
+            for (i, n) in names.iter().enumerate() {
+                put(g, n, x0 + i as f32 * 2.2);
+            }
+            for (i, n) in bosses.iter().enumerate() {
+                put(g, n, x0 + 1.0 + i as f32 * 4.6);
+            }
+            // Small folk in front, bosses lifted behind them so both rows read.
+            for m in g.mobs.iter_mut() {
+                if m.def().boss {
+                    m.body.pos.y -= 3.6;
+                }
+                m.body.was = m.body.pos;
+            }
+            g.player.body.pos.x = x0 - 2.0;
+            g.player.body.was = g.player.body.pos;
+            s.cam.pos = vec2(x0 + 8.0, g.world.surface_at(hx) as f32 - 2.4);
+        }
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "bell4", "camp0", "vault1", "shrine1"
             let (kind, layer) = n.split_at(n.len() - 1);
@@ -334,6 +377,117 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             s.run(g, 4.0, &aim(g, vec2(2.0, 0.0)));
         }
     }
+}
+
+/// The Cantor and six Kin, one per role and each differently equipped: by day on the surface
+/// ("crew"), at night in a cave lit only by their hat lamps ("crew_dark"), or every held thing ("tools").
+fn crew(name: &str, g: &mut Game, s: &mut Studio) {
+    use crate::sim::kin::{Role, Task};
+    let dark = name == "crew_dark";
+    g.time = if dark { 0.8 } else { 0.3 };
+    let (hx, _) = g.world.hearth;
+    let x0 = if dark { hx + 40 } else { hx + 7 };
+    let floor = if dark {
+        // Carve a long low gallery well below the surface, walled with stone.
+        let y = g.world.surface_at(x0) + 24;
+        teleport(g, s, x0 + 2, y - 1);
+        for x in x0 - 6..x0 + 30 {
+            for dy in 0..7 {
+                g.world.set(x, y - 1 - dy, tile::AIR);
+                g.world.put_wall(x, y - 1 - dy, tile::STONE);
+            }
+            g.world.set(x, y, tile::STONE);
+            g.world.set(x, y - 8, tile::STONE);
+        }
+        y
+    } else {
+        g.world.surface_at(x0)
+    };
+    for x in x0 - 6..x0 + 30 {
+        if !dark && g.world.surface_at(x) != floor {
+            continue;
+        }
+        for dy in 1..4 {
+            if g.world.solid(x, floor - dy) && !dark {
+                g.world.set(x, floor - dy, tile::AIR);
+            }
+        }
+    }
+    g.mobs.clear();
+    use crate::sim::db::item::*;
+    // Role, tool, weapon, garb, task offset (dig target relative to feet) and swing.
+    type Kit = (Role, Option<u16>, Option<u16>, Option<u16>, Option<(i32, i32, u8)>, f32, i8);
+    let kits: Vec<Kit> = if name == "tools" {
+        [
+            PICK_COPPER,
+            AXE_SILVER,
+            SHOVEL_STEEL,
+            BLADE_EMBER,
+            SPEAR_STEEL,
+            HAMMER_COPPER,
+            BOW_SILVER,
+            TORCH,
+            PICK_HEART,
+        ]
+        .iter()
+        .map(|&t| (Role::Helper, Some(t), Some(t), None, None, 0.0, 1))
+        .collect()
+    } else {
+        vec![
+            (Role::Digger, Some(PICK_COPPER), None, None, Some((2, 0, 0)), 0.55, 1),
+            (Role::Builder, None, None, Some(GARB_HIDE), Some((2, -1, 1)), 0.75, 1),
+            (Role::Grower, Some(SHOVEL_FLINT), None, None, Some((1, 0, 2)), 0.45, 1),
+            (Role::Guard, None, Some(SPEAR_COPPER), Some(GARB_COPPER), None, 0.0, 1),
+            (Role::Helper, Some(AXE_FLINT), None, None, None, 0.0, -1),
+            (Role::Guard, None, Some(BOW_SILVER), Some(GARB_STEEL), None, 0.0, -1),
+        ]
+    };
+    g.kin.clear();
+    let gap = if name == "tools" { 2.0 } else { 2.6 };
+    for (i, kit) in kits.iter().enumerate() {
+        let x = x0 as f32 + 3.0 + i as f32 * gap;
+        let j = g.spawn_kin(vec2(x, floor as f32));
+        let k = &mut g.kin[j];
+        k.look = crate::sim::rng::hash2(i as i32 * 7 + 3, 11);
+        k.role = kit.0;
+        k.gear.tool = kit.1;
+        k.gear.weapon = kit.2;
+        k.gear.garb = kit.3;
+        k.facing = kit.6;
+    }
+    s.cam.zoom = 4.0;
+    g.player.bag.add(PICK_SILVER, 1);
+    g.player.sel = g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == PICK_SILVER)).unwrap_or(0);
+    g.player.body.pos = vec2(x0 as f32 + 0.5, floor as f32);
+    s.run(g, 0.3, &Input { aim: g.player.body.center() + vec2(3.0, 1.0), ..Default::default() });
+    // Pose everyone after the short run so the picture shows the work, not the walk there.
+    for (i, kit) in kits.iter().enumerate() {
+        let k = &mut g.kin[i];
+        let x = x0 as f32 + 3.0 + i as f32 * gap;
+        let floor = if dark { floor } else { g.world.surface_at(x as i32) };
+        k.body.pos = vec2(x, floor as f32);
+        k.body.was = k.body.pos;
+        k.body.vel = Vec2::ZERO;
+        k.route.clear();
+        k.step = 0;
+        k.asleep = false;
+        k.climbing = false;
+        k.facing = kit.6;
+        k.task = match kit.4 {
+            Some((dx, dy, 0)) => Task::Dig((x as i32 + dx, floor + dy)),
+            Some((dx, dy, 1)) => Task::Build((x as i32 + dx, floor + dy)),
+            Some((dx, dy, _)) => Task::Plant((x as i32 + dx, floor + dy)),
+            None => Task::Idle,
+        };
+        k.swing = if name == "tools" { [0.0, 0.6][i % 2] } else { kit.5 };
+    }
+    g.player.body.pos = vec2(x0 as f32 + 0.5, floor as f32);
+    g.player.body.was = g.player.body.pos;
+    g.player.facing = 1;
+    g.player.swing = 0.5;
+    g.player.aim = g.player.body.center() + vec2(2.0, 0.8);
+    s.cam.pos = vec2(x0 as f32 + 8.5, floor as f32 - 2.5);
+    s.fx.rings.clear();
 }
 
 /// Scenarios that need the whole client: `ui:<screen>[:<stage>]`.
@@ -608,7 +762,7 @@ fn bench(size: (u32, u32)) {
     println!("new world {made:.1?}, save {saved:.1?} ({} KB), load {:.1?}", bytes.len() / 1024, t.elapsed());
     let t = Instant::now();
     let mut s = Studio::new(size);
-    println!("atlas and GPU setup {:.1?}", t.elapsed());
+    println!("atlas and GPU setup {:.1?}, atlas {:.0}% full", t.elapsed(), s.atlas.fill() * 100.0);
     for scene in ["village", "call", "siege", "gallery2"] {
         let mut g = Game::new(7, None);
         stage(scene, &mut g, &mut s);
