@@ -62,6 +62,7 @@ pub struct Raid {
 
 /// State added after the first release. Saved behind the older data, so old worlds still open.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Ext {
     pub trees: Vec<Falling>,
     pub felled: u32,

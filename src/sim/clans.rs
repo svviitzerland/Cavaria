@@ -409,6 +409,7 @@ pub enum ClanCmd {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Clans {
     /// Places (by index in `World::places`) whose people we have met.
     pub met: Vec<u32>,

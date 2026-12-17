@@ -300,3 +300,18 @@ fn a_quick_tap_still_clears_a_step() {
         assert!(y - top > 1.5, "held {held}: rose {}", y - top);
     }
 }
+
+#[test]
+fn colony_extras_survive_new_fields() {
+    // A save whose extras lack a field this build knows about still opens with everything else.
+    let mut g = Game::new(9, None);
+    run(&mut g, 5.0, &Input::default());
+    g.ext.felled = 7;
+    g.ext.nature.fished = 3;
+    let named = ron::to_string(&g.ext).unwrap().replace("fished:3,", "");
+    let back: super::colony::Ext = ron::from_str(&named).unwrap();
+    assert_eq!((back.felled, back.nature.fished), (7, 0));
+    let b = super::save::encode(&g);
+    let h = super::save::decode(&b).unwrap();
+    assert_eq!((h.ext.felled, h.ext.nature.fished), (7, 3));
+}

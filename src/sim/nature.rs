@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// What the sky is doing. Written by the simulation (nature.rs), read by graphics and sound.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Weather {
     /// 0 dry .. 1 downpour. Falls as snow over snow country and sand-haze over dunes.
     pub rain: f32,
@@ -70,6 +71,7 @@ pub struct Mind {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Nature {
     pub fished: u32,
     /// Great beasts defeated.
