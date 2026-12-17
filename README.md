@@ -47,17 +47,17 @@ Every world comes from a seed and never ends. Play alone or with friends.
 - **Fight.** 37 creatures, including four giant beasts.
 - **Play together.** Join a friend's server and build the same world.
 
-## Download
-
-Pick your system at the top of this page, or open the [Releases](../../releases) page. Builds marked Alpha or Beta are early and may have bugs.
-
-- **Windows:** unzip and run `Cavaria.exe`.
-- **macOS:** unzip and open `Cavaria.app`. The app is not signed yet. The first time, right-click it and pick Open.
-- **Linux:** unpack and run `Cavaria/cavaria`.
-
 ## Multiplayer
 
-Open **Multiplayer** in the game, click **Add server**, and enter the address.
+Play in the same world with friends. Someone runs a server with [Cavaria Server](https://github.com/svviitzerland/Cavaria-Server), and everyone else joins it from the game.
+
+To join:
+
+1. Open **Multiplayer** on the title screen.
+2. Click **Add server** and enter the address your host gave you, like `203.0.113.5:7777`.
+3. Click the server in the list to join. It stays there for next time.
+
+Your game and the server need the same version. You can see yours in the bottom right of the title screen.
 
 ## Contributing
 
