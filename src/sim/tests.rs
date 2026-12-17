@@ -280,3 +280,23 @@ fn old_saves_open_and_grow() {
     assert_eq!(again.world.get(hx, hy), tile::HEARTH);
     println!("old save: {} places, kin {}, day {}", again.world.places.len(), again.kin.len(), again.day);
 }
+
+#[test]
+fn a_quick_tap_still_clears_a_step() {
+    // Two taps: one held a single tick. Both must rise more than a tile and a half.
+    for held in [1usize, 20] {
+        let mut g = Game::new(3, None);
+        for _ in 0..90 {
+            g.step(&Input::default());
+        }
+        assert!(g.player.body.ground);
+        let y = g.player.body.pos.y;
+        let mut top = y;
+        for t in 0..60 {
+            let i = Input { jump_hit: t == 0, jump: t < held, ..Default::default() };
+            g.step(&i);
+            top = top.min(g.player.body.pos.y);
+        }
+        assert!(y - top > 1.5, "held {held}: rose {}", y - top);
+    }
+}

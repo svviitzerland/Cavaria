@@ -64,6 +64,9 @@ pub struct Player {
     coyote: f32,
     #[serde(skip)]
     jump_buf: f32,
+    /// Seconds a jump keeps rising even if the key was only tapped.
+    #[serde(skip)]
+    hop: f32,
     #[serde(skip)]
     air_jump: bool,
     #[serde(skip)]
@@ -106,6 +109,7 @@ impl Player {
             cooldown: 0.0,
             coyote: 0.0,
             jump_buf: 0.0,
+            hop: 0.0,
             air_jump: false,
             dash_t: 0.0,
             dash_cd: 0.0,
@@ -283,7 +287,8 @@ impl Game {
             p.fall_from = b.pos.y;
         } else {
             // Lighter at the top of the arc, heavier when jump is released.
-            let g = if b.vel.y < 0.0 && !input.jump {
+            p.hop -= DT;
+            let g = if b.vel.y < 0.0 && !input.jump && p.hop <= 0.0 {
                 2.0
             } else if b.vel.y.abs() < 2.5 {
                 0.65
@@ -301,6 +306,7 @@ impl Game {
                 b.vel.y = -jump * leap;
                 p.jump_buf = 0.0;
                 p.coyote = 0.0;
+                p.hop = 0.13;
                 self.fx.push(Fx::Sound(Sfx::Jump, b.pos));
                 self.fx.push(Fx::Burst { at: b.pos, color: [190, 180, 170], n: 4, up: 1.0 });
             } else if p.jump_buf > 0.11

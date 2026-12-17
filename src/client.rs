@@ -69,6 +69,8 @@ impl Performance {
 }
 
 pub struct Client {
+    /// Presses seen on frames where the world did not step yet; kept for the next step.
+    latch: Input,
     pub game: Game,
     pub atlas: Atlas,
     pub fx: Effects,
@@ -145,6 +147,7 @@ impl Client {
             quit: false,
             slot: None,
             acc: 0.0,
+            latch: Input::default(),
             plan: None,
             drag: None,
             tap: (0.0, 0),
@@ -249,7 +252,20 @@ impl Client {
         if self.playing() {
             input = self.input(keys, aim, free);
             self.planning(keys, aim, free);
+            // The screen may draw faster than the world steps (120 Hz displays): a press made on
+            // a frame without a step must wait for the next step instead of being lost.
+            let l = &self.latch;
+            input.jump_hit |= l.jump_hit;
+            input.call_hit |= l.call_hit;
+            input.use_hit |= l.use_hit;
+            input.main_hit |= l.main_hit;
+            input.alt_hit |= l.alt_hit;
+            if input.dash == 0 {
+                input.dash = l.dash;
+            }
+            input.jump |= input.jump_hit;
         }
+        let mut stepped = false;
         // Panels pause the world: there is time to read and choose.
         if self.playing() || title {
             self.fx.stop -= dt;
@@ -260,12 +276,14 @@ impl Client {
                 self.acc -= DT;
                 self.prev = self.game.player.body.pos;
                 self.game.step(&input);
+                stepped = true;
                 (input.jump_hit, input.call_hit, input.use_hit) = (false, false, false);
                 (input.main_hit, input.alt_hit, input.dash) = (false, false, 0);
                 self.drain_fx();
                 self.fx.tick(&self.game.world);
             }
             self.feed.tick(dt);
+            self.latch = if stepped { Input::default() } else { input.clone() };
             self.saved += dt;
             if self.saved > 180.0 {
                 self.save();

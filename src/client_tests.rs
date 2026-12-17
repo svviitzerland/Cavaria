@@ -127,3 +127,26 @@ fn seeds_from_words() {
     assert_eq!(parse_seed("moss"), parse_seed(" moss "));
     assert_ne!(parse_seed("moss"), parse_seed("mess"));
 }
+
+#[test]
+fn every_jump_press_counts_on_a_fast_screen() {
+    // A 120 Hz display draws two frames per world step; a tap may land on either.
+    let (mut c, mut k) = (client(), Keys::default());
+    run(&mut c, &mut k, 120);
+    for tap in 0..12 {
+        assert!(c.game.player.body.ground, "tap {tap}: not on the ground");
+        let y = c.game.player.body.pos.y;
+        let mut top = y;
+        k.hit.push(KeyCode::Space);
+        k.held.insert(KeyCode::Space);
+        for f in 0..140 {
+            c.update(DT * 0.5, &mut k, WIN);
+            k.end_frame();
+            if f == 6 {
+                k.held.clear();
+            }
+            top = top.min(c.game.player.body.pos.y);
+        }
+        assert!(top < y - 0.9, "tap {tap}: the jump was lost");
+    }
+}
