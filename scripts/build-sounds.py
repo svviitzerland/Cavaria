@@ -2,6 +2,13 @@
 """Cuts, filters and layers the CC0 recordings listed in assets/CREDITS.md into assets/sounds/*.wav (IMA ADPCM, mono).
 
 Usage: build-sounds.py <folder with the unpacked packs>. Needs numpy and ffmpeg.
+
+Folders in that source tree, and the OpenGameArt pack each holds (authors and licences in assets/CREDITS.md):
+  sfx1/ 100 CC0 SFX, sfx2/ 100 CC0 SFX 2, brk/ 75 CC0 breaking/falling/hit sfx, rpg80/ 80 CC0 RPG SFX,
+  water/ 40 CC0 water/splash/slime SFX, steps/ Different steps on wood, stone, leaves, gravel and mud,
+  snow/ 42 Snow and Gravel Footsteps, rustle/ 20 Rustles of dry leaves, crickets/ Crickets Ambient Noise,
+  wind/ Wind, single/ one-file packs named after their file (dig_underground_1.mp3 is CC-BY 4.0, not CC0).
+The game levels each group again on load (src/audio/bank.rs), so the levels here only need to be close.
 """
 import subprocess, sys, glob, os
 import numpy as np

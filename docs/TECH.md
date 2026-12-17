@@ -7,7 +7,7 @@
 | macroquad 0.4 | Simple, fast builds | OpenGL on macOS, no multi-target rendering, hard to render without a window |
 | **wgpu 31 + winit 0.30 (chosen)** | Native Metal/Vulkan/DX12, full control of lighting, *renders to PNG without a window* so the game can be tested automatically | More code to own |
 
-Audio is synthesised by our own mixer on cpal 0.18, because songs and dig notes must be generated anyway.
+Audio goes through our own mixer on cpal 0.18: recorded clips (IMA ADPCM WAVs built into the binary, decoded at startup by `src/audio/adpcm.rs`), ambience loops, and synth voices for songs and magic.
 
 ## Structure
 - `sim/`: the whole game, no graphics or audio. Fixed 60 Hz, deterministic, unit tested. Plain vectors of structs, no ECS: entity counts are in the hundreds.

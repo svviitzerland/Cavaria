@@ -537,7 +537,20 @@ impl Client {
             self.last_layer = Some(l);
         }
         let hunted = g.mobs.iter().any(|m| m.def().boss || m.def().ai == Ai::Listener);
+        // Water within a few tiles feeds the water ambience.
+        let mut wet = 0;
+        for y in ty - 4..=ty + 4 {
+            for x in tx - 6..=tx + 6 {
+                let (l, lava) = g.world.liquid(x, y);
+                wet += (l > 0 && !lava) as u32;
+            }
+        }
+        let (hx, hy) = g.world.hearth;
         let mood = Mood {
+            weather: g.ext.nature.weather,
+            depth: c.y - g.world.surface_at(tx) as f32,
+            water: (wet as f32 / 14.0).min(1.0),
+            home: c.distance(vec2(hx as f32, hy as f32)) < 14.0,
             biome: g.world.biome_def_at(tx, ty),
             stir: g.stir,
             danger: g.tide.is_some() || hunted,
