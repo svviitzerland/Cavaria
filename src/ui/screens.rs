@@ -19,6 +19,8 @@ pub enum Screen {
     Travel,
     Map,
     Saga,
+    /// A Hold of another clan: trade, favours, hiring.
+    Clan,
 }
 
 #[derive(Default)]
@@ -33,6 +35,7 @@ pub struct Panels {
     pub song: usize,
     pub kin: usize,
     map: MapView,
+    clan: super::clan::ClanView,
 }
 
 #[derive(Default)]
@@ -74,6 +77,7 @@ impl Panels {
             Screen::Travel => self.travel(p, g, &mut out),
             Screen::Map => self.map(p, g),
             Screen::Saga => self.saga(p, g),
+            Screen::Clan => self.clan.draw(p, g, &mut out),
         }
         tabs(p, self);
         out

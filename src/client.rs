@@ -457,6 +457,7 @@ impl Client {
                         Panel::Kin => Screen::Kin,
                         Panel::Bell => Screen::Bell,
                         Panel::Travel => Screen::Travel,
+                        Panel::Clan => Screen::Clan,
                     });
                     self.audio.click(true);
                 }

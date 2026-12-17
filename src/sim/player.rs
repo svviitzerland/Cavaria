@@ -995,6 +995,9 @@ impl Game {
         if tile_center(ax, ay).distance(me) < REACH + 0.8 {
             spots.extend([(ax, ay), (ax, ay + 1), (ax - 1, ay), (ax + 1, ay)]);
         }
+        if self.clan_talk(aim, by_key) {
+            return true;
+        }
         if by_key {
             if let Some(k) = self.kin.iter().find(|k| k.body.center().distance(aim) < 0.9)
                 && k.body.center().distance(me) < 8.0

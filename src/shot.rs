@@ -152,6 +152,24 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 12.0, &aim(g, vec2(2.0, -1.0)));
         }
+        "hold" => {
+            // Walk out until a Hold of another clan turns up, and stand by its fire at noon.
+            g.time = 0.3;
+            let hx = g.world.hearth.0;
+            for d in [400, -400, 800, -800, 1200, -1200] {
+                if g.world.places.iter().any(|p| p.kind == PlaceKind::Hold) {
+                    break;
+                }
+                teleport(g, s, hx + d, 20);
+            }
+            let hold = g.world.places.iter().position(|p| p.kind == PlaceKind::Hold);
+            if let Some(i) = hold {
+                let (x, y) = (g.world.places[i].x, g.world.places[i].y);
+                teleport(g, s, x + 3, y);
+                s.run(g, 3.0, &aim(g, vec2(2.0, 0.0)));
+                g.ext.clans.talk = Some(i as u32);
+            }
+        }
         "zoo" => {
             // Every creature of a layer lined up for inspection.
             g.time = 0.3;
@@ -241,6 +259,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "saga" => c.panels.show(Screen::Saga),
         "bell" => c.panels.show(Screen::Bell),
         "travel" => c.panels.show(Screen::Travel),
+        "clan" => c.panels.show(Screen::Clan),
         "plan" => keys.hit.push(KeyCode::KeyB),
         "pause" => menu(&mut c, Menu::Pause),
         "settings" => menu(&mut c, Menu::Settings),
@@ -351,6 +370,10 @@ pub fn main(args: &[String]) {
         .unwrap_or((1280, 720));
     if name == "icon" {
         icon(&out);
+        return;
+    }
+    if name == "hold" {
+        client_shot("clan:hold", &out, seed, size);
         return;
     }
     if let Some(spec) = name.strip_prefix("ui:") {

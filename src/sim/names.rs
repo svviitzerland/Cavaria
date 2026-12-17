@@ -41,6 +41,25 @@ pub fn kin(rng: &mut Rng) -> String {
     format!("{a}{b} {}", rng.pick(EPITHET))
 }
 
+/// Family names of the surface clans, in `clans::CLANS` order.
+const CLAN_NAMES: [&[&str]; 5] = [
+    &["Rivetwell", "Anvilsong", "Tinbright", "Copperkettle", "Hammerhay", "Bellowsby"],
+    &["Wickwhistle", "Glimmerfold", "Paperwing", "Candlemoss", "Lampwright", "Duskbloom"],
+    &["Reedfoot", "Willowcast", "Mudwhistle", "Floatley", "Brookwhisker", "Ripplesby"],
+    &["Larkspur", "Quillfeather", "Fletchmoor", "Swiftbow", "Highnest", "Arrowell"],
+    &["Plumbline", "Cornerstone", "Mortarby", "Granitewell", "Trowelson", "Squareset"],
+];
+
+/// Someone born to one of the surface clans.
+pub fn folk(clan: usize, rng: &mut Rng) -> String {
+    let a = *rng.pick(KIN_A);
+    let mut b = *rng.pick(KIN_B);
+    if a.ends_with(['a', 'e', 'o']) || a.len() > 4 {
+        b = "";
+    }
+    format!("{a}{b} {}", rng.pick(CLAN_NAMES[clan % CLAN_NAMES.len()]))
+}
+
 pub fn world(rng: &mut Rng) -> String {
     let a = rng.pick(&["Old", "Hollow", "High", "Deep", "Grey", "Low", "Far", "Singing", "Lost", "Broken"]);
     let b = rng.pick(&[

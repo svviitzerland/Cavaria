@@ -60,6 +60,8 @@ pub enum Panel {
     Kin,
     Bell,
     Travel,
+    /// The Hold in `ext.clans.talk`.
+    Clan,
 }
 /// Everything the simulation tells the outside world.
 #[derive(Clone, Debug)]
@@ -142,7 +144,7 @@ pub enum Cmd {
     Invite(usize),
     Rally,
     /// Clan commands, handled in clans.rs: place index and what.
-    Clan(u32, u8),
+    Clan(u32, super::clans::ClanCmd),
 }
 
 #[derive(Serialize, Deserialize)]

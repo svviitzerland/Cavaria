@@ -123,6 +123,9 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
     {
         return Some(format!("Talk to {}", k.name));
     }
+    if let Some(t) = g.clan_hint(aim) {
+        return Some(t);
+    }
     let (px, py) = g.player.body.tile();
     let mut near: Vec<(i32, i32)> =
         (-3..=3).flat_map(|dx| (-2..=1).map(move |dy| (px + dx, py + dy))).collect();
