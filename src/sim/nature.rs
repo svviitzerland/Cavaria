@@ -43,7 +43,7 @@ pub enum Night {
     Plain,
     /// The Kiln Moon: the moon glows like a forge mouth, everything with teeth is out and carrying.
     Kiln,
-    /// Wickwake: old lights rise where singers once stood and nothing hunts.
+    /// Wickwake: old lights rise where the old folk once stood and nothing hunts.
     Wick,
 }
 
@@ -670,7 +670,7 @@ impl Game {
         self.chronicle.push((
             self.day,
             format!("An old map showed the way to {name}."),
-            super::songs::Theme::Wonder,
+            super::tales::Tone::Wonder,
         ));
         self.toast("Old Map", body, [230, 210, 160]);
     }
@@ -738,7 +738,7 @@ impl Game {
         self.ext.nature.giant = Some(id);
         let body = match name {
             "thunderhog" => "The ground drums. Something heavy smelled the tart, and it does not share.",
-            "rime_mother" => "One howl, and then many. She has come for her bell, and she brought family.",
+            "rime_mother" => "One howl, and then many. She has come for her pup, and she brought family.",
             "dune_maw" => "The sand has started listening to your feet. Keep them moving.",
             _ => "Every flame on the hill leans one way. She is coming to the candle.",
         };
@@ -774,7 +774,7 @@ impl Game {
             self.chronicle.push((
                 self.day,
                 format!("{} was brought down.", d.label),
-                super::songs::Theme::Valor,
+                super::tales::Tone::Fight,
             ));
             self.toast(d.label.clone(), "Brought down. The hill breathes out.", [255, 200, 130]);
             self.fx_at(Sfx::Gong, c);
@@ -1445,10 +1445,10 @@ impl Game {
         } else {
             self.toast(
                 "Wickwake",
-                "Old lights rise from where singers once stood. Nothing will hunt tonight.",
+                "Old lights rise from where the old folk once stood. Nothing will hunt tonight.",
                 [190, 220, 255],
             );
-            self.fx_at(Sfx::Hymn, me);
+            self.fx_at(Sfx::Welcome, me);
             let day = self.day;
             for k in &mut self.kin {
                 k.spirits = (k.spirits + 20.0).min(100.0);
@@ -1473,7 +1473,7 @@ impl Game {
         n.wisps.clear();
         if kind == Night::Kiln {
             let line = format!("The Kiln Moon cooled at dawn. {slain} creatures fell under it.");
-            self.chronicle.push((self.day, line.clone(), super::songs::Theme::Valor));
+            self.chronicle.push((self.day, line.clone(), super::tales::Tone::Fight));
             self.toast("The Kiln Moon cools", line, [255, 170, 120]);
         }
     }
@@ -1558,8 +1558,8 @@ mod tests {
 
     #[test]
     fn weather_is_deterministic_and_changes() {
-        let mut a = Game::new(3, None);
-        let mut b = Game::new(3, None);
+        let mut a = Game::new(3);
+        let mut b = Game::new(3);
         let (mut rain, mut storm, mut fog) = (false, false, false);
         for _ in 0..(DAY_SECS * 4.0 / DT) as usize {
             for g in [&mut a, &mut b] {
@@ -1586,7 +1586,7 @@ mod tests {
 
     #[test]
     fn rain_grows_barley() {
-        let mut g = Game::new(4, None);
+        let mut g = Game::new(4);
         let (hx, _) = g.world.hearth;
         let x = hx + 6;
         let y = g.world.surface_at(x) - 1;
@@ -1601,7 +1601,7 @@ mod tests {
 
     /// A pond beside the player, holding a rod.
     fn pond(seed: u64) -> (Game, Vec2) {
-        let mut g = Game::new(seed, None);
+        let mut g = Game::new(seed);
         g.next_tide = 9999;
         g.ext.next_raid = 9999;
         let (hx, _) = g.world.hearth;
@@ -1716,7 +1716,7 @@ mod tests {
 
     #[test]
     fn crates_and_maps_reveal() {
-        let mut g = Game::new(6, None);
+        let mut g = Game::new(6);
         hold(&mut g, item::CRATE, 2);
         let before = g.drops.len();
         g.use_trick(&Trick::Crate);
@@ -1750,7 +1750,7 @@ mod tests {
             (item::LURE_MOTH, "moth_regent", 9),
         ];
         for (lure, name, climate) in lures {
-            let mut g = Game::new(9, None);
+            let mut g = Game::new(9);
             g.time = 0.3;
             let wrong = if climate == 1 { 3 } else { 1 };
             go_to(&mut g, wrong);
@@ -1779,7 +1779,7 @@ mod tests {
     #[test]
     fn every_beast_fights_and_falls() {
         for (k, name) in GIANTS.iter().enumerate() {
-            let mut g = Game::new(30 + k as u64, None);
+            let mut g = Game::new(30 + k as u64);
             g.next_tide = 9999;
             g.ext.next_raid = 9999;
             let climate = [0u8, 1, 3, 2][k];
@@ -1824,14 +1824,14 @@ mod tests {
             assert_eq!(g.ext.nature.giants, 1, "{name} still stands after {secs:.0} s");
             assert!(g.ext.nature.beaten.contains(&name.to_string()));
             assert!(g.drops.iter().any(|d| d.id == item::TROPHY) || g.player.bag.count(item::TROPHY) > 0);
-            assert!(g.deeds.iter().any(|d| d.kind == crate::sim::songs::DeedKind::Warden));
+            assert!(g.chronicle.iter().any(|c| c.1.contains("defeated")), "the win is told");
             assert!(phases.len() >= 3, "{name} never changed its mind: {phases:?}");
         }
     }
 
     #[test]
     fn fire_burns_creatures() {
-        let mut g = Game::new(7, None);
+        let mut g = Game::new(7);
         let (hx, _) = g.world.hearth;
         let x = hx + 25;
         let y = g.world.surface_at(x);
@@ -1855,7 +1855,7 @@ mod tests {
 
     #[test]
     fn nights_come_and_go() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         g.next_tide = 9999;
         g.ext.nature.next_night = 1;
         g.time = g.night_start() - 0.05;

@@ -147,7 +147,7 @@ fn build_sources(id: ItemId) -> Vec<String> {
     }
     // Everything else comes from places the data does not describe.
     let extra = match id {
-        BARLEY => Some("Harvest ripe barley. Plant seeds on Farm Soil near the Hearth"),
+        BARLEY => Some("Harvest ripe barley. Plant seeds on Farm Soil near home"),
         TROUT | MUDCAT | GLOWFIN | OLD_BOOT | CRATE | OLD_MAP => {
             Some("Caught with a fishing rod: hold it and click on water")
         }
@@ -240,14 +240,14 @@ pub fn biome_names(b: &[BiomeId]) -> String {
 pub fn place_text(k: PlaceKind) -> (&'static str, &'static str) {
     match k {
         PlaceKind::Hearth => (
-            "Hearth",
-            "Your home fire. Songs are woven here, the Stores are kept here, and the Kin gather here when in danger.",
+            "First campfire",
+            "Where the colony began. The Stores can be reached here, and Kin with no home yet sleep around it.",
         ),
         PlaceKind::Bell => (
-            "Bell",
-            "An old bell, silent. Sing a strong enough song at it, hold off the Hush while it plays, and it rings: the layer below wakes and two more Kin can live with you.",
+            "Seal shrine",
+            "An old shrine on a seal of stillstone. Set the layer's key in it and hold it against the Hush. Then the seal breaks and the layer below opens.",
         ),
-        PlaceKind::Heartbell => ("Heartbell", "The deepest bell. Ring it to end the long silence."),
+        PlaceKind::Heartbell => ("Last seal", "The deepest shrine. Break this seal and the mountain wakes."),
         PlaceKind::Camp => ("Camp", "Someone camped here once. Look for a chest."),
         PlaceKind::Vault => ("Vault", "A sealed room with good things inside, often guarded."),
         PlaceKind::Shrine => ("Shrine", "A quiet place. Rest here."),

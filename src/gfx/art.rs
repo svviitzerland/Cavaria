@@ -459,7 +459,7 @@ pub fn object(t: TileId, v: i32) -> Option<Canvas> {
 fn furniture(t: TileId, v: i32) -> Option<Canvas> {
     use tile::{
         BARREL, BOOKCASE, CACTUS, CAMPFIRE, CHAIR, CLOCK, LADDER, LAMPPOST, PAINTING, PAPERLAMP, RUG, SHELF,
-        STATUE, STUMP, TROPHY, TURRET, VASE,
+        STATUE, STORECHEST, STUMP, TROPHY, TURRET, VASE,
     };
     let col = tile_def(t).color;
     let h = |k: i32| hash2(v * 13 + k, i32::from(t));
@@ -505,6 +505,21 @@ fn furniture(t: TileId, v: i32) -> Option<Canvas> {
             }
             if v == 1 {
                 c.rect(5, 6, 4, 4, [214, 206, 180]).rect(6, 7, 2, 2, [176, 62, 74]);
+            }
+            c
+        }
+        STORECHEST => {
+            if v > 0 {
+                return None;
+            }
+            // Plain boards and iron bands: a working chest, not a treasure.
+            let mut c = Canvas::new(22, 16);
+            c.rect(1, 5, 20, 11, col).rect(1, 2, 20, 4, mix(col, [255, 240, 210], 0.15));
+            c.rect(1, 5, 20, 1, DARKWOOD).rect(4, 2, 2, 14, METAL).rect(16, 2, 2, 14, METAL);
+            c.rect(10, 6, 2, 3, METAL);
+            let mut c = c.finish(1.4, true);
+            for y in [9, 12] {
+                c.line((2.0, y as f32 + 0.5), (20.0, y as f32 + 0.5), 0.4, mix(col, [40, 26, 40], 0.35));
             }
             c
         }
@@ -1931,7 +1946,7 @@ const BOOT: Rgb = [84, 58, 48];
 const IRON: Rgb = [92, 92, 110];
 const TEAL: Rgb = [42, 138, 142];
 
-/// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Cantor,
+/// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Lantern bearer,
 /// `g_` and `pg_` are worn garb laid over them.
 pub const PARTS: [&str; 45] = [
     "k_head",
@@ -2228,7 +2243,7 @@ pub fn part(name: &str) -> Canvas {
             );
             c.oval(8.0, 2.0, 4.4, 1.4, mix(G, [255, 255, 255], 0.3));
         }
-        // The Cantor: lead miner in a brimmed lantern-hat and a long teal coat.
+        // The Lantern bearer: lead miner in a brimmed lantern-hat and a long teal coat.
         "p_head" => {
             let face = [240, 196, 160];
             c.oval(8.0, 6.0, 4.6, 4.8, [126, 84, 60]);
@@ -2260,7 +2275,7 @@ pub fn part(name: &str) -> Canvas {
             c.line((9.6, 8.6), (10.6, 12.6), 1.0, mix(coat, [20, 20, 40], 0.4));
             c.rect(4, 7, 9, 2, [92, 60, 46]).rect(8, 7, 2, 2, GOLD);
             c.rect(11, 9, 2, 2, mix(coat, [20, 20, 40], 0.3));
-            // The red scarf and the little bell the Cantor is named for.
+            // The red scarf and the little bell.
             c.oval(8.6, 1.4, 4.2, 1.7, [226, 84, 62]).line(
                 (5.6, 2.0),
                 (2.8 - s, 6.2 - s * 0.6),

@@ -5,7 +5,7 @@ use super::game::{Cmd, Game, MarkKind};
 use super::kin::{Role, Task};
 use super::player::Input;
 use super::save;
-use super::songs::{DeedKind, Theme};
+use super::tales::Tone;
 use super::world::PlaceKind;
 use glam::vec2;
 
@@ -18,7 +18,7 @@ fn run(g: &mut Game, secs: f32, input: &Input) {
 
 #[test]
 fn simulation_is_deterministic_and_saves_round_trip() {
-    let mut a = Game::new(42, None);
+    let mut a = Game::new(42);
     let i = Input { x: 1.0, jump: true, ..Default::default() };
     run(&mut a, 20.0, &i);
     let bytes = save::encode(&a);
@@ -26,7 +26,7 @@ fn simulation_is_deterministic_and_saves_round_trip() {
     let mut b = save::decode(&bytes).unwrap();
     assert_eq!(a.player.body.pos, b.player.body.pos);
     assert_eq!(a.world.parts().regions, b.world.parts().regions);
-    let mut c = Game::new(42, None);
+    let mut c = Game::new(42);
     run(&mut c, 20.0, &i);
     assert_eq!(a.player.body.pos, c.player.body.pos);
     assert_eq!(a.kin[0].body.pos, c.kin[0].body.pos);
@@ -36,7 +36,7 @@ fn simulation_is_deterministic_and_saves_round_trip() {
 
 #[test]
 fn digging_down_works_and_builds_flow() {
-    let mut g = Game::new(5, None);
+    let mut g = Game::new(5);
     g.player.bag.0[0] = Some(super::inv::Stack { id: item::PICK_COPPER, n: 1 });
     g.player.sel = 0;
     g.player.body.pos.x += 14.0;
@@ -54,7 +54,7 @@ fn digging_down_works_and_builds_flow() {
 
 #[test]
 fn digging_sideways_leaves_a_walkable_tunnel() {
-    let mut g = Game::new(5, None);
+    let mut g = Game::new(5);
     // Stand in a pocket inside solid ground.
     let (x, y) = (g.world.hearth.0 + 16, g.world.hearth.1 + 10);
     for dx in -4..40 {
@@ -77,7 +77,7 @@ fn digging_sideways_leaves_a_walkable_tunnel() {
 
 #[test]
 fn kin_dig_marks_build_plans_and_bring_everything_home() {
-    let mut g = Game::new(11, None);
+    let mut g = Game::new(11);
     let (hx, hy) = g.world.hearth;
     let before = g.stores.get(item::DIRT);
     g.stores.add(item::PICK_FLINT, 1);
@@ -110,7 +110,7 @@ fn kin_dig_marks_build_plans_and_bring_everything_home() {
 #[test]
 fn kin_fill_station_orders_from_the_stores() {
     use super::db::db;
-    let mut g = Game::new(11, None);
+    let mut g = Game::new(11);
     g.next_tide = 99;
     let (hx, hy) = g.world.hearth;
     // A workbench on the ground beside the Hearth.
@@ -142,7 +142,7 @@ fn kin_fill_station_orders_from_the_stores() {
 #[test]
 fn a_colony_survives_alone_for_days_without_getting_stuck() {
     for seed in [1, 2, 3] {
-        let mut g = Game::new(seed, None);
+        let mut g = Game::new(seed);
         g.next_tide = 99;
         g.stores.add(item::BERRY, 200);
         run(&mut g, 600.0 * 2.0, &Input::default());
@@ -156,7 +156,7 @@ fn a_colony_survives_alone_for_days_without_getting_stuck() {
 
 #[test]
 fn followers_keep_up_and_come_along() {
-    let mut g = Game::new(9, None);
+    let mut g = Game::new(9);
     let id = g.kin[0].id;
     g.command(Cmd::Follow(id));
     run(&mut g, 6.0, &Input { x: 1.0, jump: true, ..Default::default() });
@@ -167,7 +167,7 @@ fn followers_keep_up_and_come_along() {
 
 #[test]
 fn a_far_follower_walks_over_and_is_never_carried() {
-    let mut g = Game::new(9, None);
+    let mut g = Game::new(9);
     let id = g.kin[0].id;
     // Put them well out of the old 34-tile pull, on open ground.
     let (px, _) = g.player.body.tile();
@@ -192,7 +192,7 @@ fn a_far_follower_walks_over_and_is_never_carried() {
 
 #[test]
 fn a_follower_down_a_shaft_builds_a_way_up() {
-    let mut g = Game::new(9, None);
+    let mut g = Game::new(9);
     let id = g.kin[0].id;
     g.stores.add(item::PLATFORM, 20);
     // A sheer shaft, 12 deep, right beside the player: no way up on foot.
@@ -219,24 +219,11 @@ fn a_follower_down_a_shaft_builds_a_way_up() {
     assert!(k.body.pos.y < start - 6.0, "still at the bottom: {start} -> {} ({})", k.body.pos.y, k.thought);
 }
 
-fn armed(seed: u64) -> Game {
-    let mut g = Game::new(seed, None);
-    g.next_tide = 99;
-    g.record(DeedKind::Death, "Bo Wick", "Fell.", "", 0);
-    g.record(DeedKind::Rescue, "Al Wick", "Bo", "", 0);
-    g.record(DeedKind::Warden, "Al Wick", "thing", "", 0);
-    let ids = g.deeds.iter().map(|d| d.id).collect();
-    g.command(Cmd::Weave(ids));
-    g
-}
-
 #[test]
-fn songs_empower_and_a_bell_opens_the_next_layer() {
-    let mut g = armed(21);
-    assert_eq!(g.songs.len(), 1);
-    assert!(g.deeds.is_empty());
-    assert_eq!(g.songs[0].theme, Theme::Valor);
-    assert!(g.powers.of(Theme::Valor) > 0.3);
+fn a_seal_key_opens_the_next_layer() {
+    let mut g = Game::new(21);
+    g.next_tide = 99;
+    // Without the key the shrine does nothing.
     let bell = g
         .world
         .places
@@ -252,8 +239,15 @@ fn songs_empower_and_a_bell_opens_the_next_layer() {
     };
     let count = |g: &Game| span(g).filter(|x| g.world.get(*x, seal) == tile::STILLSTONE).count();
     assert!(count(&g) > 350);
-    g.command(Cmd::Perform(0));
+    g.command(Cmd::Unseal);
+    assert!(g.siege.is_none(), "no key, no siege");
+    g.player.bag.add(item::KEY_VEIN, 1);
+    g.command(Cmd::Unseal);
+    assert!(g.siege.is_none(), "the wrong key does nothing");
+    g.player.bag.add(item::KEY_ROOT, 1);
+    g.command(Cmd::Unseal);
     assert!(g.siege.is_some());
+    assert_eq!(g.player.bag.count(item::KEY_ROOT), 0, "the key is spent");
     for _ in 0..60 * 240 {
         // An invulnerable stand-in for a competent player.
         g.player.hp = 100.0;
@@ -276,12 +270,13 @@ fn songs_empower_and_a_bell_opens_the_next_layer() {
     assert!(g.rung[0], "siege: {:?}", g.siege);
     run(&mut g, 10.0, &Input::default());
     assert_eq!(count(&g), 0, "the seal should be gone");
-    assert!(g.deeds.iter().any(|d| d.kind == DeedKind::Bell));
+    assert!(g.chronicle.iter().any(|c| c.1.contains("seal")), "{:?}", g.chronicle);
+    assert!(!g.ended, "only the last seal ends the world");
 }
 
 #[test]
 fn noise_stirs_the_deep_and_silence_calms_it() {
-    let mut g = Game::new(3, None);
+    let mut g = Game::new(3);
     let l = g.world.layers[1];
     let at = vec2(200.0, (l.top + 40) as f32);
     for _ in 0..40 {
@@ -295,7 +290,7 @@ fn noise_stirs_the_deep_and_silence_calms_it() {
 
 #[test]
 fn tides_end_and_are_remembered() {
-    let mut g = Game::new(4, None);
+    let mut g = Game::new(4);
     for k in &mut g.kin {
         k.role = Role::Guard;
     }
@@ -309,7 +304,7 @@ fn tides_end_and_are_remembered() {
 
 #[test]
 fn a_fallen_kin_can_be_lost_and_is_mourned() {
-    let mut g = Game::new(6, None);
+    let mut g = Game::new(6);
     g.hurt_kin(0, 999.0, "Test.");
     assert!(g.kin[0].downed > 0.0);
     // Strand the others so nobody can help.
@@ -319,14 +314,14 @@ fn a_fallen_kin_can_be_lost_and_is_mourned() {
     }
     run(&mut g, 100.0, &Input::default());
     assert_eq!(g.kin.len(), 2);
-    assert!(g.deeds.iter().any(|d| d.kind == DeedKind::Death));
+    assert!(g.chronicle.iter().any(|c| c.2 == Tone::Loss && c.1.contains("died.")));
     assert_ne!(g.world.find_all(tile::GRAVE), [] as [(i32, i32); 0]);
     assert!(g.chronicle.iter().any(|c| c.1.contains("died.")));
 }
 
 #[test]
 fn every_event_runs_safely() {
-    let mut g = Game::new(8, None);
+    let mut g = Game::new(8);
     for e in 0..12 {
         g.run_event(e);
         run(&mut g, 1.0, &Input::default());
@@ -336,7 +331,7 @@ fn every_event_runs_safely() {
 
 #[test]
 fn step_cost_stays_small() {
-    let mut g = Game::new(2, None);
+    let mut g = Game::new(2);
     run(&mut g, 5.0, &Input::default());
     let t = std::time::Instant::now();
     run(&mut g, 30.0, &Input::default());
@@ -371,7 +366,7 @@ fn old_saves_open_and_grow() {
 fn a_quick_tap_still_clears_a_step() {
     // Two taps: one held a single tick. Both must rise more than a tile and a half.
     for held in [1usize, 20] {
-        let mut g = Game::new(3, None);
+        let mut g = Game::new(3);
         for _ in 0..90 {
             g.step(&Input::default());
         }
@@ -390,7 +385,7 @@ fn a_quick_tap_still_clears_a_step() {
 #[test]
 fn colony_extras_survive_new_fields() {
     // A save whose extras lack a field this build knows about still opens with everything else.
-    let mut g = Game::new(9, None);
+    let mut g = Game::new(9);
     run(&mut g, 5.0, &Input::default());
     g.ext.felled = 7;
     g.ext.nature.fished = 3;
@@ -404,7 +399,7 @@ fn colony_extras_survive_new_fields() {
 
 #[test]
 fn a_sleeper_falls_and_wakes_when_the_floor_is_dug_away() {
-    let mut g = Game::new(4, None);
+    let mut g = Game::new(4);
     let (hx, _) = g.world.hearth;
     let x = hx + 6;
     let y = g.world.surface_at(x) - 1;
@@ -435,7 +430,7 @@ fn a_sleeper_falls_and_wakes_when_the_floor_is_dug_away() {
 
 #[test]
 fn only_what_is_in_front_can_be_struck() {
-    let mut g = Game::new(6, None);
+    let mut g = Game::new(6);
     let (hx, hy) = g.world.hearth;
     let (x, y) = (hx + 30, hy - 30);
     for dx in -3..8 {
@@ -466,7 +461,7 @@ fn only_what_is_in_front_can_be_struck() {
 
 #[test]
 fn the_lantern_passes_and_each_kin_keeps_their_own_pack() {
-    let mut g = Game::new(8, None);
+    let mut g = Game::new(8);
     let me = g.ext.me.as_ref().expect("a bearer").clone();
     assert_eq!(g.player.name, me.name);
     assert_eq!((g.player.body.w, g.player.body.h), (me.body.w, me.body.h), "one body for all");
@@ -507,7 +502,7 @@ fn the_lantern_passes_and_each_kin_keeps_their_own_pack() {
 
 #[test]
 fn a_fallen_bearer_hands_the_lantern_on() {
-    let mut g = Game::new(9, None);
+    let mut g = Game::new(9);
     let me = g.ext.me.as_ref().unwrap().id;
     g.player.invuln = 0.0;
     g.hurt_player(10_000.0, g.player.body.pos, "a test");
@@ -562,7 +557,7 @@ fn alone(g: &mut Game, keep: &[usize]) {
 
 #[test]
 fn audit_objects_drop_when_their_floor_is_dug() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.kin.clear();
     let (x, y) = room(&mut g, 30, -30, 16);
     for (dx, t) in
@@ -588,7 +583,7 @@ fn audit_objects_drop_when_their_floor_is_dug() {
 
 #[test]
 fn audit_beds_need_more_than_one_post() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.kin.clear();
     let (x, y) = room(&mut g, 30, -30, 8);
     g.world.set(x + 3, y, tile::BED);
@@ -604,7 +599,7 @@ fn audit_beds_need_more_than_one_post() {
 
 #[test]
 fn audit_stacked_doors_survive_opening() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.kin.clear();
     let (x, y) = room(&mut g, 30, -30, 6);
     g.world.set(x + 2, y, tile::DOOR);
@@ -619,7 +614,7 @@ fn audit_stacked_doors_survive_opening() {
 
 #[test]
 fn audit_nobody_is_built_into() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = room(&mut g, 30, -30, 6);
     stand(&mut g, 0, x + 2, y);
     assert!(!g.can_place(item::STONE, x + 2, y, false), "a block inside a Kin");
@@ -631,7 +626,7 @@ fn audit_nobody_is_built_into() {
 
 #[test]
 fn audit_sand_buries_and_kin_climb_out() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     alone(&mut g, &[0]);
     let (x, y) = room(&mut g, 30, -30, 6);
     stand(&mut g, 0, x + 2, y);
@@ -648,7 +643,7 @@ fn audit_sand_buries_and_kin_climb_out() {
 
 #[test]
 fn audit_a_walled_in_kin_digs_out() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     alone(&mut g, &[0]);
     let (hx, hy) = g.world.hearth;
     let (x, y) = (hx + 14, hy + 9);
@@ -670,7 +665,7 @@ fn audit_a_walled_in_kin_digs_out() {
 
 #[test]
 fn audit_lava_hurts_whoever_stands_in_it_and_they_flee() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     alone(&mut g, &[0]);
     let (x, y) = room(&mut g, 30, -30, 12);
     // A shallow pit that lava seeps into, with someone standing in it.
@@ -694,7 +689,7 @@ fn audit_lava_hurts_whoever_stands_in_it_and_they_flee() {
 
 #[test]
 fn audit_kin_come_up_for_air() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     alone(&mut g, &[0]);
     let (x, y) = room(&mut g, 30, -30, 6);
     for tx in x..x + 6 {
@@ -711,7 +706,7 @@ fn audit_kin_come_up_for_air() {
 
 #[test]
 fn audit_the_fallen_fall_and_a_busy_friend_comes() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     alone(&mut g, &[0, 1]);
     let (x, y) = room(&mut g, 30, -30, 14);
     stand(&mut g, 0, x + 2, y);
@@ -725,7 +720,7 @@ fn audit_the_fallen_fall_and_a_busy_friend_comes() {
     }
     g.world.set(x + 2, y + 4, tile::STONE);
     // The friend is busy with a long chore.
-    g.kin[1].task = Task::Fireside;
+    g.kin[1].task = Task::Rest;
     g.kin[1].route = vec![];
     run(&mut g, 2.0, &Input::default());
     assert!(g.kin[0].body.pos.y > (y + 2) as f32, "the fallen hang in the air");
@@ -735,7 +730,7 @@ fn audit_the_fallen_fall_and_a_busy_friend_comes() {
 
 #[test]
 fn audit_doors_open_for_kin_and_close_behind() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     alone(&mut g, &[0]);
     let (x, y) = room(&mut g, 30, -30, 12);
     for ty in y - 8..=y {
@@ -759,7 +754,7 @@ fn audit_doors_open_for_kin_and_close_behind() {
 
 #[test]
 fn audit_ladders_are_climbed_and_long_drops_avoided() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.kin.clear();
     // A free-standing ladder to a ledge, with nothing else to hold.
     let (x, y) = room(&mut g, 30, -40, 20);
@@ -793,7 +788,7 @@ fn audit_ladders_are_climbed_and_long_drops_avoided() {
 
 #[test]
 fn audit_lava_burns_drops_and_chests_spill() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.kin.clear();
     let (x, y) = room(&mut g, 30, -30, 8);
     g.world.set_liquid(x + 2, y, 100, true);
@@ -808,7 +803,7 @@ fn audit_lava_burns_drops_and_chests_spill() {
 
 #[test]
 fn audit_a_felled_tree_misses_its_feller() {
-    let mut g = Game::new(5, None);
+    let mut g = Game::new(5);
     alone(&mut g, &[0]);
     let (x, y) = room(&mut g, 30, -30, 24);
     for ty in y - 14..y - 8 {
@@ -833,7 +828,7 @@ fn audit_a_felled_tree_misses_its_feller() {
 
 #[test]
 fn audit_kin_make_their_own_axe() {
-    let mut g = Game::new(3, None);
+    let mut g = Game::new(3);
     let (hx, hy) = g.world.hearth;
     for k in 0..3 {
         g.world.put(hx - 9 + k, hy, tile::AIR);
@@ -846,14 +841,12 @@ fn audit_kin_make_their_own_axe() {
         .iter()
         .any(|(i, _)| super::db::item_def(i).kind.tool().is_some_and(|t| t.0 == super::db::Tool::Axe));
     assert!(axe, "no axe after a day: {:?}", g.kin.iter().map(|k| &k.thought).collect::<Vec<_>>());
-    assert!(
-        g.deeds.iter().any(|d| d.kind == DeedKind::Craft) || g.chronicle.iter().any(|c| c.1.contains("Axe"))
-    );
+    assert!(g.chronicle.iter().any(|c| c.1.contains("Axe")));
 }
 
 #[test]
 fn audit_dark_tunnels_near_home_get_torches() {
-    let mut g = Game::new(3, None);
+    let mut g = Game::new(3);
     let (hx, hy) = g.world.hearth;
     // A tunnel under home, well away from any light.
     let (x, y) = (hx + 25, hy + 12);
@@ -877,7 +870,7 @@ fn audit_dark_tunnels_near_home_get_torches() {
 
 #[test]
 fn a_club_strikes_the_top_block_not_the_one_under_it() {
-    let mut g = Game::new(6, None);
+    let mut g = Game::new(6);
     let (hx, hy) = g.world.hearth;
     let (x, y) = (hx + 30, hy - 30);
     for dx in -3..6 {
@@ -915,8 +908,8 @@ fn a_club_strikes_the_top_block_not_the_one_under_it() {
 #[test]
 fn a_busy_kin_falls_when_the_ground_is_dug_from_under_it() {
     for wall in [0, tile::PLANKS] {
-        for task in [Task::Fireside, Task::Idle, Task::Cook(0)] {
-            let mut g = Game::new(7, None);
+        for task in [Task::Rest, Task::Idle, Task::Cook(0)] {
+            let mut g = Game::new(7);
             alone(&mut g, &[0]);
             let (x, y) = room(&mut g, 30, -30, 14);
             for tx in x - 2..x + 16 {
@@ -970,7 +963,7 @@ fn walk_to(g: &mut Game, i: usize, to: (i32, i32), secs: f32) -> f32 {
 #[test]
 fn kin_jump_gaps_instead_of_climbing_through_them() {
     for gap in 1..=3 {
-        let mut g = Game::new(7, None);
+        let mut g = Game::new(7);
         alone(&mut g, &[0]);
         let (x, y) = room(&mut g, 30, -30, 20);
         // A gap down to open air: nothing to climb, a long way to fall.
@@ -990,7 +983,7 @@ fn kin_jump_gaps_instead_of_climbing_through_them() {
 
 #[test]
 fn kin_step_up_a_ledge_and_climb_out_of_a_pit() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     alone(&mut g, &[0]);
     let (x, y) = room(&mut g, 30, -30, 20);
     g.world.set(x + 6, y, tile::STONE);
@@ -1018,7 +1011,7 @@ fn kin_step_up_a_ledge_and_climb_out_of_a_pit() {
 
 #[test]
 fn free_kin_help_a_mining_bearer_and_bring_food_when_hurt() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.next_tide = 99;
     alone(&mut g, &[0, 1]);
     let (x, y) = room(&mut g, 30, -30, 20);
@@ -1070,17 +1063,17 @@ fn free_kin_help_a_mining_bearer_and_bring_food_when_hurt() {
 }
 
 #[test]
-fn singers_at_the_hearth_fall_into_a_shaft_dug_under_them() {
+fn kin_resting_at_the_fire_fall_into_a_shaft_dug_under_them() {
     for seed in [7, 3] {
-        let mut g = Game::new(seed, None);
+        let mut g = Game::new(seed);
         g.next_tide = 99;
         g.time = g.night_start() - 0.05;
         run(&mut g, 20.0, &Input::default());
         // As in a player's report: a two-wide shaft opens under whoever sits at the fire.
-        let singers: Vec<usize> =
-            (0..g.kin.len()).filter(|i| g.kin[*i].task == Task::Fireside && g.kin[*i].arrived()).collect();
-        assert!(!singers.is_empty(), "seed {seed}: nobody at the fire");
-        for &i in &singers {
+        let resting: Vec<usize> =
+            (0..g.kin.len()).filter(|i| g.kin[*i].task == Task::Rest && g.kin[*i].arrived()).collect();
+        assert!(!resting.is_empty(), "seed {seed}: nobody at the fire");
+        for &i in &resting {
             let (x, y) = g.kin[i].tile();
             for d in 1..=4 {
                 g.world.set(x, y + d, tile::AIR);
@@ -1152,7 +1145,7 @@ fn dig_until_gone(g: &mut Game, p: (i32, i32), secs: f32) -> Vec<(i32, i32)> {
 
 #[test]
 fn kin_bridge_a_gap_too_wide_to_jump() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = digger(&mut g);
     // Six wide in a floor one tile thick, over open sky: too far to jump, nothing to climb.
     for tx in x - 2..x + 24 {
@@ -1175,7 +1168,7 @@ fn kin_bridge_a_gap_too_wide_to_jump() {
 
 #[test]
 fn kin_build_a_stair_up_to_a_block_overhead() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = digger(&mut g);
     // A block hanging in the air, out of reach from the floor.
     let rock = (x + 10, y - 5);
@@ -1190,7 +1183,7 @@ fn kin_build_a_stair_up_to_a_block_overhead() {
 
 #[test]
 fn two_kin_never_share_a_job_or_a_spot() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = digger(&mut g);
     alone(&mut g, &[0, 1]);
     stand(&mut g, 1, x + 4, y);
@@ -1247,7 +1240,7 @@ fn arena(g: &mut Game) -> (i32, i32) {
 
 #[test]
 fn kin_fight_beside_the_lantern_bearer() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = arena(&mut g);
     g.player.teleport(vec2(x as f32 + 12.5, (y + 1) as f32));
     g.keep_world();
@@ -1271,7 +1264,7 @@ fn kin_fight_beside_the_lantern_bearer() {
 
 #[test]
 fn a_badly_hurt_kin_backs_off_and_mends_at_the_fire() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = arena(&mut g);
     stand(&mut g, 0, x + 12, y);
     g.kin[0].hp = g.kin[0].max_hp() * 0.2;
@@ -1289,7 +1282,7 @@ fn a_badly_hurt_kin_backs_off_and_mends_at_the_fire() {
     for _ in 0..(60.0 / DT) as usize {
         g.step(&Input::default());
         g.fx.clear();
-        home |= g.kin[0].task == Task::Fireside && g.kin[0].arrived();
+        home |= g.kin[0].task == Task::Rest && g.kin[0].arrived();
         if home && g.kin[0].hp > low + 10.0 {
             break;
         }
@@ -1301,7 +1294,7 @@ fn a_badly_hurt_kin_backs_off_and_mends_at_the_fire() {
 
 #[test]
 fn kin_put_down_a_bed_when_there_are_too_few() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.next_tide = 99;
     g.ext.next_raid = 99;
     g.time = 0.3;
@@ -1326,7 +1319,7 @@ fn kin_put_down_a_bed_when_there_are_too_few() {
 
 #[test]
 fn kin_dig_through_to_coal_they_can_see_behind_the_rock() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.next_tide = 99;
     g.ext.next_raid = 99;
     g.time = 0.3;
@@ -1386,7 +1379,7 @@ fn kin_dig_through_to_coal_they_can_see_behind_the_rock() {
 
 #[test]
 fn kin_bridge_lava_rather_than_wade_through_it() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = digger(&mut g);
     // A lava pit across the room, three deep, between the Kin and a marked block.
     for c in 0..5 {
@@ -1430,7 +1423,7 @@ fn quiet_room(g: &mut Game) -> (i32, i32) {
 #[test]
 fn kin_never_dig_under_a_player_or_what_people_made() {
     use super::manners::{Never, made, wild};
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = quiet_room(&mut g);
     let rock = (x + 8, y + 1);
     assert_eq!(g.may_dig(rock, None, false), Ok(()));
@@ -1493,7 +1486,7 @@ fn kin_never_dig_under_a_player_or_what_people_made() {
 #[test]
 fn kin_leave_dark_caves_and_planted_trees_alone() {
     use super::manners::Never;
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (hx, hy) = g.world.hearth;
     // A block of rock deep down with a dark hollow behind it.
     let (x, y) = (hx + 40, hy + 30);
@@ -1521,7 +1514,7 @@ fn kin_leave_dark_caves_and_planted_trees_alone() {
 
 #[test]
 fn kin_spend_only_what_the_player_can_spare() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let keep = super::manners::kin_data().keep(item::STONE);
     g.stores.take(item::STONE, 9999);
     g.stores.add(item::STONE, keep + 9);
@@ -1542,7 +1535,7 @@ fn db_recipe(out: super::db::ItemId) -> usize {
 #[test]
 fn kin_fight_what_they_can_beat_and_run_from_what_they_cannot() {
     use super::threat::Stance;
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = quiet_room(&mut g);
     g.player.teleport(vec2(x as f32 - 40.0, (y + 1) as f32));
     stand(&mut g, 0, x + 6, y);
@@ -1583,7 +1576,7 @@ fn kin_fight_what_they_can_beat_and_run_from_what_they_cannot() {
 
 #[test]
 fn a_kin_that_cannot_win_runs_and_calls_for_help() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = quiet_room(&mut g);
     stand(&mut g, 0, x + 12, y);
     for k in 0..3 {
@@ -1602,7 +1595,7 @@ fn a_kin_that_cannot_win_runs_and_calls_for_help() {
 
 #[test]
 fn a_free_kin_mines_stone_beside_a_player_but_never_their_block() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = quiet_room(&mut g);
     // A stone wall at the end of the room the player is cutting into.
     for ty in y - 4..=y {
@@ -1636,7 +1629,7 @@ fn a_free_kin_mines_stone_beside_a_player_but_never_their_block() {
 
 #[test]
 fn kin_dig_a_marked_shaft_a_step_at_a_time_and_never_drop_into_a_cave() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = digger(&mut g);
     // A one-wide shaft marked straight down through the floor, which is two thick over open air.
     for tx in x + 6..=x + 12 {
@@ -1656,7 +1649,7 @@ fn kin_dig_a_marked_shaft_a_step_at_a_time_and_never_drop_into_a_cave() {
 
 #[test]
 fn kin_make_a_better_pick_when_the_stores_can_spare_it() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     quiet_room(&mut g);
     let (x, y) = g.world.hearth;
     for (dx, t) in [(-8, tile::WORKBENCH), (7, tile::FORGE)] {
@@ -1696,7 +1689,7 @@ fn kin_make_a_better_pick_when_the_stores_can_spare_it() {
 
 #[test]
 fn in_a_raid_the_able_hold_the_door_and_the_hurt_shelter() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.next_tide = 99;
     g.time = 0.3;
     alone(&mut g, &[0, 1]);
@@ -1715,13 +1708,13 @@ fn in_a_raid_the_able_hold_the_door_and_the_hurt_shelter() {
     g.begin_raid();
     run(&mut g, 6.0, &Input::default());
     assert_eq!(g.kin[0].gear.aid, super::brain::Aid::Defend, "{:?} {}", g.kin[0].task, g.kin[0].thought);
-    assert_ne!(g.kin[0].task, Task::Fireside);
-    assert_eq!(g.kin[1].task, Task::Fireside, "the hurt one: {}", g.kin[1].thought);
+    assert_ne!(g.kin[0].task, Task::Rest);
+    assert_eq!(g.kin[1].task, Task::Rest, "the hurt one: {}", g.kin[1].thought);
 }
 
 #[test]
 fn routes_give_creatures_room_and_lava_holds_nobody_up() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     let (x, y) = quiet_room(&mut g);
     // A shelf high above the floor, with a ladder at each end, gives a second way along.
     for tx in x + 3..=x + 17 {
@@ -1752,7 +1745,7 @@ fn routes_give_creatures_room_and_lava_holds_nobody_up() {
 /// A guest at work far from the first Lantern is helped, fed and followed as the Lantern would be.
 #[test]
 fn free_kin_help_a_mining_guest_feed_them_and_follow_them() {
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.next_tide = 99;
     let gi = g.add_guest(9);
     alone(&mut g, &[0, 1]);
@@ -1832,7 +1825,7 @@ fn free_kin_help_a_mining_guest_feed_them_and_follow_them() {
 #[test]
 fn creatures_hunt_and_hurt_a_guest() {
     use super::guests::Who;
-    let mut g = Game::new(7, None);
+    let mut g = Game::new(7);
     g.next_tide = 99;
     let gi = g.add_guest(9);
     alone(&mut g, &[]);

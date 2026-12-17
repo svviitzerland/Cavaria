@@ -1,6 +1,7 @@
 //! The interface: HUD, panels and menus.
 pub mod almanac;
 pub mod clan;
+pub mod colony;
 pub mod craft;
 pub mod hints;
 pub mod hud;

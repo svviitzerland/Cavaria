@@ -40,15 +40,23 @@ pub enum Who {
 }
 
 /// Someone playing, as the others are told: the Kin they steer, their name and their colour
-/// (`arrive::guest_color` of that Kin, so tags and arrivals agree on every screen).
+/// (`arrive::guest_color` of that Kin, so tags and arrivals agree on every screen), and whether
+/// they are the host, who alone chooses perks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
     pub kin: u32,
     pub name: String,
     pub color: [u8; 3],
+    pub host: bool,
 }
 
 impl Game {
+    /// Whether the person at this screen may choose perks: always alone, and online only the
+    /// host.
+    pub fn may_choose_perk(&self) -> bool {
+        let me = self.ext.me.as_ref().map(|m| m.id);
+        self.ext.seats.is_empty() || self.ext.seats.iter().any(|s| s.host && Some(s.kin) == me)
+    }
     /// The seat of whoever steers Kin `id` on this copy of a shared world, if anyone does.
     pub fn seat(&self, id: u32) -> Option<&Seat> {
         self.ext.seats.iter().find(|s| s.kin == id)
@@ -262,8 +270,10 @@ impl Game {
         let from = self.fx.len();
         let peer = self.ext.guests[i].peer;
         let follow = if let Cmd::Follow(id) = c { Some(id) } else { None };
+        // Perks are the host's to choose, not a guest's.
+        let host_only = matches!(c, Cmd::Perk(_));
         self.as_person(Some(i), |g| {
-            if g.allowed(&c) {
+            if g.allowed(&c) && !host_only {
                 g.command(c);
             }
         });
@@ -299,8 +309,8 @@ impl Game {
                     |p: (i32, i32)| vec2(p.0 as f32, p.1 as f32).distance(self.player.body.center()) < 200.0;
                 fits && near(*a) && (*kind == MarkKind::Clear || near(*b))
             }
-            Cmd::Weave(ids) => ids.len() <= 3,
-            Cmd::ToggleSong(i) | Cmd::Perform(i) => *i < self.songs.len(),
+            Cmd::Unseal => true,
+            Cmd::Perk(i) => *i < self.ext.renown.offer.len(),
             Cmd::Travel(x, y) => {
                 let (hx, hy) = self.world.hearth;
                 let (px, py) = self.player.body.tile();
@@ -318,7 +328,6 @@ impl Game {
                 };
                 ok && (*place as usize) < self.world.places.len()
             }
-            Cmd::Invite(i) => *i < self.ext.wanderers.len(),
             // Orders go to the colony's own Kin only, never to a Kin another person steers.
             Cmd::SetRole(id, _)
             | Cmd::Follow(id)
@@ -404,7 +413,7 @@ mod tests {
 
     #[test]
     fn a_guest_digs_with_their_own_pack_and_goes_home_on_leaving() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let kin = g.kin.len();
         let i = g.add_guest(9);
         assert_eq!(g.kin.len(), kin - 1, "a Kin from the colony carries the guest's Lantern");
@@ -437,7 +446,7 @@ mod tests {
 
     #[test]
     fn views_show_each_person_themselves_and_the_others_as_kin() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let host = g.ext.me.as_ref().unwrap().id;
         g.add_guest(1);
         let gid = g.ext.guests[0].me.as_ref().unwrap().id;
@@ -454,8 +463,30 @@ mod tests {
     }
 
     #[test]
+    fn only_the_host_chooses_perks() {
+        let mut g = Game::new(5);
+        let i = g.add_guest(1);
+        g.ext.renown.offer = vec!["thick".into(), "lamps".into(), "green".into()];
+        g.ext.renown.owed = 1;
+        g.guest_command(i, Cmd::Perk(0));
+        assert!(g.ext.renown.perks.is_empty(), "a guest cannot choose");
+        g.command(Cmd::Perk(1));
+        assert_eq!(g.ext.renown.perks, vec!["lamps".to_string()]);
+        // On a player's screen: alone, or the host, may choose; a guest may not.
+        assert!(g.may_choose_perk());
+        let me = g.ext.me.as_ref().unwrap().id;
+        g.ext.seats = vec![
+            Seat { kin: me, host: false, ..Default::default() },
+            Seat { kin: 99, host: true, ..Default::default() },
+        ];
+        assert!(!g.may_choose_perk());
+        g.ext.seats[0].host = true;
+        assert!(g.may_choose_perk());
+    }
+
+    #[test]
     fn remote_commands_are_checked() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let i = g.add_guest(1);
         for c in [
             Cmd::Swap(0, 999),
@@ -465,7 +496,6 @@ mod tests {
             Cmd::Withdraw(u16::MAX, 1),
             Cmd::Travel(100_000, 10),
             Cmd::Finish(true),
-            Cmd::Weave(vec![1, 2, 3, 4, 5]),
             Cmd::Mark(MarkKind::Clear, (i32::MIN, 0), (i32::MAX, 0)),
         ] {
             assert!(!g.allowed(&c), "{c:?}");
@@ -477,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_guest_can_lead_a_free_kin_but_not_someone_else_steers() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let host = g.ext.me.as_ref().unwrap().id;
         let i = g.add_guest(1);
         let was = g.ext.guests[i].me.as_ref().unwrap().id;

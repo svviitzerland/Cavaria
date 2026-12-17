@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn a_tree_falls_whole_away_from_the_axe_and_gives_its_wood() {
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         g.kin.clear();
         let (hx, hy) = g.world.hearth;
         let x = hx + 5;

@@ -926,7 +926,7 @@ impl Gen {
             self.w.put(cx + dx, y - 1, tile::FLOWER);
         }
         self.w.places.push(Place {
-            name: "The Hearth".into(),
+            name: "The First Campfire".into(),
             kind: PlaceKind::Hearth,
             x: cx,
             y: y - 1,

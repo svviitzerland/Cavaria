@@ -10,7 +10,7 @@ use crate::sim::body::DT;
 use crate::sim::db::{creature, item, tile};
 use crate::sim::game::{Cmd, Game};
 use crate::sim::player::Input;
-use crate::sim::songs::DeedKind;
+use crate::sim::tales::Tale;
 use crate::sim::world::PlaceKind;
 use crate::ui::menu::{Menu, Settings, SlotInfo};
 use crate::ui::screens::Screen;
@@ -232,20 +232,55 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             s.run(g, 1.6, &aim(g, vec2(4.0, -2.0)));
         }
         "siege" => {
-            g.record(DeedKind::Death, "Bo Wick", "Fell.", "", 0);
-            g.record(DeedKind::Rescue, "Al Wick", "Bo", "", 0);
-            let ids = g.deeds.iter().map(|d| d.id).collect();
-            g.command(Cmd::Weave(ids));
             for i in 0..3 {
                 g.kin[i].follow = true;
             }
+            g.stores.add(item::KEY_ROOT, 1);
             to_place(g, s, PlaceKind::Bell, 0);
-            g.command(Cmd::Perform(0));
+            g.command(Cmd::Unseal);
             g.player.bag.add(item::BLADE_SILVER, 1);
             for _ in 0..60 * 21 {
                 g.player.hp = 100.0;
                 s.run(g, DT * 1.01, &aim(g, vec2(4.0, -1.0)));
             }
+        }
+        // A home on the surface and an outpost far below, with Kin living in both.
+        "outpost" => {
+            g.time = 0.3;
+            let (hx, hy) = g.world.hearth;
+            let x = hx + 8;
+            let top = g.world.surface_at(x) - 1;
+            let mut beds = g.build_home(x, top - 1, 9, &[2, 6]);
+            g.world.put(x + 4, top - 1, tile::TABLE);
+            g.world.put(x + 8, top - 4, tile::PAINTING);
+            let (ox, oy) = (hx - 26, hy + 46);
+            beds.extend(g.build_home(ox, oy, 12, &[1, 4]));
+            g.world.put(ox + 8, oy, tile::STORECHEST);
+            g.world.put(ox + 10, oy, tile::RUG);
+            g.world.put(ox + 10, oy - 3, tile::PAPERLAMP);
+            g.hollow(ox + 14, oy - 3, ox + 23, oy);
+            g.world.put(ox + 13, oy, tile::DOOR);
+            g.world.put(ox + 24, oy, tile::DOOR);
+            g.world.put(ox + 16, oy, tile::WORKBENCH);
+            g.world.put(ox + 20, oy, tile::FORGE);
+            g.world.put(ox + 18, oy - 3, tile::TORCH);
+            g.world.put(ox + 22, oy - 3, tile::TORCH);
+            // A shaft with a ladder down to it.
+            for y in g.world.surface_at(ox - 3) - 1..=oy {
+                g.world.put(ox - 3, y, tile::LADDER);
+                g.world.put(ox - 2, y, tile::AIR);
+            }
+            for i in 0..beds.len().min(g.kin.len()) {
+                g.kin[i].bed = Some(beds[i]);
+            }
+            g.ext.rooms.ready = false;
+            g.rooms_tick();
+            teleport(g, s, ox + 6, oy);
+            for k in g.kin.iter_mut().take(2) {
+                k.body.pos = vec2(ox as f32 + 9.0, oy as f32);
+                k.body.was = k.body.pos;
+            }
+            s.run(g, 3.0, &aim(g, vec2(3.0, 0.0)));
         }
         "village" => {
             g.time = 0.45;
@@ -512,7 +547,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
     }
 }
 
-/// The Cantor and six Kin, one per role and each differently equipped: by day on the surface
+/// The player and six Kin, one per role and each differently equipped: by day on the surface
 /// ("crew"), at night in a cave lit only by their hat lamps ("`crew_dark`"), or every held thing ("tools").
 fn crew(name: &str, g: &mut Game, s: &mut Studio) {
     use crate::sim::db::item::{
@@ -637,11 +672,27 @@ fn crew(name: &str, g: &mut Game, s: &mut Studio) {
 }
 
 /// Scenarios that need the whole client: `ui:<screen>[:<stage>]`.
+/// Renown with goals behind it, perks taken and a choice waiting, for the Colony panel.
+fn colony_setup(g: &mut Game) {
+    let r = &mut g.ext.renown;
+    r.done = ["tree", "workbench", "axe", "pick", "orders", "marks", "flint", "bed", "room", "bedroom"]
+        .map(String::from)
+        .to_vec();
+    r.points = 13;
+    r.level = 2;
+    r.perks = vec!["delvers".into()];
+    r.offer = vec!["menders".into(), "lamps".into(), "makers".into()];
+    r.owed = 1;
+    r.primed = true;
+}
+
 fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
     let mut it = spec.split(':');
-    let (screen, scene) = (it.next().unwrap_or(""), it.next().unwrap_or("village"));
+    let screen = it.next().unwrap_or("");
+    // The Colony panel reads best over a colony with rooms in it.
+    let scene = it.next().unwrap_or(if screen == "colony" { "outpost" } else { "village" });
     let mut s = Studio::new(size);
-    let mut g = Game::new(seed, None);
+    let mut g = Game::new(seed);
     stage(scene, &mut g, &mut s);
     let win = vec2(size.0 as f32, size.1 as f32);
     for (i, n) in [(item::DIRT, 180), (item::COPPER_ORE, 14), (item::WOOD, 60), (item::THUNDERPOT, 3)] {
@@ -649,16 +700,17 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         g.stores.add(i, n);
     }
     for (k, w, t, p) in [
-        (DeedKind::Depth, "Bo Wick", "", ""),
-        (DeedKind::Rescue, "Al Wick", "Bo Wick", ""),
-        (DeedKind::Tumble, "Bo Wick", "", ""),
-        (DeedKind::Place, "The Cantor", "", "the Weeping Stair"),
-        (DeedKind::Death, "Old Marrow", "Crushed by falling rubble.", ""),
+        (Tale::Depth, "Bo Wick", "", ""),
+        (Tale::Rescue, "Al Wick", "Bo Wick", ""),
+        (Tale::Tumble, "Bo Wick", "", ""),
+        (Tale::Place, "Wren", "", "the Weeping Stair"),
+        (Tale::Death, "Old Marrow", "Crushed by falling rubble.", ""),
     ] {
-        g.record(k, w, t, p, 100);
+        g.tell(k, w, t, p, 100);
     }
-    let ids: Vec<u32> = g.deeds.iter().take(3).map(|d| d.id).collect();
-    g.command(Cmd::Weave(ids));
+    if screen == "colony" {
+        colony_setup(&mut g);
+    }
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
     let mut keys = Keys { mouse: win * 0.35, ..Default::default() };
@@ -692,7 +744,9 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
     let menu = |c: &mut Client, m| c.menus.push(m);
     match screen {
         "pack" => c.panels.show(Screen::Pack),
-        "songs" => c.panels.show(Screen::Songs),
+        "colony" => c.panels.show(Screen::Colony),
+        // Planning view over the rooms of the scene.
+        "rooms" => keys.hit.push(KeyCode::KeyB),
         "kin" => c.panels.show(Screen::Kin),
         // Jobs at every priority and one Kin along with you: how the toggles read.
         "kin_mix" => {
@@ -757,7 +811,12 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 k.task =
                     if i == 0 { crate::sim::kin::Task::Dig((0, 0)) } else { crate::sim::kin::Task::Idle };
                 let color = crate::sim::arrive::guest_color(k.id);
-                c.game.ext.seats.push(crate::sim::guests::Seat { kin: k.id, name: names[i].into(), color });
+                c.game.ext.seats.push(crate::sim::guests::Seat {
+                    kin: k.id,
+                    name: names[i].into(),
+                    color,
+                    host: i == 0,
+                });
             }
             c.shown_net = Some((Some(48), screen == "together_lost"));
             for _ in 0..2 {
@@ -838,7 +897,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             // Out of the way, so no tooltip covers the view.
             keys.mouse = win - vec2(4.0, 4.0);
         }
-        "bell" => c.panels.show(Screen::Bell),
+        "seal" => c.panels.show(Screen::Seal),
         "travel" => c.panels.show(Screen::Travel),
         "clan" => c.panels.show(Screen::Clan),
         "plan" => keys.hit.push(KeyCode::KeyB),
@@ -887,9 +946,6 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             menu(&mut c, Menu::Loading);
         }
         _ => {}
-    }
-    if screen == "songs" {
-        c.panels.deeds = c.game.deeds.iter().take(2).map(|d| d.id).collect();
     }
     let t = s.gpu.offscreen(size.0, size.1);
     let v = t.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1111,7 +1167,7 @@ fn logo(dir: &str) {
     write_png(&format!("{dir}/cavaria-social.png"), &px, (w as u32, h as u32));
 }
 
-/// The application icon: the Cantor's bell and an echo, 32 art pixels scaled up.
+/// The application icon: a bell and an echo, 32 art pixels scaled up.
 fn icon(out: &str) {
     use crate::gfx::canvas::Canvas;
     let mut c = Canvas::new(32, 32);
@@ -1264,7 +1320,7 @@ fn contact_sheets(stem: &str) {
 fn bench(size: (u32, u32)) {
     use std::time::Instant;
     let t = Instant::now();
-    let g = Game::new(7, None);
+    let g = Game::new(7);
     let made = t.elapsed();
     let t = Instant::now();
     let bytes = crate::sim::save::encode(&g);
@@ -1276,7 +1332,7 @@ fn bench(size: (u32, u32)) {
     let mut s = Studio::new(size);
     println!("atlas and GPU setup {:.1?}, atlas {:.0}% full", t.elapsed(), s.atlas.fill() * 100.0);
     for scene in ["village", "call", "siege", "gallery2"] {
-        let mut g = Game::new(7, None);
+        let mut g = Game::new(7);
         stage(scene, &mut g, &mut s);
         let mut c = Client::new(Audio::recorder(), Settings::default());
         c.save_enabled = false;
@@ -1331,7 +1387,7 @@ fn series_path(out: &str, tag: &str) -> String {
 /// Scenarios that write several frames. Returns false for any other name.
 fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
     let mut s = Studio::new(size);
-    let mut g = Game::new(seed, None);
+    let mut g = Game::new(seed);
     let idle = |g: &Game| Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
     match name {
         "fell" => {
@@ -1426,6 +1482,10 @@ pub fn main(args: &[String]) {
         client_shot("clan:hold", &out, seed, size);
         return;
     }
+    if name.starts_with("rooms:") {
+        client_shot(name, &out, seed, size);
+        return;
+    }
     if let Some(spec) = name.strip_prefix("ui:") {
         client_shot(spec, &out, seed, size);
         return;
@@ -1438,13 +1498,13 @@ pub fn main(args: &[String]) {
         return;
     }
     let mut s = Studio::new(size);
-    let mut g = Game::new(seed, None);
+    let mut g = Game::new(seed);
     stage(name, &mut g, &mut s);
     let ui = if name.starts_with("show:") { show::words(&s) } else { Batch::default() };
     s.snap(&mut g, &Overlay::default(), &ui, &out);
 }
 
-/// Kin around the Lantern bearer. "shaft": a singer whose floor is dug away drops into the shaft
+/// Kin around the Lantern bearer. "shaft": a Kin resting whose floor is dug away drops into the shaft
 /// rather than hang over it. "helpers": free Kin come to a dark tunnel where the Lantern bearer
 /// is mining coal, take the other side of the seam and put up a torch.
 fn kin_scene(name: &str, g: &mut Game, s: &mut Studio) {
@@ -1460,7 +1520,7 @@ fn kin_scene(name: &str, g: &mut Game, s: &mut Studio) {
         k.body.pos = vec2(x as f32 + 0.5, (y + 1) as f32);
         k.body.was = k.body.pos;
         k.reset_task();
-        k.task = Task::Fireside;
+        k.task = Task::Rest;
         s.run(g, 1.0, &aim(g));
         for d in 1..=4 {
             g.world.set(x, y + d, tile::AIR);

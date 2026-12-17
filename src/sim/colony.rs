@@ -7,7 +7,7 @@ use super::kin::{Kin, Role, Task};
 use super::mobs::{Shot, ShotKind};
 use super::path::P;
 use super::player::Player;
-use super::songs::{DeedKind, short};
+use super::tales::{Tale, short};
 use super::trees::Falling;
 use super::world::PlaceKind;
 use glam::{Vec2, vec2};
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 pub const JOBS: [(&str, &str); 5] = [
     ("Dig", "Clears ground and ore you marked with B."),
     ("Build", "Places blocks you planned with B, from the Stores."),
-    ("Farm", "Harvests and plants barley, berries and mushrooms near the Hearth."),
+    ("Farm", "Harvests and plants barley, berries and mushrooms near home."),
     ("Cook", "Fills your station orders from the Stores, and cooks at a Kitchen."),
     ("Wood", "Fells trees near home and carries in what lies about."),
 ];
@@ -91,7 +91,7 @@ impl Role {
             Role::Digger => "Digs what you mark, then cuts wood.",
             Role::Builder => "Builds what you plan, then cuts wood.",
             Role::Grower => "Farms and cooks for everyone.",
-            Role::Guard => "Patrols the Hearth with a bow and stands in front.",
+            Role::Guard => "Works near home, and stands in front when danger comes.",
         }
     }
 }
@@ -148,6 +148,10 @@ pub struct Ext {
     /// What each Kin carries while nobody steers them, by Kin id. Leading a Kin hands you
     /// their pack; letting go leaves yours with them.
     pub packs: Vec<(u32, Pack)>,
+    /// Renown, perks and goals (renown.rs).
+    pub renown: super::renown::Renown,
+    /// What the raid under way is after: a storeroom or a home near the surface.
+    pub raid_at: Option<P>,
     #[serde(skip)]
     pub brain: super::brain::Brain,
     /// People landing right now (arrive.rs); never saved.
@@ -162,6 +166,9 @@ pub struct Ext {
     /// Following Kin who keep up with a guest rather than the first Lantern: Kin id, peer.
     #[serde(skip)]
     pub leads: Vec<(u32, u32)>,
+    /// Rooms found in the ground (rooms.rs); worked out again after loading.
+    #[serde(skip)]
+    pub rooms: super::rooms::Rooms,
 }
 
 /// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.
@@ -282,8 +289,8 @@ impl Home {
 pub const SPOILS: [ItemId; 6] =
     [item::BERRY, item::RAW_MEAT, item::MUSHROOM, item::DEEPFISH, item::TROUT, item::MUDCAT];
 
-/// Food value a newcomer is welcomed with.
-pub const WELCOME: f32 = 15.0;
+/// The title saves from 0.1 gave the person you steer; such a save gets a name rolled instead.
+const OLD_TITLE: &str = "The Cantor";
 
 impl Game {
     /// Makes sure everything that older saves lack is filled in.
@@ -303,18 +310,24 @@ impl Game {
                 k.gear.jobs = k.role.jobs();
             }
         }
+        // The Hearth is the first campfire now. Only the name shown changes.
+        for p in &mut self.world.places {
+            if p.kind == PlaceKind::Hearth && p.name == "The Hearth" {
+                p.name = "The First Campfire".into();
+            }
+        }
         self.ext.turrets = self.world.find_all(tile::TURRET).into_iter().map(|p| (p, 0.0)).collect();
         if self.ext.wanderers.is_empty() {
             self.new_wanderers();
         }
         // Everyone is one people: the one you steer is a Kin like the rest. Old saves and new
-        // worlds get theirs rolled here; an old Cantor keeps their name.
+        // worlds get theirs rolled here; an old one keeps their name.
         if self.ext.me.is_none() {
             let i = self.spawn_kin(self.player.body.pos);
             let mut me = self.kin.remove(i);
             me.role = Role::Digger;
             me.gear.jobs = Role::Digger.jobs();
-            if self.player.name != "The Cantor" {
+            if !self.player.name.is_empty() && self.player.name != OLD_TITLE {
                 me.name.clone_from(&self.player.name);
             }
             self.player.name.clone_from(&me.name);
@@ -416,7 +429,7 @@ impl Game {
         self.chronicle.push((
             self.day,
             format!("{} fell; {} took up the Lantern.", short(&fallen), short(&heir)),
-            super::songs::Theme::Sorrow,
+            super::tales::Tone::Loss,
         ));
         true
     }
@@ -490,12 +503,15 @@ impl Game {
         }
         self.ext.wanderers = self.kin.drain(n..).collect();
     }
+    /// Beds in real rooms: homes the colony can offer.
     pub fn beds(&self) -> usize {
-        let (hx, hy) = self.world.hearth;
-        (hy - 30..hy + 40)
-            .flat_map(|y| (hx - 60..hx + 60).map(move |x| (x, y)))
-            .filter(|p| self.world.get(p.0, p.1) == tile::BED)
-            .count()
+        self.ext
+            .rooms
+            .list
+            .iter()
+            .filter(|r| r.kind == super::rooms::Kind::Bedroom)
+            .map(|r| r.beds.len())
+            .sum()
     }
     pub fn larder(&self) -> f32 {
         let v = self.stores.iter().map(|(i, n)| match item_def(i).kind {
@@ -504,63 +520,6 @@ impl Game {
         });
         v.sum()
     }
-    pub fn kin_cap(&self) -> usize {
-        8 + self.rung.iter().filter(|r| **r).count() * 2
-    }
-    /// What it takes to invite somebody, and whether each part is ready.
-    pub fn welcome(&self) -> [(String, bool); 3] {
-        let (beds, n) = (self.beds(), self.kin.len());
-        [
-            (format!("A free bed near the Hearth ({beds} beds for {n} Kin)"), beds > n),
-            (
-                format!("Food in the Stores ({:.0} of {WELCOME:.0})", self.larder().min(WELCOME)),
-                self.larder() >= WELCOME,
-            ),
-            (
-                format!("Room in the choir ({n} of {}; each bell makes room for two)", self.kin_cap()),
-                n < self.kin_cap(),
-            ),
-        ]
-    }
-    pub(super) fn invite(&mut self, i: usize) {
-        let at = self.player.body.center();
-        if i >= self.ext.wanderers.len() || self.welcome().iter().any(|w| !w.1) {
-            self.fx_at(Sfx::Deny, at);
-            return;
-        }
-        // Plain food goes first.
-        let mut owed = WELCOME;
-        while owed > 0.0 {
-            let Some((f, v)) = self
-                .stores
-                .iter()
-                .filter_map(|(i, _)| match item_def(i).kind {
-                    ItemKind::Food { nourish, .. } => Some((i, nourish)),
-                    _ => None,
-                })
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-            else {
-                break;
-            };
-            self.stores.take(f, 1);
-            owed -= v;
-        }
-        let mut k = self.ext.wanderers.remove(i);
-        let (hx, hy) = self.world.hearth;
-        let x = hx + if self.rng.chance(0.5) { 18 } else { -18 };
-        let y = self.world.surface_at(x).min(hy + 1);
-        k.body.pos = vec2(x as f32 + 0.5, y as f32);
-        k.body.was = k.body.pos;
-        k.joined = self.day;
-        let why = "I was asked to stay. Nobody asks that.";
-        k.remember(self.day, why);
-        k.think(why);
-        let name = k.name.clone();
-        self.kin.push(k);
-        self.record(DeedKind::Newcomer, &name, "", "", 0);
-        self.fx_at(Sfx::Hymn, at);
-    }
-
     // ---- gear ----------------------------------------------------------------------------------
 
     /// Hands the item in the player's hand to a Kin.
@@ -673,12 +632,11 @@ impl Game {
             Task::Deposit => ("Bringing things to the Stores".into(), "carry"),
             Task::Eat => ("Going to eat".into(), "eat"),
             Task::Sleep => ("Going to bed".into(), "z"),
-            Task::Fireside if self.tide.is_some() => ("Singing against the Hush".into(), "sing"),
-            Task::Fireside if self.ext.raid.is_some() => ("Sheltering at the Hearth".into(), "guard"),
-            Task::Fireside if !self.is_night() && self.time < self.night_start() - 0.06 => {
-                ("Practising songs at the fire".into(), "sing")
+            Task::Rest if self.tide.is_some() || self.ext.raid.is_some() => {
+                ("Sheltering at home".into(), "guard")
             }
-            Task::Fireside => ("Sitting at the fire".into(), "sing"),
+            Task::Rest if k.bed.is_some_and(|b| self.is_home(b)) => ("Resting at home".into(), "rest"),
+            Task::Rest => ("Resting by the fire".into(), "rest"),
             Task::Chat(id) => {
                 let n = self.kin.iter().find(|o| o.id == id).map_or("someone", |o| short(&o.name));
                 (format!("Chatting with {n}"), "chat")
@@ -743,7 +701,9 @@ impl Game {
         let size = (2 + n / 2 + rung * 2 + self.day / 6).saturating_sub(self.ext.camps * 2).clamp(2, 14);
         let captain = n >= 3 && n.is_multiple_of(3) && self.ext.snuff < 3;
         let side = if self.rng.chance(0.5) { -1 } else { 1 };
-        let (hx, _) = self.world.hearth;
+        let target = self.raid_target(side);
+        self.ext.raid_at = Some(target);
+        let hx = target.0;
         for i in 0..size {
             let kind = match self.rng.int(0, 10) {
                 0..=1 if n >= 3 => "dimmer_brute",
@@ -761,9 +721,14 @@ impl Game {
         self.ext.next_raid = self.day + 3;
         let way = if side < 0 { "west" } else { "east" };
         let title = if captain { "Madam Snuff is coming" } else { "Dimmers!" };
+        let what = match self.ext.rooms.at(target).map(|r| r.kind) {
+            Some(super::rooms::Kind::Storeroom) => "the storeroom",
+            Some(_) => "a home",
+            None => "the Stores",
+        };
         self.toast(
             title,
-            format!("{size} raiders from the {way}. They want the Stores and the light. Get home."),
+            format!("{size} raiders from the {way}. They are after {what}. Get home."),
             [255, 130, 100],
         );
         self.fx_at(Sfx::Horn, self.player.body.center());
@@ -774,6 +739,21 @@ impl Game {
         }
         self.allies_answer();
     }
+    /// What a raid goes for: a storeroom or home near the surface, the side it comes from first;
+    /// the first campfire if there is none.
+    fn raid_target(&self, side: i32) -> P {
+        let (hx, hy) = self.world.hearth;
+        self.ext
+            .rooms
+            .list
+            .iter()
+            .filter(|r| matches!(r.kind, super::rooms::Kind::Storeroom | super::rooms::Kind::Bedroom))
+            .map(super::rooms::Room::center)
+            .filter(|c| (c.0 - hx).abs() < 90 && c.1 - self.world.surface_at(c.0) < 12)
+            .chain(std::iter::once((hx, hy)))
+            .max_by_key(|c| ((c.0 - hx) * side, c.0, c.1))
+            .unwrap_or((hx, hy))
+    }
     fn raider(&mut self, kind: &str, x: i32) -> usize {
         let y = self.world.surface_at(x);
         let y = (0..40).map(|d| y - d).find(|y| !self.world.solid(x, y - 1) && !self.world.solid(x, y - 2));
@@ -783,8 +763,9 @@ impl Game {
 
     fn end_raid(&mut self, won: bool) {
         self.mobs.retain(|m| m.def().ai != Ai::Raider || !m.raider);
-        // Thieves, not butchers: once they are gone, whoever they knocked down by the Hearth gets up.
-        let home = tile_center(self.world.hearth.0, self.world.hearth.1);
+        // Thieves, not butchers: once they are gone, whoever they knocked down near home gets up.
+        let (hx, hy) = self.ext.raid_at.take().unwrap_or(self.world.hearth);
+        let home = tile_center(hx, hy);
         for k in &mut self.kin {
             if k.downed > 0.0 && k.body.center().distance(home) < 40.0 {
                 k.downed = 0.0;
@@ -796,7 +777,7 @@ impl Game {
         self.ext.raids += 1;
         if won {
             let n = self.ext.raids as i32;
-            self.record(DeedKind::Raid, "", "", "", n);
+            self.tell(Tale::Raid, "", "", "", n);
             for k in &mut self.kin {
                 k.spirits = (k.spirits + 12.0).min(100.0);
             }
@@ -819,20 +800,20 @@ impl Game {
             self.drop_item(at, item::HOOK_SNUFF, 1);
         }
         if self.ext.snuff >= 3 {
-            let who = self.companion_or_cantor();
-            self.record(DeedKind::Warden, &who, "Madam Snuff", "", 0);
+            let who = self.companion_or_me();
+            self.tell(Tale::Warden, &who, "Madam Snuff", "", 0);
         } else {
             self.chronicle.push((
                 self.day,
                 "Madam Snuff got away, laughing.".into(),
-                super::songs::Theme::Mischief,
+                super::tales::Tone::Mishap,
             ));
         }
     }
 
     /// One Dimmer's thinking: rob the Stores, hit whoever is close, break what is in the way.
     pub(super) fn raider_think(&mut self, i: usize) {
-        let (hx, hy) = self.world.hearth;
+        let (hx, hy) = self.ext.raid_at.unwrap_or(self.world.hearth);
         let m = &self.mobs[i];
         let (c, id, kind) = (m.body.center(), m.id, m.def().name.as_str());
         let fleeing = m.phase == 1;

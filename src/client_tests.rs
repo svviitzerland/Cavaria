@@ -14,7 +14,7 @@ const WIN: Vec2 = vec2(1280.0, 720.0);
 fn client() -> Client {
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
-    c.enter(Game::new(7, None), None);
+    c.enter(Game::new(7), None);
     c
 }
 fn run(c: &mut Client, k: &mut Keys, frames: usize) {
@@ -44,7 +44,7 @@ fn keys_open_and_close_every_panel() {
     let (mut c, mut k) = (client(), Keys::default());
     for (key, s) in [
         (KeyCode::KeyC, Screen::Pack),
-        (KeyCode::KeyT, Screen::Songs),
+        (KeyCode::KeyT, Screen::Colony),
         (KeyCode::KeyK, Screen::Kin),
         (KeyCode::KeyM, Screen::Map),
     ] {
@@ -103,7 +103,7 @@ fn planning_marks_a_dragged_area() {
 fn stations_open_by_key() {
     let (mut c, mut k) = (client(), Keys::default());
     press(&mut c, &mut k, KeyCode::KeyE);
-    assert_eq!(c.panels.open, Some(Screen::Songs), "the Hearth opens the songs");
+    assert_eq!(c.panels.open, Some(Screen::Colony), "the first campfire opens the colony");
     press(&mut c, &mut k, KeyCode::Escape);
     let (x, y) = c.game.player.body.tile();
     c.game.world.set(x, y, tile::WORKBENCH);
@@ -148,7 +148,7 @@ fn layout_survives_odd_windows() {
             Screen::Station(Station::Forge),
             Screen::Station(Station::Kitchen),
             Screen::Station(Station::Loom),
-            Screen::Songs,
+            Screen::Colony,
             Screen::Kin,
             Screen::Map,
             Screen::Travel,
@@ -215,8 +215,8 @@ fn click(c: &mut Client, k: &mut Keys, at: Vec2) {
     run(c, k, 1);
 }
 /// Where the New World dialog puts things, mirroring `menu::draw`.
-fn new_world_at(c: &Client, what: &str) -> Vec2 {
-    let tall = if c.state.carried.is_some() { 540.0 } else { 510.0 };
+fn new_world_at(_c: &Client, what: &str) -> Vec2 {
+    let tall = 510.0;
     let (fx, fy) = (WIN.x * 0.5 - 330.0, (WIN.y * 0.5 - tall * 0.5).round());
     let (name, seed) = (fy + 72.0 + 150.0 + 48.0, fy + 72.0 + 150.0 + 48.0 + 66.0);
     match what {
@@ -550,7 +550,7 @@ fn a_joined_client_sends_controls_and_shows_the_servers_world() {
         let mut w = BufWriter::new(s);
         let hello: Up = net::decode(&net::read_frame(&mut r, net::MAX_UP, false).unwrap()).unwrap();
         assert!(matches!(hello, Up::Hello { ref name, .. } if name == "Ada"));
-        let mut g = Game::new(7, None);
+        let mut g = Game::new(7);
         let save = crate::sim::save::encode(&g);
         net::write_msg(&mut w, &Down::Welcome { peer: 1, save, token: 5, resumed: false }).unwrap();
         w.flush().unwrap();
@@ -582,7 +582,7 @@ fn a_joined_client_sends_controls_and_shows_the_servers_world() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(c.online(), "{:?}", c.join_error);
-    let mut alone = Game::new(7, None);
+    let mut alone = Game::new(7);
     let (hx, hy) = alone.world.hearth;
     alone.player.body.pos.x += 3.0;
     k.held.insert(KeyCode::KeyD);

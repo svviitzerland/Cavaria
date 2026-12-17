@@ -1,4 +1,4 @@
-//! Game audio: recorded sounds for the world, ambience loops, a quiet score and the Kin's songs.
+//! Game audio: recorded sounds for the world, ambience loops and a quiet score.
 //!
 //! Everything physical (digging, steps, trees, water, doors, blows) is a real recording from
 //! `assets/sounds`, picked by material. The synthesiser is kept for what has no recording: magic,
@@ -15,7 +15,6 @@ use crate::sim::db::{BiomeDef, TileId, tile, tile_def};
 use crate::sim::game::{Fx, Sfx};
 use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
-use crate::sim::songs::{Song, melody};
 use bank::{G, bank};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use glam::Vec2;
@@ -29,10 +28,6 @@ enum Msg {
     Stop(Bus),
     Ambience([f32; 7]),
 }
-
-/// Seconds per beat of a song. A line is 16 beats.
-pub const BEAT: f32 = 0.42;
-pub const LINE: f32 = BEAT * 16.0;
 
 /// Slow-changing facts the music and ambience react to.
 pub struct Mood<'a> {
@@ -434,10 +429,6 @@ impl Audio {
                 let d = Voice { atk: 0.01, wet: 0.9, ..Default::default() };
                 self.at(*at, Voice { wave: Wave::Fm(1.0, 0.7), freq: f, vol: v, dec: 2.2, ..d });
                 self.at(*at, Voice { freq: f * 1.5, vol: v * 0.5, atk: 0.03, dec: 1.8, ..d });
-                self.at(
-                    *at,
-                    Voice { wave: Wave::Vox(0), freq: f, vol: v * 0.7, atk: 0.04, hold: 0.18, dec: 0.7, ..d },
-                );
             }
             Fx::Sound(s, at) => self.effect(*s, *at),
             Fx::Arrive { style, at, fall, wait, .. } => self.arrival(*style, *at, *fall, *wait),
@@ -633,19 +624,6 @@ impl Audio {
                     );
                 }
             }
-            Sfx::Hum => self.at(
-                at,
-                Voice {
-                    wave: Wave::Vox(4),
-                    freq: 220.0 * j,
-                    vol: 0.15,
-                    atk: 0.06,
-                    hold: 0.15,
-                    dec: 0.4,
-                    wet: 0.6,
-                    ..d
-                },
-            ),
             Sfx::Growl => self.at(
                 at,
                 Voice {
@@ -678,18 +656,19 @@ impl Audio {
                 );
                 self.at(at, Voice { atk: 0.2, hold: 0.4, ..noise(0.18, 1.0, 900.0) });
             }
-            Sfx::Hymn => {
-                for (i, m) in [1.0, 1.5, 2.0, 2.5].into_iter().enumerate() {
+            Sfx::Welcome => {
+                // A warm chord of soft chimes: someone home, a friend made.
+                for (i, m) in [1.0, 1.25, 1.5, 2.0].into_iter().enumerate() {
                     self.at(
                         at,
                         Voice {
-                            wave: Wave::Vox(0),
-                            freq: 220.0 * m,
-                            vol: 0.11,
-                            atk: 0.1,
-                            hold: 0.4,
+                            wave: Wave::Fm(2.0, 0.6),
+                            freq: 330.0 * m,
+                            vol: 0.09,
+                            atk: 0.01,
+                            hold: 0.1,
                             dec: 1.4,
-                            delay: i as f32 * 0.05,
+                            delay: i as f32 * 0.09,
                             wet: 0.9,
                             pan: i as f32 * 0.3 - 0.45,
                             ..d
@@ -793,72 +772,8 @@ impl Audio {
         self.root as i32 + self.scale[d.rem_euclid(5) as usize] + 12 * d.div_euclid(5)
     }
 
-    /// Sings one line of a song with a light accompaniment. `choir` adds harmony.
-    pub fn sing(&mut self, s: &Song, line: usize, chorus: bool, choir: usize) {
-        let scale = s.theme.scale();
-        let root = 12 + (s.seed % 5) as i32;
-        let st = |d: i32| root + scale[d.rem_euclid(7) as usize] + 12 * d.div_euclid(7);
-        let m = |v: Voice| Voice { bus: Bus::Music, wet: 0.5, ..v };
-        for (i, n) in melody(s.seed, line, chorus).iter().enumerate() {
-            let vowel = ((s.seed >> (i % 13)) as usize + i) % 5;
-            let (delay, hold) = (n.at * BEAT, (n.len * BEAT - 0.10).max(0.05));
-            let v = m(Voice {
-                wave: Wave::Vox(vowel as u8),
-                atk: 0.04,
-                hold,
-                dec: 0.22,
-                delay,
-                ..Default::default()
-            });
-            self.play(Voice { freq: pitch(st(n.deg)), vol: 0.24, ..v });
-            if chorus || choir > 0 {
-                self.play(Voice { freq: pitch(st(n.deg + 2)), vol: 0.09, pan: -0.5, ..v });
-            }
-            if chorus && choir > 1 {
-                self.play(Voice { freq: pitch(st(n.deg - 3)), vol: 0.09, pan: 0.5, ..v });
-            }
-            if choir > 2 {
-                self.play(Voice { freq: pitch(st(n.deg) - 12), vol: 0.08, pan: 0.2, ..v });
-            }
-        }
-        // A plucked chord and a soft frame drum on the strong beats.
-        let prog: [i32; 4] =
-            if chorus { [0, 3, 4, 0] } else { [[0, 4, 5, 3], [0, 3, 0, 4]][(s.seed >> 8 & 1) as usize] };
-        for (b, c) in prog.into_iter().enumerate() {
-            let t0 = b as f32 * 4.0 * BEAT;
-            self.play(m(Voice {
-                wave: Wave::Tri,
-                freq: pitch(st(c) - 12),
-                vol: 0.11,
-                dec: 1.4,
-                delay: t0,
-                cut: 700.0,
-                ..Default::default()
-            }));
-            for (k, o) in [0, 4, 2, 4].into_iter().enumerate() {
-                self.play(m(Voice {
-                    wave: Wave::Fm(2.0, 1.2),
-                    freq: pitch(st(c + o)),
-                    vol: 0.04,
-                    dec: 0.6,
-                    delay: t0 + k as f32 * BEAT,
-                    pan: 0.3,
-                    ..Default::default()
-                }));
-            }
-            self.play(m(Voice {
-                freq: 105.0,
-                to: 58.0,
-                vol: 0.14,
-                dec: 0.16,
-                delay: t0,
-                ..Default::default()
-            }));
-        }
-    }
-
     /// Ambience follows the place and the weather; the score stays almost silent.
-    pub fn tick(&mut self, dt: f32, mood: &Mood, singing: bool) {
+    pub fn tick(&mut self, dt: f32, mood: &Mood) {
         self.scale = mood.biome.scale;
         self.root = mood.biome.root as f32;
         self.send(Msg::Space(mood.space));
@@ -873,9 +788,6 @@ impl Audio {
             self.rec(None, G::Thunder, Shot { delay, cut, wet: 0.3, ..sh(1.0 - under * 0.6) });
         }
         self.flash = w.flash;
-        if singing {
-            return;
-        }
         let m = |v: Voice| Voice { bus: Bus::Music, wet: 0.7, ..v };
         let calm = (1.0 - mood.stir / 70.0).clamp(0.0, 1.0) * (1.0 - mood.hush * 0.8);
         self.phrase_cd -= dt;

@@ -1,0 +1,26 @@
+// Rooms: any closed space with a light and a way in. Found by a flood fill from the furniture
+// in it, and named by what it holds. src/sim/rooms.rs reads this.
+(
+    // Open tiles a room may have. Anything bigger, or open to the sky, is not a room.
+    max_area: 240,
+    min_area: 6,
+    // Kinds, most telling first: a room with a bed is a Bedroom whatever else is in it.
+    // `bonus` is what one star of quality adds, shown as a percentage. A Bare room still counts.
+    kinds: [
+        (kind: Bedroom, label: "Bedroom", has: ["bed"], base: 0.25, bonus: 0.15,
+         text: "Kin who sleep here rest {n}% faster."),
+        (kind: Kitchen, label: "Kitchen", has: ["kitchen"], base: 0.0, bonus: 0.12,
+         text: "Meals cooked here come out {n}% bigger."),
+        (kind: Workshop, label: "Workshop", has: ["workbench", "forge", "loom"], base: 0.1, bonus: 0.15,
+         text: "Kin make things here {n}% faster."),
+        (kind: Storeroom, label: "Storeroom", has: ["storechest", "barrel"], base: 0.0, bonus: 0.1,
+         text: "A door to the Stores. Kin put things away and take them out here."),
+        (kind: Hall, label: "Hall", has: ["table"], base: 0.04, bonus: 0.03,
+         text: "Everyone's spirits are {n}% higher."),
+    ],
+    // Things that make a room nicer. Two of them earn a star, five another.
+    decor: ["rug", "painting", "vase", "banner", "clock", "bookcase", "statue", "trophy", "shelf",
+            "chair", "table", "paperlamp", "lamppost", "barrel"],
+    // Quality names by stars.
+    grades: ["Bare", "Snug", "Fine", "Grand"],
+)

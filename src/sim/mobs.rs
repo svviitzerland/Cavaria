@@ -2,7 +2,8 @@
 use super::body::{Body, DT, GRAVITY, Move};
 use super::db::{Ai, BiomeId, CreatureDef, Pot, When, creature, db, item_def, tile, tile_def};
 use super::game::{Fx, Game, Sfx, tile_center};
-use super::songs::{DeedKind, Theme};
+use super::renown::Boon;
+use super::tales::Tale;
 use super::world::Omen;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -159,14 +160,14 @@ impl Game {
         if !by_us {
             return;
         }
-        let who = self.companion_or_cantor();
+        let who = self.companion_or_me();
         if d.boss {
-            self.record(DeedKind::Warden, &who, &d.label, "", 0);
+            self.tell(Tale::Warden, &who, &d.label, "", 0);
         } else if d.dmg > 0.0 && !self.stats.slain_kinds.contains(&kind) && (d.ai != Ai::Hush || d.hp > 100.0)
         {
             self.stats.slain_kinds.push(kind);
             let label = d.label.trim_start_matches("The ").to_string();
-            self.record(DeedKind::Slain, &who, &label, "", 0);
+            self.tell(Tale::Slain, &who, &label, "", 0);
         }
     }
 
@@ -452,8 +453,8 @@ impl Game {
                 self.fx.push(Fx::Burst { at: c, color: [60, 56, 80], n: 40, up: 2.0 });
                 self.fx_at(Sfx::Whisper, c);
                 if near < 40.0 {
-                    let who = self.companion_or_cantor();
-                    self.record(DeedKind::Listener, &who, "", "", 0);
+                    let who = self.companion_or_me();
+                    self.tell(Tale::Listener, &who, "", "", 0);
                 }
             }
         }
@@ -849,7 +850,7 @@ impl Game {
 
     pub(super) fn stir_tick(&mut self) {
         self.quiet_t += DT;
-        let calm = 1.0 - self.powers.of(Theme::Wonder) * 0.3;
+        let calm = 1.0 - self.boons.of(Boon::Calm);
         let rate = if self.quiet_t > 3.0 { 2.2 } else { 0.45 };
         let before = self.stir;
         self.stir = (self.stir - rate * DT / calm).max(0.0);

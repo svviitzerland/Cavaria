@@ -2,7 +2,8 @@
 // one at a time, gone once done, never again once learned.
 //   keys:  Move, Jump, Use, Pack, Kin, Plan, Call, Slot (the hotbar number of `item`), Main and Alt
 //          (mouse buttons), Lantern. Labels follow the bindings in src/client.rs.
-//   at:    Player, Tree, Kin, Drop, Hearth, or Tile("name") for the nearest such tile.
+//   at:    Player, Tree, Kin, Drop, Hearth (the first campfire), or Tile("name") for the nearest
+//          such tile.
 //   item:  for Slot keys: an item name, or "pick", "axe", "shovel", "food".
 //   when:  all must hold for the prompt to show. done: all must hold for it to count as learned.
 //          It is learned when done while `when` holds, or any time after it has been shown.
@@ -12,11 +13,11 @@
     // While in danger, only what helps right now.
     (id:"hurt", keys:[Slot, Main], item:"food", text:"Eat to heal", at:Player,
         when:[Hurt(0.35), HasFood], done:[Ate], danger:true),
-    (id:"raid", keys:[], text:"Defend the Hearth", at:Hearth,
+    (id:"raid", keys:[], text:"Defend your homes", at:Player,
         when:[Raid], done:[Count(Raids, 1)], danger:true),
     (id:"raid_soon", keys:[], text:"Dimmers come today", at:Player,
         when:[RaidSoon], done:[Any([Raid, Count(Raids, 1)])], danger:true),
-    (id:"tide", keys:[], text:"Gather at the Hearth", at:Player,
+    (id:"tide", keys:[], text:"Stay near your homes", at:Player,
         when:[TideSoon], done:[Count(Tides, 1)], danger:true),
 
     // The first minutes: moving, then the first tree.
@@ -52,8 +53,8 @@
     // The colony.
     (id:"full", keys:[Pack], text:"Pack full: store it", at:Player,
         when:[BagFull, AtHome], done:[Not(BagFull)]),
-    (id:"hearth", keys:[Use], text:"Weave a song", at:Hearth,
-        when:[Near("hearth"), Count(Deeds, 1), Not(Count(Songs, 1))], done:[Count(Songs, 1)]),
+    (id:"room", keys:[Plan], text:"See your rooms", at:Tile("bed"),
+        when:[Near("bed"), Not(Count(Homes, 1))], done:[Count(Rooms, 1)]),
     (id:"kin", keys:[Kin], text:"Give the Kin work", at:Kin,
         when:[Secs(240), IdleKin], done:[Any([OpenedKin, Count(Orders, 1)])]),
     (id:"plan", keys:[Plan], text:"Mark work for them", at:Player,

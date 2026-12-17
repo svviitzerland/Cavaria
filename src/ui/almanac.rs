@@ -14,18 +14,18 @@ use std::fmt::Write as _;
 
 pub const PAGES: [&str; 6] = ["Getting Started", "Items", "Creatures", "Places", "Dangers", "Controls"];
 
-const START: [(&str, &str); 7] = [
+const START: [(&str, &str); 9] = [
     (
         "How do I make a workbench?",
-        "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the Hearth, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
+        "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
     ),
     (
         "How do I get more people?",
-        "Open the Kin panel (K) and its Newcomers page. Three wanderers pass by every morning, each good at something. Invite one when there is a free bed near the Hearth, 15 food in the Stores and room in the choir. The page ticks off each. Silk Cocoons deep underground hold people to cut free with E, and every bell you ring makes room for two more.",
+        "Reach goals to earn renown. Each new level of renown brings someone new, as long as a bed is free in a room. The Kin panel (K) shows who is on the road, and the top right shows the next goals. Silk Cocoons deep underground hold people to cut free with E.",
     ),
     (
         "When do the villains come, and what do they do?",
-        "The Dimmers, thieves who hate light, first raid on the afternoon of Day 2 and then about every 3 days. They run to the Stores, grab what they can and flee. Kill a thief to get its loot back. Madam Snuff leads every third raid from the fourth on. The Hush rises on night 3 and every 4th night after: shadows that come for the Hearth and drain colour and voice. The top-right corner always says when the next of each comes.",
+        "The Dimmers, thieves who hate light, first raid on the afternoon of Day 2 and then about every 3 days. They run to the Stores, grab what they can and flee. Kill a thief to get its loot back. Madam Snuff leads every third raid from the fourth on. The Hush rises on night 3 and every 4th night after: shadows that come for your homes and drain colour. The top-right corner always says when the next of each comes.",
     ),
     (
         "How do I command the Kin?",
@@ -36,8 +36,16 @@ const START: [(&str, &str); 7] = [
         "Every recipe in the Pack lists what is missing and where each part comes from. The Items page here knows every item: how to get it and what it is for. Press Q underground: ore answers your Call and glows.",
     ),
     (
-        "Songs and bells",
-        "What really happens becomes a Deed. At the Hearth (E), weave up to three Deeds into a song. Songs kept in heart lend power to you and the Kin. A strong enough song, sung at an old bell while you hold off the Hush, rings it: the layer below wakes, with richer veins, and two more Kin can live with you.",
+        "Homes and rooms",
+        "Build a home anywhere, on the hill or deep in the mountain. A room needs walls, a floor and a roof, a door, ladder or platform as the way in, and a light. Its furniture names it: a bed makes a Bedroom, a Kitchen a Kitchen, a Workbench, Forge or Loom a Workshop, a Store Chest a Storeroom, a table a Hall. Each kind helps, and size, light and nice things make it better. Press B to see your rooms. Each Kin takes a bed in a room as their home, and Kin who live deep work deep.",
+    ),
+    (
+        "Renown and perks",
+        "Goals bring renown. Each level brings a newcomer, room for one more Kin, and a choice of three perks. Press T for the Colony panel.",
+    ),
+    (
+        "Seals",
+        "A seal of stillstone shuts each layer below the first. Make its key at the Forge from the riches of the layer above, set it in the shrine, and hold the shrine while the Hush and a Warden come. Then the seal breaks. The last one ends the long sleep of the mountain.",
     ),
     (
         "The Stir",
@@ -48,11 +56,11 @@ const START: [(&str, &str); 7] = [
 const DANGERS: [(&str, &str); 5] = [
     (
         "Dimmer raids",
-        "Start on Day 2 in the afternoon, then come about every 3 days, never on a Hush night. A horn sounds and you hear from which side. They walk to the Hearth, take up to a quarter of a pile from the Stores and run. A raid lasts about two minutes. Kill a thief before it gets away to win back what it carried. The Hearth fire burns raiders that come close, harder for each Kin standing by it. Raids grow as days pass and bells ring. Emptying Dimmer Warrens makes them smaller.",
+        "Start on Day 2 in the afternoon, then come about every 3 days, never on a Hush night. A horn sounds and you hear from which side. They go for a storeroom or a home near the surface, take up to a quarter of a pile from the Stores and run. A raid lasts about two minutes. Kill a thief before it gets away to win back what it carried. The first campfire burns raiders that come close, harder for each Kin standing by it. Raids grow as days pass and seals break. Emptying Dimmer Warrens makes them smaller.",
     ),
     (
         "Hush Tides",
-        "Start on night 3 and come every 4 nights (every 3 under the Thin Veil). A gong warns you at dusk. Hushlings and Mufflers come for the Hearth and anyone in the dark. The Hush drains colour and takes voices, and the muted cannot sing. Gather at the Hearth with light, walls and company, keep songs in heart, and hold until dawnlight.",
+        "Start on night 3 and come every 4 nights (every 3 under the Thin Veil). A gong warns you at dusk. Hushlings and Mufflers come for the first campfire and anyone in the dark. The Hush drains colour and dazes whoever it touches. Stay home with light, walls and company, and hold until dawnlight.",
     ),
     (
         "Madam Snuff",
@@ -64,7 +72,7 @@ const DANGERS: [(&str, &str); 5] = [
     ),
     (
         "The deep",
-        "Wardens guard the old bells. Lures made from rare things call great beasts on the surface. The further down, the harder the stone and the stronger what lives there.",
+        "Wardens guard the old seals. Lures made from rare things call great beasts on the surface. The further down, the harder the stone and the stronger what lives there.",
     ),
 ];
 
@@ -136,7 +144,7 @@ fn habitat(c: &CreatureDef) -> String {
         (Ai::Raider, _) => "Comes with Dimmer raids".into(),
         (Ai::Hush, _) => "Comes with Hush Tides".into(),
         (Ai::Listener, _) => "Comes when the Stir runs high".into(),
-        (Ai::Warden, _) => "Guards an old bell".into(),
+        (Ai::Warden, _) => "Guards an old seal".into(),
         _ => "Somewhere deep".into(),
     }
 }
@@ -147,7 +155,7 @@ fn temper(c: &CreatureDef) -> &'static str {
         Ai::Raider => "A thief. Robs the Stores and runs.",
         Ai::Hush => "Drains colour and voice. Hates light.",
         Ai::Listener => "Hunts by ear. Stand still.",
-        Ai::Warden => "A great beast. Bring friends and songs.",
+        Ai::Warden => "A great beast. Bring friends and a good blade.",
         Ai::Caster => "Hostile. Casts from a distance.",
         Ai::Swim => "Lives in water.",
         Ai::Ghost => "Hostile. Passes through walls.",

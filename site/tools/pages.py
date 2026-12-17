@@ -210,13 +210,13 @@ FEATURES = [
      ("Give each Kin a job, mark what to dig and build, and hand out tools. Take over any one of them.",
       "Beri tiap Kin tugas, tandai galian dan bangunan, lalu bagikan alat. Kamu bisa mengendalikan Kin mana saja."),
      "colony", ("Colony and Kin", "Koloni dan Kin")),
-    ("raid", "t_hearth", "f.hearth", ("Defend", "Bertahan"), ("Keep the Hearth burning", "Jaga api Hearth"),
-     ("Dimmers come to rob your stores. The Hush rises at night. Light, walls and friends keep you safe.",
-      "Dimmer datang merampok Stores. Hush muncul di malam hari. Cahaya, dinding dan teman menjagamu."),
+    ("raid", "t_hearth", "f.hearth", ("Defend", "Bertahan"), ("Keep your homes safe", "Jaga rumahmu"),
+     ("Dimmers come to rob your storerooms and homes. The Hush rises at night. Light, walls and friends keep you safe.",
+      "Dimmer datang merampok gudang dan rumahmu. Hush muncul di malam hari. Cahaya, dinding dan teman menjagamu."),
      "colony", ("Raids and defences", "Serangan dan pertahanan")),
     ("deep", "t_bell", "f.deep", ("Descend", "Turun"), ("Go deeper", "Turun lebih dalam"),
-     ("Stone gets harder and ore gets better. Sing a song to ring an old bell and open the next layer.",
-      "Batu makin keras dan bijih makin bagus. Nyanyikan lagu untuk membunyikan lonceng tua dan membuka lapisan berikutnya."),
+     ("Stone gets harder and ore gets better. Make a seal key, hold its shrine, and open the next layer.",
+      "Batu makin keras dan bijih makin bagus. Buat kunci segel, jaga kuilnya, dan buka lapisan berikutnya."),
      "world", ("Layers and nights", "Lapisan dan malam")),
     ("beasts", "c_thunderhog", "f.beasts", ("Explore", "Jelajahi"), ("A world without end", "Dunia tanpa ujung"),
      ("Green woods, snow, red woods and dunes. Each land has its own animals, weather and great beast.",
@@ -299,7 +299,7 @@ def home():
   <div class="hero-art">
     <picture>
       <source type="image/webp" srcset="img/shots/hero-900.webp 900w, img/shots/hero-1600.webp 1600w, img/shots/hero-2400.webp 2400w" sizes="(max-width: 700px) 260vw, 112vw">
-      <img src="img/shots/hero-1600.webp" width="1600" height="720" alt="{{{{alt.hero::A colony at dusk: the house and the Hearth on top, miners at work in the tunnels below::Koloni saat senja: rumah dan api Hearth di atas, penambang bekerja di lorong di bawahnya}}}}" fetchpriority="high">
+      <img src="img/shots/hero-1600.webp" width="1600" height="720" alt="{{{{alt.hero::A colony at dusk: the house and the campfire on top, miners at work in the tunnels below::Koloni saat senja: rumah dan api unggun di atas, penambang bekerja di lorong di bawahnya}}}}" fetchpriority="high">
     </picture>
   </div>
   <div class="embers" aria-hidden="true">{embers}</div>
@@ -384,8 +384,8 @@ START_STEPS = [
      "Tekan C untuk membuka tas. 1 Wood jadi 2 Planks, langsung dengan tangan.",
      "Press C to open the pack. 1 Wood makes 2 Planks, by hand."),
     (icon("i_workbench"), "bench", "Pasang Workbench", "Place a Workbench",
-     "12 Planks dan 4 Wood. Pilih di hotbar, lalu klik tanah dekat Hearth. Berdiri di dekatnya untuk membuat alat.",
-     "12 Planks and 4 Wood. Pick it on the hotbar and click the ground near the Hearth. Stand close to it to make tools."),
+     "12 Planks dan 4 Wood. Pilih di hotbar, lalu klik tanah dekat api unggun. Berdiri di dekatnya untuk membuat alat.",
+     "12 Planks and 4 Wood. Pick it on the hotbar and click the ground near the campfire. Stand close to it to make tools."),
     (icon("i_pick_wood"), "tools", "Alat pertama", "First tools",
      "Wooden Axe: 5 Planks dan 3 Wood. Wooden Pick: 6 Planks dan 3 Wood. Tangan kosong tidak bisa menggali batu.",
      "Wooden Axe: 5 Planks and 3 Wood. Wooden Pick: 6 Planks and 3 Wood. Bare hands cannot dig stone."),
@@ -398,9 +398,9 @@ START_STEPS = [
     (icon("i_garb_miner"), "kin", "Beri tugas ke Kin", "Put the Kin to work",
      "Tekan K dan pilih peran untuk tiap Kin. Tekan B, lalu seret di atas tanah atau pohon untuk menandai pekerjaan.",
      "Press K and pick a role for each Kin. Press B, then drag over ground or trees to mark work."),
-    (icon("t_hearth"), "hearth", "Hearth", "The Hearth",
-     "Api rumahmu. Barang disimpan di Stores. Tekan E di Hearth untuk menenun lagu. Tahan H untuk pulang.",
-     "Your home fire. Goods are kept in the Stores. Press E at the Hearth to weave songs. Hold H to go home."),
+    (icon("t_hearth"), "hearth", "Api unggun pertama", "The first campfire",
+     "Tempat koloni dimulai. Stores bisa dibuka di sini dan di tiap gudang. Tahan H untuk pulang.",
+     "Where the colony began. The Stores can be reached here and in every storeroom. Hold H to go home."),
     (icon("i_bed"), "night", "Malam pertama", "The first night",
      "Bed: 8 Planks dan 8 Fibre. Malam hari Gloamling berkeliaran di permukaan. Dimmer menyerang mulai sore Hari ke-2. Hush Tide datang malam ke-3.",
      "Bed: 8 Planks and 8 Fibre. At night Gloamlings roam the surface. Dimmers raid from the afternoon of Day 2. The first Hush Tide comes on night 3."),
@@ -483,7 +483,7 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
                    "The Kin are your people. They dig, build, farm, cook and fight.") + """
 <main id="main" class="wrap">
   <nav class="toc" aria-label="{{toc::On this page::Di halaman ini}}">
-    <a href="#lantern">Lantern</a><a href="#roles">[[toc.roles::Roles and jobs::Peran dan tugas]]</a><a href="#orders">[[toc.orders::Orders::Perintah]]</a><a href="#people">[[toc.people::Newcomers::Anggota baru]]</a><a href="#danger">[[toc.danger::Raids::Serangan]]</a><a href="#clans">[[toc.clans::Other clans::Klan lain]]</a><a href="#songs">[[toc.songs::Songs and bells::Lagu dan lonceng]]</a>
+    <a href="#lantern">Lantern</a><a href="#roles">[[toc.roles::Roles and jobs::Peran dan tugas]]</a><a href="#orders">[[toc.orders::Orders::Perintah]]</a><a href="#people">[[toc.people::Newcomers::Anggota baru]]</a><a href="#danger">[[toc.danger::Raids::Serangan]]</a><a href="#clans">[[toc.clans::Other clans::Klan lain]]</a><a href="#homes">[[toc.homes::Homes and renown::Rumah dan renown]]</a>
   </nav>
 
   <h2 id="lantern">Lantern</h2>
@@ -515,35 +515,34 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
   <div class="grid">
     <div class="card"><h3>[[o1.h::Mark work::Tandai pekerjaan]]</h3><p>[[o1.p::Press B and drag. Kin with the Dig or Build job do it, using materials from the Stores.::Tekan B dan seret. Kin dengan tugas Dig atau Build yang mengerjakannya, memakai bahan dari Stores.]]</p></div>
     <div class="card"><h3>[[o2.h::Hand out gear::Bagikan perlengkapan]]</h3><p>[[o2.p::Each Kin can hold a tool, a weapon and garb. Use "Give what I'm holding" in the Kin panel.::Tiap Kin bisa memegang alat, senjata dan pakaian. Pakai tombol "Give what I'm holding" di panel Kin.]]</p></div>
-    <div class="card"><h3>[[o3.h::Follow and Rally::Ikuti dan Rally]]</h3><p>[[o3.p::Up to three Kin can follow you. Rally calls everyone home to the Hearth.::Sampai tiga Kin bisa mengikutimu. Rally memanggil semua Kin pulang ke Hearth.]]</p></div>
+    <div class="card"><h3>[[o3.h::Follow and Rally::Ikuti dan Rally]]</h3><p>[[o3.p::Up to three Kin can follow you. Rally calls everyone home.::Sampai tiga Kin bisa mengikutimu. Rally memanggil semua Kin pulang.]]</p></div>
     <div class="card"><h3>[[o4.h::Why someone is idle::Alasan menganggur]]</h3><p>[[o4.p::The Kin panel always shows what each Kin is doing, and why someone is idle.::Panel Kin selalu menunjukkan apa yang sedang dikerjakan tiap Kin, dan kenapa ada yang diam.]]</p></div>
   </div>
 
   <h2 id="people">[[people.h::Newcomers and needs::Anggota baru dan kebutuhan]]</h2>
   <div class="grid two">
     <div class="card"><h3>[[people.new.h::Newcomers::Anggota baru]]</h3><ul class="facts">
-      <li>ICON_BED<span>[[people.n1::Three wanderers pass every morning. Invite one when there is a free bed near the Hearth.::Tiga pengembara lewat tiap pagi. Undang satu jika ada tempat tidur kosong dekat Hearth.]]</span></li>
-      <li>ICON_BREAD<span>[[people.n2::The Stores must hold at least 15 food.::Stores harus berisi minimal 15 makanan.]]</span></li>
+      <li>ICON_BELL<span>[[people.n1::Each level of renown brings someone new.::Tiap level renown membawa satu orang baru.]]</span></li>
+      <li>ICON_BED<span>[[people.n2::They only come when a bed in a room is free.::Mereka hanya datang jika ada tempat tidur kosong di dalam ruangan.]]</span></li>
       <li>ICON_SILK<span>[[people.n3::Silk cocoons underground hold people. Press E to cut them free.::Kepompong sutra di bawah tanah berisi orang. Tekan E untuk membebaskannya.]]</span></li>
-      <li>ICON_BELL<span>[[people.n4::Every bell you ring makes room for two more Kin.::Tiap lonceng yang berbunyi memberi ruang untuk dua Kin lagi.]]</span></li>
     </ul></div>
-    <div class="card"><h3>[[people.needs.h::Needs::Kebutuhan]]</h3><p>[[people.needs.p::Each Kin has a name, two traits, skills that grow, hunger, rest, spirits, friends and memories. They need food, a bed under a roof and light.::Tiap Kin punya nama, dua sifat, keahlian yang tumbuh, rasa lapar, lelah, semangat, teman dan ingatan. Mereka butuh makanan, tempat tidur di bawah atap dan cahaya.]]</p><p class="dim"><span>[[people.skills::Skills::Keahlian]]</span>: <span id="skills"></span></p></div>
+    <div class="card"><h3>[[people.needs.h::Needs::Kebutuhan]]</h3><p>[[people.needs.p::Each Kin has a name, two traits, skills that grow, hunger, rest, spirits, friends and memories. They need food, a bed in a room and light.::Tiap Kin punya nama, dua sifat, keahlian yang tumbuh, rasa lapar, lelah, semangat, teman dan ingatan. Mereka butuh makanan, tempat tidur di dalam ruangan dan cahaya.]]</p><p class="dim"><span>[[people.skills::Skills::Keahlian]]</span>: <span id="skills"></span></p></div>
   </div>
 
   <h2 id="danger">[[danger.h::Raids::Serangan]]</h2>
   <div class="grid two">
     <div class="card"><h3>ICON_DIMMER <span>[[raid.h::Dimmer raids::Serangan Dimmer]]</span></h3><ul>
       <li>[[raid.1::First on the afternoon of Day 2, then about every 3 days. Never on a Hush night.::Pertama kali sore Hari ke-2, lalu sekitar tiap 3 hari. Tidak pernah di malam Hush.]]</li>
-      <li>[[raid.2::They run to the Stores, take up to a quarter of a pile and flee. A raid lasts about two minutes.::Mereka lari ke Stores, mengambil sampai seperempat tumpukan, lalu kabur. Satu serangan sekitar dua menit.]]</li>
+      <li>[[raid.2::They go for a storeroom or a home near the surface, take up to a quarter of a pile and flee. A raid lasts about two minutes.::Mereka menuju gudang atau rumah dekat permukaan, mengambil sampai seperempat tumpukan, lalu kabur. Satu serangan sekitar dua menit.]]</li>
       <li>[[raid.3::Kill a thief before it escapes to win back what it carried.::Bunuh pencuri sebelum kabur untuk mendapatkan barangmu lagi.]]</li>
       <li>[[raid.4::Madam Snuff leads every third raid from the fourth on.::Madam Snuff memimpin tiap serangan ketiga, mulai dari serangan keempat.]]</li>
       <li>[[raid.5::Emptying Dimmer Warrens makes raids smaller.::Mengosongkan Dimmer Warren membuat serangan lebih kecil.]]</li>
     </ul></div>
     <div class="card"><h3>ICON_HUSH <span>[[tide.h::Hush Tides::Hush Tide]]</span></h3><ul>
       <li>[[tide.1::First on night 3, then every 4 nights. A gong warns you at dusk.::Pertama di malam ke-3, lalu tiap 4 malam. Gong berbunyi saat senja sebagai tanda.]]</li>
-      <li>[[tide.2::Hushlings and Mufflers come for the Hearth and anyone in the dark.::Hushling dan Muffler datang ke Hearth dan ke siapa saja yang ada di gelap.]]</li>
-      <li>[[tide.3::The Hush drains colour and voice. The muted cannot sing.::Hush menyedot warna dan suara. Kin yang bisu tidak bisa bernyanyi.]]</li>
-      <li>[[tide.4::Gather at the Hearth with light, walls and company. Hold until dawn.::Berkumpul di Hearth dengan cahaya, dinding dan teman. Bertahan sampai fajar.]]</li>
+      <li>[[tide.2::Hushlings and Mufflers come for the first campfire and anyone in the dark.::Hushling dan Muffler datang ke api unggun pertama dan ke siapa saja yang ada di gelap.]]</li>
+      <li>[[tide.3::The Hush drains colour and dazes whoever it touches.::Hush menyedot warna dan membuat linglung siapa saja yang disentuhnya.]]</li>
+      <li>[[tide.4::Stay home with light, walls and company. Hold until dawn.::Tetap di rumah dengan cahaya, dinding dan teman. Bertahan sampai fajar.]]</li>
     </ul></div>
   </div>
   <div class="card" style="margin-top:14px"><h3>[[def.h::Defences::Pertahanan]]</h3>
@@ -551,8 +550,8 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
       <li>ICON_TURRET<span>[[def.1::Bolt Posts shoot raiders and beasts by themselves, using arrows from the Stores.::Bolt Post menembak perampok dan monster sendiri, memakai panah dari Stores.]]</span></li>
       <li>ICON_THORNS<span>[[def.2::Spike Traps hurt whatever walks over them.::Spike Trap melukai apa saja yang lewat di atasnya.]]</span></li>
       <li>ICON_BULWARK<span>[[def.3::Bulwark blocks take raiders a long time to break. Doors hold them a while.::Blok Bulwark lama dihancurkan perampok. Pintu menahan mereka sebentar.]]</span></li>
-      <li>ICON_HEARTHS<span>[[def.4::The Hearth fire burns raiders that come close, harder for each Kin standing by it.::Api Hearth membakar perampok yang mendekat, makin kuat untuk tiap Kin yang berdiri di dekatnya.]]</span></li>
-      <li>ICON_BOW<span>[[def.5::Give Guards a bow or a blade. They patrol and stand in front.::Beri Guard busur atau pedang. Mereka berpatroli dan berdiri di depan.]]</span></li>
+      <li>ICON_HEARTHS<span>[[def.4::The first campfire burns raiders that come close, harder for each Kin standing by it.::Api unggun pertama membakar perampok yang mendekat, makin kuat untuk tiap Kin yang berdiri di dekatnya.]]</span></li>
+      <li>ICON_BOW<span>[[def.5::Give Guards a bow or a blade. They work near home and stand in front when danger comes.::Beri Guard busur atau pedang. Mereka bekerja dekat rumah dan berdiri di depan saat bahaya datang.]]</span></li>
     </ul>
   </div>
 
@@ -560,11 +559,13 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
   <p class="dim">[[clans.p::Walk far along the surface, east or west, to find the Holds of other clans. They barter by tally, never with money. Trust grows from Stranger to Known, Friend and then Ally. Allies fight beside you in raids.::Jalan jauh di permukaan ke timur atau barat untuk menemukan Hold klan lain. Mereka barter dengan sistem tally, tanpa uang. Kepercayaan naik dari Stranger ke Known, Friend, lalu Ally. Ally ikut bertarung saat serangan.]]</p>
   <div class="grid" id="clans-list"></div>
 
-  <h2 id="songs">[[songs.h::Songs and bells::Lagu dan lonceng]]</h2>
+  <h2 id="homes">[[homes.h::Homes and renown::Rumah dan renown]]</h2>
   <div class="grid two">
-    <div class="card"><p>[[songs.p1::Real events become Deeds: a depth record, a rescue, a death, a foolish accident. At the Hearth (E), weave up to three Deeds into a song with lyrics and a melody.::Kejadian nyata menjadi Deed: rekor kedalaman, penyelamatan, kematian, kecelakaan konyol. Di Hearth (E), tenun sampai tiga Deed menjadi lagu dengan lirik dan melodi.]]</p>
-    <p>[[songs.p2::Songs lend power to you and the Kin. Six themes: Delving, Valor, Sorrow, Hearth, Wonder and Mischief.::Lagu memberi kekuatan untukmu dan para Kin. Enam tema: Delving, Valor, Sorrow, Hearth, Wonder dan Mischief.]]</p></div>
-    <div class="card"><p>[[songs.p3::An old bell waits at the bottom of each layer. Sing a strong enough song and hold off the Hush while it plays. The bell rings, the layer below wakes, and two more Kin can live with you.::Lonceng tua menunggu di dasar tiap lapisan. Nyanyikan lagu yang cukup kuat dan tahan serangan Hush selama lagu berlangsung. Lonceng berbunyi, lapisan di bawahnya bangun, dan dua Kin lagi bisa tinggal bersamamu.]]</p></div>
+    <div class="card"><h3>[[homes.rooms.h::Rooms anywhere::Ruangan di mana saja]]</h3><p>[[homes.p1::Close in a space with walls, floor and roof, give it a door, ladder or platform and a light, and it becomes a room. It works on the hill or deep underground.::Tutup sebuah ruang dengan dinding, lantai dan atap, beri pintu, tangga atau platform dan cahaya, maka jadilah ruangan. Bisa di bukit atau jauh di bawah tanah.]]</p>
+    <p>[[homes.p2::Furniture names the room: a bed makes a Bedroom, a Store Chest a Storeroom, a Workbench a Workshop. Bigger, brighter and nicer rooms help more. Press B to see them.::Perabot menentukan jenis ruangan: tempat tidur jadi Kamar, Store Chest jadi Gudang, Workbench jadi Bengkel. Ruangan yang lebih besar, terang dan bagus lebih membantu. Tekan B untuk melihatnya.]]</p>
+    <p>[[homes.p3::Each Kin makes a bed in a room their home. They put things away and eat at the nearest storeroom, so Kin who live deep work deep.::Tiap Kin menjadikan tempat tidur di ruangan sebagai rumahnya. Mereka menyimpan barang dan makan di gudang terdekat, jadi Kin yang tinggal di dalam bekerja di dalam.]]</p></div>
+    <div class="card"><h3>[[homes.renown.h::Renown and seals::Renown dan segel]]</h3><p>[[homes.p4::Goals bring renown. Each level brings a newcomer, room for one more Kin and a choice of three perks. Press T for the Colony panel.::Tujuan memberi renown. Tiap level membawa satu pendatang baru, tempat untuk satu Kin lagi dan pilihan tiga perk. Tekan T untuk panel Koloni.]]</p>
+    <p>[[homes.p5::Each layer is shut by a seal. Make its key at the Forge, set it in the shrine and hold the shrine against the Hush. The seal breaks and the layer below opens.::Tiap lapisan ditutup segel. Buat kuncinya di Forge, pasang di kuil, lalu jaga kuil dari Hush. Segel pecah dan lapisan di bawahnya terbuka.]]</p></div>
   </div>
 </main>
 <script src="js/pages.js" defer></script>
@@ -587,7 +588,7 @@ WORLD = page_head("t_trunk", "world", "Dunia", "World", "Dunia tanpa ujung", "An
   </nav>
   <div class="grid" style="margin-top:20px">
     <div class="card"><h3>[[w.f1.h::No edges::Tanpa batas]]</h3><p>[[w.f1.p::The world is made in regions 200 tiles wide as you walk. There is no end to the left or right.::Dunia dibuat per wilayah selebar 200 petak saat kamu berjalan. Ke kiri dan kanan tidak ada ujung.]]</p></div>
-    <div class="card"><h3>[[w.f2.h::800 tiles down::800 petak ke bawah]]</h3><p>[[w.f2.p::Below the surface lie five layers. Each is sealed by unbreakable stone with a bell above it.::Di bawah permukaan ada lima lapisan. Tiap lapisan dipisah batu yang tak bisa dihancurkan, dengan lonceng di atasnya.]]</p></div>
+    <div class="card"><h3>[[w.f2.h::800 tiles down::800 petak ke bawah]]</h3><p>[[w.f2.p::Below the surface lie five layers. Each is sealed by unbreakable stone with a shrine above it.::Di bawah permukaan ada lima lapisan. Tiap lapisan dipisah batu yang tak bisa dihancurkan, dengan kuil di atasnya.]]</p></div>
     <div class="card"><h3>[[w.f3.h::A living world::Alam yang hidup]]</h3><p>[[w.f3.p::Water and lava flow. Where they meet they make Obsidian. Sand falls. Noise can bring down loose ceilings.::Air dan lava mengalir. Keduanya bertemu jadi Obsidian. Pasir jatuh. Suara bisa meruntuhkan langit-langit yang rapuh.]]</p></div>
   </div>
 
@@ -603,10 +604,10 @@ LANDS
 
   <h2 id="time">[[time.h::Days, nights and weather::Hari, malam dan cuaca]]</h2>
   <div class="grid">
-    <div class="card"><h3>[[t1.h::A day is 10 minutes::Satu hari 10 menit]]</h3><p>[[t1.p::Days are for exploring. At dusk, come home, store your finds, craft and weave a song.::Siang untuk menjelajah. Saat senja, pulang, simpan barang, buat alat dan tenun lagu.]]</p></div>
+    <div class="card"><h3>[[t1.h::A day is 10 minutes::Satu hari 10 menit]]</h3><p>[[t1.p::Days are for exploring. At dusk, come home, store your finds and craft.::Siang untuk menjelajah. Saat senja, pulang, simpan barang dan buat alat.]]</p></div>
     <div class="card"><h3>[[t2.h::Weather::Cuaca]]</h3><p>[[t2.p::Rain, storms with lightning, snow, sand haze, fog and wind. Lightning can fell trees.::Hujan, badai dengan petir, salju, kabut pasir, kabut dan angin. Petir bisa merobohkan pohon.]]</p></div>
     <div class="card"><h3>[[t3.h::Special nights::Malam khusus]]</h3><p>[[t3.p::Kiln Moon: the moon glows like a forge and everything with teeth comes out. Wickwake: old lights rise and nothing hunts.::Kiln Moon: bulan menyala seperti tungku dan semua yang bergigi keluar. Wickwake: cahaya tua naik dan tidak ada yang berburu.]]</p></div>
-    <div class="card"><h3>[[t4.h::Falling and waking::Mati dan bangun lagi]]</h3><p>[[t4.p::If you fall, you wake at the Hearth. Your dropped things wait where you fell.::Jika jatuh, kamu bangun lagi di Hearth. Barang yang terjatuh menunggu di tempat kamu jatuh.]]</p></div>
+    <div class="card"><h3>[[t4.h::Falling and waking::Mati dan bangun lagi]]</h3><p>[[t4.p::If you fall, you wake in your own bed, or at the nearest campfire. Your dropped things wait where you fell.::Jika jatuh, kamu bangun lagi di tempat tidurmu, atau di api unggun terdekat. Barang yang terjatuh menunggu di tempat kamu jatuh.]]</p></div>
   </div>
 
   <h2 id="omens">[[omens.h::Omens::Pertanda]]</h2>

@@ -8,10 +8,11 @@
 use super::body::{Body, DT};
 use super::db::{ItemId, Station, TileId, Tool, db, item, item_def, tile, tile_def};
 use super::game::{Fx, Game, tile_center};
+use super::homes::OUTPOST;
 use super::kin::{Mark, MarkEntry, Role, Task};
 use super::manners::{kin_data, wild};
 use super::path::{self, P};
-use super::songs::{DeedKind, short};
+use super::tales::{Tale, short};
 use glam::vec2;
 use std::cell::Cell;
 
@@ -160,6 +161,15 @@ impl Game {
         }
         self.forget_placed();
         let (hx, hy) = self.world.hearth;
+        // Around the first campfire, the woods beside it, and each outpost down in the deep.
+        let outposts = self.outposts();
+        let main = |x: i32, y: i32| {
+            (hx - WOODS..hx + WOODS).contains(&x) && (hy - REACH.1..hy + REACH.2).contains(&y)
+        };
+        let mut boxes = vec![(hx - WOODS, hx + WOODS, hy - REACH.1, hy + REACH.2)];
+        boxes.extend(
+            outposts.iter().map(|o| (o.0 - OUTPOST.0, o.0 + OUTPOST.0, o.1 - OUTPOST.1, o.1 + OUTPOST.1)),
+        );
         let daylight = self.daylight() > 0.3;
         let w = &self.world;
         let b = &mut self.ext.brain;
@@ -179,83 +189,98 @@ impl Game {
         let mut lights: Vec<P> = vec![];
         let mut floors: Vec<P> = vec![];
         let mut rock: Vec<P> = vec![];
-        for y in hy - REACH.1..hy + REACH.2 {
-            for x in hx - WOODS..hx + WOODS {
-                let t = w.get(x, y);
-                if (x - hx).abs() >= REACH.0 {
-                    if t == tile::TRUNK && w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK {
-                        b.trees.push((x, y));
+        for (n, &(x0, x1, y0, y1)) in boxes.iter().enumerate() {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let seen = n > 0
+                        && (main(x, y)
+                            || boxes[1..n]
+                                .iter()
+                                .any(|b| (b.0..b.1).contains(&x) && (b.2..b.3).contains(&y)));
+                    if seen {
+                        continue;
                     }
-                    continue;
-                }
-                let d = tile_def(t);
-                if d.light[0] + d.light[1] + d.light[2] > 0.9 {
-                    lights.push((x, y));
-                }
-                let open = |x: i32, y: i32| w.get(x, y) == tile::AIR || tile_def(w.get(x, y)).frail;
-                match t {
-                    tile::TRUNK if w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK => {
-                        b.trees.push((x, y));
+                    let t = w.get(x, y);
+                    if n == 0 && (x - hx).abs() >= REACH.0 {
+                        if t == tile::TRUNK && w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK {
+                            b.trees.push((x, y));
+                        }
+                        continue;
                     }
-                    tile::TALLGRASS => b.grass.push((x, y)),
-                    tile::BARLEY if w.meta(x, y) >= 3 => b.ripe.push((x, y)),
-                    tile::BERRYBUSH if w.meta(x, y) == 0 => b.ripe.push((x, y)),
-                    tile::MUSHROOM | tile::GLOWCAP => b.ripe.push((x, y)),
-                    tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
-                        b.stations.push((t, (x, y)));
+                    let d = tile_def(t);
+                    if d.light[0] + d.light[1] + d.light[2] > 0.9 {
+                        lights.push((x, y));
                     }
-                    tile::BED => b.beds.push((x, y)),
-                    tile::FARMSOIL => {
-                        b.plots += 1;
-                        // One more plot fits at the end of a row: grass or dirt with sky over it.
-                        for s in [-1, 1] {
-                            let e = (x + s, y);
-                            let ground = matches!(w.get(e.0, e.1), tile::GRASS | tile::DIRT)
-                                || w.get(e.0, e.1) == tile::AIR && w.solid(e.0, e.1 + 1);
-                            if ground && open(e.0, e.1 - 1) && open(e.0, e.1 - 2) && (e.0 - hx).abs() > 6 {
-                                b.farm_ends.push(e);
+                    let open = |x: i32, y: i32| w.get(x, y) == tile::AIR || tile_def(w.get(x, y)).frail;
+                    match t {
+                        tile::TRUNK if w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK => {
+                            b.trees.push((x, y));
+                        }
+                        tile::TALLGRASS => b.grass.push((x, y)),
+                        tile::BARLEY if w.meta(x, y) >= 3 => b.ripe.push((x, y)),
+                        tile::BERRYBUSH if w.meta(x, y) == 0 => b.ripe.push((x, y)),
+                        tile::MUSHROOM | tile::GLOWCAP => b.ripe.push((x, y)),
+                        tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
+                            b.stations.push((t, (x, y)));
+                        }
+                        tile::BED => b.beds.push((x, y)),
+                        tile::FARMSOIL => {
+                            b.plots += 1;
+                            // One more plot fits at the end of a row: grass or dirt with sky over it.
+                            for s in [-1, 1] {
+                                let e = (x + s, y);
+                                let ground = matches!(w.get(e.0, e.1), tile::GRASS | tile::DIRT)
+                                    || w.get(e.0, e.1) == tile::AIR && w.solid(e.0, e.1 + 1);
+                                if ground && open(e.0, e.1 - 1) && open(e.0, e.1 - 2) && (e.0 - hx).abs() > 6
+                                {
+                                    b.farm_ends.push(e);
+                                }
                             }
                         }
+                        tile::GRASS | tile::DIRT
+                            if (1..7).all(|d| open(x, y - d))
+                                && (x - 3..=x + 3)
+                                    .all(|c| !matches!(w.get(c, y - 1), tile::TRUNK | tile::SAPLING))
+                                && (x - hx).abs() > 8 =>
+                        {
+                            b.soil.push((x, y));
+                        }
+                        _ if d.ore
+                            && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                                .iter()
+                                .any(|(a, c)| !w.solid(x + a, y + c)) =>
+                        {
+                            b.ore.push((x, y));
+                        }
+                        _ if d.ore
+                            && y > w.surface_at(x) + 2
+                            && (y - 2..=y + 2).any(|ty| {
+                                (x - 2..=x + 2).any(|tx| path::floor(w, tx, ty) && path::open(w, tx, ty))
+                            }) =>
+                        {
+                            b.buried.push((x, y));
+                        }
+                        _ if d.solid
+                            && (x - hx).abs() > 10
+                            && wild(t)
+                            && d.loose == super::db::Loose::No
+                            && w.solid(x, y + 1)
+                            && [-1, 1]
+                                .iter()
+                                .any(|s| path::open(w, x + s, y) && path::floor(w, x + s, y)) =>
+                        {
+                            rock.push((x, y));
+                        }
+                        tile::AIR
+                            if w.solid(x, y + 1)
+                                && y > w.surface_at(x) + 1
+                                && w.liquid(x, y).0 == 0
+                                && !tile_def(w.get(x, y + 1)).platform =>
+                        {
+                            floors.push((x, y));
+                        }
+                        _ => {}
                     }
-                    tile::GRASS | tile::DIRT
-                        if (1..7).all(|d| open(x, y - d))
-                            && (x - 3..=x + 3)
-                                .all(|c| !matches!(w.get(c, y - 1), tile::TRUNK | tile::SAPLING))
-                            && (x - hx).abs() > 8 =>
-                    {
-                        b.soil.push((x, y));
-                    }
-                    _ if d.ore
-                        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, c)| !w.solid(x + a, y + c)) =>
-                    {
-                        b.ore.push((x, y));
-                    }
-                    _ if d.ore
-                        && y > w.surface_at(x) + 2
-                        && (y - 2..=y + 2).any(|ty| {
-                            (x - 2..=x + 2).any(|tx| path::floor(w, tx, ty) && path::open(w, tx, ty))
-                        }) =>
-                    {
-                        b.buried.push((x, y));
-                    }
-                    _ if d.solid
-                        && (x - hx).abs() > 10
-                        && wild(t)
-                        && d.loose == super::db::Loose::No
-                        && w.solid(x, y + 1)
-                        && [-1, 1].iter().any(|s| path::open(w, x + s, y) && path::floor(w, x + s, y)) =>
-                    {
-                        rock.push((x, y));
-                    }
-                    tile::AIR
-                        if w.solid(x, y + 1)
-                            && y > w.surface_at(x) + 1
-                            && w.liquid(x, y).0 == 0
-                            && !tile_def(w.get(x, y + 1)).platform =>
-                    {
-                        floors.push((x, y));
-                    }
-                    _ => {}
                 }
             }
         }
@@ -263,8 +288,10 @@ impl Game {
         // Rock faces are taken only where it is light: by day near the surface, or by a torch.
         let shown = |p: &P| daylight && p.1 <= w.surface_at(p.0) + 1 || lights.iter().any(|l| near(*l, *p));
         b.faces = rock.into_iter().filter(shown).collect();
-        // Torches go where they light the most new floor, nearest home first, a few at a time.
-        floors.sort_by_key(|p| (p.0 - hx).abs() + (p.1 - hy).abs());
+        // Torches go where they light the most new floor, nearest a home first, a few at a time.
+        let bases: Vec<P> = std::iter::once((hx, hy)).chain(outposts.iter().copied()).collect();
+        let from = |p: &P| bases.iter().map(|b| (p.0 - b.0).abs() + (p.1 - b.1).abs()).min().unwrap_or(0);
+        floors.sort_by_key(from);
         for f in floors {
             if b.dark.len() >= 6 {
                 break;
@@ -274,7 +301,6 @@ impl Game {
                 b.dark.push(f);
             }
         }
-        let from = |p: &P| (p.0 - hx).abs() + (p.1 - hy).abs();
         b.trees.sort_by_key(from);
         b.grass.sort_by_key(from);
         b.ore.sort_by_key(from);
@@ -388,6 +414,55 @@ impl Game {
             || self.replant(i, from)
     }
 
+    /// Nothing asked and nothing short: something useful anyway, close to where they are and
+    /// in the light. Raw things up to four times their usual stock, then torches for the dark
+    /// nearby, then whatever was dropped about. Guards too, on a quiet day: a raid or a tide
+    /// calls them away at once.
+    pub(super) fn busy_work(&mut self, i: usize, from: P) -> bool {
+        if self.kin[i].follow || self.is_night() || self.tide.is_some() || self.ext.raid.is_some() {
+            return false;
+        }
+        self.survey();
+        let data = kin_data();
+        let line = |it: ItemId| data.stock.iter().find(|s| s.0 == it).map_or(40, |s| s.1);
+        // What is shortest against its line goes first.
+        let mut raw = [item::WOOD, item::FIBER, item::STONE, item::COAL, item::CLAY, item::COPPER_ORE];
+        raw.sort_by_key(|it| self.stores.get(*it) * 100 / line(*it).max(1));
+        for it in raw {
+            if self.stores.get(it) >= line(it) * 4 {
+                continue;
+            }
+            let done = match it {
+                item::WOOD => self.fell_for(i, from, true),
+                item::FIBER => {
+                    let grass = self.ext.brain.grass.clone();
+                    self.go_dig(i, from, &grass, |t| t == tile::TALLGRASS, "Grass for rope. Or a bed.")
+                }
+                _ => self.dig_near(i, from, it),
+            };
+            if done {
+                return true;
+            }
+        }
+        self.light_up(i, from) || self.drops.iter().any(|d| d.age > 2.0) && self.job_fetch(i, from)
+    }
+
+    /// Open seams and rock faces of a material in the light within a short walk.
+    fn dig_near(&mut self, i: usize, from: P, it: ItemId) -> bool {
+        let ok = |g: &Game, p: &P| {
+            let d = tile_def(g.world.get(p.0, p.1));
+            (p.0 - from.0).abs() <= 30
+                && (p.1 - from.1).abs() <= 16
+                && d.item == Some(it)
+                && d.power(g.kin_tool(i, d.tool)).1
+                && g.lit_still(p.0, p.1)
+        };
+        let b = &self.ext.brain;
+        let spots: Vec<P> = b.ore.iter().chain(&b.faces).copied().filter(|p| ok(self, p)).collect();
+        !spots.is_empty()
+            && self.go_dig(i, from, &spots, |t| tile_def(t).solid, "Might as well dig some while I am here.")
+    }
+
     /// The larder is low: pick what is ripe, sow, and cook what would spoil.
     fn feed_colony(&mut self, i: usize, from: P) -> bool {
         self.job_grow(i, from) || self.job_forage(i, from) || self.job_cook(i, from)
@@ -427,6 +502,9 @@ impl Game {
             if when == 0 || self.tick > when + WANT_FOR || self.has_tool(i, t, tier) {
                 continue;
             }
+            // With none of the kind left at all (stolen, lost with someone), any will do to start
+            // again: a wooden pick digs the stone for a flint one.
+            let tier = if self.best_owned(t).is_none() { 0 } else { tier };
             // One maker per tool; the rest help gather.
             let making = self.kin.iter().any(|k| {
                 matches!(k.task, Task::Cook(j) if item_def(db().recipes[j as usize].out).kind.tool().is_some_and(|k| k.0 == t))
@@ -745,8 +823,8 @@ impl Game {
         false
     }
 
-    /// A bed for everyone: when Kin outnumber the beds, one is made and put down near the
-    /// Hearth, under a roof if there is room under one.
+    /// A bed for everyone: when Kin outnumber the beds, one is made and put down in a Bedroom
+    /// if there is space in one, else under a roof by the first campfire.
     fn make_beds(&mut self, i: usize, from: P) -> bool {
         // A bed someone set out to put down and left: finish it.
         let left = self.marks.iter().find(|(p, m)| m.mark == Mark::Build(item::BED) && !self.taken(i, **p));
@@ -772,16 +850,24 @@ impl Game {
             };
             return self.craft_or_gather(i, from, r, false, 1);
         }
+        // Inside a Bedroom first, the nearest to this Kin; then under a roof by the first campfire.
         let (hx, hy) = self.world.hearth;
-        let mut spots: Vec<(bool, i32, P)> = (hy - 4..=hy + 4)
+        let bedrooms = self.ext.rooms.list.iter().filter(|r| r.kind == super::rooms::Kind::Bedroom);
+        let inside = bedrooms.flat_map(|r| r.tiles.iter().copied());
+        let mut spots: Vec<(bool, bool, i32, P)> = (hy - 4..=hy + 4)
             .flat_map(|y| (hx - 30..=hx + 30).map(move |x| (x, y)))
-            .filter(|p| (p.0 - hx).abs() > 3 && path::spot(&self.world, p.0, p.1))
+            .filter(|p| (p.0 - hx).abs() > 3)
+            .chain(inside)
+            .filter(|p| path::spot(&self.world, p.0, p.1))
             .filter(|p| !self.marks.contains_key(p) && self.can_place(item::BED, p.0, p.1, false))
-            .map(|p| (!self.home_at(p).good(), (p.0 - hx).abs() + (p.1 - hy).abs(), p))
+            .map(|p| {
+                let roomed = self.ext.rooms.at(p).is_some_and(|r| r.kind == super::rooms::Kind::Bedroom);
+                (!roomed, !self.home_at(p).good(), (p.0 - from.0).abs() + (p.1 - from.1).abs(), p)
+            })
             .collect();
         spots.sort_unstable();
         let id = self.kin[i].id;
-        for (_, _, p) in spots.into_iter().take(3) {
+        for (_, _, _, p) in spots.into_iter().take(3) {
             if let Some(r) = self.route_beside(from, p, 4000) {
                 self.marks.insert(p, MarkEntry { mark: Mark::Build(item::BED), by: id, retry: 0 });
                 self.kin[i].think("A bed for the new one.");
@@ -1331,7 +1417,7 @@ impl Game {
         }
     }
 
-    /// Records a tool or thing a Kin made, as a Deed the first time.
+    /// Records a tool or thing a Kin made, in the chronicle the first time.
     pub(super) fn kin_made(&mut self, i: usize, out: ItemId) {
         if let Some((_, _, tier)) = item_def(out).kind.tool() {
             self.best_tier = self.best_tier.max(tier);
@@ -1342,7 +1428,7 @@ impl Game {
         self.stats.crafted.push(out);
         if item_def(out).kind.tool().is_some() {
             let who = self.kin[i].name.clone();
-            self.record(DeedKind::Craft, &who, &item_def(out).label, "", 0);
+            self.tell(Tale::Craft, &who, &item_def(out).label, "", 0);
             let at = self.kin[i].body.center();
             self.fx.push(Fx::Ring { at, r: 4.0, color: [1.0, 0.85, 0.5], ping: false });
         }

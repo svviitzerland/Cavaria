@@ -43,7 +43,7 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
     let y = g.world.surface_at(x) - 1;
     clear(g, x, y, 18);
     teleport(g, s, x, y);
-    // A clean-shaven Cantor in a bright shirt reads best close up.
+    // A clean-shaven player in a bright shirt reads best close up.
     if let Some(m) = &mut g.ext.me {
         m.look = (m.look & !(3 << 17) & !(7 << 8)) | (1 << 8);
     }
@@ -255,7 +255,7 @@ fn kin_line(
             Task::Cook(recipe(Station::Workbench)),
             Task::Plant((x, y + 1)),
             Task::Eat,
-            Task::Fireside,
+            Task::Rest,
             Task::Chat(0),
         ],
         _ => vec![Task::Idle; 4],

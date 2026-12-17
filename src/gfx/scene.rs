@@ -80,6 +80,8 @@ pub struct Overlay {
     pub target: Option<(i32, i32)>,
     pub ghost: Option<(i32, i32, TileId, bool)>,
     pub drag: Option<((i32, i32), (i32, i32))>,
+    /// Rooms to outline: every one (planning), or only the one under the pointer.
+    pub rooms: RoomShow,
     pub hide_player: bool,
     /// 0..=1: how strongly the Hush may drain colour.
     pub drain: f32,
@@ -89,7 +91,34 @@ pub struct Overlay {
 
 impl Default for Overlay {
     fn default() -> Self {
-        Overlay { target: None, ghost: None, drag: None, hide_player: false, drain: 1.0, between: 1.0 }
+        Overlay {
+            target: None,
+            ghost: None,
+            drag: None,
+            rooms: RoomShow::None,
+            hide_player: false,
+            drain: 1.0,
+            between: 1.0,
+        }
+    }
+}
+
+/// Which rooms are outlined.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RoomShow {
+    None,
+    All,
+    At((i32, i32)),
+}
+
+impl RoomShow {
+    /// The rooms of `g` to outline, with their places in its list.
+    pub fn pick(self, g: &Game) -> Vec<&crate::sim::rooms::Room> {
+        match self {
+            RoomShow::None => vec![],
+            RoomShow::All => g.ext.rooms.list.iter().collect(),
+            RoomShow::At(p) => g.ext.rooms.at(p).into_iter().collect(),
+        }
     }
 }
 
@@ -350,7 +379,7 @@ impl Frame {
         // Everyone wears a hat lamp; in the dark a second, dimmer lamp lights where they look.
         if g.player.dead <= 0.0 {
             let c = player - vec2(0.0, 0.8);
-            // Moth-dust in the eyes dims the Cantor's light.
+            // Moth-dust in the eyes dims the Lantern bearer's light.
             let dim = 1.0 - (g.ext.nature.blind / 5.0).min(1.0) * 0.75;
             let l = g.player_light().map(|v| v * dim);
             v.push(Lamp { x: c.x, y: c.y, color: l });
@@ -762,6 +791,31 @@ impl Frame {
         if let Some((x, y, t, ok)) = ov.ghost {
             self.ghost(at, x, y, t, if ok { [190, 255, 190, 150] } else { [255, 90, 80, 110] });
         }
+        for r in ov.rooms.pick(g) {
+            if r.max.0 < x0 || r.max.1 < y0 || r.min.0 > x0 + nx || r.min.1 > y0 + ny {
+                continue;
+            }
+            let c = r.kind.color();
+            let fill = Look { color: [c[0], c[1], c[2], 26], ..Default::default() };
+            let l = Look { color: [c[0], c[1], c[2], 200], ..Default::default() };
+            for &(x, y) in &r.tiles {
+                let (px, py) = (x as f32 * PX, y as f32 * PX);
+                self.glow.rect(at.white, px, py, PX, PX, fill);
+                // A line on each edge that borders something outside the room.
+                if !r.has((x, y - 1)) {
+                    self.glow.rect(at.white, px, py, PX, 1.0, l);
+                }
+                if !r.has((x, y + 1)) {
+                    self.glow.rect(at.white, px, py + PX - 1.0, PX, 1.0, l);
+                }
+                if !r.has((x - 1, y)) {
+                    self.glow.rect(at.white, px, py, 1.0, PX, l);
+                }
+                if !r.has((x + 1, y)) {
+                    self.glow.rect(at.white, px + PX - 1.0, py, 1.0, PX, l);
+                }
+            }
+        }
         if let Some((a, b)) = ov.drag {
             let (x, y) = (a.0.min(b.0), a.1.min(b.1));
             self.frame(at.white, x, y, (a.0 - b.0).abs() + 1, (a.1 - b.1).abs() + 1, [255, 240, 200, 220]);
@@ -992,12 +1046,12 @@ impl Frame {
         let beat = 0.5 + 0.5 * (time * 3.0).sin();
         self.halo(at.soft, l + vec2(0.5, -1.0), 18.0 + beat * 4.0, [255, 200, 110, 90]);
         self.halo(at.soft, pos * PX - vec2(0.0, 8.0), 46.0, [255, 200, 120, 22]);
-        if p.hymn > 0.0 {
+        if p.home_t > 0.0 {
             self.halo(
                 at.soft,
                 pos * PX - vec2(0.0, 8.0),
-                60.0 + p.hymn * 120.0,
-                [255, 214, 130, (p.hymn * 160.0) as u8],
+                60.0 + p.home_t * 120.0,
+                [255, 214, 130, (p.home_t * 160.0) as u8],
             );
         }
     }
@@ -1057,7 +1111,7 @@ impl Frame {
         let lying = down || k.asleep;
         let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
         let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
-        let singing = k.task == Task::Fireside || g.siege.is_some() && k.follow;
+        let resting = k.task == Task::Rest;
         let tier = g.best_tier.min(6) as usize;
         let target = match k.task {
             Task::Dig(p) | Task::Build(p) | Task::Chop(p) | Task::Gather(p) | Task::Plant(p) => Some(p),
@@ -1100,8 +1154,8 @@ impl Frame {
         if act.turn {
             dir = -dir;
         }
-        let bob = if singing {
-            (time * 5.0 + k.id as f32).sin() * 1.2
+        let bob = if resting {
+            (time * 1.2 + k.id as f32).sin() * 0.4
         } else {
             (time * 2.0 + k.id as f32).sin() * 0.5
         };
@@ -1163,8 +1217,6 @@ impl Frame {
         let (carry_arm, carry_dir, carry_reach) = carry(hold, aim, m * ph.sin());
         let plain_arm = if k.climbing {
             -2.5 + ph.sin() * 0.5
-        } else if singing {
-            -1.9 + (time * 5.0 + k.id as f32).sin() * 0.25
         } else if in_hand.is_some() {
             carry_arm
         } else {

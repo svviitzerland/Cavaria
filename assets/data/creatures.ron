@@ -9,7 +9,7 @@
  (name:"duskmoth", label:"Dusk Moth", hp:16.0, dmg:6.0, speed:4.2, w:0.8, h:0.7, ai:Moth, hear:10.0, biomes:[Chime, Glowmoss], weight:5, drops:[("silk",2,0.9), ("glowdust",1,0.6)], when:Any),
  (name:"sporeling", label:"Sporeling", hp:28.0, dmg:11.0, speed:3.2, w:0.7, h:0.9, ai:Hop, hear:12.0, biomes:[Glowmoss], weight:6, drops:[("mushroom",1,0.7), ("glowdust",2,0.6)], when:Any),
  (name:"lanternjaw", label:"Lanternjaw", hp:36.0, dmg:16.0, speed:5.0, w:1.1, h:0.8, ai:Swim, hear:12.0, biomes:[Choir], weight:8, drops:[("deepfish",2,1.0), ("glowdust",1,0.5)], when:Any, light:(0.3,0.6,0.7)),
- (name:"chorister", label:"Drowned Chorister", hp:52.0, dmg:15.0, speed:2.6, w:0.8, h:1.6, ai:Ghost, hear:16.0, biomes:[Choir], weight:4, drops:[("silk",2,0.6), ("bone",2,0.7)], when:Any, light:(0.2,0.4,0.5)),
+ (name:"chorister", label:"Drowned Keeper", hp:52.0, dmg:15.0, speed:2.6, w:0.8, h:1.6, ai:Ghost, hear:16.0, biomes:[Choir], weight:4, drops:[("silk",2,0.6), ("bone",2,0.7)], when:Any, light:(0.2,0.4,0.5)),
  (name:"rimehopper", label:"Rimehopper", hp:40.0, dmg:15.0, speed:3.8, w:0.9, h:0.8, ai:Hop, hear:14.0, biomes:[Frost], weight:6, drops:[("hide",2,0.8), ("chitin",1,0.4)], when:Any),
  (name:"emberhound", label:"Emberhound", hp:70.0, dmg:22.0, speed:6.2, w:1.2, h:0.9, ai:Walk, hear:18.0, biomes:[Ember], weight:6, drops:[("hide",2,0.7), ("emberbloom",1,0.5)], when:Any, light:(0.7,0.28,0.08), lavaproof:true),
  (name:"cindermoth", label:"Cinder Moth", hp:48.0, dmg:18.0, speed:5.0, w:0.8, h:0.7, ai:Fly, hear:16.0, biomes:[Ember], weight:5, drops:[("silk",2,0.8), ("glowdust",2,0.8)], when:Any, light:(0.6,0.25,0.05), lavaproof:true),
@@ -21,7 +21,7 @@
  (name:"listener", label:"The Listener", hp:900.0, dmg:45.0, speed:7.0, w:1.6, h:2.6, ai:Listener, hear:60.0, biomes:[], weight:0, drops:[("hushsilk",8,1.0), ("heartsong",2,1.0)], when:Any, armor:12.0),
  (name:"mother_root", label:"The Root Mother", hp:320.0, dmg:14.0, speed:3.2, w:2.6, h:2.2, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_leap",1,1.0), ("copper_bar",8,1.0)], when:Any, boss:true),
  (name:"chimeking", label:"King of Shards", hp:950.0, dmg:23.0, speed:2.8, w:2.6, h:2.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_cloud",1,1.0), ("silver_bar",8,1.0)], when:Any, armor:5.0, boss:true),
- (name:"cantor_drowned", label:"The Drowned Cantor", hp:1300.0, dmg:26.0, speed:4.0, w:1.6, h:2.6, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_gale",1,1.0), ("deepsteel_bar",8,1.0)], when:Any, light:(0.3,0.6,0.8), boss:true),
+ (name:"cantor_drowned", label:"The Drowned Lord", hp:1300.0, dmg:26.0, speed:4.0, w:1.6, h:2.6, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_gale",1,1.0), ("deepsteel_bar",8,1.0)], when:Any, light:(0.3,0.6,0.8), boss:true),
  (name:"cinderstag", label:"The Cinder Stag", hp:2100.0, dmg:30.0, speed:8.0, w:2.6, h:2.8, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("charm_heart",1,1.0), ("ember_bar",8,1.0)], when:Any, light:(1.0,0.4,0.1), lavaproof:true, boss:true),
  (name:"silence", label:"Silence", hp:4200.0, dmg:40.0, speed:5.0, w:3.0, h:3.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("heartsong",10,1.0)], when:Any, armor:6.0, boss:true),
  // the Dimmers: raiders who cannot bear a light in somebody else's window

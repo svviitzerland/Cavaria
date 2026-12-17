@@ -2,7 +2,7 @@
 use super::db::{BiomeDef, BiomeId, Loose, Needs, TileId, biome_def, tile, tile_def};
 use super::rng::hash2;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Depth of the world. There is no width.
 pub const H: i32 = 800;
@@ -63,12 +63,12 @@ impl Omen {
         [Omen::Ringing, Omen::LooseEarth, Omen::LongNights, Omen::Plenty, Omen::ThinVeil, Omen::Starfall];
     pub fn text(self) -> (&'static str, &'static str) {
         match self {
-            Omen::Ringing => ("The Ringing Years", "Noise carries further, and songs are stronger."),
+            Omen::Ringing => ("The Ringing Years", "Noise carries further, and the deep stirs sooner."),
             Omen::LooseEarth => ("Loose Earth", "Ceilings fall easily, but the veins run rich."),
-            Omen::LongNights => ("The Long Nights", "Nights last longer, and deeds done in them weigh more."),
+            Omen::LongNights => ("The Long Nights", "Nights last longer."),
             Omen::Plenty => ("A Year of Plenty", "More beasts, more berries, more wanderers."),
             Omen::ThinVeil => ("The Thin Veil", "The Hush rises more often, and leaves more behind."),
-            Omen::Starfall => ("Starfall", "Singing quartz is everywhere. The deep stirs sooner."),
+            Omen::Starfall => ("Starfall", "Bright quartz is everywhere. The deep stirs sooner."),
         }
     }
 }
@@ -146,6 +146,10 @@ pub struct World {
     /// Chunks (`CHUNK` tiles square) changed since this was last emptied. Only kept when someone
     /// asks, by setting it to `Some`: a server sends these to its players.
     pub dirty: Option<HashSet<(i32, i32)>>,
+    /// Chunks whose ground changed, and regions newly in memory, since the rooms were last looked
+    /// at (rooms.rs). Ordered, so the rooms come out the same on every machine.
+    pub edits: BTreeSet<(i32, i32)>,
+    pub fresh: Vec<i32>,
 }
 
 /// Side of a chunk, the unit in which changed ground is sent over the network.
@@ -242,6 +246,8 @@ impl World {
             popped: vec![],
             toppled: vec![],
             dirty: None,
+            edits: BTreeSet::new(),
+            fresh: vec![],
         }
     }
     /// The same mountain without any ground in it: what the generator starts from.
@@ -296,6 +302,7 @@ impl World {
             self.hot.push(None);
         }
         self.hot[(r - self.base) as usize] = Some(Box::new(g));
+        self.fresh.push(r);
         // Seals rung while nobody was looking are open here too.
         for i in 0..self.woken.len() {
             if self.woken[i] {
@@ -499,9 +506,12 @@ impl World {
     /// Sets a tile without waking neighbours (world generation).
     pub fn put(&mut self, x: i32, y: i32, t: TileId) {
         if let Some((g, i)) = self.at_mut(x, y) {
-            g.fg[i] = t;
+            let was = std::mem::replace(&mut g.fg[i], t);
             g.meta[i] = 0;
             self.touch(x, y);
+            if was != t {
+                self.edits.insert((x.div_euclid(CHUNK), y.div_euclid(CHUNK)));
+            }
         }
     }
     pub fn put_wall(&mut self, x: i32, y: i32, t: TileId) {
@@ -823,6 +833,7 @@ impl World {
                 }
             }
         }
+        self.edits.insert((c.cx, c.cy));
         true
     }
 }

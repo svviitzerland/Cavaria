@@ -35,7 +35,7 @@ pub struct Loopback {
 impl Loopback {
     /// A new world of `seed` with one guest joined.
     pub fn new(seed: u64) -> Loopback {
-        let mut server = Game::new(seed, None);
+        let mut server = Game::new(seed);
         let i = server.add_guest(PEER);
         server.fx.clear();
         server.world.dirty = Some(HashSet::new());

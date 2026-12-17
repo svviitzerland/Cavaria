@@ -1,10 +1,10 @@
 //! Everything between the player and the simulation: input, pausing, saving, sound and drawing.
 //! Independent of the window, so it can also be driven by tests and the screenshot tool.
-use crate::audio::{Audio, LINE, Mood};
+use crate::audio::{Audio, Mood};
 use crate::gfx::atlas::Atlas;
 use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
-use crate::gfx::scene::{Camera, Frame, Overlay};
+use crate::gfx::scene::{Camera, Frame, Overlay, RoomShow};
 use crate::net::remote::{self, JoinError, Joining, Link, Remote, Session};
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, item_def, tile_def};
@@ -12,11 +12,10 @@ use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
 use crate::sim::inv::HOTBAR;
 use crate::sim::player::{Input, REACH};
 use crate::sim::save;
-use crate::sim::songs::Song;
 use crate::ui::hints::Hints;
 use crate::ui::hud::{Feed, HudView, hud};
 use crate::ui::menu::{self, Act, Field, Menu, MenuState, Nav, SLOTS, Settings, SlotInfo, random_u64};
-use crate::ui::pen::{Pen, Pointer, Rgb};
+use crate::ui::pen::{Pen, Pointer};
 use crate::ui::screens::{Panels, Screen};
 use glam::{Vec2, vec2};
 use std::collections::HashSet;
@@ -47,27 +46,6 @@ impl Keys {
         self.hit.clear();
         self.text.clear();
         (self.left_hit, self.right_hit, self.wheel) = (false, false, 0.0);
-    }
-}
-
-/// A song being sung, line by line.
-struct Performance {
-    song: Song,
-    /// Text, verse line number and whether it is the chorus.
-    lines: Vec<(String, usize, bool)>,
-    at: usize,
-    t: f32,
-    looped: bool,
-}
-impl Performance {
-    fn new(song: Song, looped: bool) -> Self {
-        let mut lines = vec![];
-        let verses = if looped { song.verses.len() } else { 1 };
-        for (i, v) in song.verses.iter().take(verses).enumerate() {
-            lines.extend(v.iter().enumerate().map(|(j, l)| (l.clone(), i * 2 + j, false)));
-            lines.extend(song.chorus.iter().enumerate().map(|(j, l)| (l.clone(), j, true)));
-        }
-        Performance { song, lines, at: 0, t: LINE, looped }
     }
 }
 
@@ -107,7 +85,6 @@ pub struct Client {
     plan: Option<MarkKind>,
     drag: Option<((i32, i32), MarkKind)>,
     tap: (f32, i8),
-    perf: Option<Performance>,
     last_layer: Option<usize>,
     space: f32,
     saved: f32,
@@ -139,7 +116,7 @@ pub struct Client {
 
 /// The living world behind the title screen.
 pub fn title_world(seed: u64) -> Game {
-    let mut g = Game::new(seed, None);
+    let mut g = Game::new(seed);
     g.time = 0.60;
     g.next_tide = u32::MAX;
     g
@@ -231,7 +208,6 @@ impl Client {
             plan: None,
             drag: None,
             tap: (0.0, 0),
-            perf: None,
             last_layer: None,
             space: 0.2,
             saved: 0.0,
@@ -314,7 +290,6 @@ impl Client {
         self.panels.discover(&self.game);
         self.menus.clear();
         self.plan = None;
-        self.perf = None;
         self.last_layer = None;
         self.ending = 0.0;
         self.saved = 0.0;
@@ -323,7 +298,7 @@ impl Client {
             let w = &self.game.world;
             let (o, t) = w.omen.text();
             self.feed.banner = Some((w.name.clone(), format!("{o}. {t}"), [255, 214, 130], 0.0));
-            // A new world opens with the Cantor dropping in, once the screen has faded up.
+            // A new world opens with the first person dropping in, once the screen has faded up.
             if slot.is_some() {
                 self.game.arrive_start(0.6);
             }
@@ -661,7 +636,7 @@ impl Client {
         }
         let screens = [
             (KeyC, Screen::Pack),
-            (KeyT, Screen::Songs),
+            (KeyT, Screen::Colony),
             (KeyK, Screen::Kin),
             (KeyM, Screen::Map),
             (KeyL, Screen::Almanac),
@@ -741,7 +716,7 @@ impl Client {
             alt_hit: act && k.right_hit,
             use_hit: k.took(KeyE),
             call_hit: k.took(KeyQ),
-            hymn: k.any(&[KeyH]),
+            home: k.any(&[KeyH]),
             aim,
         }
     }
@@ -810,7 +785,7 @@ impl Client {
             self.fx.handle(&f);
             match f {
                 Fx::Toast { title, body, color } => {
-                    if title.starts_with("Deed") || title.starts_with("Goal") {
+                    if title.starts_with("Renown") || title.starts_with("Goal") {
                         self.audio.fanfare();
                     }
                     self.feed.toast(title, body, color);
@@ -826,21 +801,14 @@ impl Client {
                     self.hints.seen.opened_kin |= p == Panel::Kin;
                     self.panels.show(match p {
                         Panel::Station(s) => Screen::Station(s),
-                        Panel::Songs => Screen::Songs,
+                        Panel::Colony => Screen::Colony,
                         Panel::Kin => Screen::Kin,
-                        Panel::Bell => Screen::Bell,
+                        Panel::Seal => Screen::Seal,
                         Panel::Travel => Screen::Travel,
                         Panel::Clan => Screen::Clan,
                     });
                     self.audio.click(true);
                 }
-                Fx::SongStart(i) => {
-                    if let Some(s) = self.game.songs.get(i) {
-                        self.audio.stop_music();
-                        self.perf = Some(Performance::new(s.clone(), self.game.siege.is_some()));
-                    }
-                }
-                Fx::SongStop => self.end_song(),
                 Fx::Morning => self.save(),
                 Fx::Ending => self.ending = 7.0,
                 Fx::Sound(Sfx::Hurt, at) if at.distance(ear) < 1.5 => self.fx.hurt = 0.8,
@@ -854,12 +822,7 @@ impl Client {
             }
         }
     }
-    fn end_song(&mut self) {
-        if self.perf.take().is_some() {
-            self.audio.stop_music();
-        }
-    }
-    /// Veins inside a ring sing back, nearest first, as the ring reaches them.
+    /// Veins inside a ring ring back, nearest first, as the ring reaches them.
     fn ore_answers(&mut self, at: Vec2, r: f32) {
         let mut veins: Vec<(f32, Vec2, i32)> = vec![];
         let (cx, cy, n) = (at.x as i32, at.y as i32, r.min(24.0) as i32);
@@ -932,36 +895,7 @@ impl Client {
             space: self.space,
             hush: if g.tide.is_some() { 0.5 } else { 0.0 },
         };
-        self.audio.tick(dt, &mood, self.perf.is_some());
-        let choir = g.kin.iter().filter(|k| k.downed <= 0.0 && (k.follow || g.siege.is_none())).count();
-        let in_siege = g.siege.is_some();
-        if let Some(p) = &mut self.perf {
-            p.t += dt;
-            if p.looped && !in_siege {
-                self.end_song();
-                return;
-            }
-            if p.t >= LINE {
-                p.t -= LINE;
-                let i = p.at;
-                p.at += 1;
-                if i >= p.lines.len() {
-                    if !p.looped {
-                        self.perf = None;
-                        return;
-                    }
-                    p.at = 1;
-                }
-                let (_, line, chorus) = p.lines[p.at - 1].clone();
-                let song = p.song.clone();
-                self.audio.sing(&song, line, chorus, choir);
-            }
-        }
-    }
-    fn lyric(&self) -> Option<(String, Rgb)> {
-        let p = self.perf.as_ref()?;
-        let l = p.lines.get(p.at.checked_sub(1)?)?;
-        Some((l.0.clone(), if l.2 { [255, 214, 130] } else { p.song.theme.color() }))
+        self.audio.tick(dt, &mood);
     }
 
     fn overlay(&self, aim: Vec2, title: bool) -> Overlay {
@@ -974,6 +908,7 @@ impl Client {
         let t = (aim.x.floor() as i32, aim.y.floor() as i32);
         let held = g.player.held();
         if let Some(kind) = self.plan {
+            ov.rooms = RoomShow::All;
             let (a, k) = self.drag.unwrap_or((t, kind));
             ov.drag = Some((a, t));
             if k == MarkKind::Build
@@ -982,6 +917,9 @@ impl Client {
                 ov.ghost = Some((t.0, t.1, id, true));
             }
             return ov;
+        }
+        if g.ext.rooms.at(t).is_some() && self.panels.open.is_none() {
+            ov.rooms = RoomShow::At(t);
         }
         // Bare hands dig too: the first tree is felled with them.
         if held.is_none_or(|s| {
@@ -1013,7 +951,6 @@ impl Client {
             wheel: keys.wheel,
             shift: keys.any(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]),
         };
-        let lyric = self.lyric();
         self.hud.0.clear();
         let mut pen = Pen::new(&self.atlas, &mut self.hud, win, s, pointer, self.time);
         pen.typed = self.typed;
@@ -1030,7 +967,6 @@ impl Client {
                 win,
                 aim,
                 plan: self.plan,
-                lyric,
                 words: &self.fx.words,
                 fps: self.settings.fps.then_some((self.fps, self.work)),
                 net: self
@@ -1168,15 +1104,8 @@ impl Client {
                 self.enter(g, Some(slot));
                 if fresh {
                     self.save();
-                    self.keep_carried();
                 }
             }
-        }
-    }
-
-    fn keep_carried(&self) {
-        if self.save_enabled {
-            self.state.save_carried();
         }
     }
 
@@ -1218,7 +1147,6 @@ impl Client {
                 self.prepare(i, name, move || save::load(&save::slot(i)));
             }
             Act::Create { slot, seed, name } => {
-                let carried = self.state.carried.take();
                 let seed = parse_seed(&seed);
                 let shown =
                     if name.is_empty() { crate::sim::worldgen::preview(seed).name } else { name.clone() };
@@ -1226,7 +1154,7 @@ impl Client {
                 self.state.name.clear();
                 self.state.focus = None;
                 self.prepare(slot, shown, move || {
-                    let mut g = Game::new(seed, carried);
+                    let mut g = Game::new(seed);
                     if !name.is_empty() {
                         g.world.name = name;
                     }
@@ -1240,10 +1168,6 @@ impl Client {
                 self.refresh_slots();
             }
             Act::Settings => self.apply_settings(),
-            Act::Carry(i) => {
-                self.state.carried = self.game.songs.get(i).cloned();
-                self.keep_carried();
-            }
             Act::ToTitle => {
                 self.leave_server();
                 self.save();

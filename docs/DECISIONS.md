@@ -243,3 +243,21 @@ The owner played on a v0.1.0 server in Singapore from Indonesia. It cost 40 KB/s
 - **The world treats guests like the first Lantern.** Creatures hunt and hurt them, stay and spawn around them, falling trees, rubble, fire and shockwaves hit them, drops fly to them, helpers bring them food and keep them company, and a Kin a guest asks to follow keeps up with that guest. Each guest has their own fishing line.
 - **Protocol 3.** Each step also carries cracks in sight, the trees coming down (each side swings them between) and one's own fishing line. Before, cracks never showed online, and trees only showed every two seconds, frozen.
 - **`net::loopback`** runs a server and a guest in one process without sockets, so tests compare a guest's screen with a world of one.
+
+## Renown, not songs
+
+- **No singing anywhere.** The owner asked for songs to go. Deeds, weaving, carried songs, the Homeward Hymn, sung bells and the Singer voice are gone. What happens still goes in the chronicle as a tale (`sim/tales.rs`), which Kin memories and events read.
+- **Renown is the progression.** Goals in `assets/data/renown.ron` give points. A level brings one newcomer, one more Kin in the cap and a choice of three perks. Perks replace song powers with the same kinds of boon (dig, hit, health, mending, crops, light, luck, speed, thrift, quiet, cooking, crafting), so the balance work done for powers still holds. Data over code: goals, levels and perks are all in the file.
+- **A newcomer needs a free bed in a room.** That makes building homes the gate for growth, not food or a button. They walk in from the hill, or out of a tunnel when the bed is deep, so you see them arrive.
+- **Seal keys.** A layer opens with a key made at the Forge from the riches of the layer above, set in the shrine and held. It keeps the siege and the Warden, which players liked, and drops the theme and power puzzle, which they did not.
+- **Saves.** `Game`, `Player`, `Kin` and `World` keep their layout: old fields stay and are ignored (`deeds`, the song list, `Player::hymn` now `home_t` with `serde(rename)`). Renown, `raid_at` and the rest live in `Ext` with `serde(default)`. Old Kin traits and tasks keep their variant order with new names. A v0.1 save and a song-era save (`tests/saves/v3_songs.cav`) load and play two days in `tests/old_saves.rs`.
+- **Protocol 4.** Renown, perks and the offer are server state. Only the host chooses a perk: a guest's `Cmd::Perk` is dropped on the server, and each `Seat` now says who the host is so a guest's screen shows the offer without buttons. Rooms are never sent: each side finds them from its own copy of the world.
+
+## Homes anywhere
+
+- **Rooms by flood fill.** From each piece of furniture the open space around it is filled, up to 240 tiles. Closed, with a way in and a light, it is a room. Doors, ladders, ropes and platforms in its edge count as the way in and close it. Rooms are found again only around changed tiles, every 20 ticks, so a big colony costs little.
+- **One Stores, many doors.** The Stores stay one shared pool. The first campfire and every Storeroom reach it, and Kin use the nearest. Separate stocks per room would make hauling a chore and break every recipe that reads the Stores.
+- **The Hearth is the first campfire.** It stays a place so old saves keep it. Kin with no home sleep around the nearest campfire. You wake at your own bed, else the nearest campfire, else the first one.
+- **Kin live where their bed is.** Home is a bed in a room. They look for work and wander around it, and survey for digging around every outpost too, so Kin who live deep work deep.
+- **Raids go for rooms.** A raid picks a storeroom or a bedroom near the surface on its side, else the first campfire. The target is in `Ext::raid_at`, since the old raid struct is in old saves.
+- **Nobody stands about.** With nothing asked of them, Kin gather raw things that are short, near where they are and in the light, then put torches up in the dark. Before this they stood or strolled about a third of the day.

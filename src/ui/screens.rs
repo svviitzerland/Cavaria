@@ -1,6 +1,6 @@
-//! Full panels: pack and crafting, songs, Kin, bells, travel and map.
+//! Full panels: pack and crafting, the colony, Kin, seals, travel and map.
 use super::almanac::place_icon;
-use super::hud::{item_tip, note, theme_list};
+use super::hud::item_tip;
 use super::lore;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, rect};
 use super::theme as th;
@@ -8,7 +8,6 @@ use crate::gfx::renderer::Look;
 use crate::sim::db::{BiomeId, ItemId, Station, biome_def, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Game};
 use crate::sim::inv::HOTBAR;
-use crate::sim::songs::{Song, preview};
 use crate::sim::world::{H, PlaceKind, R};
 use glam::{Vec2, vec2};
 use std::collections::HashSet;
@@ -16,9 +15,11 @@ use std::collections::HashSet;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Pack,
-    Songs,
+    /// Renown, perks, goals and rooms.
+    Colony,
     Kin,
-    Bell,
+    /// A seal shrine.
+    Seal,
     Travel,
     Map,
     Almanac,
@@ -36,8 +37,6 @@ pub struct Panels {
     carry: Option<usize>,
     /// The pack's right side shows the Stores instead of what hands can make.
     pub(super) show_stores: bool,
-    pub deeds: Vec<u32>,
-    pub song: usize,
     pub kin: usize,
     map: MapView,
     /// Items ever seen this session, so their recipes stay listed.
@@ -90,16 +89,12 @@ impl Panels {
         self.carry = None;
         self.map.built = -1.0;
         self.map.zoom = 0.0;
-        self.deeds.clear();
         self.focus = false;
         self.search.clear();
         self.entry = 0;
         self.making = None;
         self.pick = None;
         self.cat = 0;
-        if s == Screen::Songs {
-            self.song = usize::MAX;
-        }
     }
     /// A search box has the keyboard.
     pub fn typing(&self) -> bool {
@@ -116,9 +111,9 @@ impl Panels {
         p.fill(rect(0.0, 0.0, p.w, p.h), th::VEIL);
         match s {
             Screen::Pack => self.pack(p, g, &mut out),
-            Screen::Songs => self.songs(p, g, &mut out),
+            Screen::Colony => self.colony(p, g, &mut out),
             Screen::Kin => self.kin(p, g, &mut out),
-            Screen::Bell => self.bell(p, g, &mut out),
+            Screen::Seal => self.seal(p, g, &mut out),
             Screen::Travel => self.travel(p, g, &mut out),
             Screen::Map => self.map(p, g),
             Screen::Almanac => self.almanac(p, g),
@@ -196,7 +191,7 @@ impl Panels {
                 if near {
                     "Puts your materials in the Kin's Stores. Crafting uses them too."
                 } else {
-                    "Stores are reachable near the Hearth and at Waystones."
+                    "Stores are reachable at the first campfire, in storerooms and at Waystones."
                 },
                 INK,
             );
@@ -275,170 +270,6 @@ impl Panels {
         }
     }
 
-    fn songs(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
-        let (w, h) = (1120.0f32.min(p.w - 40.0), 600.0);
-        let f = rect((p.w - w) * 0.5, (p.h - h) * 0.5, w, h);
-        p.panel(f);
-        let lw = w * 0.5 - 30.0;
-        let lx = f.x + 20.0;
-        let tw = p.text(lx + 2.0, f.y + 14.0, 30.0, "Deeds", GOLD);
-        p.text(lx + tw + 14.0, f.y + 22.0, 20.0, "Pick up to three", DIM);
-        p.divider(f.x + 16.0, f.y + 58.0, f.w - 32.0);
-        self.deeds.retain(|d| g.deeds.iter().any(|x| x.id == *d));
-        let v = rect(lx, f.y + 62.0, lw, 350.0);
-        if g.deeds.is_empty() {
-            p.para(
-                lx,
-                v.y + 10.0,
-                lw - 20.0,
-                "No deeds yet. Go deep, find places, save someone. What really happens becomes a verse.",
-                DIM,
-            );
-        }
-        let mut sc = self.scroll[0];
-        p.scroll(v, g.deeds.len() as f32 * 46.0, &mut sc);
-        self.scroll[0] = sc;
-        for (i, d) in g.deeds.iter().rev().enumerate() {
-            let y = v.y + i as f32 * 46.0 - sc;
-            if y < v.y - 1.0 || y + 46.0 > v.y + v.h + 1.0 {
-                continue;
-            }
-            let r = rect(v.x, y, v.w - 10.0, 42.0);
-            let on = self.deeds.contains(&d.id);
-            let (h, c) = p.row(r, on);
-            let col = d.theme().color();
-            p.solid(rect(r.x, r.y, 5.0, r.h), col);
-            if on {
-                p.border(r, 2.0, th::a(GOLD, 255));
-            }
-            let s = p.clip(&d.summary(), r.w - 24.0);
-            p.text(r.x + 14.0, r.y + 2.0, 20.0, &s, INK);
-            p.text(r.x + 14.0, r.y + 20.0, 20.0, &format!("{} · {}", d.theme().label(), d.kind.title()), col);
-            p.right(r.x + r.w - 10.0, r.y + 20.0, 20.0, &format!("+{}", d.weight), GOLD);
-            if h {
-                p.tip(d.summary(), INK);
-                p.tip(format!("Day {} · adds {} to a song's power", d.day, d.weight), DIM);
-            }
-            if c {
-                if on {
-                    self.deeds.retain(|x| *x != d.id);
-                } else if self.deeds.len() < 3 {
-                    self.deeds.push(d.id);
-                }
-            }
-        }
-        // The loom: what these deeds would become.
-        let picked: Vec<_> = self.deeds.iter().filter_map(|i| g.deeds.iter().find(|d| d.id == *i)).collect();
-        let y = f.y + 422.0;
-        let box_ = rect(lx, y, lw, 158.0);
-        p.card(box_);
-        match preview(&picked) {
-            None => {
-                p.para(lx + 14.0, y + 12.0, lw - 28.0, "Three deeds make the strongest song. Deeds that share a theme or a hero are worth more together.", DIM);
-            }
-            Some(wv) => {
-                let c = wv.theme.color();
-                p.text(lx + 14.0, y + 6.0, 40.0, &format!("Song of {}", wv.theme.label()), c);
-                p.right(lx + lw - 14.0, y + 6.0, 40.0, &wv.power.to_string(), GOLD);
-                p.text(lx + 14.0, y + 48.0, 20.0, wv.theme.power_text(), INK);
-                for (i, b) in wv.bonus.iter().enumerate() {
-                    p.text(lx + 14.0, y + 68.0 + i as f32 * 18.0, 20.0, b, GOOD);
-                }
-            }
-        }
-        if p.primary(rect(lx + lw - 174.0, y + 112.0, 160.0, 36.0), "Weave", !picked.is_empty()) {
-            out.push(Cmd::Weave(std::mem::take(&mut self.deeds)));
-            self.song = usize::MAX;
-        }
-
-        // The songbook.
-        let rx = lx + lw + 20.0;
-        p.text(rx, f.y + 14.0, 30.0, "Songs", GOLD);
-        let held = format!("In heart {} of {}", g.active.len(), g.song_slots());
-        p.right(f.x + f.w - 22.0, f.y + 22.0, 20.0, &held, DIM);
-        if g.songs.is_empty() {
-            p.para(
-                rx,
-                f.y + 72.0,
-                lw - 10.0,
-                "Songs kept in heart lend their power to you and the Kin. Bells answer only to a song.",
-                DIM,
-            );
-            return;
-        }
-        if self.song >= g.songs.len() {
-            self.song = g.songs.len() - 1;
-        }
-        let v = rect(rx, f.y + 62.0, lw, 220.0);
-        let mut sc = self.scroll[1];
-        p.scroll(v, g.songs.len() as f32 * 36.0, &mut sc);
-        self.scroll[1] = sc;
-        for (i, s) in g.songs.iter().enumerate().rev() {
-            let y = v.y + (g.songs.len() - 1 - i) as f32 * 36.0 - sc;
-            if y < v.y - 1.0 || y + 36.0 > v.y + v.h + 1.0 {
-                continue;
-            }
-            let on = g.active.contains(&i);
-            let b = rect(rx + lw - 116.0, y + 1.0, 102.0, 30.0);
-            if p.button(b, if on { "In heart" } else { "Keep" }, on || g.active.len() < g.song_slots()) {
-                out.push(Cmd::ToggleSong(i));
-                p.p.click = false;
-            }
-            let r = rect(rx, y, lw - 122.0, 32.0);
-            if song_row(p, r, s, self.song == i) {
-                self.song = i;
-            }
-        }
-        lyrics(p, &g.songs[self.song], rect(rx, f.y + 292.0, lw, 288.0), &mut self.scroll[2]);
-    }
-
-    fn bell(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
-        let Some((idx, at)) = g.bell_here() else {
-            self.open = None;
-            return;
-        };
-        let f = rect((p.w - 720.0) * 0.5, (p.h - 560.0) * 0.5, 720.0, 560.0);
-        p.panel(f);
-        let name = g.world.places.iter().find(|q| (q.x, q.y) == at).map_or("The bell", |q| q.name.as_str());
-        p.title(f, name);
-        let (themes, power) = g.bell_wants(idx);
-        let want = format!("Wants a song of {}, power {power} or more.", theme_list(&themes));
-        p.para(f.x + 24.0, f.y + 70.0, 670.0, &want, INK);
-        let warn =
-            "While you sing, the Hush comes for the bell, then its Warden. Bring Kin, torches and walls.";
-        p.para(f.x + 24.0, f.y + 94.0, 670.0, warn, DIM);
-        let v = rect(f.x + 24.0, f.y + 138.0, 672.0, 220.0);
-        if g.songs.is_empty() {
-            p.para(v.x, v.y, 640.0, "You have no songs yet. Weave one from your Deeds at the Hearth.", BAD);
-        }
-        if self.song >= g.songs.len() {
-            self.song = (0..g.songs.len()).find(|i| g.song_fits(&g.songs[*i], idx)).unwrap_or(0);
-        }
-        let mut sc = self.scroll[0];
-        p.scroll(v, g.songs.len() as f32 * 36.0, &mut sc);
-        self.scroll[0] = sc;
-        for (i, s) in g.songs.iter().enumerate() {
-            let y = v.y + i as f32 * 36.0 - sc;
-            if y < v.y - 1.0 || y + 36.0 > v.y + v.h + 1.0 {
-                continue;
-            }
-            let fits = g.song_fits(s, idx);
-            if song_row(p, rect(v.x, y, 500.0, 32.0), s, self.song == i) {
-                self.song = i;
-            }
-            let (t, c) = if fits { ("Will answer", GOOD) } else { ("Too weak", BAD) };
-            p.text(v.x + 516.0, y + 5.0, 20.0, t, c);
-        }
-        if let Some(s) = g.songs.get(self.song) {
-            lyrics(p, s, rect(v.x, f.y + 366.0, 672.0, 130.0), &mut self.scroll[2]);
-            let ok = g.song_fits(s, idx);
-            if p.primary(rect(f.x + 250.0, f.y + 504.0, 220.0, 42.0), "Sing", ok) {
-                out.push(Cmd::Perform(self.song));
-                self.open = None;
-            }
-        }
-    }
-
     fn travel(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
         let f = rect((p.w - 520.0) * 0.5, (p.h - 460.0) * 0.5, 520.0, 460.0);
         p.panel(f);
@@ -447,7 +278,7 @@ impl Panels {
             f.x + 22.0,
             f.y + 70.0,
             476.0,
-            "The Hymn carries you and your company to any rung bell or Waystone.",
+            "Hold H to go home. From home you and your company can go to any Waystone, open seal or outpost.",
             DIM,
         );
         let list = g.destinations();
@@ -456,7 +287,7 @@ impl Panels {
                 f.x + 22.0,
                 y + 16.0,
                 476.0,
-                "Nowhere yet. Ring a bell, or craft a Waystone and leave it somewhere deep.",
+                "Nowhere yet. Craft a Waystone and leave it somewhere deep, or build a home down there.",
                 INK,
             );
         }
@@ -683,7 +514,7 @@ impl Panels {
 fn tabs(p: &mut Pen, s: &mut Panels) {
     let all = [
         (Screen::Pack, "Pack", "C"),
-        (Screen::Songs, "Songs", "T"),
+        (Screen::Colony, "Colony", "T"),
         (Screen::Kin, "Kin", "K"),
         (Screen::Map, "Map", "M"),
         (Screen::Almanac, "Almanac", "L"),
@@ -697,39 +528,5 @@ fn tabs(p: &mut Pen, s: &mut Panels) {
             s.show(k);
         }
         x += w;
-    }
-}
-
-fn song_row(p: &mut Pen, r: Rect, s: &Song, sel: bool) -> bool {
-    let (_, c) = p.row(r, sel);
-    note(p, rect(r.x + 5.0, r.y + 5.0, 22.0, 22.0), s.theme.color());
-    let t = p.clip(&s.title, r.w - 130.0);
-    p.text(r.x + 36.0, r.y + 5.0, 20.0, &t, INK);
-    p.right(r.x + r.w - 10.0, r.y + 5.0, 20.0, &format!("{} {}", s.theme.label(), s.power), s.theme.color());
-    c
-}
-
-fn lyrics(p: &mut Pen, s: &Song, r: Rect, sc: &mut f32) {
-    p.card(r);
-    let i = r.inset(12.0);
-    let mut rows: Vec<(String, Rgb)> = vec![
-        (format!("\"{}\"", s.title), s.theme.color()),
-        (format!("Sung by {} · {}", s.singer, s.theme.power_text()), DIM),
-        (String::new(), INK),
-    ];
-    for v in &s.verses {
-        rows.extend([(v[0].clone(), INK), (v[1].clone(), INK), (String::new(), INK)]);
-    }
-    rows.extend([(s.chorus[0].clone(), GOLD), (s.chorus[1].clone(), GOLD)]);
-    let rows: Vec<(String, Rgb)> = rows
-        .iter()
-        .flat_map(|(t, c)| p.wrap(t, i.w - 16.0, 20.0).into_iter().map(move |l| (l, *c)))
-        .collect();
-    p.scroll(i, rows.len() as f32 * 20.0, sc);
-    for (k, (t, c)) in rows.iter().enumerate() {
-        let y = i.y + k as f32 * 20.0 - *sc;
-        if y >= i.y - 1.0 && y + 20.0 <= i.y + i.h + 1.0 {
-            p.text(i.x, y, 20.0, t, *c);
-        }
     }
 }

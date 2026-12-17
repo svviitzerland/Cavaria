@@ -174,7 +174,7 @@ pub fn next_step(g: &Game) -> Step {
         return step(
             4,
             "Set the Workbench down",
-            "Choose it on the hotbar and click the ground near the Hearth.",
+            "Choose it on the hotbar and click the ground near the campfire.",
             0,
             1,
             item::WORKBENCH,
@@ -937,7 +937,7 @@ impl Panels {
                 if home {
                     "A Kin with the Cook job makes it here from the Stores."
                 } else {
-                    "The Kin only work at stations near the Hearth."
+                    "The Kin only work at stations near home."
                 },
                 INK,
             );

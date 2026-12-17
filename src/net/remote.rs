@@ -489,6 +489,9 @@ impl Remote {
             }
         }
         g.trees_sway();
+        if self.seq.is_multiple_of(20) {
+            g.rooms_now();
+        }
         for a in &mut g.ext.arrivals {
             a.t += DT;
         }
@@ -864,6 +867,8 @@ impl Remote {
         fresh.ext.turrets = std::mem::take(&mut g.ext.turrets);
         fresh.ext.seats = std::mem::take(&mut g.ext.seats);
         fresh.ext.arrivals = std::mem::take(&mut g.ext.arrivals);
+        // Rooms are found here from our own copy of the world, which stays.
+        fresh.ext.rooms = std::mem::take(&mut g.ext.rooms);
         // Kept here between steps: falling trees, our line, and the prompts this player learned.
         fresh.ext.trees = std::mem::take(&mut g.ext.trees);
         fresh.ext.hints = std::mem::take(&mut g.ext.hints);
@@ -1015,7 +1020,7 @@ mod tests {
 
     #[test]
     fn prediction_converges_after_a_correction() {
-        let mut here = Game::new(5, None);
+        let mut here = Game::new(5);
         let mut server = save::decode(&save::encode(&here)).unwrap();
         let mut r = offline();
         let walk = Input { x: 1.0, ..Default::default() };

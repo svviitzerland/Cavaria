@@ -886,13 +886,13 @@ pub fn act(f: Option<&Fig>, c: &Ctx) -> Act {
         return a;
     }
     match c.task {
-        Task::Fireside => {
-            // Sitting at the fire, swaying to the song.
-            let sway = (time * 2.5 + id).sin();
+        Task::Rest => {
+            // Sitting down at home, hands on the knees, nodding along to someone's story.
+            let sway = (time * 0.9 + id).sin();
             a.pose = Some(Pose {
-                arms: [-0.9, -2.0 + (time * 5.0 + id).sin() * 0.3],
-                tilt: sway * 0.05,
-                nod: -0.1 + sway * 0.06,
+                arms: [-0.5, -0.7 + (time * 0.7 + id).sin() * 0.1],
+                tilt: sway * 0.03,
+                nod: -0.12 + sway * 0.04,
                 ..SITTING
             });
             return a;
@@ -1047,8 +1047,8 @@ mod tests {
 
     #[test]
     fn watching_never_changes_the_game() {
-        let mut plain = Game::new(11, None);
-        let mut shown = Game::new(11, None);
+        let mut plain = Game::new(11);
+        let mut shown = Game::new(11);
         let mut fx = Effects::default();
         for t in 0..60 * 20 {
             if t == 600 {
@@ -1119,7 +1119,7 @@ mod tests {
     #[test]
     fn a_hard_fall_never_holds_the_controls() {
         // The sim knows nothing of the sit: holding right after a long drop moves at once.
-        let mut g = Game::new(5, None);
+        let mut g = Game::new(5);
         let mut fx = Effects::default();
         let p = g.player.body.pos;
         g.player.teleport(p - vec2(0.0, 12.0));
