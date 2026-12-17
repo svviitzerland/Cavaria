@@ -18,6 +18,8 @@ use crate::ui::servers::Mode;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
 
+mod show;
+
 pub struct Studio {
     pub gpu: Gpu,
     pub atlas: Atlas,
@@ -419,6 +421,9 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                 l.wait = 0.05;
             }
             s.run(g, 0.3, &Input { aim: water, ..Default::default() });
+        }
+        n if n.starts_with("show:") => {
+            show::stage(&n[5..], g, s);
         }
         n if n.starts_with("beast_") => {
             let name = &n[6..];
@@ -1344,5 +1349,6 @@ pub fn main(args: &[String]) {
     let mut s = Studio::new(size);
     let mut g = Game::new(seed, None);
     stage(name, &mut g, &mut s);
-    s.snap(&mut g, &Overlay::default(), &Batch::default(), &out);
+    let ui = if name.starts_with("show:") { show::words(&s) } else { Batch::default() };
+    s.snap(&mut g, &Overlay::default(), &ui, &out);
 }
