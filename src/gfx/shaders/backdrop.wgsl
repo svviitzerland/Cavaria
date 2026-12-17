@@ -48,7 +48,10 @@ struct Air {
 fn air() -> Air {
   var a: Air;
   a.gy = g.surface * 16.0 - g.cam.y;
-  a.horizon = clamp(mix(g.res.y * 0.52, a.gy, 0.22), g.res.y * 0.18, g.res.y * 1.4);
+  // The horizon is pinned to the screen and only leans a little towards the ground, so climbing,
+  // falling and jumping never bob the land behind. Big moves reach it slowly through `surface`.
+  a.horizon = g.res.y * 0.50 + clamp((a.gy - g.res.y * 0.62) * 0.05, -10.0, 10.0);
+  a.gy = g.res.y * 0.74 + clamp((a.gy - g.res.y * 0.62) * 0.10, -18.0, 18.0);
   let day = g.day; let dusk = g.dusk;
   let night_z = vec3f(0.004, 0.006, 0.020); let night_h = vec3f(0.020, 0.030, 0.068);
   let day_z = vec3f(0.060, 0.180, 0.450);   let day_h = vec3f(0.420, 0.600, 0.720);
@@ -219,8 +222,8 @@ fn sun_moon(p: vec2f, a: Air) -> vec3f {
 // Flat-bottomed cumulus built from a few round billows, lit from the sun's side. rgb, coverage.
 fn cloud(p: vec2f, a: Air, layer: f32) -> vec4f {
   let cell = mix(130.0, 190.0, layer);
-  let speed = (3.0 + 14.0 * abs(g.weather.y)) * select(1.0, sign(g.weather.y), abs(g.weather.y) > 0.05);
-  let x = p.x + g.cam.x * mix(0.025, 0.06, layer) + g.time * speed * mix(0.6, 1.0, layer) + layer * 57.0;
+  // Clouds drift slowly whatever the weather; wind only nudges them.
+  let x = p.x + g.cam.x * mix(0.025, 0.06, layer) + (g.time * 1.5 + g.bolt.w * 3.0) * mix(0.6, 1.0, layer) + layer * 57.0;
   let i = floor(x / cell);
   let cover = 0.42 + 0.5 * a.wet + g.weather.w * 0.2;
   if (h1(i, 7.0 + layer) > cover) { return vec4f(0.0); }
@@ -259,7 +262,7 @@ fn cloud(p: vec2f, a: Air, layer: f32) -> vec4f {
 fn overcast(p: vec2f, a: Air) -> vec4f {
   let k = smoothstep(0.25, 0.8, a.wet);
   if (k <= 0.0) { return vec4f(0.0); }
-  let x = p.x + g.cam.x * 0.04 + g.time * 6.0 * g.weather.y;
+  let x = p.x + g.cam.x * 0.04 + g.bolt.w * 2.5;
   let edge = a.horizon * (0.12 + 0.38 * k) + (vnoise(vec2f(x / 46.0, 1.0)) - 0.5) * 22.0 + (vnoise(vec2f(x / 13.0, 4.0)) - 0.5) * 6.0;
   if (p.y > edge) { return vec4f(0.0); }
   let base = vec3f(lum(a.zen)) * vec3f(0.92, 0.95, 1.05) * (0.9 + 0.2 * (1.0 - g.weather.w));
@@ -307,7 +310,7 @@ fn land(albedo: vec3f, tone: f32, a: Air, haze: f32) -> vec3f {
 fn valley_fog(c: vec3f, p: vec2f, foot: f32, a: Air, k: f32) -> vec3f {
   let f = clamp(g.weather.z + 0.10, 0.0, 1.0);
   let band = exp(-pow((p.y - foot) / (14.0 + 18.0 * g.weather.z), 2.0));
-  let drift = 0.55 + 0.45 * vnoise(vec2f((p.x + g.cam.x * k + g.time * 4.0 * g.weather.y) / 70.0, foot * 0.1));
+  let drift = 0.55 + 0.45 * vnoise(vec2f((p.x + g.cam.x * k + g.bolt.w * 4.0) / 70.0, foot * 0.1));
   let fogc = mix(a.hor, vec3f(lum(a.hor)) * 1.1, 0.4);
   return mix(c, fogc, clamp(band * f * drift * 0.9, 0.0, 0.92));
 }
@@ -453,7 +456,7 @@ fn precip_rain(w: vec2f, k: f32, amt: f32) -> f32 {
 }
 fn precip_snow(w: vec2f, k: f32, amt: f32) -> f32 {
   let cs = mix(9.0, 14.0, k);
-  let q = w + vec2f(-g.time * g.weather.y * mix(25.0, 45.0, k), -g.time * mix(14.0, 24.0, k));
+  let q = w + vec2f(-g.bolt.w * mix(25.0, 45.0, k), -g.time * mix(14.0, 24.0, k));
   let cell = floor(q / cs);
   let r = hash(cell + k * 31.0);
   if (r > amt * 0.55) { return 0.0; }
@@ -464,11 +467,10 @@ fn precip_snow(w: vec2f, k: f32, amt: f32) -> f32 {
   return select(0.0, 1.0, max(d.x, d.y) < size);
 }
 fn precip_sand(w: vec2f, k: f32, amt: f32) -> f32 {
-  let dir = select(1.0, sign(g.weather.y), abs(g.weather.y) > 0.05);
   let row = floor(w.y / 3.0);
   if (fract(w.y / 3.0) * 3.0 >= 1.0) { return 0.0; }
-  let speed = mix(120.0, 260.0, k) * (0.4 + abs(g.weather.y));
-  let v = w.x - g.time * speed * dir + hash(vec2f(row, 2.0)) * 300.0;
+  let speed = mix(120.0, 260.0, k);
+  let v = w.x - (g.time * 0.4 + g.bolt.w) * speed + hash(vec2f(row, 2.0)) * 300.0;
   let len = 70.0;
   let seg = floor(v / len);
   let on = step(hash(vec2f(row, seg + k * 9.0)), amt * 0.4);
@@ -477,7 +479,7 @@ fn precip_sand(w: vec2f, k: f32, amt: f32) -> f32 {
 
 // Rain, snow or blowing sand by the country of each column, fog banks and lightning glare,
 // over everything under the open sky.
-fn weather_over(c0: vec3f, p: vec2f, world: vec2f, open: f32, l: vec3f) -> vec3f {
+fn weather_over(c0: vec3f, p: vec2f, world: vec2f, open: f32, l: vec3f, cover: f32) -> vec3f {
   var c = c0;
   let rain = g.weather.x;
   let fog = g.weather.z;
@@ -503,11 +505,13 @@ fn weather_over(c0: vec3f, p: vec2f, world: vec2f, open: f32, l: vec3f) -> vec3f
   }
   // Fog banks drift with the wind.
   if (fog > 0.01) {
-    let fx = world.x / 160.0 + g.time * 0.03 * g.weather.y;
+    let fx = world.x / 160.0 + g.bolt.w * 0.03;
     let bank = smoothstep(0.35, 0.75, fbm(vec2f(fx, world.y / 90.0)));
     let fogc = vec3f(0.62, 0.66, 0.72) * (lit * 1.1 + 0.02);
-    c = mix(c, fogc, clamp(fog * (0.25 + 0.5 * bank), 0.0, 0.85));
+    // Fog lies in the air: over the ground and anything solid it is only a faint veil, never a band.
+    let air = select(0.12, 1.0, cover < 0.25);
+    c = mix(c, fogc, clamp(fog * (0.18 + 0.32 * bank) * air, 0.0, 0.5));
   }
-  c += vec3f(0.6, 0.65, 0.9) * g.bolt.z * g.bolt.z * 0.12;
+  c += vec3f(0.6, 0.65, 0.9) * g.bolt.z * g.bolt.z * 0.06;
   return c;
 }

@@ -31,7 +31,7 @@ pub struct Globals {
     pub cave: [f32; 4],
     /// Rain 0..1, wind -1..1, fog 0..1, storm 0 or 1.
     pub weather: [f32; 4],
-    /// Lightning: screen x as a fraction, seed, strength, unused.
+    /// Lightning: screen x as a fraction, seed, strength; then the wind's drift (wind x seconds).
     pub bolt: [f32; 4],
     /// Climate west and east of the camera, world pixel x of the border, blend half-width.
     pub clim: [f32; 4],

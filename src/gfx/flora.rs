@@ -19,7 +19,8 @@ pub struct FloraArt {
     /// Climate, taper stage, variant. 16 x 16, trunk centred.
     pub bark: [[[Spr; 2]; TAPER]; 4],
     /// Root flare drawn over the lowest trunk tile. 32 x 8.
-    pub roots: [[Spr; 2]; 4],
+    /// By climate, variant, and which sides have level ground to spread on (bit 0 west, bit 1 east).
+    pub roots: [[[Spr; 4]; 2]; 4],
     /// A limb growing right from the trunk; flipped for the left. 16 x 12.
     pub branch: [[Spr; 2]; 4],
     /// Leaf clusters: 0..4 inside the crown, 4..8 along its top. 30 x 30.
@@ -39,7 +40,9 @@ impl FloraArt {
                 }
             }
             for v in 0..2 {
-                f.roots[ci][v] = add(&roots(c, v as i32));
+                for m in 0..4 {
+                    f.roots[ci][v][m] = add(&roots(c, v as i32, m as u8));
+                }
                 f.branch[ci][v] = add(&branch(c, v as i32));
             }
             for v in 0..8 {
@@ -107,7 +110,9 @@ pub fn bark(climate: u8, stage: i32, v: i32) -> Canvas {
 }
 
 /// Root flare spreading into the ground: the trunk's foot, 32 x 8, ground line at y = 7.
-pub fn roots(climate: u8, v: i32) -> Canvas {
+/// Roots only reach a side where there is level ground to grip (`sides`: bit 0 west, bit 1
+/// east); over a ledge or a step the foot stays within the trunk's own tile.
+pub fn roots(climate: u8, v: i32, sides: u8) -> Canvas {
     let base = bark_color(climate);
     let mut c = Canvas::new(32, 8);
     c.poly(&[(10.5, 0.0), (21.5, 0.0), (24.0, 6.0), (27.0, 8.0), (5.0, 8.0), (8.0, 6.0)], base);
@@ -115,6 +120,15 @@ pub fn roots(climate: u8, v: i32) -> Canvas {
     c.line((12.0, 3.0), reach[0], 2.6, base).line((20.0, 3.0), reach[1], 2.6, base);
     if v == 1 {
         c.line((15.0, 4.0), (11.0, 8.0), 2.2, base);
+    }
+    for y in 0..8 {
+        for x in 0..32 {
+            let west = x < 9 && sides & 1 == 0;
+            let east = x > 22 && sides & 2 == 0;
+            if west || east {
+                c.erase(x, y);
+            }
+        }
     }
     c.finish(1.4, true)
 }
@@ -349,7 +363,10 @@ impl Frame {
             Look { rot, ..Default::default() },
         );
         if k == 0 && w.get(x, y + 1) != tile::STUMP {
-            let r = fl.roots[climate][(hash2(x, 7) % 2) as usize];
+            // Spread only onto level ground beside the trunk: never out over a drop or into a step.
+            let level = |dx: i32| w.solid(x + dx, y + 1) && !w.solid(x + dx, y);
+            let sides = level(-1) as usize | (level(1) as usize) << 1;
+            let r = fl.roots[climate][(hash2(x, 7) % 2) as usize][sides];
             self.world.rect(r, cx - 16.0, floor - 7.0, 32.0, 8.0, Look::default());
         }
         if let Some((right, spr)) = Self::branch_at(fl, x, y, k, h, climate) {

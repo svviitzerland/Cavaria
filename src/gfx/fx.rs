@@ -52,6 +52,8 @@ pub struct Effects {
     /// Wind the particles feel, -1..1.
     pub wind: f32,
     last_flash: f32,
+    /// Seconds before the sky may flash again: storms stay rare flickers, never a strobe.
+    bolt_rest: f32,
     rng: Rng,
 }
 impl Default for Effects {
@@ -69,6 +71,7 @@ impl Default for Effects {
             bolt: [0.0; 4],
             wind: 0.0,
             last_flash: 0.0,
+            bolt_rest: 0.0,
             rng: Rng::new(99),
         }
     }
@@ -221,9 +224,11 @@ impl Effects {
         self.wind += (sky.wind - self.wind) * 0.02;
         let crossed = self.last_flash > 0.0 && sky.flash <= 0.0;
         let reset = sky.flash > self.last_flash + 0.5 && self.last_flash < 0.3;
-        if sky.storm && (crossed || reset) && self.bolt[2] < 0.3 {
-            self.bolt = [self.rng.range(0.15, 0.85), self.rng.range(0.0, 100.0), 1.0, 0.0];
-            self.flash = self.flash.max(0.08);
+        self.bolt_rest -= DT;
+        if sky.storm && (crossed || reset) && self.bolt[2] < 0.3 && self.bolt_rest <= 0.0 {
+            self.bolt = [self.rng.range(0.15, 0.85), self.rng.range(0.0, 100.0), 0.7, 0.0];
+            self.flash = self.flash.max(0.03);
+            self.bolt_rest = 25.0;
         }
         self.last_flash = sky.flash;
         // A bright stroke, a flicker, then gone.

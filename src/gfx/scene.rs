@@ -64,6 +64,13 @@ pub struct Frame {
     pub light: Light,
     /// -1..1, leans trees, grass and weather.
     pub wind: f32,
+    /// The backdrop's calm copies of the world: ground height averaged over a wide stretch and
+    /// eased over seconds, and wind and rain eased over tens of seconds, so the sky never jumps
+    /// with the camera or the weather.
+    sky: Option<[f32; 3]>,
+    /// Wind integrated over time: how far the sky has drifted. Using time x wind instead makes
+    /// every change of wind fling the clouds across the screen.
+    drift: f32,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -187,7 +194,17 @@ impl Frame {
     ) -> (Globals, LightMap) {
         self.world.0.clear();
         self.glow.0.clear();
-        self.wind = g.ext.nature.weather.wind;
+        // Leaves and grass follow the wind, but never snap to a new one.
+        let wx0 = g.ext.nature.weather;
+        let ease = |v: &mut f32, to: f32, secs: f32| *v += (to - *v) * (dt / secs).min(1.0);
+        ease(&mut self.wind, wx0.wind, 6.0);
+        let cx = player.x as i32;
+        let ground = (-6..=6).map(|i| g.world.surface_at(cx + i * 8) as f32).sum::<f32>() / 13.0;
+        let s = self.sky.get_or_insert([ground, wx0.wind, wx0.rain]);
+        ease(&mut s[0], ground, 4.0);
+        ease(&mut s[1], wx0.wind, 25.0);
+        ease(&mut s[2], wx0.rain, 10.0);
+        self.drift = (self.drift + s[1] * dt.min(0.25)) % 100_000.0;
         let z = cam.zoom;
         let res = (win / z).ceil() + 2.0;
         let shaken = cam.pos * PX + fx.shake() / z.max(1.0) * 1.5;
@@ -289,13 +306,15 @@ impl Frame {
             hurt: (fx.hurt + low).min(1.0),
             fade: dead,
             climate: g.world.climate_at(c.x as i32) as f32,
-            surface: g.world.surface_at(c.x as i32) as f32,
+            surface: self.sky.map_or(0.0, |s| s[0]),
             clock: t,
             ring_n: fx.rings.len().min(MAX_RINGS) as f32,
             flash: fx.flash,
             cave: cam.cave,
-            weather: [wx.rain, wx.wind, wx.fog, wx.storm as u8 as f32],
-            bolt: fx.bolt,
+            weather: self
+                .sky
+                .map_or([wx.rain, wx.wind, wx.fog, 0.0], |s| [s[2], s[1], wx.fog, wx.storm as u8 as f32]),
+            bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2], self.drift],
             clim: climate_border(&g.world, c.x as i32),
             rings,
             ring_c,

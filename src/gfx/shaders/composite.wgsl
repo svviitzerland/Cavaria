@@ -112,6 +112,6 @@ fn abyss(p: vec2f, l: vec3f) -> vec3f { return rock(p, l); }
       if (fy < top + 1.0 && above.r <= 0.02) { c += l * vec3f(0.30, 0.46, 0.50) + vec3f(0.004, 0.010, 0.014); }
     }
   }
-  c = weather_over(c, p, world, cell.b, l);
+  c = weather_over(c, p, world, cell.b, l, a.a);
   return vec4f(c + ring_glow, 1.0);
 }

@@ -890,6 +890,32 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
                 s.snap(&mut g, &Overlay::default(), &Batch::default(), &series_path(out, tag));
             }
         }
+        "calm" => {
+            // The same spot seen from a jump's height, from the ground and from a dug pit: the
+            // land behind should stay where it is. Then rain coming on, sampled over twenty seconds.
+            g.time = 0.32;
+            let (hx, hy) = g.world.hearth;
+            teleport(&mut g, &mut s, hx + 4, hy);
+            for (tag, dy) in [("up", -6.0), ("mid", 0.0), ("down", 6.0)] {
+                let i = idle(&g);
+                s.run(&mut g, 1.0, &i);
+                s.cam.pos.y += dy;
+                s.snap(&mut g, &Overlay::default(), &Batch::default(), &series_path(out, tag));
+                s.cam.pos.y -= dy;
+            }
+            for k in 0..4 {
+                g.ext.nature.weather.rain = (k as f32 * 0.3).min(1.0);
+                g.ext.nature.weather.wind = if k >= 2 { -0.9 } else { 0.2 };
+                let i = idle(&g);
+                s.run(&mut g, 5.0, &i);
+                s.snap(
+                    &mut g,
+                    &Overlay::default(),
+                    &Batch::default(),
+                    &series_path(out, &format!("rain{k}")),
+                );
+            }
+        }
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
             let time = n.split_once(':').and_then(|(_, t)| t.parse().ok()).unwrap_or(0.3);
