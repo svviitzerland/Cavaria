@@ -356,6 +356,11 @@ impl Game {
             if self.ext.next_raid == self.next_tide {
                 self.ext.next_raid += 1;
             }
+            // The Dimmers stay home in a storm and come the day after.
+            if self.day == self.ext.next_raid && self.time >= Self::RAID_TIME && self.storm_on() {
+                self.ext.next_raid += 1;
+                self.toast("No raid today", "The Dimmers will not walk through a storm.", [190, 200, 230]);
+            }
             if self.day == self.ext.next_raid
                 && self.time >= Self::RAID_TIME
                 && self.siege.is_none()

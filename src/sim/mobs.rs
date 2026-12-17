@@ -139,6 +139,7 @@ impl Game {
         if d.name == "madam_snuff" {
             self.snuff_falls(c);
         }
+        self.mob_fallen(i);
         let luck = self.luck();
         let veil = if self.world.omen == Omen::ThinVeil && d.ai == Ai::Hush { 0.3 } else { 0.0 };
         for (it, n, p) in &d.drop_ids {
@@ -467,6 +468,10 @@ impl Game {
     }
 
     fn warden_think(&mut self, i: usize, to: Vec2) {
+        // Beasts called with a lure have patterns of their own; see nature.rs.
+        if super::nature::GIANTS.contains(&self.mobs[i].def().name.as_str()) {
+            return self.giant_think(i, to);
+        }
         let w = &self.world;
         let m = &mut self.mobs[i];
         let d = m.def();
@@ -754,7 +759,9 @@ impl Game {
             BiomeId::Hush => 9.0,
             _ => 7.0,
         };
-        let cap = (base * plenty * (1.0 + self.stir / 120.0)) as usize;
+        // Kiln Moons crowd the hill and Wickwake empties it.
+        let crowd = self.spawn_scale(biome == BiomeId::Surface);
+        let cap = (base * plenty * crowd * (1.0 + self.stir / 120.0)) as usize;
         if self.mobs.iter().filter(|m| !m.raider).count() >= cap {
             return;
         }

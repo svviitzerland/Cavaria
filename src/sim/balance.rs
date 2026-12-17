@@ -342,3 +342,103 @@ fn balance_of_first_hour() {
 fn item_name(id: super::db::ItemId) -> &'static str {
     &super::db::item_def(id).label
 }
+
+/// One fight with a lured beast, with the gear a player would have when they can make its lure.
+fn beast(seed: u64, k: usize) -> Fight {
+    let name = super::nature::GIANTS[k];
+    let mut g = Game::new(seed, None);
+    g.next_tide = 9999;
+    g.ext.next_raid = 9999;
+    g.stand_in([0, 1, 3, 2][k]);
+    g.time = if k == 3 { 0.7 } else { 0.3 };
+    let (blade, garb) = [
+        (item::BLADE_COPPER, item::GARB_HIDE),
+        (item::BLADE_COPPER, item::GARB_COPPER),
+        (item::BLADE_SILVER, item::GARB_COPPER),
+        (item::BLADE_SILVER, item::GARB_SILVER),
+    ][k];
+    let lure = [item::LURE_HOG, item::LURE_WOLF, item::LURE_MAW, item::LURE_MOTH][k];
+    g.player.bag.0[0] = Some(super::inv::Stack { id: lure, n: 1 });
+    g.player.bag.0[1] = Some(super::inv::Stack { id: blade, n: 1 });
+    g.player.bag.0[2] = Some(super::inv::Stack { id: item::ROAST, n: 6 });
+    g.player.garb = Some(garb);
+    g.player.sel = 0;
+    let me = g.player.body.center();
+    g.fx.clear();
+    g.step(&Input { main: true, main_hit: true, aim: me, ..Default::default() });
+    assert!(g.ext.nature.giant.is_some(), "{name} answers its lure: {:?}", g.fx);
+    let mut f = Fight { won: false, secs: 0.0, low: 1.0, deaths: 0, strokes: 0, warden: 1.0 };
+    while f.secs < 240.0 {
+        let me = g.player.body.center();
+        let boss =
+            g.mobs.iter().find(|m| m.def().name == name).map(|m| (m.body.center(), m.phase, m.hidden()));
+        let foe = g
+            .mobs
+            .iter()
+            .filter(|m| m.hp > 0.0 && m.def().dmg > 0.0 && !m.hidden())
+            .map(|m| (m.body.center(), m.def().boss))
+            .min_by(|a, b| a.0.distance(me).total_cmp(&b.0.distance(me)));
+        let mut i = Input { aim: me, ..Default::default() };
+        let low = g.player.hp < g.max_hp() * 0.4 && g.player.bag.count(item::ROAST) > 0;
+        g.player.sel = if low { 2 } else { 1 };
+        let mut go = 0.0;
+        if let Some((c, is_boss)) = foe {
+            i.aim = c;
+            i.main = low || c.distance(me) < 3.0;
+            go = c.x - me.x;
+            if is_boss && go.abs() < 2.0 {
+                go = -go;
+            }
+            i.jump = c.y < me.y - 1.6;
+        }
+        if let Some((c, phase, hidden)) = boss {
+            // Hop the charge, step out of the plume.
+            if k == 0 && phase == 2 && (c.x - me.x).abs() < 6.0 {
+                i.jump = true;
+            }
+            if hidden && phase == 7 {
+                go = me.x - c.x + 0.01;
+                i.main = false;
+            }
+        }
+        i.jump_hit = i.jump && g.tick.is_multiple_of(20);
+        i.main_hit = i.main;
+        i.x = if go.abs() > 1.2 { go.signum() } else { 0.0 };
+        g.step(&i);
+        g.fx.clear();
+        f.secs += DT;
+        f.warden = g.mobs.iter().find(|m| m.def().name == name).map_or(f.warden, |m| m.hp / m.def().hp);
+        f.low = f.low.min(g.player.hp / g.max_hp());
+        if g.ext.nature.giants > 0 {
+            f.won = true;
+            break;
+        }
+        if g.stats.deaths > 0 || g.ext.nature.giant.is_none() {
+            f.deaths = g.stats.deaths;
+            break;
+        }
+    }
+    f
+}
+
+#[test]
+fn balance_of_beasts() {
+    let mut wins = vec![];
+    for k in 0..4 {
+        let fights: Vec<Fight> = (0..6).map(|s| beast(200 + s, k)).collect();
+        let won = fights.iter().filter(|f| f.won).count();
+        let avg = |v: fn(&Fight) -> f32| fights.iter().map(v).sum::<f32>() / fights.len() as f32;
+        println!(
+            "{}: won {won}/6, {:.0} s, lowest health {:.0}%, deaths {}, beast at {:.0}%",
+            super::nature::GIANTS[k],
+            avg(|f| f.secs),
+            avg(|f| f.low) * 100.0,
+            fights.iter().map(|f| f.deaths).sum::<u32>(),
+            avg(|f| f.warden) * 100.0
+        );
+        wins.push(won);
+    }
+    // Copper and silver should be enough, but not by much.
+    assert!(wins.iter().all(|w| *w >= 3), "too hard: {wins:?}");
+    assert!(wins.iter().any(|w| *w < 6) || cfg!(debug_assertions), "every beast is a pushover: {wins:?}");
+}

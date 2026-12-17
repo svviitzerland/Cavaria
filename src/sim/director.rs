@@ -159,6 +159,7 @@ impl Game {
             }
         }
         self.tide_tick();
+        self.night_tick();
         self.director.next -= DT;
         if self.director.next <= 0.0 {
             let calm = 1.0 - self.director.strain;
@@ -427,7 +428,7 @@ impl Game {
     }
 
     /// A star lands somewhere on the hill and leaves singing quartz.
-    fn star_falls(&mut self) {
+    pub(super) fn star_falls(&mut self) {
         use super::db::tile::*;
         self.director.star_day = self.day + if self.world.omen == Omen::Starfall { 2 } else { 7 };
         let (hx, _) = self.world.hearth;

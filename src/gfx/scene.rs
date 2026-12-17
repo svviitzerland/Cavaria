@@ -260,7 +260,16 @@ impl Frame {
         let mut v = vec![];
         if g.player.dead <= 0.0 {
             let c = player - vec2(0.0, 1.1);
-            v.push(Lamp { x: c.x, y: c.y, color: g.player_light() });
+            // Moth-dust in the eyes dims the Cantor's light.
+            let dim = 1.0 - (g.ext.nature.blind / 5.0).min(1.0) * 0.75;
+            v.push(Lamp { x: c.x, y: c.y, color: g.player_light().map(|l| l * dim) });
+        }
+        for f in &g.ext.nature.fires {
+            let k = (f.left / 2.0).min(1.0) * (0.85 + 0.15 * (fx.time * 13.0 + f.at.x).sin());
+            v.push(Lamp { x: f.at.x, y: f.at.y, color: [0.85 * k, 0.45 * k, 0.15 * k] });
+        }
+        for w in &g.ext.nature.wisps {
+            v.push(Lamp { x: w.at.x, y: w.at.y, color: [0.25, 0.35, 0.5] });
         }
         for k in &g.kin {
             let c = k.body.shown(k01) - vec2(0.0, k.body.h * 0.5);
@@ -530,8 +539,12 @@ impl Frame {
         }
         if g.player.dead <= 0.0 && !ov.hide_player {
             self.player(g, at, time, player);
+            self.fishing_line(g, at, player);
         }
         for m in &g.mobs {
+            if m.hidden() {
+                continue;
+            }
             let d = m.def();
             let rate = if d.boss { 5.0 } else { 7.0 };
             let f = ((m.t * rate) as usize) % 4;
@@ -614,6 +627,24 @@ impl Frame {
                 ShotKind::Chatter => self.halo(at.soft, c, 26.0, [255, 210, 120, 130]),
             }
         }
+    }
+
+    /// The line from the rod tip, sagging, and the bobber on it (nature.rs).
+    fn fishing_line(&mut self, g: &Game, at: &Atlas, pos: Vec2) {
+        let Some(l) = g.ext.nature.line else { return };
+        let tip = pos * PX + vec2(g.player.facing as f32 * 14.0, -34.0);
+        let end = l.bobber * PX;
+        let sag = if g.ext.nature.floating { 10.0 } else { 2.0 };
+        let n = ((end - tip).length() / 2.0).clamp(2.0, 120.0) as i32;
+        for k in 0..=n {
+            let t = k as f32 / n as f32;
+            let p = tip.lerp(end, t) + vec2(0.0, (t * std::f32::consts::PI).sin() * sag);
+            self.world.rect(at.white, p.x.round(), p.y.round(), 1.0, 1.0, Look::tint([220, 220, 210]));
+        }
+        let bite = l.wait < 0.0 && g.ext.nature.floating;
+        let top = if bite { [255, 90, 70] } else { [236, 70, 60] };
+        self.world.rect(at.white, end.x - 2.0, end.y - 3.0, 4.0, 2.0, Look { glow: 0.3, ..Look::tint(top) });
+        self.world.rect(at.white, end.x - 2.0, end.y - 1.0, 4.0, 2.0, Look::tint([240, 236, 225]));
     }
 
     fn player(&mut self, g: &Game, at: &Atlas, time: f32, pos: Vec2) {

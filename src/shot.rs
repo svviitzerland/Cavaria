@@ -175,6 +175,61 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 0.05, &aim(g, vec2(2.0, -1.0)));
         }
+        "fishing" => {
+            // A pond beside the Hearth, a cast, and the moment the float goes under.
+            g.time = 0.93;
+            let x0 = g.world.hearth.0 + 14;
+            let top = g.world.surface_at(x0);
+            for x in x0 - 3..x0 + 12 {
+                for y in top - 8..top + 4 {
+                    g.world.set(x, y, tile::AIR);
+                }
+                g.world.set(x, top + 4, tile::STONE);
+                if x < x0 {
+                    g.world.set(x, top, tile::GRASS);
+                    g.world.set(x, top + 1, tile::DIRT);
+                } else {
+                    for y in top..top + 4 {
+                        g.world.set_liquid(x, y, crate::sim::world::FULL, false);
+                    }
+                }
+            }
+            g.world.set(x0 + 11, top, tile::STONE);
+            teleport(g, s, x0 - 3, top - 1);
+            g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_WOOD, n: 1 });
+            g.player.sel = 0;
+            let water = vec2(x0 as f32 + 6.0, top as f32);
+            s.run(g, 0.5, &Input { aim: water, ..Default::default() });
+            s.run(g, DT * 1.01, &Input { aim: water, main: true, main_hit: true, ..Default::default() });
+            s.run(g, 1.5, &Input { aim: water, ..Default::default() });
+            if let Some(l) = g.ext.nature.line.as_mut() {
+                l.wait = 0.05;
+            }
+            s.run(g, 0.3, &Input { aim: water, ..Default::default() });
+        }
+        n if n.starts_with("beast_") => {
+            let name = &n[6..];
+            let k = crate::sim::nature::GIANTS.iter().position(|b| *b == name).unwrap_or(0);
+            g.stand_in([0, 1, 3, 2][k]);
+            s.cam.pos = g.player.body.center();
+            g.time = if k == 3 { 0.75 } else { 0.4 };
+            let lure = [item::LURE_HOG, item::LURE_WOLF, item::LURE_MAW, item::LURE_MOTH][k];
+            g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: lure, n: 1 });
+            g.player.sel = 0;
+            let me = g.player.body.center();
+            s.run(g, DT * 1.01, &Input { aim: me, main: true, main_hit: true, ..Default::default() });
+            // Bring it into view and let it start its routine.
+            if let Some(m) = g.mobs.iter_mut().find(|m| m.def().name == name) {
+                m.body.pos.x = me.x + 9.0;
+                m.body.pos.y = if k == 3 { me.y - 6.0 } else { m.body.pos.y.min(me.y + 1.0) };
+                if k == 2 {
+                    m.phase = 0;
+                    m.cd = 9.0;
+                    m.body.pos.y = me.y + 1.0;
+                }
+            }
+            s.run(g, 2.5, &aim(g, vec2(4.0, -1.0)));
+        }
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "bell4", "camp0", "vault1", "shrine1"
             let (kind, layer) = n.split_at(n.len() - 1);
