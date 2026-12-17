@@ -174,8 +174,8 @@ def shot(name, cap_key, cap_id, cap_en, alt_id, alt_en, eager=False):
 
 
 # The picture behind each page's title.
-BANNER = {"start": "colony", "ctl": "house", "items": "fishing", "blocks": "deep", "mobs": "beasts", "recipes": "house",
-          "colony": "colony", "world": "snow", "nf": "night"}
+BANNER = {"start": "colony", "ctl": "fell", "items": "green", "blocks": "deep", "mobs": "beasts", "recipes": "snow",
+          "colony": "raid", "world": "dunes", "nf": "deep"}
 KICKER = {"start": ("Guide", "Panduan"), "ctl": ("Guide", "Panduan"), "colony": ("Guide", "Panduan"),
           "world": ("Guide", "Panduan"), "nf": ("404", "404")}
 
@@ -208,9 +208,9 @@ FEATURES = [
      ("Give each Kin a job, mark what to dig and build, and hand out tools. Take over any one of them.",
       "Beri tiap Kin tugas, tandai galian dan bangunan, lalu bagikan alat. Kamu bisa mengendalikan Kin mana saja."),
      "colony", ("Colony and Kin", "Koloni dan Kin")),
-    ("tide", "t_hearth", "f.hearth", ("Defend", "Bertahan"), ("Keep the Hearth burning", "Jaga api Hearth"),
-     ("Dimmers raid your stores in the afternoon. The Hush comes at night. Light, walls and friends keep you safe.",
-      "Dimmer merampok Stores di sore hari. Hush datang di malam hari. Cahaya, dinding dan teman menjagamu."),
+    ("raid", "t_hearth", "f.hearth", ("Defend", "Bertahan"), ("Keep the Hearth burning", "Jaga api Hearth"),
+     ("Dimmers come to rob your stores. The Hush rises at night. Light, walls and friends keep you safe.",
+      "Dimmer datang merampok Stores. Hush muncul di malam hari. Cahaya, dinding dan teman menjagamu."),
      "colony", ("Raids and defences", "Serangan dan pertahanan")),
     ("deep", "t_bell", "f.deep", ("Descend", "Turun"), ("Go deeper", "Turun lebih dalam"),
      ("Stone gets harder and ore gets better. Sing a song to ring an old bell and open the next layer.",
@@ -224,21 +224,17 @@ FEATURES = [
 
 FEAT_ALT = {
     "fell": ("A tall autumn tree falling", "Pohon musim gugur yang tinggi sedang roboh"),
-    "colony": ("Miners digging, building and planting", "Para penambang menggali, membangun dan menanam"),
-    "tide": ("Pale shades drifting towards the campfire at night", "Bayangan pucat mendekati api unggun di malam hari"),
-    "deep": ("Miners with headlamps in a dark cave", "Penambang dengan lampu kepala di gua gelap"),
-    "beasts": ("Four great beasts on the surface", "Empat monster besar di permukaan"),
+    "colony": ("The Kin cooking, chopping and digging under the house", "Para Kin memasak, menebang dan menggali di bawah rumah"),
+    "raid": ("Dimmers storming the house on a rainy night", "Para Dimmer menyerbu rumah di malam hujan"),
+    "deep": ("Miners at every level of a deep shaft, striking ore", "Penambang di setiap tingkat sumur tambang, memukul bijih"),
+    "beasts": ("The crew fighting the Moth Regent at night", "Para Kin melawan Moth Regent di malam hari"),
 }
 
 GALLERY = [
-    ("house", "A furnished house", "Rumah yang sudah diisi perabot", "Build a home", "Bangun rumah"),
-    ("snow", "Snow over a pine forest", "Salju di hutan pinus", "Snow country", "Negeri salju"),
-    ("storm", "Heavy rain over the camp", "Hujan deras di atas perkemahan", "Storms", "Badai"),
-    ("fishing", "A miner fishing in a lake at night", "Penambang memancing di danau saat malam", "Fishing", "Memancing"),
-    ("dunes", "Sand hills and cactus", "Bukit pasir dan kaktus", "Dunes", "Gurun"),
-    ("call", "Ore glowing in answer to a Call", "Bijih bersinar menjawab panggilan", "Call the ore", "Panggil bijih"),
-    ("bell", "The colony holding off a siege at a bell", "Koloni menahan serangan di lonceng", "Ring the bells", "Bunyikan lonceng"),
-    ("night", "The camp at night", "Perkemahan di malam hari", "Nights", "Malam"),
+    ("green", "The crew fighting the Thunderhog in the green woods", "Para Kin melawan Thunderhog di hutan hijau", "Green woods", "Hutan hijau"),
+    ("snow", "A pine falling in the snow", "Pohon pinus roboh di tengah salju", "Snow country", "Negeri salju"),
+    ("dunes", "The Dune Maw rising out of the sand", "Dune Maw muncul dari pasir", "Dunes", "Gurun"),
+    ("fell", "A tall autumn tree falling", "Pohon musim gugur yang tinggi sedang roboh", "Red woods", "Hutan merah"),
 ]
 
 
@@ -273,7 +269,7 @@ def home():
   <div class="hero-art">
     <picture>
       <source type="image/webp" srcset="img/shots/hero-900.webp 900w, img/shots/hero-1600.webp 1600w, img/shots/hero-2400.webp 2400w" sizes="(max-width: 700px) 260vw, 112vw">
-      <img src="img/shots/hero-1600.webp" width="1600" height="720" alt="{{{{alt.hero::A crew of miners at work at sunset next to their campfire::Sekelompok penambang bekerja saat senja di dekat api unggun}}}}" fetchpriority="high">
+      <img src="img/shots/hero-1600.webp" width="1600" height="720" alt="{{{{alt.hero::A colony at dusk: the house and the Hearth on top, miners at work in the tunnels below::Koloni saat senja: rumah dan api Hearth di atas, penambang bekerja di lorong di bawahnya}}}}" fetchpriority="high">
     </picture>
   </div>
   <div class="embers" aria-hidden="true">{embers}</div>
@@ -591,10 +587,10 @@ LANDS
 <script src="js/pages.js" defer></script>
 """
 WORLD = WORLD.replace("LANDS", "\n".join([
-    shot("green", "cap.green", "Hutan hijau", "Green woods", "Rumah di hutan hijau saat siang", "A house in the green woods at noon"),
-    shot("snow", "cap.snow2", "Padang salju", "Snowfields", "Salju turun di hutan pinus", "Snow falling over a pine forest"),
-    shot("colony", "cap.red", "Hutan merah", "Red woods", "Para Kin bekerja di hutan merah", "The Kin at work in the red woods"),
-    shot("dunes", "cap.dunes", "Gurun", "Dunes", "Bukit pasir dan kaktus", "Sand hills and cactus"),
+    shot("green", "cap.green", "Hutan hijau", "Green woods", "Para Kin melawan Thunderhog di hutan hijau", "The crew fighting the Thunderhog in the green woods"),
+    shot("snow", "cap.snow2", "Padang salju", "Snowfields", "Pohon pinus roboh di tengah salju", "A pine falling in the snow"),
+    shot("fell", "cap.red", "Hutan merah", "Red woods", "Pohon musim gugur yang tinggi sedang roboh", "A tall autumn tree falling"),
+    shot("dunes", "cap.dunes", "Gurun", "Dunes", "Dune Maw muncul dari pasir", "The Dune Maw rising out of the sand"),
 ]))
 
 NOTFOUND = page_head("t_spike", "nf", "404", "404", "Lorong buntu", "A dead end",

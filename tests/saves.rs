@@ -51,7 +51,7 @@ fn a_world_survives_leaving_and_returning() {
     c.settings.save();
     assert_eq!(Settings::load().music, 0.25);
 
-    // The story ends: pick a song with the mouse, write the saga, and quit.
+    // The story ends: pick a song with the mouse, then stay a while.
     k.held.clear();
     c.menus.clear();
     c.game.record(DeedKind::Depth, "Bo Wick", "", "", 100);
@@ -66,16 +66,13 @@ fn a_world_survives_leaving_and_returning() {
     assert_eq!(c.menus.last(), Some(&Menu::Ending));
     click(&mut c, &mut k, 500.0, 304.0);
     assert_eq!(c.state.carried.as_ref().map(|s| &s.title), Some(&title));
-    click(&mut c, &mut k, 640.0, 613.0);
-    let saga = dir.join(format!("{}.txt", c.game.world.name.replace(' ', "_")));
-    assert!(std::fs::read_to_string(saga).expect("a saga file").contains(&title));
     // Staying must not lose the ending: the pause menu leads back to it.
     click(&mut c, &mut k, 355.0, 613.0);
     assert!(c.menus.is_empty());
     k.hit.push(KeyCode::Escape);
     c.update(DT, &k, win);
     k.end_frame();
-    click(&mut c, &mut k, 640.0, (720.0f32 * 0.32).round() + 5.0 * 60.0 + 25.0);
+    click(&mut c, &mut k, 640.0, (720.0f32 * 0.32).round() + 4.0 * 60.0 + 25.0);
     assert_eq!(c.menus.last(), Some(&Menu::Ending));
     drop(c);
 

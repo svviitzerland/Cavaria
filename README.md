@@ -5,7 +5,7 @@
 <p align="center"><b>A 2D mining and colony game. Dig deep, build a base, and lead a small crew of miners in an endless world.</b></p>
 
 <p align="center">
-  <img src="docs/img/hero.png" alt="A crew of miners at work at sunset next to their campfire">
+  <img src="docs/img/hero.png" alt="A colony at dusk: a house and campfire on top, miners working tunnels, a shaft and a lava pool below">
 </p>
 
 ## What is Cavaria?
@@ -18,19 +18,14 @@ Every world comes from a seed and never ends. Play alone or with friends.
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/img/colony.png" alt="Miners digging, building and planting"><br><sub>Your crew at work</sub></td>
-    <td width="33%"><img src="docs/img/deep.png" alt="Miners with headlamps in a dark cave"><br><sub>Deep caves</sub></td>
-    <td width="33%"><img src="docs/img/fell.png" alt="A tree falling after being cut"><br><sub>Trees fall when you cut them</sub></td>
+    <td width="33%"><img src="docs/img/deep.png" alt="Miners at every level of a deep shaft, striking ore"><br><sub>Dig deep</sub></td>
+    <td width="33%"><img src="docs/img/beasts.png" alt="The crew fighting a giant glowing moth at night"><br><sub>Giant beasts</sub></td>
+    <td width="33%"><img src="docs/img/raid.png" alt="Raiders storming the house on a rainy night"><br><sub>Night raids</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/snow.png" alt="Snow over a pine forest"><br><sub>Snow</sub></td>
-    <td><img src="docs/img/storm.png" alt="Heavy rain over the campfire"><br><sub>Storms</sub></td>
-    <td><img src="docs/img/tide.png" alt="Ghostly creatures coming at night"><br><sub>Night attacks</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/img/beasts.png" alt="Four giant creatures"><br><sub>Giant beasts</sub></td>
-    <td><img src="docs/img/house.png" alt="A furnished house"><br><sub>Build a home</sub></td>
-    <td><img src="docs/img/fishing.png" alt="A miner fishing in a lake at night"><br><sub>Fishing</sub></td>
+    <td><img src="docs/img/home.png" alt="A two storey house with miners cooking, building and sleeping"><br><sub>Build a home</sub></td>
+    <td><img src="docs/img/snow.png" alt="A pine falling in the snow as the crew works"><br><sub>Snow country</sub></td>
+    <td><img src="docs/img/fishing.png" alt="Fishing off a pier at dawn with fireflies"><br><sub>Fishing at dawn</sub></td>
   </tr>
 </table>
 
@@ -43,25 +38,6 @@ Every world comes from a seed and never ends. Play alone or with friends.
 - **Explore.** Forests, snow, red woods, deserts and deep caves, with other camps to trade with.
 - **Fight.** 37 creatures, including four giant beasts.
 - **Play together.** Join a friend's server and build the same world.
-
-## Controls
-
-| Key | Action |
-|---|---|
-| A D | Move |
-| Space | Jump |
-| W S | Climb |
-| Left click | Dig, chop, attack, place |
-| Right click | Use, place background walls |
-| E | Use the thing in front of you |
-| C | Inventory and crafting |
-| B | Mark blocks for your miners to dig or build |
-| K | Your miners: jobs and tools |
-| Tab | Switch to the next miner |
-| Alt + click | Switch to the miner you click |
-| 1 to 0, mouse wheel | Pick an item |
-| M | Map |
-| Esc | Pause |
 
 ## Download
 
