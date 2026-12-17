@@ -448,7 +448,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 2.5, &aim(g, vec2(4.0, -1.0)));
         }
-        "shaft" | "helpers" => kin_scene(name, g, s),
+        "shaft" | "helpers" | "bridge" => kin_scene(name, g, s),
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "bell4", "camp0", "vault1", "shrine1"
             let (kind, layer) = n.split_at(n.len() - 1);
@@ -1386,6 +1386,54 @@ fn kin_scene(name: &str, g: &mut Game, s: &mut Studio) {
             g.world.set(x + 1, y + d, tile::AIR);
         }
         s.run(g, 1.2, &aim(g));
+        return;
+    }
+    if name == "bridge" {
+        // A lava pit between a Kin and a marked block: they lay platforms over it.
+        let x0 = hx + 12;
+        let y = g.world.surface_at(x0) - 1;
+        for x in x0 - 4..x0 + 22 {
+            for ty in y - 8..=y {
+                g.world.set(x, ty, tile::AIR);
+                g.world.set_liquid(x, ty, 0, false);
+            }
+            for ty in y + 1..y + 6 {
+                g.world.set(x, ty, tile::STONE);
+            }
+        }
+        for x in x0 + 6..x0 + 12 {
+            for ty in y + 1..=y + 3 {
+                g.world.set(x, ty, tile::AIR);
+                g.world.set_liquid(x, ty, 255, true);
+            }
+        }
+        let rock = (x0 + 16, y);
+        g.world.set(rock.0, rock.1, tile::COPPER);
+        g.command(Cmd::Mark(crate::sim::game::MarkKind::Dig, rock, rock));
+        g.stores.add(item::WOOD, 10);
+        g.stores.add(item::BREAD, 40);
+        teleport(g, s, x0 + 3, y);
+        for i in 0..g.kin.len() {
+            let k = &mut g.kin[i];
+            k.gear.jobs = if i == 0 { [3, 0, 0, 0, 0] } else { [0; 5] };
+            k.gear.tool = Some(item::PICK_COPPER);
+            k.reset_task();
+            if i == 0 {
+                k.body.pos = vec2((x0 + 2) as f32 + 0.5, (y + 1) as f32);
+            } else {
+                k.body.pos = vec2((hx - 30 - 2 * i as i32) as f32 + 0.5, g.world.surface_at(hx - 30) as f32);
+                k.role = crate::sim::kin::Role::Guard;
+            }
+            k.body.was = k.body.pos;
+        }
+        for _ in 0..(14.0 / DT) as usize {
+            s.run(g, DT * 1.01, &aim(g));
+            // Out over the lava, on a platform of their own.
+            let (kx, ky) = g.kin[0].tile();
+            if kx >= x0 + 8 && g.world.get(kx, ky + 1) == tile::PLATFORM && g.kin[0].task != Task::Walk {
+                break;
+            }
+        }
         return;
     }
     // A tunnel two high under the hills, unlit, with a coal seam at its end.

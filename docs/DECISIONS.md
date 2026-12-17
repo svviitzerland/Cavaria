@@ -116,3 +116,17 @@ The owner found the purple panels unattractive, and on the Kin panel the Lead bu
 - **One link per system for the README.** GitHub cannot detect a system, so the README buttons point at `download.html?os=...`, which finds the newest build and starts the download.
 - **Cache-busting.** Visitors with an old `site.css` saw new pages unstyled. `pages.py` now adds `?v=<hash>` to every css and js link, and site.js loads `id.js` with its hash too.
 - **Not signed yet.** Signing needs paid certificates. The site says how to open the Mac app the first time.
+
+## Kin who make their own way (0.3)
+The owner wants the Kin smarter than any colony game's helpers. The last pass left them stuck at the edge of what they could walk to: wood ran out on seed 3 with trees in sight, felled wood lay where it fell, and two helpers stood on one tile.
+
+- **Platforms, not magic.** A route search may lay platforms where there is no floor: across a gap at floor level, or one under the feet to climb a step at a time. Each must hold where it goes, on rock or on the one before. A Kin only looks for such a way when no plain one exists, lays the first platform, then thinks again and finds the way one platform shorter. So it lays as few as it needs: over a six-wide gap it lays one or two and jumps the rest. Platforms come from the Stores, or are knocked up from wood on the spot. Up to 24 for one way, searches capped at 4000 tiles. On seed 3 two platforms open the whole east hill.
+- **The job is kept.** While a Kin makes its way to a job, nobody else takes it, and it tries that job first next time. A Kin's own claim never blocks itself.
+- **No two on one tile.** A work spot someone stands on, or is walking to, is not offered to anyone else.
+- **Nothing left to rot.** A Kin picks up what lies within ten tiles before anything else, so the wood of a far tree comes home. Drops the Lantern bearer just dug are left for them for 40 s unless they walk away or fall. Fetching now reaches 120 tiles from home, and a drop that cannot be reached is left for a while.
+- **Through rock to lit ore.** Ore one to three blocks behind the face of a lit tunnel is dug through to, only through stone, dirt and clay, never next to water. Only where a torch is up, since the dark is where Kin die. When ore is there but too hard for the tools they have, they ask for a better tool and make it.
+- **Never through lava for a job.** A work route that wades through lava is refused, so they bridge it instead or leave it.
+- **Safety.** Fighters pick the most hurt foe in reach, so they bring things down together. A Kin under 40% health away from home goes to the fire, where they mend faster.
+- **Beds.** When Kin outnumber beds, one is made and put down near the Hearth, under a roof if there is room.
+- **Measured** with `balance_of_colony` (12 days, idle player): idle 45/41/54/43% before, 25/37/42/38% after on seeds 1-4. Hands-on work 138-146 s per Kin-hour before, 157-208 after. Wood in the Stores at the end 0/48/13/13 before, 171/312/136/314 after. Trees felled 48/56/34/56 before, 66/82/56/94 after. Coal reached 60+ on seeds 1 and 3. One death on seed 2 (day 8, a Clapperwing) now that the colony makes a pick and digs the marked shaft into the caves. Before, nobody could dig it.
+- **Route tables use a small local hasher.** The same routes, about a fifth less time per step.
