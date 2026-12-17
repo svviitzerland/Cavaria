@@ -615,6 +615,65 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 c.update(DT, &keys, win);
             }
         }
+        "hud" | "hud_open" => {
+            c.feed.alerts.clear();
+            // Underground with the Stir up and a raid and a tide on the way: every row of the column.
+            c.game.stir = 46.0;
+            c.game.ext.next_raid = c.game.day;
+            c.game.next_tide = c.game.day;
+            c.game.ext.felled = 1;
+            c.game.goals.done = vec![true];
+            if screen == "hud_open" {
+                let s = crate::ui::pen::Pen::scale_for(win);
+                keys.mouse = vec2(win.x - 90.0 * s, 136.0 * s);
+            }
+        }
+        "toasts" => {
+            let f = &mut c.feed;
+            f.alerts.clear();
+            f.toast(
+                "Dimmers!".into(),
+                "3 raiders from the east. They want the Stores and the light. Get home.".into(),
+                [255, 130, 100],
+            );
+            f.toast("Goal reached".into(), "Build a Workbench".into(), [170, 230, 150]);
+            f.toast("Bo Wick".into(), "woke up happy, for no reason at all.".into(), [200, 230, 160]);
+            for _ in 0..3 {
+                f.toast(
+                    "Morning fog".into(),
+                    "The hill is only a rumour until noon.".into(),
+                    [200, 206, 214],
+                );
+            }
+            f.toast("A rumour".into(), "They say a vault lies to the east.".into(), [160, 230, 220]);
+        }
+        "hint" | "hint_bench" | "hint_walk" => {
+            // A prompt over the thing it is about: a tree to chop, or the Workbench.
+            c.feed.alerts.clear();
+            let g = &mut c.game;
+            g.ext.hints = match screen {
+                "hint_walk" => vec![],
+                _ => ["walk", "jump", "pack", "planks", "pickup"].map(String::from).to_vec(),
+            };
+            let (hx, hy) = g.world.hearth;
+            match screen {
+                "hint" => {
+                    if let Some((x, y)) = tree_near(g, hx + 6) {
+                        g.player.teleport(vec2(x as f32 - 2.5, y as f32 + 1.0));
+                    }
+                }
+                "hint_bench" => {
+                    g.world.set(hx - 9, hy, tile::WORKBENCH);
+                    g.player.teleport(vec2(hx as f32 - 6.5, hy as f32 + 1.0));
+                }
+                _ => {}
+            }
+            g.keep_world();
+            c.hints = Default::default();
+            for _ in 0..150 {
+                c.update(DT, &keys, win);
+            }
+        }
         "bell" => c.panels.show(Screen::Bell),
         "travel" => c.panels.show(Screen::Travel),
         "clan" => c.panels.show(Screen::Clan),

@@ -22,6 +22,9 @@
 | 19 | Colony, clan and nature state is saved by field name (save v3) | These systems change most; a new field must never break a save |
 | 20 | A press is held until the world steps | On fast screens half the frames have no step and presses were lost |
 | 21 | Clans trade by tally and trust, never by currency | Keeps barter readable and makes trust the thing you earn |
+| 22 | Alerts are a few words with an icon; the HUD, not the simulation, decides their kind | Players said the old cards felt like a website. The sim keeps saying title, body and colour, so 70 call sites stay untouched; a tested classifier in hud.rs picks danger, discovery, colony or info, and the full text waits behind a hover |
+| 23 | One right column: an icon rail at the screen edge, one goal at a time | "Everything on the right is untidy." Forecasts show only when a day or less away; the goal's how-to opens on hover instead of always printing three lines |
+| 24 | Teach with contextual key prompts, not text | Like action games: a key cap and two to four words over the thing, gone once done, never again once learned. Data in hints.ron; learned ids in Ext; learned when done in the right situation or after being shown, so players who already know never see it |
 
 ## 0.2 balance
 Checked by `balance_of_progress`, a bot that plays from bare hands to a Chimesilver Pick through real inputs (three seeds; raids and Hush Tides off).

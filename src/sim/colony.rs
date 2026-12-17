@@ -86,6 +86,8 @@ pub struct Ext {
     pub nature: super::nature::Nature,
     /// Who carries the Lantern: the person you steer, kept as a Kin while out of the colony.
     pub me: Option<Kin>,
+    /// Prompts the player has learned, by id from hints.ron; never shown again in this world.
+    pub hints: Vec<String>,
     #[serde(skip)]
     pub turrets: Vec<(P, f32)>,
 }

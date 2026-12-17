@@ -1,7 +1,7 @@
 // Shown three at a time, in order, skipping finished ones. `after` gates by bells rung.
 [
  (text:"Fell a tree", hint:"Hold the left mouse button on a trunk. Bare hands are slow; keep at it and stand clear when it cracks.", test:Felled(1), after:0),
- (text:"Build a Workbench", hint:"C opens your pack. Turn Wood into Planks, then 10 Planks into a Workbench. Choose it below and click the ground.", test:Placed("workbench"), after:0),
+ (text:"Build a Workbench", hint:"C opens your pack. Turn Wood into Planks, then 12 Planks and 4 Wood into a Workbench. Choose it below and click the ground.", test:Placed("workbench"), after:0),
  (text:"Make a Wooden Axe", hint:"Stand near the Workbench and press C. An axe fells trees several times faster than hands.", test:Crafted("axe_wood"), after:0),
  (text:"Make a Wooden Pick", hint:"Stone and coal need a pick. Earth, sand and clay come away quicker with a shovel.", test:Crafted("pick_wood"), after:0),
  (text:"Make a Flint Pick", hint:"8 Stone, 3 Wood and 3 Fibre from tall grass. Copper is too hard for wood.", test:Crafted("pick_flint"), after:0),

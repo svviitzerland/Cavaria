@@ -17,6 +17,8 @@ pub struct Settings {
     pub fullscreen: bool,
     pub zoom: f32,
     pub fps: bool,
+    /// Key prompts that teach while playing.
+    pub hints: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -30,6 +32,7 @@ impl Default for Settings {
             fullscreen: false,
             zoom: 0.5,
             fps: false,
+            hints: true,
         }
     }
 }
@@ -345,6 +348,7 @@ pub fn draw(p: &mut Pen, m: Menu, st: &mut MenuState, set: &mut Settings, g: &Ga
             ch |= p.toggle(row(6.0), "Flashes", &mut set.flashes);
             ch |= p.toggle(row(7.0), "Fullscreen", &mut set.fullscreen);
             ch |= p.toggle(row(8.0), "Show frame rate", &mut set.fps);
+            ch |= p.toggle(row(9.0), "Hints while playing", &mut set.hints);
             if p.button(rect(f.x + f.w - 150.0, f.y + f.h - 56.0, 120.0, 38.0), "Done", true) {
                 return Some(Act::Back);
             }

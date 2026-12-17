@@ -14,6 +14,152 @@ pub const TEAL: Rgb = [128, 226, 212];
 const PANEL: [u8; 4] = [24, 18, 38, 238];
 const EDGE: Rgb = [122, 92, 74];
 
+/// The HUD's small pictures: one shape language for alerts, the right column and prompts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    Sun,
+    Moon,
+    Warn,
+    Star,
+    Person,
+    Info,
+    Flag,
+    Eye,
+    Check,
+    Down,
+    Note,
+    Heart,
+    Wave,
+}
+impl Icon {
+    fn rows(self) -> &'static [&'static str] {
+        match self {
+            Icon::Sun => &[
+                "....#....",
+                ".#.....#.",
+                "...###...",
+                "..#####..",
+                "#.#####.#",
+                "..#####..",
+                "...###...",
+                ".#.....#.",
+                "....#....",
+            ],
+            Icon::Moon => &[
+                "..####...",
+                ".###.....",
+                "###......",
+                "###......",
+                "###......",
+                "###......",
+                "###......",
+                ".###.....",
+                "..####...",
+            ],
+            Icon::Warn => &[
+                "....#....",
+                "...###...",
+                "...#.#...",
+                "..##.##..",
+                ".###.###.",
+                ".#######.",
+                "####.####",
+                "#########",
+            ],
+            Icon::Star => &[
+                "....#....",
+                "....#....",
+                "...###...",
+                "#########",
+                ".#######.",
+                "..#####..",
+                "..##.##..",
+                ".##...##.",
+                ".#.....#.",
+            ],
+            Icon::Person => &[
+                "...###...",
+                "...###...",
+                "...###...",
+                ".........",
+                "..#####..",
+                ".#######.",
+                ".#######.",
+                ".#######.",
+                ".##...##.",
+            ],
+            Icon::Info => &[
+                "...##....",
+                "...##....",
+                ".........",
+                "..###....",
+                "...##....",
+                "...##....",
+                "...##....",
+                "..####...",
+            ],
+            Icon::Flag => &[
+                ".#.......",
+                ".######..",
+                ".########",
+                ".######..",
+                ".#.......",
+                ".#.......",
+                ".#.......",
+                ".#.......",
+                "###......",
+            ],
+            Icon::Eye => {
+                &["..#####..", ".##...##.", "##..#..##", "#..###..#", "##..#..##", ".##...##.", "..#####.."]
+            }
+            Icon::Check => {
+                &["........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##....."]
+            }
+            Icon::Down => &[
+                "...###...",
+                "...###...",
+                "...###...",
+                "#########",
+                ".#######.",
+                "..#####..",
+                "...###...",
+                "....#....",
+            ],
+            Icon::Note => &[
+                "....####.",
+                "....#####",
+                "....#..##",
+                "....#....",
+                "....#....",
+                ".####....",
+                "#####....",
+                "#####....",
+                ".###.....",
+            ],
+            Icon::Heart => &[
+                ".##...##.",
+                "####.####",
+                "#########",
+                "#########",
+                ".#######.",
+                "..#####..",
+                "...###...",
+                "....#....",
+            ],
+            Icon::Wave => &[
+                ".........",
+                "..##.....",
+                ".#..#...#",
+                "#....###.",
+                ".........",
+                "..##.....",
+                ".#..#...#",
+                "#....###.",
+            ],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Rect {
     pub x: f32,
@@ -362,6 +508,73 @@ impl<'a> Pen<'a> {
         let col = if on { [255, 236, 200, 255] } else { [190, 178, 190, 255] };
         self.centered(r.x + r.w * 0.5, r.y + (r.h - 22.0) * 0.5, 20.0, label, col);
         c
+    }
+    /// A small pixel icon, `size` units square, drawn from a 9 x 9 pattern.
+    pub fn icon(&mut self, i: Icon, x: f32, y: f32, size: f32, c: [u8; 4]) {
+        let rows = i.rows();
+        let k = size / 9.0;
+        // Patterns shorter than nine rows sit in the middle.
+        let top = y + (9 - rows.len()) as f32 * k * 0.5;
+        for (j, row) in rows.iter().enumerate() {
+            let mut run: Option<usize> = None;
+            let b = row.as_bytes();
+            for i in 0..=b.len() {
+                let on = i < b.len() && b[i] == b'#';
+                match (on, run) {
+                    (true, None) => run = Some(i),
+                    (false, Some(s)) => {
+                        self.fill(rect(x + s as f32 * k, top + j as f32 * k, (i - s) as f32 * k, k), c);
+                        run = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    /// A keyboard key as a raised cap with its label. Returns the width.
+    pub fn keycap(&mut self, x: f32, y: f32, label: &str, a: u8) -> f32 {
+        let w = (self.width(label, 20.0) + 12.0).max(24.0);
+        let face = [240, 228, 206, a];
+        self.fill(rect(x + 1.0, y + 22.0, w - 2.0, 4.0), [120, 96, 84, a]);
+        self.fill(rect(x + 1.0, y, w - 2.0, 22.0), face);
+        self.fill(rect(x, y + 1.0, w, 20.0), face);
+        self.fill(rect(x + 2.0, y + 18.0, w - 4.0, 2.0), [214, 198, 176, a]);
+        let tw = self.width(label, 20.0);
+        self.text_a(x + (w - tw) * 0.5, y - 1.0, 20.0, label, [44, 30, 40, a]);
+        w
+    }
+    /// A mouse with the left or right button lit. Returns the width.
+    pub fn mouse(&mut self, x: f32, y: f32, right: bool, a: u8) -> f32 {
+        let body = [240, 228, 206, a];
+        let lit = [255, 196, 96, a];
+        self.fill(rect(x + 2.0, y, 14.0, 26.0), body);
+        self.fill(rect(x, y + 2.0, 18.0, 22.0), body);
+        let (bx, bw) = if right { (x + 10.0, 8.0) } else { (x, 8.0) };
+        self.fill(rect(bx + if right { 0.0 } else { 2.0 }, y, bw - 2.0, 11.0), lit);
+        self.fill(rect(bx, y + 2.0, bw, 9.0), lit);
+        self.fill(rect(x + 8.0, y, 2.0, 11.0), [120, 96, 84, a]);
+        self.fill(rect(x, y + 11.0, 18.0, 2.0), [120, 96, 84, a]);
+        18.0
+    }
+    /// A dark strip that fades out towards its right end, for text laid over the world.
+    pub fn band(&mut self, r: Rect, a: u8) {
+        self.band_to(r, a, true);
+    }
+    /// The same strip fading out towards its left end, for things that hang off the right edge.
+    pub fn band_left(&mut self, r: Rect, a: u8) {
+        self.band_to(r, a, false);
+    }
+    fn band_to(&mut self, r: Rect, a: u8, right: bool) {
+        const STEPS: usize = 12;
+        let fade = 36.0f32.min(r.w * 0.4);
+        let solid = r.w - fade;
+        self.fill(rect(if right { r.x } else { r.x + fade }, r.y, solid, r.h), [14, 10, 24, a]);
+        let step = fade / STEPS as f32;
+        for i in 0..STEPS {
+            let k = 1.0 - (i as f32 + 0.5) / STEPS as f32;
+            let x = if right { r.x + solid + i as f32 * step } else { r.x + fade - (i + 1) as f32 * step };
+            self.fill(rect(x, r.y, step, r.h), [14, 10, 24, (a as f32 * k * k) as u8]);
+        }
     }
     pub fn tip(&mut self, t: impl Into<String>, c: Rgb) {
         self.tip.push((t.into(), c));

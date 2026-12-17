@@ -12,6 +12,7 @@ use crate::sim::inv::HOTBAR;
 use crate::sim::player::{Input, REACH};
 use crate::sim::save;
 use crate::sim::songs::Song;
+use crate::ui::hints::Hints;
 use crate::ui::hud::{Feed, HudView, hud};
 use crate::ui::menu::{self, Act, Menu, MenuState, SLOTS, Settings, SlotInfo};
 use crate::ui::pen::{Pen, Pointer, Rgb};
@@ -83,6 +84,8 @@ pub struct Client {
     pub state: MenuState,
     pub settings: Settings,
     pub feed: Feed,
+    /// Prompts that teach while playing.
+    pub hints: Hints,
     pub audio: Audio,
     pub quit: bool,
     slot: Option<usize>,
@@ -188,6 +191,7 @@ impl Client {
             state: MenuState::load(),
             settings,
             feed: Feed::default(),
+            hints: Hints::default(),
             audio,
             quit: false,
             slot: None,
@@ -249,6 +253,7 @@ impl Client {
         self.slot = slot;
         self.fx = Effects::default();
         self.feed = Feed::default();
+        self.hints = Hints::default();
         self.panels = Panels::default();
         self.menus.clear();
         self.plan = None;
@@ -351,6 +356,9 @@ impl Client {
                 self.fx.weather(&self.game.world, &self.game.ext.nature.weather, view);
             }
             self.feed.tick(dt);
+            if !title {
+                self.hints.tick(&mut self.game, dt, self.settings.hints);
+            }
             self.latch = if stepped { Input::default() } else { input.clone() };
             self.saved += dt;
             if self.saved > 180.0 {
@@ -427,6 +435,8 @@ impl Client {
         ];
         for (k, s) in screens {
             if keys.took(k) {
+                self.hints.seen.opened_pack |= s == Screen::Pack;
+                self.hints.seen.opened_kin |= s == Screen::Kin;
                 self.panels.toggle(s);
                 self.plan = None;
                 self.audio.click(self.panels.open.is_some());
@@ -493,6 +503,7 @@ impl Client {
             dash = if x != 0.0 { x as i8 } else { self.game.player.facing };
         }
         let act = free && self.plan.is_none();
+        self.hints.seen.jumped |= k.took(Space);
         Input {
             x,
             up: k.any(&[KeyW, ArrowUp]),
@@ -556,9 +567,12 @@ impl Client {
                 }
                 Fx::Got { id, n } => {
                     self.feed.got(id, n);
+                    self.hints.seen.got = true;
                     self.panels.seen.insert(id);
                 }
                 Fx::Open(p) => {
+                    self.hints.seen.opened_pack |= p == Panel::Craft;
+                    self.hints.seen.opened_kin |= p == Panel::Kin;
                     self.panels.show(match p {
                         Panel::Craft => Screen::Pack,
                         Panel::Songs => Screen::Songs,
@@ -756,6 +770,7 @@ impl Client {
             let v = HudView {
                 g: &self.game,
                 feed: &self.feed,
+                hints: &self.hints,
                 cam: &self.cam,
                 win,
                 aim,
