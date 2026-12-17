@@ -40,6 +40,9 @@ const HELP_RANGE: i32 = 40;
 const HELPERS: usize = 2;
 /// Ticks after the Lantern bearer's last blow that they still count as at work.
 const BUSY_FOR: u64 = 360;
+/// Most platforms one way may need, and how far a search for one may look.
+const MAX_LAY: u32 = 24;
+const LAY_SEARCH: usize = 4000;
 
 /// Why a Kin is on its way to the Lantern bearer, so it knows what to do on arrival.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,6 +81,9 @@ pub struct Brain {
     pub skip: Vec<(P, u64)>,
     /// The block the Lantern bearer last struck, what it was, and when.
     pub struck: Option<(P, TileId, u64)>,
+    /// Routes given up for going nowhere, and platforms laid to make a way; for the figures.
+    pub stuck: u32,
+    pub laid: u32,
 }
 
 impl Game {
@@ -172,7 +178,7 @@ impl Game {
     }
 
     /// The nearest ripe thing to pick that nobody else is after.
-    pub(super) fn ripe_near(&mut self, from: P) -> Option<P> {
+    pub(super) fn ripe_near(&mut self, i: usize, from: P) -> Option<P> {
         self.survey();
         let w = &self.world;
         let ready = |p: &P| match w.get(p.0, p.1) {
@@ -184,7 +190,7 @@ impl Game {
         self.ext.brain.ripe.retain(ready);
         let ripe = self.ext.brain.ripe.clone();
         ripe.into_iter()
-            .filter(|p| !self.taken(*p) && !self.skipped(*p))
+            .filter(|p| !self.taken(i, *p) && !self.skipped(*p))
             .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs())
     }
 
@@ -221,9 +227,12 @@ impl Game {
     fn skip(&mut self, p: P) {
         self.ext.brain.skip.push((p, self.tick + 1800));
     }
-    fn taken(&self, p: P) -> bool {
-        self.kin.iter().any(|k| {
-            matches!(k.task, Task::Dig(q) | Task::Chop(q) | Task::Build(q) | Task::Gather(q) | Task::Fetch(q) if q == p)
+    /// Is somebody other than Kin `i` already at this job, or making their way to it?
+    fn taken(&self, i: usize, p: P) -> bool {
+        self.kin.iter().enumerate().any(|(j, k)| {
+            j != i
+                && (k.gear.goal == Some(p)
+                    || matches!(k.task, Task::Dig(q) | Task::Chop(q) | Task::Build(q) | Task::Gather(q) | Task::Fetch(q) if q == p))
         })
     }
 
@@ -250,7 +259,7 @@ impl Game {
         for k in 0..self.ext.repairs.len() {
             let (x, y, t) = self.ext.repairs[k];
             let Some(it) = tile_def(t).item else { continue };
-            if self.stores.get(it) == 0 || self.skipped((x, y)) || self.taken((x, y)) {
+            if self.stores.get(it) == 0 || self.skipped((x, y)) || self.taken(i, (x, y)) {
                 continue;
             }
             if !self.can_place(it, x, y, false) || self.tile_taken((x, y)) {
@@ -365,9 +374,10 @@ impl Game {
             return false;
         }
         let mut trees: Vec<P> = self.ext.brain.trees.clone();
-        trees.sort_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
+        self.mine_first(i, from, &mut trees);
+        let mut far = vec![];
         for p in trees.into_iter().take(6) {
-            if self.world.get(p.0, p.1) != tile::TRUNK || self.taken(p) || self.skipped(p) {
+            if self.world.get(p.0, p.1) != tile::TRUNK || self.taken(i, p) || self.skipped(p) {
                 continue;
             }
             match self.route_beside(from, p, 8000) {
@@ -377,8 +387,26 @@ impl Game {
                     self.kin[i].go(r, Task::Chop(p));
                     return true;
                 }
-                None => self.skip(p),
+                None => far.push(p),
             }
+        }
+        self.build_or_skip(i, from, &far)
+    }
+
+    /// Nearest first, but the job this Kin is already making a way to before any other.
+    fn mine_first(&self, i: usize, from: P, spots: &mut [P]) {
+        let goal = self.kin[i].gear.goal;
+        spots.sort_by_key(|p| (goal != Some(*p), (p.0 - from.0).abs() + (p.1 - from.1).abs()));
+    }
+
+    /// No plain way to any of these: make one to the nearest that can be reached by laying
+    /// platforms, and leave the rest be for a while.
+    fn build_or_skip(&mut self, i: usize, from: P, far: &[P]) -> bool {
+        for (n, p) in far.iter().enumerate() {
+            if n < 2 && self.build_beside(i, from, *p) {
+                return true;
+            }
+            self.skip(*p);
         }
         false
     }
@@ -386,10 +414,11 @@ impl Game {
     /// Digs the nearest reachable spot of a list.
     fn go_dig(&mut self, i: usize, from: P, spots: &[P], kind: fn(TileId) -> bool, thought: &str) -> bool {
         let mut tries = 0;
-        let mut c: Vec<&P> = spots.iter().collect();
-        c.sort_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
-        for &p in c {
-            if !kind(self.world.get(p.0, p.1)) || self.taken(p) || self.skipped(p) {
+        let mut c: Vec<P> = spots.to_vec();
+        self.mine_first(i, from, &mut c);
+        let mut far = vec![];
+        for p in c {
+            if !kind(self.world.get(p.0, p.1)) || self.taken(i, p) || self.skipped(p) {
                 continue;
             }
             tries += 1;
@@ -402,10 +431,10 @@ impl Game {
                     self.kin[i].go(r, Task::Dig(p));
                     return true;
                 }
-                None => self.skip(p),
+                None => far.push(p),
             }
         }
-        false
+        self.build_or_skip(i, from, &far)
     }
 
     pub(super) fn station_near_home(&self, s: Station) -> bool {
@@ -446,7 +475,7 @@ impl Game {
         let id = self.kin[i].id;
         let spots = self.ext.brain.dark.clone();
         for p in spots {
-            if self.taken(p)
+            if self.taken(i, p)
                 || self.skipped(p)
                 || self.lit(p.0, p.1)
                 || !self.can_place(item::TORCH, p.0, p.1, false)
@@ -528,7 +557,7 @@ impl Game {
         let id = self.kin[i].id;
         let soil = self.ext.brain.soil.clone();
         for p in soil.into_iter().map(|p| (p.0, p.1 - 1)) {
-            if self.taken(p) || self.skipped(p) || !self.can_place(item::SAPLING, p.0, p.1, false) {
+            if self.taken(i, p) || self.skipped(p) || !self.can_place(item::SAPLING, p.0, p.1, false) {
                 continue;
             }
             match self.route_beside(from, p, 4000) {
@@ -543,6 +572,91 @@ impl Game {
             }
         }
         false
+    }
+
+    // ---- making a way ----------------------------------------------------------------------------
+
+    /// Platforms the Kin could lay: those in the Stores, and those they could knock up by hand
+    /// from the wood there.
+    fn platforms(&self) -> u32 {
+        let made = db()
+            .recipes
+            .iter()
+            .find(|r| r.out == item::PLATFORM && r.at == Station::Hand)
+            .and_then(|r| r.needs.iter().map(|(it, n)| self.stores.get(*it) / n).min().map(|k| k * r.n));
+        self.stores.get(item::PLATFORM) + made.unwrap_or(0)
+    }
+
+    /// When no way leads to a job, a way that lays platforms: a bridge over a gap, a stair of
+    /// them up a face, or a way out of a pit. Sends the Kin to lay the first one; once it is
+    /// down they think again and find the way one platform shorter. The job is kept for them
+    /// meanwhile. True when they are on it.
+    pub(super) fn build_way(
+        &mut self,
+        i: usize,
+        from: P,
+        t: P,
+        goal: impl Fn(&Game, P, bool) -> bool,
+    ) -> bool {
+        let have = self.platforms().min(MAX_LAY);
+        if have == 0 {
+            return false;
+        }
+        let w = &self.world;
+        let ok = |b: P| !self.ext.repairs.iter().any(|r| (r.0, r.1) == b) && !self.marks.contains_key(&b);
+        let Some((route, lay)) =
+            path::find_building(w, from, t, LAY_SEARCH, &ok, |p, laid| goal(self, p, laid))
+        else {
+            return false;
+        };
+        let Some(&(k, b)) = lay.first() else {
+            // A way after all, with nothing to lay.
+            return false;
+        };
+        if lay.len() as u32 > have || k == 0 {
+            return false;
+        }
+        let up = b == route[k - 1];
+        let me = &mut self.kin[i];
+        me.think(if up { "Building a way up." } else { "Building a way across." });
+        me.go(route[..k].to_vec(), Task::Build(b));
+        me.gear.scaffold = Some(b);
+        me.gear.goal = Some(t);
+        true
+    }
+
+    /// `build_way` to a tile next to `t`, to work it from there.
+    pub(super) fn build_beside(&mut self, i: usize, from: P, t: P) -> bool {
+        self.build_way(i, from, t, move |g, p, laid| {
+            (p.0 - t.0).abs() <= 1
+                && (p.1 - t.1).abs() <= 1
+                && p != t
+                && (laid || path::footing(&g.world, p.0, p.1))
+        })
+    }
+
+    /// Puts down the platform a Kin came to lay, knocking it up from wood first if need be.
+    pub(super) fn lay_platform(&mut self, i: usize, p: P) {
+        if self.stores.get(item::PLATFORM) == 0
+            && let Some(r) = db().recipes.iter().find(|r| r.out == item::PLATFORM && r.at == Station::Hand)
+            && r.needs.iter().all(|(it, n)| self.stores.get(*it) >= *n)
+        {
+            for (it, n) in &r.needs {
+                self.stores.take(*it, *n);
+            }
+            self.stores.add(item::PLATFORM, r.n);
+        }
+        if self.can_place(item::PLATFORM, p.0, p.1, false) && self.stores.take(item::PLATFORM, 1) == 1 {
+            self.put_item(item::PLATFORM, p.0, p.1, false);
+            self.kin[i].train(1, 0.04);
+            self.kin[i].swing = 1.0;
+            self.ext.brain.laid += 1;
+        }
+        // Keep the job: the next look finds the way one platform shorter.
+        let goal = self.kin[i].gear.goal;
+        self.kin[i].reset_task();
+        self.kin[i].gear.scaffold = None;
+        self.kin[i].gear.goal = goal;
     }
 
     // ---- the Lantern bearer --------------------------------------------------------------------
@@ -669,7 +783,7 @@ impl Game {
         let mut c: Vec<P> = (at.1 - 4..=at.1 + 4)
             .flat_map(|y| (at.0 - 5..=at.0 + 5).map(move |x| (x, y)))
             .filter(|p| self.world.get(p.0, p.1) == t && self.exposed(p.0, p.1))
-            .filter(|p| !self.taken(*p) && !self.skipped(*p))
+            .filter(|p| !self.taken(i, *p) && !self.skipped(*p))
             .collect();
         c.sort_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
         for p in c.into_iter().take(3) {
@@ -701,7 +815,7 @@ impl Game {
             .collect();
         trees.sort_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
         for p in trees.into_iter().take(3) {
-            if self.world.get(p.0, p.1) != tile::TRUNK || self.taken(p) || self.skipped(p) {
+            if self.world.get(p.0, p.1) != tile::TRUNK || self.taken(i, p) || self.skipped(p) {
                 continue;
             }
             match self.route_beside(from, p, 3000) {

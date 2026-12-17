@@ -190,7 +190,8 @@ fn balance_of_ore() {
 }
 
 /// Twelve days with an idle Cantor who only builds a basic village, counting Kin-seconds spent idle and every reason a Kin gave for it.
-type Watched = (Game, f32, f32, f32, std::collections::BTreeMap<String, u32>);
+/// Also the Kin-seconds spent at hands-on work, at the spot rather than walking to it.
+type Watched = (Game, f32, f32, f32, std::collections::BTreeMap<String, u32>, f32);
 fn colony_watched(seed: u64) -> Watched {
     colony_watched_days(seed, 12)
 }
@@ -201,6 +202,7 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
     let mut practice = 0.0;
     let mut idle = 0.0;
     let mut awake = 0.0;
+    let mut worked = 0.0;
     let mut why = std::collections::BTreeMap::new();
     let mut g = Game::new(seed, None);
     let (hx, hy) = g.world.hearth;
@@ -238,6 +240,21 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
                     *doing.entry(w).or_insert(0) += 1;
                 }
                 awake += DT;
+                if k.arrived()
+                    && matches!(
+                        k.task,
+                        super::kin::Task::Dig(_)
+                            | super::kin::Task::Chop(_)
+                            | super::kin::Task::Build(_)
+                            | super::kin::Task::Gather(_)
+                            | super::kin::Task::Plant(_)
+                            | super::kin::Task::Cook(_)
+                            | super::kin::Task::Fetch(_)
+                            | super::kin::Task::Deposit
+                    )
+                {
+                    worked += DT;
+                }
                 if k.task == super::kin::Task::Fireside
                     && g.time < g.night_start() - 0.06
                     && g.tide.is_none()
@@ -262,13 +279,13 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
         v.sort_by_key(|x| std::cmp::Reverse(x.1));
         println!("seed {seed} doing: {v:?}");
     }
-    (g, idle, awake, practice, why)
+    (g, idle, awake, practice, why, worked)
 }
 
 #[test]
 fn balance_of_colony() {
     for seed in [1, 2, 3, 4] {
-        let (g, idle, awake, practice, why) = colony_watched(seed);
+        let (g, idle, awake, practice, why, worked) = colony_watched(seed);
         println!(
             "seed {seed}: Kin idle {:.0}% of waking time, practising {:.0}%; stuck reasons (ticks): {why:?}",
             idle / awake * 100.0,
@@ -286,6 +303,19 @@ fn balance_of_colony() {
         assert!(free < 0.65, "seed {seed}: Kin free {:.0}% of the day", free * 100.0);
         assert!(g.food_days() > 0.0, "seed {seed}: the larder ran dry");
         let died = g.chronicle.iter().filter(|c| c.1.contains(" died.")).count();
+        println!(
+            "seed {seed}: at work {:.0}% of waking time, {:.0} s of work per Kin-hour; felled {}, stuck {}, laid {}; \
+             stores wood {} stone {} coal {} copper {}",
+            worked / awake * 100.0,
+            worked / awake * 3600.0,
+            g.ext.felled,
+            g.ext.brain.stuck,
+            g.ext.brain.laid,
+            g.stores.get(item::WOOD),
+            g.stores.get(item::STONE),
+            g.stores.get(item::COAL),
+            g.stores.get(item::COPPER_ORE)
+        );
         println!(
             "seed {seed}: {} Kin, {died} died, {} story lines, {} deeds kept, food {:.1} days, spirits {:.0}",
             g.kin.len(),
@@ -1297,7 +1327,7 @@ fn debug_colony_tasks() {
     let var = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
     let t = std::time::Instant::now();
     let days = var("DAYS", 4);
-    let (g, idle, awake, _, _) = colony_watched_days(var("SEED", 1), days as i32);
+    let (g, idle, awake, _, _, _) = colony_watched_days(var("SEED", 1), days as i32);
     let per = t.elapsed().as_secs_f32() * 1000.0 / (days as f32 * super::game::DAY_SECS / DT);
     let mut st: Vec<(String, u32)> = g.stores.iter().map(|(i, n)| (item_name(i).to_string(), n)).collect();
     st.sort();

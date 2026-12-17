@@ -228,6 +228,8 @@ impl Kin {
     }
     pub(super) fn go(&mut self, route: Vec<P>, task: Task) {
         self.gear.still = 0.0;
+        self.gear.scaffold = None;
+        self.gear.goal = None;
         self.route = route;
         self.step = 0;
         self.work = 0.0;
@@ -755,6 +757,11 @@ impl Game {
         {
             return;
         }
+        // Whatever lies about close by goes in the pockets first, like the wood of a tree just
+        // felled, so nothing is left to rot.
+        if self.kin[i].role != Role::Guard && self.fetch(i, from, Some(10)) {
+            return;
+        }
         let shelter = self.ext.raid.is_some() && self.kin[i].role != Role::Guard || self.ext.rally;
         if self.tide.is_some() || shelter || self.time > self.night_start() - 0.06 && !night || spirits < 18.0
         {
@@ -883,7 +890,13 @@ impl Game {
             self.kin[i].go(r, task);
             true
         } else {
-            if self.dig_out(i, from, goal, self.kin[i].work >= 2.0) {
+            // Out of a pit or over a gap with platforms if there are any, else through rock.
+            let home = |g: &Game, p: P, laid: bool| {
+                (p.0 - goal.0).abs() <= 2
+                    && (p.1 - goal.1).abs() <= 2
+                    && (laid || path::spot(&g.world, p.0, p.1))
+            };
+            if self.build_way(i, from, goal, home) || self.dig_out(i, from, goal, self.kin[i].work >= 2.0) {
                 return true;
             }
             // Never strand anyone: after a while the Hearth calls them home.
@@ -1034,6 +1047,7 @@ impl Game {
                     self.kin[i].go(r, task);
                     return true;
                 }
+                None if self.build_beside(i, from, p) => return true,
                 None => {
                     if let Some(m) = self.marks.get_mut(&p) {
                         m.retry = tick + 600;
@@ -1062,7 +1076,7 @@ impl Game {
 
     fn job_grow(&mut self, i: usize, from: P) -> bool {
         if self.food_days() < super::brain::LARDER_DAYS
-            && let Some(p) = self.ripe_near(from)
+            && let Some(p) = self.ripe_near(i, from)
         {
             match self.route_beside(from, p, 4000) {
                 Some(r) => {
@@ -1092,7 +1106,7 @@ impl Game {
         if self.food_days() > super::brain::LARDER_DAYS {
             return false;
         }
-        let Some(p) = self.ripe_near(from) else { return false };
+        let Some(p) = self.ripe_near(i, from) else { return false };
         let Some(r) = self.route_beside(from, p, 4000) else {
             self.ext.brain.skip.push((p, self.tick + 1800));
             return false;
@@ -1159,26 +1173,41 @@ impl Game {
 
     /// Wood and anything else lying about near home gets carried in.
     pub(super) fn job_fetch(&mut self, i: usize, from: P) -> bool {
+        self.fetch(i, from, None)
+    }
+
+    /// Whatever lies about within `near` tiles of a Kin, or anywhere the colony works if `None`,
+    /// gets picked up: the wood of a tree just felled, what the Lantern bearer dropped or left
+    /// where they fell. One haul after another, then home with the lot.
+    pub(super) fn fetch(&mut self, i: usize, from: P, near: Option<i32>) -> bool {
         let (hx, hy) = self.world.hearth;
         let taken: Vec<P> = self
             .kin
             .iter()
             .filter_map(|k| if let Task::Fetch(p) = k.task { Some(p) } else { None })
             .collect();
+        let skip = &self.ext.brain.skip;
         let spot = self
             .drops
             .iter()
-            .filter(|d| d.age > 2.0 && d.body.ground)
+            .filter(|d| d.age > 2.0 && d.body.ground && !d.body.lava)
             .map(|d| d.body.tile())
-            .filter(|p| (p.0 - hx).abs() < 70 && (p.1 - hy).abs() < 30 && !taken.contains(p))
+            .filter(|p| match near {
+                Some(r) => (p.0 - from.0).abs() <= r && (p.1 - from.1).abs() <= r,
+                None => (p.0 - hx).abs() < 120 && (p.1 - hy).abs() < 60,
+            })
+            .filter(|p| !taken.contains(p) && !skip.iter().any(|s| s.0 == *p))
             .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
         let Some(p) = spot else { return false };
         let Some(r) = path::find(&self.world, from, p, 4000, |q| {
             (q.0 - p.0).abs() <= 1 && (q.1 - p.1).abs() <= 1 && path::footing(&self.world, q.0, q.1)
         }) else {
+            self.ext.brain.skip.push((p, self.tick + 1800));
             return false;
         };
-        self.kin[i].think("Waste not.");
+        let what = self.drops.iter().find(|d| d.body.tile() == p).map(|d| d.id);
+        let t = if what == Some(item::WOOD) { "Taking the wood home." } else { "Taking this home." };
+        self.kin[i].think(t);
         self.kin[i].go(r, Task::Fetch(p));
         true
     }
@@ -1297,6 +1326,7 @@ impl Game {
         }
         if k.gear.still > 4.0 {
             k.gear.still = 0.0;
+            self.ext.brain.stuck += 1;
             k.reset_task();
             k.think("Hm. Not that way.");
             return;
@@ -1467,6 +1497,12 @@ impl Game {
                         self.fx_at(Sfx::Crumble, c);
                         self.record(DeedKind::CaveIn, &name, "", "", 0);
                     }
+                }
+            }
+            Task::Build(p) if self.kin[i].gear.scaffold == Some(p) => {
+                face(self, p);
+                if work >= 0.35 {
+                    self.lay_platform(i, p);
                 }
             }
             Task::Build(p) => {

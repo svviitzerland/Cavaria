@@ -5,6 +5,8 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 pub type P = (i32, i32);
+/// A route, and the platforms it needs: the index of the step that needs one, and where it goes.
+pub type Laid = (Vec<P>, Vec<(usize, P)>);
 
 pub fn open(w: &World, x: i32, y: i32) -> bool {
     let t = w.get(x, y);
@@ -98,7 +100,7 @@ pub fn spot(w: &World, x: i32, y: i32) -> bool {
 
 /// Finds a path to any tile accepted by `goal`. `toward` only guides the search.
 pub fn find(w: &World, from: P, toward: P, max: usize, goal: impl Fn(P) -> bool) -> Option<Vec<P>> {
-    search(w, from, toward, max, |_| None, goal)
+    search(w, from, toward, max, |_| None, None, |p, _| goal(p)).map(|r| r.0)
 }
 
 /// Like `find`, but solid tiles for which `dig` gives a cost may be dug through. Used by Kin who
@@ -111,7 +113,34 @@ pub fn find_digging(
     dig: impl Fn(P) -> Option<i32>,
     goal: impl Fn(P) -> bool,
 ) -> Option<Vec<P>> {
-    search(w, from, toward, max, dig, goal)
+    search(w, from, toward, max, dig, None, |p, _| goal(p)).map(|r| r.0)
+}
+
+/// Extra cost of a step that needs a platform put down first.
+const BUILD: i32 = 30;
+
+/// A route that may lay platforms where there is no floor: across a gap at floor level, or one
+/// under the feet to climb a step at a time. `can_build` says which tiles may take a platform.
+/// `goal` is also told whether the tile stands on a platform still to be laid. Returns the route
+/// and, in order, the route index whose step needs a platform and the tile it goes in.
+pub fn find_building(
+    w: &World,
+    from: P,
+    toward: P,
+    max: usize,
+    can_build: &dyn Fn(P) -> bool,
+    goal: impl Fn(P, bool) -> bool,
+) -> Option<Laid> {
+    search(w, from, toward, max, |_| None, Some(can_build), goal)
+}
+
+/// Would a platform put in here hold: rock, a wall behind, a platform or trunk beside?
+pub fn anchored(w: &World, x: i32, y: i32) -> bool {
+    w.wall(x, y) != 0
+        || [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| {
+            let t = w.get(x + a, y + b);
+            w.solid(x + a, y + b) || w.wall(x + a, y + b) != 0 || t == tile::PLATFORM || t == tile::TRUNK
+        })
 }
 
 /// How many tiles can be walked to from `from`, counting up to `max`. Fewer than `max` means a
@@ -139,17 +168,21 @@ fn drop_below(w: &World, q: P) -> i32 {
     (0..12).take_while(|d| open(w, q.0, q.1 + d) && !footing(w, q.0, q.1 + d)).count() as i32
 }
 
+#[allow(clippy::too_many_lines)] // one A* loop; split up it would only pass its state around
 fn search(
     w: &World,
     from: P,
     toward: P,
     max: usize,
     dig: impl Fn(P) -> Option<i32>,
-    goal: impl Fn(P) -> bool,
-) -> Option<Vec<P>> {
+    build: Option<&dyn Fn(P) -> bool>,
+    goal: impl Fn(P, bool) -> bool,
+) -> Option<Laid> {
     let h = |p: P| ((p.0 - toward.0).abs() + (p.1 - toward.1).abs()) * 10;
     let mut heap = BinaryHeap::from([(Reverse(h(from)), from)]);
     let mut best: HashMap<P, (i32, P)> = HashMap::from([(from, (0, from))]);
+    // Tiles reached by standing on a platform still to be laid, and where it goes.
+    let mut via: HashMap<P, P> = HashMap::new();
     let mut seen = 0;
     let mut leaps: Vec<(P, i32)> = Vec::with_capacity(8);
     // A tile is passable if it is open, or if it may be dug (at a price).
@@ -163,7 +196,8 @@ fn search(
         }
     };
     while let Some((_, p)) = heap.pop() {
-        if goal(p) {
+        let laid = via.get(&p).copied();
+        if goal(p, laid.is_some()) {
             let mut path = vec![p];
             let mut c = p;
             while c != from {
@@ -171,15 +205,16 @@ fn search(
                 path.push(c);
             }
             path.reverse();
-            return Some(path);
+            let builds = path.iter().enumerate().filter_map(|(k, q)| via.get(q).map(|b| (k, *b))).collect();
+            return Some((path, builds));
         }
         seen += 1;
         if seen > max {
             return None;
         }
         let g = best[&p].0;
-        let held = footing(w, p.0, p.1);
-        let firm = holds(w, p.0, p.1);
+        let held = laid.is_some() || footing(w, p.0, p.1);
+        let firm = laid.is_some() || holds(w, p.0, p.1);
         // Hops first: over a gap, or up onto a one-tile ledge without climbing its face.
         leaps.clear();
         jumps(w, p, &mut leaps);
@@ -195,12 +230,48 @@ fn search(
             let ng = g + cost;
             if best.get(&q).is_none_or(|b| ng < b.0) {
                 best.insert(q, (ng, p));
+                via.remove(&q);
                 heap.push((Reverse(ng + h(q)), q));
+            }
+        }
+        // Steps that need a platform first: across at floor level, or one under the feet to go
+        // up. A platform must hold where it goes, on rock or on the one laid before it.
+        // In a search that builds, a bridge beats stepping off into the gap.
+        let mut bridged = [None; 2];
+        if let Some(can) = build
+            && held
+        {
+            for (dx, dy) in [(1, 0), (-1, 0), (0, -1)] {
+                let q = (p.0 + dx, p.1 + dy);
+                let b = (q.0, q.1 + 1);
+                if !open(w, q.0, q.1) || w.get(q.0, q.1) == tile::DOOR || footing(w, q.0, q.1) && dy < 0 {
+                    continue;
+                }
+                if dy == 0 && holds(w, q.0, q.1) {
+                    continue;
+                }
+                let hold =
+                    anchored(w, b.0, b.1) || laid.is_some_and(|l| (l.0 - b.0).abs() + (l.1 - b.1).abs() == 1);
+                if w.get(b.0, b.1) != tile::AIR || w.liquid(b.0, b.1).0 > 0 || !hold || !can(b) {
+                    continue;
+                }
+                if dy == 0 {
+                    bridged[usize::from(dx > 0)] = Some(q);
+                }
+                let ng = g + 10 + BUILD + if dy < 0 { 12 } else { 0 };
+                if best.get(&q).is_none_or(|o| ng < o.0) {
+                    best.insert(q, (ng, p));
+                    via.insert(q, b);
+                    heap.push((Reverse(ng + h(q)), q));
+                }
             }
         }
         for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, -1), (-1, -1), (1, 1), (-1, 1)] {
             let q = (p.0 + dx, p.1 + dy);
             let Some(extra) = pass(q.0, q.1) else { continue };
+            if laid == Some(q) || bridged.contains(&Some(q)) {
+                continue;
+            }
             let diagonal = dx != 0 && dy != 0;
             // Never cut corners through rock, dug or not.
             if diagonal && !(open(w, p.0 + dx, p.1) && open(w, p.0, p.1 + dy)) {
@@ -239,6 +310,7 @@ fn search(
             let ng = g + cost;
             if best.get(&q).is_none_or(|b| ng < b.0) {
                 best.insert(q, (ng, p));
+                via.remove(&q);
                 heap.push((Reverse(ng + h(q)), q));
             }
         }

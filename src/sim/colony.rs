@@ -51,6 +51,12 @@ pub struct Gear {
     pub at: (i32, i32),
     #[serde(skip)]
     pub still: f32,
+    /// A platform this Kin is putting down to make a way, and the job it leads to, which
+    /// nobody else takes meanwhile.
+    #[serde(skip)]
+    pub scaffold: Option<(i32, i32)>,
+    #[serde(skip)]
+    pub goal: Option<(i32, i32)>,
 }
 impl Role {
     pub fn jobs(self) -> [u8; 5] {

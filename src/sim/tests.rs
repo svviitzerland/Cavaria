@@ -1039,3 +1039,84 @@ fn singers_at_the_hearth_fall_into_a_shaft_dug_under_them() {
         }
     }
 }
+
+// ---- Kin who make their own way ------------------------------------------------------------------
+
+/// A Kin set to dig, alone in a room high in the sky, with a pick and wood in the Stores.
+fn digger(g: &mut Game) -> (i32, i32) {
+    g.next_tide = 99;
+    g.ext.next_raid = 99;
+    g.time = 0.3;
+    alone(g, &[0]);
+    let (x, y) = room(g, 30, -30, 22);
+    // Nothing under the floor: whoever drops off it falls a long way.
+    for tx in x - 2..x + 24 {
+        for ty in y + 4..y + 30 {
+            g.world.set(tx, ty, tile::AIR);
+        }
+    }
+    stand(g, 0, x + 3, y);
+    let k = &mut g.kin[0];
+    k.gear.jobs = [3, 0, 0, 0, 0];
+    k.gear.tool = Some(item::PICK_FLINT);
+    k.food = 100.0;
+    k.rest = 100.0;
+    g.stores.take(item::PLATFORM, 999);
+    g.stores.add(item::WOOD, 5);
+    g.stores.add(item::BREAD, 400);
+    (x, y)
+}
+
+/// Plays until the tile is dug or time runs out; the platforms laid on the way.
+fn dig_until_gone(g: &mut Game, p: (i32, i32), secs: f32) -> Vec<(i32, i32)> {
+    for _ in 0..(secs / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+        if g.world.get(p.0, p.1) == tile::AIR {
+            break;
+        }
+    }
+    let (x, y) = p;
+    (y - 8..y + 8)
+        .flat_map(|ty| (x - 14..x + 4).map(move |tx| (tx, ty)))
+        .filter(|q| g.world.get(q.0, q.1) == tile::PLATFORM)
+        .collect()
+}
+
+#[test]
+fn kin_bridge_a_gap_too_wide_to_jump() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    // Six wide in a floor one tile thick, over open sky: too far to jump, nothing to climb.
+    for tx in x - 2..x + 24 {
+        g.world.set(tx, y + 2, tile::AIR);
+        g.world.set(tx, y + 3, tile::AIR);
+    }
+    for c in 0..6 {
+        g.world.set(x + 8 + c, y + 1, tile::AIR);
+    }
+    let rock = (x + 18, y);
+    g.world.set(rock.0, rock.1, tile::STONE);
+    g.command(Cmd::Mark(MarkKind::Dig, rock, rock));
+    let laid = dig_until_gone(&mut g, rock, 40.0);
+    let k = &g.kin[0];
+    assert_eq!(g.world.get(rock.0, rock.1), tile::AIR, "never got there: {:?} {}", k.task, k.thought);
+    // Only as many as it takes: the rest of the gap is a jump.
+    assert!(!laid.is_empty() && laid.len() <= 4, "laid {laid:?}");
+    assert!(laid.iter().all(|p| p.1 == y + 1 && (x + 8..x + 14).contains(&p.0)), "not a bridge: {laid:?}");
+}
+
+#[test]
+fn kin_build_a_stair_up_to_a_block_overhead() {
+    let mut g = Game::new(7, None);
+    let (x, y) = digger(&mut g);
+    // A block hanging in the air, out of reach from the floor.
+    let rock = (x + 10, y - 5);
+    g.world.set(rock.0, rock.1, tile::STONE);
+    g.command(Cmd::Mark(MarkKind::Dig, rock, rock));
+    let laid = dig_until_gone(&mut g, rock, 40.0);
+    let k = &g.kin[0];
+    assert_eq!(g.world.get(rock.0, rock.1), tile::AIR, "never got up: {:?} {} {laid:?}", k.task, k.thought);
+    assert!((3..=5).contains(&laid.len()), "a stair of {} platforms: {laid:?}", laid.len());
+    assert!(g.stores.get(item::WOOD) < 5, "the platforms came from nowhere");
+}
