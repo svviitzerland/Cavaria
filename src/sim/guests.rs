@@ -24,26 +24,13 @@ pub struct Guest {
     pub player: Player,
 }
 
-/// Someone playing, as the others are told: the Kin they steer, their name and their colour.
+/// Someone playing, as the others are told: the Kin they steer, their name and their colour
+/// (`arrive::guest_color` of that Kin, so tags and arrivals agree on every screen).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
     pub kin: u32,
     pub name: String,
     pub color: [u8; 3],
-}
-/// Name tag colours, one per connection in turn: warm and bright, apart from the teal of the Kin.
-const SEAT_COLORS: [[u8; 3]; 8] = [
-    [255, 196, 92],
-    [120, 200, 255],
-    [255, 128, 150],
-    [170, 230, 120],
-    [210, 160, 255],
-    [255, 160, 90],
-    [110, 230, 210],
-    [240, 230, 140],
-];
-pub fn seat_color(peer: u32) -> [u8; 3] {
-    SEAT_COLORS[peer as usize % SEAT_COLORS.len()]
 }
 
 impl Game {

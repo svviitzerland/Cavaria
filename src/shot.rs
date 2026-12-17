@@ -717,7 +717,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 k.body.was = k.body.pos;
                 k.task =
                     if i == 0 { crate::sim::kin::Task::Dig((0, 0)) } else { crate::sim::kin::Task::Idle };
-                let color = crate::sim::guests::seat_color(i as u32 + 2);
+                let color = crate::sim::arrive::guest_color(k.id);
                 c.game.ext.seats.push(crate::sim::guests::Seat { kin: k.id, name: names[i].into(), color });
             }
             c.shown_net = Some((Some(48), screen == "together_lost"));
