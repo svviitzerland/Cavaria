@@ -197,6 +197,7 @@ fn roll_with(
             s.fx.handle(&f);
         }
         s.fx.tick(&g.world);
+        s.fx.watch(g);
         let v = view(s);
         s.fx.weather(&g.world, &g.ext.nature.weather, v);
         if g.tick.is_multiple_of(2) {

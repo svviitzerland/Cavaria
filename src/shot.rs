@@ -18,6 +18,7 @@ use crate::ui::servers::Mode;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
 
+mod anim;
 mod arrive;
 mod perf;
 mod show;
@@ -46,10 +47,12 @@ impl Studio {
     pub fn run(&mut self, g: &mut Game, secs: f32, input: &Input) {
         for _ in 0..(secs / DT) as usize {
             g.step(input);
+            self.fx.ear = Some(g.player.body.center());
             for f in std::mem::take(&mut g.fx) {
                 self.fx.handle(&f);
             }
             self.fx.tick(&g.world);
+            self.fx.watch(g);
             let (l, m) = (&self.frame.light, crate::gfx::light::MARGIN);
             let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
             self.fx.weather(&g.world, &g.ext.nature.weather, view);
@@ -170,6 +173,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                 let guests = [dig(&g.ext.guests[0].player), walk];
                 g.step_with(&aim(g, vec2(3.0, 0.0)), &guests);
                 s.fx.tick(&g.world);
+                s.fx.watch(g);
                 for f in std::mem::take(&mut g.fx) {
                     s.fx.handle(&f);
                 }
@@ -1337,6 +1341,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
             }
         }
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
             let time = n.split_once(':').and_then(|(_, t)| t.parse().ok()).unwrap_or(0.3);

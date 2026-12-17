@@ -422,6 +422,7 @@ impl Client {
             (input.main_hit, input.alt_hit, input.dash) = (false, false, 0);
             self.drain_fx();
             self.fx.tick(&self.game.world);
+            self.fx.watch(&self.game);
             let (l, m) = (&self.frame.light, crate::gfx::light::MARGIN);
             let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
             self.fx.weather(&self.game.world, &self.game.ext.nature.weather, view);
@@ -542,6 +543,7 @@ impl Client {
                 (input.main_hit, input.alt_hit, input.dash) = (false, false, 0);
                 self.drain_fx();
                 self.fx.tick(&self.game.world);
+                self.fx.watch(&self.game);
                 let (l, m) = (&self.frame.light, crate::gfx::light::MARGIN);
                 let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
                 self.fx.weather(&self.game.world, &self.game.ext.nature.weather, view);

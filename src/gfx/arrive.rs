@@ -91,7 +91,7 @@ impl Pose {
         Pose { hidden: true, ..Pose::default() }
     }
     /// `self` eased toward `o` by `k`.
-    fn to(self, o: Pose, k: f32) -> Pose {
+    pub(super) fn to(self, o: Pose, k: f32) -> Pose {
         let m = |a: f32, b: f32| a + (b - a) * k;
         let m2 = |a: [f32; 2], b: [f32; 2]| [m(a[0], b[0]), m(a[1], b[1])];
         Pose {
@@ -128,7 +128,7 @@ const LAND: Pose = Pose {
     white: 0.0,
 };
 /// Standing at ease, as the rig draws someone idle.
-const STAND: Pose = Pose {
+pub(super) const STAND: Pose = Pose {
     hidden: false,
     lift: 0.0,
     sink: 0.0,
@@ -158,12 +158,12 @@ const TADA: Pose = Pose {
     white: 0.0,
 };
 
-fn smooth(x: f32) -> f32 {
+pub(super) fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
 /// 0..1..0 over `len` seconds from 0.
-fn arc(t: f32, len: f32) -> f32 {
+pub(super) fn arc(t: f32, len: f32) -> f32 {
     if (0.0..len).contains(&t) { (t / len * PI).sin() } else { 0.0 }
 }
 
@@ -399,7 +399,7 @@ impl Effects {
     }
 
     /// Dust thrown sideways along the ground, the colour of what is underfoot.
-    fn dust(&mut self, w: &World, at: Vec2, n: u32, speed: f32) {
+    pub(super) fn dust(&mut self, w: &World, at: Vec2, n: u32, speed: f32) {
         let under = w.get(at.x.floor() as i32, (at.y + 0.2).floor() as i32);
         let base = if w.solid(at.x.floor() as i32, (at.y + 0.2).floor() as i32) {
             tile_def(under).color
@@ -425,7 +425,7 @@ impl Effects {
     }
 
     /// Soft puffs that hang and drift up.
-    fn puff(&mut self, at: Vec2, color: [u8; 3], n: u32, life: f32) {
+    pub(super) fn puff(&mut self, at: Vec2, color: [u8; 3], n: u32, life: f32) {
         for _ in 0..n {
             let l = life * self.rng.range(0.8, 1.3);
             self.parts.push(Part {
@@ -464,7 +464,7 @@ impl Effects {
     }
 
     /// A few bright specks: the "ta-da".
-    fn sparkle(&mut self, at: Vec2, color: [u8; 3], n: u32) {
+    pub(super) fn sparkle(&mut self, at: Vec2, color: [u8; 3], n: u32) {
         let glow = if self.flashes { 1.0 } else { 0.4 };
         for _ in 0..n {
             let a = self.rng.range(0.0, TAU);

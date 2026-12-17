@@ -1,4 +1,5 @@
 //! Rendering: procedural art, lighting and the GPU pipeline.
+pub mod anim;
 pub mod arrive;
 pub mod art;
 pub mod atlas;

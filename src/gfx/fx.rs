@@ -1,7 +1,7 @@
 //! Client-side juice: particles, rings, floating words, shake and hit-stop.
 use super::renderer::{Batch, Look, MAX_RINGS};
 use crate::sim::body::DT;
-use crate::sim::db::{Timbre, tile_def};
+use crate::sim::db::tile_def;
 use crate::sim::game::{Fx, Sfx};
 use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
@@ -60,6 +60,12 @@ pub struct Effects {
     pub flashes: bool,
     /// Where the listener is, so far-off landings shake the screen less. None shakes fully.
     pub ear: Option<Vec2>,
+    /// Everyone on the person rig, as the screen remembers them (gfx/anim.rs).
+    pub figs: Vec<super::anim::Fig>,
+    /// A raid was on last tick: its end is cheered.
+    pub(super) raid: bool,
+    /// When a blow last glanced off something too hard.
+    pub glanced: f32,
     pub(super) rng: Rng,
 }
 impl Default for Effects {
@@ -81,6 +87,9 @@ impl Default for Effects {
             arrivals: vec![],
             flashes: true,
             ear: None,
+            figs: vec![],
+            raid: false,
+            glanced: -9.0,
             rng: Rng::new(99),
         }
     }
@@ -118,11 +127,14 @@ impl Effects {
         match f {
             Fx::Strike { at, tile, mine, .. } => {
                 let d = tile_def(*tile);
-                self.burst(*at, d.color, if *mine { 4 } else { 2 }, 2.0, 0.0, 4.0);
-                if matches!(d.timbre, Timbre::Metal | Timbre::Crystal | Timbre::Mute) && *mine {
-                    self.burst(*at, [255, 232, 170], 3, 2.0, 1.0, 7.0);
+                let from = if *mine { self.ear } else { None };
+                self.burst(*at, d.color, if *mine { 2 } else { 1 }, 2.0, 0.0, 4.0);
+                self.chips(*at, super::anim::chip(*tile), d.color, *mine, from);
+                if *tile == crate::sim::db::tile::STILLSTONE && *mine {
+                    self.glanced = self.time;
                 }
             }
+            Fx::Sound(Sfx::Craft, at) => self.crafted(*at),
             Fx::Break { at, tile, mine, .. } => {
                 let d = tile_def(*tile);
                 let n = if d.frail { 6 } else { 13 };
