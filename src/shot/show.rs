@@ -27,6 +27,8 @@ struct Actor {
     walking: bool,
     /// Blows a second, for swings the game would not start on its own (hammers, fights).
     swing: f32,
+    /// Tiles above the floor, for a leap.
+    lift: f32,
 }
 
 fn actor(x: f32, y: i32, facing: i8, role: Role, look: u32) -> Actor {
@@ -44,6 +46,7 @@ fn actor(x: f32, y: i32, facing: i8, role: Role, look: u32) -> Actor {
         climbing: false,
         walking: false,
         swing: 0.0,
+        lift: 0.0,
     }
 }
 impl Actor {
@@ -74,6 +77,10 @@ impl Actor {
     }
     fn swing(mut self, rate: f32) -> Self {
         self.swing = rate;
+        self
+    }
+    fn lift(mut self, h: f32) -> Self {
+        self.lift = h;
         self
     }
     fn walking(mut self) -> Self {
@@ -109,7 +116,7 @@ fn pin(g: &mut Game, actors: &[Actor]) {
     }
 }
 fn hold(k: &mut Kin, a: &Actor, t: f32) {
-    k.body.pos = vec2(a.x, a.y as f32 + 1.0);
+    k.body.pos = vec2(a.x, a.y as f32 + 1.0 - a.lift);
     k.body.was = k.body.pos;
     k.body.vel = Vec2::ZERO;
     k.role = a.role;
@@ -230,7 +237,7 @@ fn water(g: &mut Game, x0: i32, y0: i32, x1: i32, y1: i32, lava: bool) {
 fn ground(g: &mut Game, x0: i32, x1: i32, top: i32, depth: i32, sky: i32) {
     for x in x0..=x1 {
         let (grass, soil) = match g.world.climate_at(x) {
-            1 => (tile::SNOW, tile::SNOW),
+            1 => (tile::SNOW, tile::DIRT),
             3 => (tile::SAND, tile::SAND),
             _ => (tile::GRASS, tile::DIRT),
         };
@@ -281,145 +288,144 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
     g.mobs.clear();
     match name {
         n if n.starts_with("fight_") => fight(g, s, &n[6..], extra),
-        "hero" => hero(g, s),
+        "hero" => hero(g, s, false),
+        "colony" => hero(g, s, true),
         "deep" => deep(g, s),
+        "raid" => raid(g, s, extra),
+        "home" => home(g, s),
+        "fell_snow" => fell(g, s, 1, extra),
+        "fell_red" => fell(g, s, 2, extra),
+        "fishing" => fishing(g, s, extra),
         _ => return false,
     }
     true
 }
 
-/// Key art: the colony in cross-section at dusk. The Hearth and a lit house above, a tree being
+/// Key art: the colony in cross-section at dusk (`cavaria shot show:hero out.png 7 3200x1440`). The Hearth and a lit house above, a tree being
 /// cut, and below a shaft, a cellar where someone sleeps, a miner on a vein, a glowing pool, lava
 /// and something watching from the dark.
-fn hero(g: &mut Game, s: &mut Studio) {
+/// `close` frames the surface and the first level only, at 16:9.
+fn hero(g: &mut Game, s: &mut Studio, close: bool) {
     use crate::sim::db::item::{
-        AXE_SILVER, GARB_COPPER, PICK_COPPER, PICK_SILVER, SHOVEL_STEEL, SPEAR_COPPER,
+        AXE_SILVER, GARB_COPPER, HAMMER_COPPER, PICK_COPPER, PICK_SILVER, SHOVEL_STEEL, SPEAR_COPPER,
     };
     let (hx, hy) = g.world.hearth;
     let top = hy + 1;
-    let l = hx - 6;
-    ground(g, l - 8, l + 58, top, 22, 16);
+    let l = hx - 4;
+    ground(g, l - 8, l + 48, top, 16, 16);
     g.world.put(hx, hy, tile::HEARTH);
     let y = top - 1;
     // The house: brick walls, a roof, lamps, and the rooms people use.
-    let (h0, h1) = (l + 11, l + 23);
-    carve(g, h0, top - 6, h1, y, tile::PLANKS);
+    let (h0, h1) = (l + 8, l + 19);
+    carve(g, h0, top - 5, h1, y, tile::PLANKS);
     for x in h0 - 1..=h1 + 1 {
-        g.world.put(x, top - 7, tile::ROOF);
+        g.world.put(x, top - 6, tile::ROOF);
     }
     for x in h0..=h1 {
-        g.world.put(x, top - 6, tile::PLANKS);
+        g.world.put(x, top - 5, tile::PLANKS);
     }
-    for yy in top - 5..top {
-        g.world.put(h0, yy, if (top - 4..=top - 3).contains(&yy) { tile::GLASS } else { tile::BRICK });
+    for yy in top - 4..top {
+        g.world.put(h0, yy, if (top - 3..=top - 2).contains(&yy) { tile::GLASS } else { tile::BRICK });
         g.world.put(h1, yy, if yy >= top - 2 { tile::AIR } else { tile::BRICK });
     }
     g.world.put(h1, y, tile::DOOR_OPEN);
-    for (dx, t) in [(2, tile::BOOKCASE), (4, tile::TABLE), (7, tile::KITCHEN), (10, tile::WORKBENCH)] {
+    for (dx, t) in [(2, tile::BOOKCASE), (4, tile::TABLE), (6, tile::KITCHEN), (9, tile::WORKBENCH)] {
         g.world.put(h0 + dx, y, t);
     }
-    for dx in [3, 9] {
-        g.world.put(h0 + dx, top - 5, tile::PAPERLAMP);
+    for dx in [3, 8] {
+        g.world.put(h0 + dx, top - 4, tile::PAPERLAMP);
     }
-    g.world.put(h0 + 6, top - 4, tile::PAINTING);
+    g.world.put(h0 + 6, top - 3, tile::PAINTING);
     // Trees by the house: one being cut, others beyond.
-    crate::sim::worldgen::grow_tree(&mut g.world, l + 28, y, 5);
-    crate::sim::worldgen::grow_tree(&mut g.world, l + 42, y, 6);
-    crate::sim::worldgen::grow_tree(&mut g.world, l + 48, y, 4);
+    crate::sim::worldgen::grow_tree(&mut g.world, l + 24, y, 4);
+    crate::sim::worldgen::grow_tree(&mut g.world, l + 34, y, 5);
+    crate::sim::worldgen::grow_tree(&mut g.world, l + 40, y, 4);
     g.world.put(l + 1, y, tile::LAMPPOST);
-    g.world.put(l + 9, y, tile::BARREL);
-    for (dx, t) in [(31, tile::TALLGRASS), (33, tile::FLOWER), (38, tile::TALLGRASS), (45, tile::FLOWER)] {
+    g.world.put(l + 6, y, tile::BARREL);
+    for (dx, t) in [(26, tile::TALLGRASS), (27, tile::FLOWER), (32, tile::TALLGRASS), (37, tile::FLOWER)] {
         g.world.put(l + dx, y, t);
     }
     // The shaft: a ladder from the yard down to the deep level.
-    let sx = l + 35;
-    carve(g, sx - 1, top, sx + 1, top + 11, tile::STONE);
-    for yy in top..top + 4 {
+    let sx = l + 30;
+    carve(g, sx - 1, top, sx + 1, top + 9, tile::STONE);
+    for yy in top..top + 2 {
         for x in sx - 1..=sx + 1 {
             g.world.put_wall(x, yy, tile::DIRT);
         }
     }
-    for yy in top..=top + 11 {
+    for yy in top..=top + 9 {
         g.world.put(sx, yy, tile::LADDER);
     }
-    // Upper level: a cellar under the Hearth, a gallery on to the shaft.
-    tunnel(g, l + 1, l + 47, top + 5, 4);
-    g.world.put(l + 3, top + 5, tile::BED);
-    g.world.put(l + 6, top + 3, tile::BANNER);
-    for (dx, t) in [(8, tile::CHEST), (9, tile::BARREL), (11, tile::SHELF)] {
-        g.world.put(l + dx, top + 5, t);
+    // Upper level: a cellar under the house, a gallery with copper in its roof.
+    tunnel(g, l + 1, l + 39, top + 4, 3);
+    g.world.put(l + 2, top + 4, tile::BED);
+    for (dx, t) in [(6, tile::CHEST), (7, tile::BARREL), (9, tile::TABLE)] {
+        g.world.put(l + dx, top + 4, t);
     }
-    for dx in [3, 17, 30, 44] {
+    g.world.put(l + 5, top + 2, tile::BANNER);
+    vein(g, l + 20, top + 1, l + 24, top + 1, &[tile::COPPER, tile::COPPER, tile::GARNET]);
+    for dx in [4, 13, 26, 36] {
         g.world.put(l + dx, top + 2, tile::TORCH);
     }
-    // Lower level, ending at a rich vein on the right.
-    tunnel(g, l + 22, l + 46, top + 11, 4);
-    for dy in -4..=1 {
-        for dx in 1..=6 {
-            let h = hash2(dx, dy) % 7;
-            let t = [
-                tile::SILVER,
-                tile::GARNET,
-                tile::SILVER,
-                tile::SAPPHIRE,
-                tile::STONE,
-                tile::SILVER,
-                tile::GARNET,
-            ][h as usize];
-            g.world.put(l + 46 + dx, top + 11 + dy, t);
-        }
+    // Lower level, ending at a rich vein on the right, lava glowing beneath.
+    tunnel(g, l + 16, l + 36, top + 9, 3);
+    vein(g, l + 37, top + 6, l + 42, top + 10, &[tile::SILVER, tile::GARNET, tile::SILVER, tile::SAPPHIRE]);
+    for dx in [21, 34] {
+        g.world.put(l + dx, top + 7, tile::TORCH);
     }
-    for dx in [27, 41] {
-        g.world.put(l + dx, top + 8, tile::TORCH);
-    }
+    carve(g, l + 23, top + 10, l + 29, top + 11, tile::EMBERROCK);
+    water(g, l + 23, top + 10, l + 29, top + 11, true);
+    fill(g, l + 22, top + 12, l + 30, top + 12, tile::OBSIDIAN);
     // A cave pool down to the left, lit by glowcaps and crystal.
-    for x in l + 1..l + 21 {
-        let dx = (x - (l + 10)) as f32 / 10.0;
-        let roof = top + 8 + (dx * dx * 3.0) as i32 + (hash2(x, 3) % 2) as i32;
-        let floor = top + 15 - (dx * dx * 3.0) as i32;
+    for x in l - 6..l + 15 {
+        let dx = (x - (l + 5)) as f32 / 10.0;
+        let roof = top + 6 + (dx * dx * 2.0) as i32 + (hash2(x, 3) % 2) as i32;
+        let floor = top + 12 - (dx * dx * 2.0) as i32;
         carve(g, x, roof, x, floor, tile::STONE);
     }
-    water(g, l + 6, top + 12, l + 15, top + 16, false);
-    for x in [l + 4, l + 16, l + 17, l + 18, l + 19] {
+    water(g, l + 2, top + 10, l + 9, top + 13, false);
+    for x in [l - 1, l, l + 11, l + 12, l + 13] {
         let yy =
-            (top + 8..top + 18).find(|&yy| g.world.solid(x, yy + 1) && !g.world.solid(x, yy)).unwrap_or(top);
-        g.world.put(x, yy, if x == l + 18 { tile::CRYSTAL } else { tile::GLOWCAP });
+            (top + 6..top + 14).find(|&yy| g.world.solid(x, yy + 1) && !g.world.solid(x, yy)).unwrap_or(top);
+        g.world.put(x, yy.min(top + 10), if x == l + 12 { tile::CRYSTAL } else { tile::GLOWCAP });
     }
-    // A lava pocket under the deep level, glowing up through the floor.
-    carve(g, l + 26, top + 13, l + 44, top + 15, tile::STONE);
-    water(g, l + 26, top + 14, l + 44, top + 15, true);
-    g.world.put(l + 30, top + 13, tile::EMBERGLASS);
-    g.world.put(l + 39, top + 13, tile::EMBERGLASS);
 
     let actors = [
-        actor(hx as f32 - 2.0, y, 1, Role::Helper, 11).task(Task::Fireside),
-        actor(hx as f32 + 2.5, y, -1, Role::Guard, 23).weapon(SPEAR_COPPER).garb(GARB_COPPER),
-        actor((h0 + 6) as f32 + 0.5, y, 1, Role::Helper, 31).task(Task::Cook(item::STEW)),
-        actor((l + 26) as f32 + 0.3, y, 1, Role::Helper, 47).tool(AXE_SILVER).task(Task::Chop((l + 28, y))),
-        actor(sx as f32 + 0.5, top + 8, 1, Role::Digger, 53).climbing(),
-        actor((l + 3) as f32 + 0.8, top + 5, -1, Role::Digger, 61).asleep(),
-        actor((l + 22) as f32 + 0.5, top + 5, 1, Role::Builder, 71).tool(SHOVEL_STEEL).walking(),
-        actor((l + 45) as f32 + 0.5, top + 11, 1, Role::Digger, 83)
-            .tool(PICK_SILVER)
-            .task(Task::Dig((l + 47, top + 10))),
-        actor((l + 24) as f32 + 0.5, top + 11, -1, Role::Digger, 97)
+        actor(hx as f32 - 1.6, y, 1, Role::Helper, 11).task(Task::Fireside),
+        actor(hx as f32 + 1.8, y, -1, Role::Guard, 23).weapon(SPEAR_COPPER).garb(GARB_COPPER),
+        actor((h0 + 5) as f32 + 0.5, y, 1, Role::Helper, 31).task(Task::Cook(item::STEW)),
+        actor((l + 22) as f32 + 0.3, y, 1, Role::Helper, 47).tool(AXE_SILVER).task(Task::Chop((l + 24, y))),
+        actor(sx as f32 + 0.5, top + 6, 1, Role::Digger, 53).climbing(),
+        actor((l + 2) as f32 + 0.8, top + 4, -1, Role::Digger, 61).asleep(),
+        actor((l + 15) as f32 + 0.5, top + 4, 1, Role::Builder, 71).tool(SHOVEL_STEEL).walking(),
+        actor((l + 21) as f32 + 0.5, top + 4, 1, Role::Digger, 13)
             .tool(PICK_COPPER)
-            .task(Task::Dig((l + 21, top + 10))),
+            .task(Task::Dig((l + 22, top + 1))),
+        actor((l + 35) as f32 + 0.5, top + 4, 1, Role::Builder, 29)
+            .task(Task::Build((l + 37, top + 4)))
+            .tool(HAMMER_COPPER)
+            .swing(1.1),
+        actor((l + 35) as f32 + 0.5, top + 9, 1, Role::Digger, 83)
+            .tool(PICK_SILVER)
+            .task(Task::Dig((l + 37, top + 8))),
+        actor((l + 18) as f32 + 0.5, top + 9, -1, Role::Digger, 97)
+            .tool(PICK_COPPER)
+            .task(Task::Dig((l + 15, top + 8))),
     ];
     cast(g, &actors);
-    g.player.teleport(vec2(hx as f32 - 4.5, y as f32 + 1.0));
+    g.player.teleport(vec2(hx as f32 - 3.5, y as f32 + 1.0));
     g.player.facing = 1;
     g.time = g.night_start() + 0.01;
+    sky(g, 0.0, 0.2, 0.0);
     g.keep_world();
-    s.cam.zoom = 4.0;
-    s.cam.pos = vec2((l + 25) as f32, top as f32 + 3.4);
+    s.cam.zoom = if close { 4.0 } else { 5.0 };
+    s.cam.pos =
+        if close { vec2((l + 20) as f32, top as f32 + 2.0) } else { vec2((l + 20) as f32, top as f32 + 2.4) };
     let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
     roll(g, s, 3.0, &actors, &idle);
-    let lurk = g.spawn_mob(creature("shade"), vec2((l + 3) as f32, (top + 13) as f32), false);
+    let lurk = g.spawn_mob(creature("shade"), vec2((l + 1) as f32 + 0.5, (top + 10) as f32), false);
     roll(g, s, 0.05, &actors, &idle);
-    g.mobs[lurk].body.pos = vec2((l + 3) as f32 + 0.5, (top + 13) as f32);
-    g.mobs[lurk].body.was = g.mobs[lurk].body.pos;
-    g.mobs[lurk].facing = 1;
+    anchor(g, lurk, vec2((l + 1) as f32 + 0.5, (top + 10) as f32), 1);
     s.fx.rings.clear();
 }
 
@@ -595,8 +601,7 @@ fn fight(g: &mut Game, s: &mut Studio, beast: &str, extra: f32) {
     g.player.teleport(vec2(fx + 3.9, top as f32 - 1.3));
     g.player.facing = 1;
     g.time = time;
-    let w = &mut g.ext.nature.weather;
-    (w.rain, w.wind, w.fog, w.storm, w.flash) = (rain, 0.6, 0.05, false, 99.0);
+    sky(g, rain, 0.6, 0.0);
     g.keep_world();
     let anchor = if flying { vec2(fx + 6.4, top as f32 - 2.6) } else { vec2(fx + 6.4, top as f32) };
     let b = g.spawn_mob(creature(name), anchor, false);
@@ -658,4 +663,339 @@ pub fn words(s: &Studio) -> crate::gfx::renderer::Batch {
     }
     p.finish();
     b
+}
+
+/// Sets the weather and holds it there for the length of the scene.
+fn sky(g: &mut Game, rain: f32, wind: f32, fog: f32) {
+    let n = &mut g.ext.nature;
+    n.sky = u8::from(rain > 0.05);
+    n.spell = 1.0e6;
+    n.wind_to = wind;
+    n.fog_day = if fog > 0.0 { g.day } else { 0 };
+    let w = &mut n.weather;
+    (w.rain, w.wind, w.fog, w.storm, w.flash) = (rain, wind, fog, false, 99.0);
+}
+
+/// Fireflies drifting over an area: small warm lights that live a few seconds.
+fn fireflies(s: &mut Studio, x0: f32, y0: f32, x1: f32, y1: f32, n: u32) {
+    for i in 0..n {
+        let h = |k: u32| (hash2(i as i32, k as i32) % 1000) as f32 / 1000.0;
+        s.fx.parts.push(crate::gfx::fx::Part {
+            pos: vec2(x0 + (x1 - x0) * h(1), y0 + (y1 - y0) * h(2)),
+            vel: vec2(h(3) - 0.5, h(4) - 0.5) * 0.6,
+            life: 4.0,
+            max: 5.0,
+            size: if h(5) < 0.3 { 2.0 } else { 1.0 },
+            color: [255, 236, 140],
+            glow: 1.0,
+            grav: 0.0,
+            collide: false,
+        });
+    }
+}
+
+/// Holds a creature where the scene wants it while it keeps moving its limbs.
+fn anchor(g: &mut Game, i: usize, at: Vec2, facing: i8) {
+    let m = &mut g.mobs[i];
+    m.hp = m.def().hp;
+    m.body.pos = at;
+    m.body.was = at;
+    m.body.vel = Vec2::ZERO;
+    m.facing = facing;
+    m.hurt = 0.0;
+}
+
+/// A house: walls of `side`, a back wall, a roof, a floor at `y` (the row people stand in) and
+/// rooms of `storey` rows stacked `floors` high. Returns the row of each floor, bottom first.
+fn house(g: &mut Game, x0: i32, x1: i32, y: i32, storey: i32, floors: i32) -> Vec<i32> {
+    let mut rows = vec![];
+    for f in 0..floors {
+        let fy = y - f * (storey + 1);
+        rows.push(fy);
+        carve(g, x0, fy - storey + 1, x1, fy, tile::PLANKS);
+        if f > 0 {
+            for x in x0..=x1 {
+                g.world.put(x, fy + 1, tile::PLATFORM);
+            }
+        }
+        for yy in fy - storey + 1..=fy {
+            let window = yy == fy - storey / 2 - 1 || yy == fy - storey / 2;
+            for x in [x0, x1] {
+                let door = f == 0 && yy >= fy - 1;
+                g.world.put(
+                    x,
+                    yy,
+                    if door {
+                        tile::AIR
+                    } else if window {
+                        tile::GLASS
+                    } else {
+                        tile::BRICK
+                    },
+                );
+            }
+        }
+    }
+    let roof = y - floors * (storey + 1) + 1;
+    for x in x0..=x1 {
+        g.world.put(x, roof, tile::PLANKS);
+    }
+    // A stepped roof.
+    for k in 0..3 {
+        for x in x0 - 1 + k * 2..=x1 + 1 - k * 2 {
+            g.world.put(x, roof - 1 - k, tile::ROOF);
+        }
+    }
+    rows
+}
+
+/// Night raid: Dimmers at the door of a lit house, the crew holding them back with torches and
+/// spears, a firepot in the air.
+fn raid(g: &mut Game, s: &mut Studio, extra: f32) {
+    use crate::sim::db::item::{BLADE_SILVER, GARB_COPPER, GARB_STEEL, SPEAR_COPPER, SPEAR_STEEL, TORCH};
+    use crate::sim::mobs::{Shot, ShotKind};
+    let (hx, hy) = g.world.hearth;
+    let top = hy + 1;
+    let y = top - 1;
+    ground(g, hx - 30, hx + 40, top, 10, 24);
+    g.world.put(hx, y, tile::HEARTH);
+    let (h0, h1) = (hx + 3, hx + 12);
+    house(g, h0, h1, y, 4, 1);
+    g.world.put(h1, y, tile::DOOR_OPEN);
+    g.world.put(h1, y - 1, tile::DOOR_OPEN);
+    for (dx, t) in [(2, tile::BED), (5, tile::TABLE), (7, tile::CHEST)] {
+        g.world.put(h0 + dx, y, t);
+    }
+    g.world.put(h0 + 4, y - 3, tile::PAPERLAMP);
+    g.world.put(h1 + 3, y, tile::LAMPPOST);
+    crate::sim::worldgen::grow_tree(&mut g.world, h1 + 17, y, 7);
+    crate::sim::worldgen::grow_tree(&mut g.world, hx - 4, y, 6);
+    g.world.put(h1 + 10, y, tile::TALLGRASS);
+    // A rock the slinger stands on.
+    for xx in h1 + 12..=h1 + 13 {
+        g.world.put(xx, y, tile::GRANITE);
+    }
+    let x = h1 as f32;
+    let actors = [
+        actor(x + 4.6, y, 1, Role::Guard, 23).weapon(SPEAR_STEEL).garb(GARB_STEEL).swing(1.6),
+        actor(x + 2.2, y, 1, Role::Guard, 37).weapon(SPEAR_COPPER).garb(GARB_COPPER).swing(1.3).lift(0.9),
+        actor(x + 0.6, y, 1, Role::Helper, 66).tool(TORCH),
+        actor(x - 2.5, y, 1, Role::Builder, 81).weapon(BLADE_SILVER).swing(0.9),
+    ];
+    cast(g, &actors);
+    g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: TORCH, n: 1 });
+    g.player.sel = 0;
+    g.player.teleport(vec2(x + 3.4, top as f32 - 1.5));
+    g.player.facing = 1;
+    g.time = 0.8;
+    sky(g, 0.25, -0.5, 0.0);
+    g.keep_world();
+    let foes = [
+        ("dimmer_brute", x + 6.5, 0.0),
+        ("dimmer", x + 7.6, -1.7),
+        ("dimmer", x + 9.6, 0.0),
+        ("dimmer", x + 10.7, -0.9),
+        ("dimmer_slinger", x + 12.8, -1.0),
+        ("madam_snuff", x + 14.9, 0.0),
+        ("dimmer", x + 16.6, 0.0),
+    ];
+    let ids: Vec<usize> =
+        foes.iter().map(|f| g.spawn_mob(creature(f.0), vec2(f.1, top as f32), true)).collect();
+    s.cam.zoom = 5.0;
+    s.cam.zoom = 6.0;
+    s.cam.pos = vec2(x + 6.0, top as f32 - 3.9);
+    let hit = Input { aim: vec2(x + 6.0, top as f32 - 1.0), main: true, ..Default::default() };
+    let mut n = 0u32;
+    roll_with(g, s, 2.0 + extra, &actors, &hit, &mut |g, s| {
+        n += 1;
+        for (i, f) in ids.iter().zip(&foes) {
+            anchor(g, *i, vec2(f.1, top as f32 + f.2), -1);
+        }
+        if n % 40 == 10 {
+            let from = vec2(x + 12.6, top as f32 - 2.6);
+            g.shots.push(Shot::new(ShotKind::Spit, from, vec2(-11.0, -3.0), 0.0, false));
+        }
+        if n.is_multiple_of(29) {
+            let at = vec2(x + 6.4 - 0.4, top as f32 - 1.6);
+            s.fx.word(at, (9 + hash2(n as i32, 2) % 14).to_string(), [255, 236, 150], 0.8, false);
+            s.fx.burst(at, [255, 200, 140], 6, 2.0, 1.0, 5.0);
+        }
+    });
+    g.player.invuln = 0.0;
+    s.fx.hurt = 0.0;
+    s.fx.words.retain(|w| w.color != [255, 96, 88]);
+}
+
+/// Home at dusk: a two-storey house cut open, someone cooking, someone at the bench, someone at
+/// the table, someone asleep upstairs.
+fn home(g: &mut Game, s: &mut Studio) {
+    use crate::sim::db::item::HAMMER_COPPER;
+    let (hx, hy) = g.world.hearth;
+    let top = hy + 1;
+    let y = top - 1;
+    ground(g, hx - 30, hx + 50, top, 10, 30);
+    g.world.put(hx, y, tile::HEARTH);
+    let (h0, h1) = (hx + 6, hx + 23);
+    let rows = house(g, h0, h1, y, 3, 2);
+    let up = rows[1];
+    // Downstairs: kitchen, table, workbench, forge. Upstairs: beds, books, a chest.
+    for (dx, t) in [
+        (2, tile::KITCHEN),
+        (5, tile::BARREL),
+        (7, tile::TABLE),
+        (9, tile::CHAIR),
+        (11, tile::WORKBENCH),
+        (14, tile::FORGE),
+    ] {
+        g.world.put(h0 + dx, y, t);
+    }
+    for (dx, t) in [
+        (2, tile::BED),
+        (5, tile::BED),
+        (8, tile::RUG),
+        (9, tile::RUG),
+        (11, tile::BOOKCASE),
+        (13, tile::CLOCK),
+    ] {
+        g.world.put(h0 + dx, up, t);
+    }
+    for (dx, yy, t) in [
+        (4, y - 2, tile::PAPERLAMP),
+        (12, y - 2, tile::PAPERLAMP),
+        (8, up - 2, tile::PAPERLAMP),
+        (14, up - 1, tile::PAINTING),
+        (3, up - 1, tile::SHELF),
+    ] {
+        g.world.put(h0 + dx, yy, t);
+    }
+    for yy in up + 1..=y {
+        g.world.put(h0 + 16, yy, tile::LADDER);
+    }
+    g.world.put(h1 + 2, y, tile::LAMPPOST);
+    crate::sim::worldgen::grow_tree(&mut g.world, h1 + 5, y, 6);
+    crate::sim::worldgen::grow_tree(&mut g.world, h0 - 4, y, 7);
+    let x = h0 as f32;
+    let actors = [
+        actor(x + 4.0, y, -1, Role::Helper, 31).task(Task::Cook(item::STEW)),
+        actor(x + 9.4, y, -1, Role::Grower, 45).task(Task::Eat),
+        actor(x + 10.6, y, 1, Role::Builder, 57)
+            .task(Task::Build((h0 + 11, y)))
+            .tool(HAMMER_COPPER)
+            .swing(1.2),
+        actor(x + 2.8, up, 1, Role::Digger, 61).asleep(),
+        actor(x + 12.0, up, -1, Role::Helper, 73).walking(),
+        actor(x + 16.5, y - 2, 1, Role::Digger, 87).climbing(),
+    ];
+    cast(g, &actors);
+    g.player.teleport(vec2(hx as f32 + 2.0, top as f32));
+    g.player.facing = 1;
+    g.time = g.night_start() + 0.03;
+    sky(g, 0.0, 0.2, 0.0);
+    g.keep_world();
+    s.cam.zoom = 5.0;
+    s.cam.pos = vec2(x + 8.5, (up - 1) as f32 + 0.2);
+    let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    roll(g, s, 2.0, &actors, &idle);
+}
+
+/// Felling in a country of the given climate: the tree mid-fall, the cutter by the stump, others
+/// at work and something watching from the trees.
+fn fell(g: &mut Game, s: &mut Studio, climate: u8, extra: f32) {
+    use crate::sim::db::item::{AXE_STEEL, SHOVEL_STEEL, SPEAR_COPPER};
+    let x0 = open_country(g, climate);
+    g.player.teleport(vec2(x0 as f32 + 0.5, 0.0));
+    g.keep_world();
+    let top = g.world.surface_at(x0);
+    let y = top - 1;
+    ground(g, x0 - 30, x0 + 30, top, 10, 26);
+    for (dx, h) in [(-9, 6), (-5, 7), (4, 7), (12, 5), (15, 6)] {
+        crate::sim::worldgen::grow_tree(&mut g.world, x0 + dx, y, h);
+    }
+    g.world.put(x0 - 1, y, tile::STUMP);
+    g.world.put(x0 + 9, y, tile::CAMPFIRE);
+    g.world.put(x0 - 2, y, tile::TALLGRASS);
+    let fx = x0 as f32;
+    let actors = [
+        actor(fx + 2.4, y, 1, Role::Helper, 47).tool(AXE_STEEL),
+        actor(fx - 3.0, y, 1, Role::Builder, 59).tool(SHOVEL_STEEL).walking(),
+        actor(fx + 8.0, y, 1, Role::Guard, 71).weapon(SPEAR_COPPER),
+        actor(fx + 10.3, y, -1, Role::Grower, 83).task(Task::Fireside),
+    ];
+    cast(g, &actors);
+    g.player.teleport(vec2(fx - 7.0, top as f32));
+    g.player.facing = 1;
+    g.time = if climate == 1 { 0.5 } else { 0.64 };
+    if climate == 1 {
+        sky(g, 0.7, -0.4, 0.0);
+    } else {
+        sky(g, 0.0, 0.3, 0.0);
+    }
+    g.keep_world();
+    s.cam.zoom = 5.0;
+    s.cam.pos = vec2(fx + 3.0, top as f32 - 4.6);
+    let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    roll(g, s, 2.0, &actors, &idle);
+    // The last blow, and the tree starts to go.
+    g.kin[0].swing = 0.0;
+    g.fell(x0 + 4, y, fx + 2.0, true);
+    roll(g, s, if climate == 1 { 1.6 } else { 1.8 } + extra, &actors, &idle);
+    g.kin[0].swing = 0.35;
+    if climate == 1 {
+        let wolf = g.spawn_mob(creature("frostwolf"), vec2(fx + 15.5, top as f32), false);
+        anchor(g, wolf, vec2(fx + 15.5, top as f32), -1);
+    }
+}
+
+/// Dawn at a lake: the Cantor fishing off a pier, a Kin by the fire, fireflies over the water.
+fn fishing(g: &mut Game, s: &mut Studio, extra: f32) {
+    let (hx, hy) = g.world.hearth;
+    let top = hy + 1;
+    let y = top - 1;
+    let x0 = hx + 14;
+    ground(g, hx - 30, hx + 60, top, 10, 26);
+    // The lake: a long bowl of water a step below the bank.
+    for x in x0..x0 + 34 {
+        let d = ((x - (x0 + 17)) as f32 / 17.0).abs();
+        let depth = (6.0 * (1.0 - d.powi(4))).round() as i32 + 1;
+        g.world.put(x, top, tile::AIR);
+        g.world.put_wall(x, top, 0);
+        for yy in top + 1..top + 1 + depth {
+            g.world.put(x, yy, tile::AIR);
+            g.world.put_wall(x, yy, 0);
+            g.world.set_liquid(x, yy, FULL, false);
+        }
+        g.world.put(x, top + 1 + depth, tile::SAND);
+    }
+    // A pier out over the water.
+    for x in x0..x0 + 6 {
+        g.world.put(x, top, tile::PLATFORM);
+    }
+    for (dx, t) in [(-1, tile::TALLGRASS), (-3, tile::FLOWER), (-9, tile::FLOWER), (35, tile::TALLGRASS)] {
+        g.world.put(x0 + dx, y, t);
+    }
+    g.world.put(x0 - 3, y, tile::CAMPFIRE);
+    g.world.put(x0 - 6, y, tile::LAMPPOST);
+    crate::sim::worldgen::grow_tree(&mut g.world, x0 - 8, y, 6);
+    crate::sim::worldgen::grow_tree(&mut g.world, x0 + 36, y, 8);
+    let fx = x0 as f32;
+    let actors = [
+        actor(fx - 4.4, y, 1, Role::Grower, 19).task(Task::Fireside),
+        actor(fx - 1.4, y, -1, Role::Helper, 33).task(Task::Eat),
+    ];
+    cast(g, &actors);
+    g.player.teleport(vec2(fx + 5.2, top as f32));
+    g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_WOOD, n: 1 });
+    g.player.sel = 0;
+    g.player.facing = 1;
+    g.time = 0.975;
+    sky(g, 0.0, 0.1, 0.0);
+    g.keep_world();
+    s.cam.zoom = 6.0;
+    s.cam.pos = vec2(fx + 4.0, top as f32 - 2.6);
+    let water = vec2(fx + 13.0, top as f32 + 1.0);
+    let look = Input { aim: water, ..Default::default() };
+    roll(g, s, 0.5, &actors, &look);
+    roll(g, s, DT * 1.01, &actors, &Input { aim: water, main: true, main_hit: true, ..Default::default() });
+    roll(g, s, 1.6 + extra, &actors, &look);
+    fireflies(s, fx - 5.0, top as f32 - 4.0, fx + 14.0, top as f32 - 0.5, 22);
 }
