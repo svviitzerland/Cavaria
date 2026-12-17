@@ -38,6 +38,6 @@
  // regional bosses, called with a lure
  (name:"thunderhog", label:"The Thunderhog", hp:420.0, dmg:17.0, speed:5.0, w:2.6, h:2.0, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("tusk",5,1.0), ("hide",8,1.0), ("raw_meat",10,1.0), ("trophy",1,1.0)], when:Any, boss:true),
  (name:"rime_mother", label:"The Rime Mother", hp:640.0, dmg:20.0, speed:6.4, w:2.4, h:1.8, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("rime_fang",5,1.0), ("hide",8,1.0), ("trophy",1,1.0)], when:Any, armor:2.0, light:(0.2,0.3,0.45), boss:true),
- (name:"dune_maw", label:"The Dune Maw", hp:900.0, dmg:26.0, speed:9.0, w:2.4, h:3.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("maw_tooth",5,1.0), ("chitin",10,1.0), ("trophy",1,1.0)], when:Any, armor:4.0, boss:true),
+ (name:"dune_maw", label:"The Dune Maw", hp:760.0, dmg:22.0, speed:9.0, w:2.4, h:3.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("maw_tooth",5,1.0), ("chitin",10,1.0), ("trophy",1,1.0)], when:Any, armor:4.0, boss:true),
  (name:"moth_regent", label:"The Moth Regent", hp:760.0, dmg:20.0, speed:5.5, w:2.6, h:2.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("regent_scale",6,1.0), ("silk",10,1.0), ("trophy",1,1.0)], when:Any, light:(0.7,0.5,0.25), boss:true),
 ]

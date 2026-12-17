@@ -1,12 +1,13 @@
 //! Plays the hard parts of the game with a simple bot, to keep the difficulty honest.
 //! `cargo test --release balance -- --nocapture` prints the figures.
 use super::body::DT;
-use super::db::{Ai, db, item, tile, tile_def};
+use super::db::{Ai, ItemId, ItemKind, TileId, db, item, item_def, tile, tile_def};
 use super::game::{Cmd, Game};
+use super::inv::{HOTBAR, Stack};
 use super::player::Input;
 use super::songs::{DeedKind, Theme};
 use super::world::PlaceKind;
-use glam::vec2;
+use glam::{Vec2, vec2};
 
 const THEMED: [DeedKind; 6] = [
     DeedKind::Depth,
@@ -188,8 +189,11 @@ fn balance_of_ore() {
     assert!(!db().recipes.is_empty());
 }
 
-/// Twelve days with an idle Cantor who only builds a basic village.
-fn colony(seed: u64) -> Game {
+/// Twelve days with an idle Cantor who only builds a basic village, counting Kin-seconds spent idle and every reason a Kin gave for it.
+fn colony_watched(seed: u64) -> (Game, f32, f32, std::collections::BTreeMap<String, u32>) {
+    let mut idle = 0.0;
+    let mut awake = 0.0;
+    let mut why = std::collections::BTreeMap::new();
     let mut g = Game::new(seed, None);
     let (hx, hy) = g.world.hearth;
     for (dx, t) in
@@ -201,6 +205,14 @@ fn colony(seed: u64) -> Game {
         }
         g.world.set(hx + dx, hy, t);
     }
+    // A row of planters and a handful of seed, as anyone settling in would lay out.
+    for x in hx - 22..hx - 14 {
+        for y in hy - 3..=hy {
+            g.world.put(x, y, tile::AIR);
+        }
+        g.world.put(x, hy + 1, tile::FARMSOIL);
+    }
+    g.stores.add(item::BARLEY, 6);
     for d in 0..12 {
         // One marked shaft a day keeps the diggers busy.
         g.command(Cmd::Mark(
@@ -211,15 +223,32 @@ fn colony(seed: u64) -> Game {
         for _ in 0..(super::game::DAY_SECS / DT) as usize {
             g.step(&Input::default());
             g.fx.clear();
+            for k in g.kin.iter().filter(|k| !k.asleep && k.downed <= 0.0) {
+                awake += DT;
+                if matches!(
+                    k.task,
+                    super::kin::Task::Idle | super::kin::Task::Walk | super::kin::Task::Chat(_)
+                ) {
+                    idle += DT;
+                    if !k.gear.stuck.is_empty() {
+                        *why.entry(k.gear.stuck.clone()).or_insert(0) += 1;
+                    }
+                }
+            }
         }
     }
-    g
+    (g, idle, awake, why)
 }
 
 #[test]
 fn balance_of_colony() {
     for seed in [1, 2, 3, 4] {
-        let g = colony(seed);
+        let (g, idle, awake, why) = colony_watched(seed);
+        println!(
+            "seed {seed}: Kin idle {:.0}% of waking time; stuck reasons (ticks): {why:?}",
+            idle / awake * 100.0
+        );
+        assert!(g.food_days() > 0.0, "seed {seed}: the larder ran dry");
         let died = g.chronicle.iter().filter(|c| c.1.contains(" died.")).count();
         println!(
             "seed {seed}: {} Kin, {died} died, {} story lines, {} deeds kept, food {:.1} days, spirits {:.0}",
@@ -301,18 +330,18 @@ fn balance_of_first_hour() {
     hold(&mut g, item::AXE_FLINT);
     log.push(("wood", gather(&mut g, tile::TRUNK, item::WOOD, 45)));
     hold(&mut g, item::PICK_FLINT);
-    log.push(("stone", gather(&mut g, tile::STONE, item::STONE, 30)));
-    log.push(("clay", gather(&mut g, tile::CLAY, item::CLAY, 10)));
+    log.push(("stone", gather(&mut g, tile::STONE, item::STONE, 40)));
+    log.push(("clay", gather(&mut g, tile::CLAY, item::CLAY, 14)));
     log.push(("coal", gather(&mut g, tile::COAL, item::COAL, 22)));
     log.push(("copper", gather(&mut g, tile::COPPER, item::COPPER_ORE, 50)));
     println!("gathering seconds: {log:?}");
     for (what, t) in &log {
-        assert!(*t < 240.0, "{what} takes {t:.0} s");
+        assert!(*t < 360.0, "{what} takes {t:.0} s");
     }
     // Build the first stations by hand, using real placement.
     for (id, t, dx) in [(item::WORKBENCH, tile::WORKBENCH, -3), (item::FORGE, tile::FORGE, 3)] {
         g.command(Cmd::Travel(hx, hy));
-        g.command(Cmd::Craft(recipe(item::PLANKS), 6));
+        g.command(Cmd::Craft(recipe(item::PLANKS), 7));
         g.command(Cmd::Craft(recipe(id), 1));
         assert!(g.player.bag.count(id) == 1, "{} could not be crafted", item_name(id));
         hold(&mut g, id);
@@ -441,4 +470,777 @@ fn balance_of_beasts() {
     // Copper and silver should be enough, but not by much.
     assert!(wins.iter().all(|w| *w >= 3), "too hard: {wins:?}");
     assert!(wins.iter().any(|w| *w < 6) || cfg!(debug_assertions), "every beast is a pushover: {wins:?}");
+}
+
+// ---- a focused player, start to silver ---------------------------------------------------------
+
+/// Plays the opening the way a focused player would: only through `Game::step` inputs and the
+/// commands the panels send. It knows where things are (as a player who Calls often does), but has
+/// to walk, climb, dig, chop and carry like anyone else.
+struct Bot {
+    g: Game,
+    secs: f32,
+    log: Vec<(&'static str, f32)>,
+    /// Times it got wedged and was lifted out; counted so that a bad route shows up.
+    lifts: u32,
+    deaths: u32,
+    /// The slot held before a fight.
+    armed: Option<usize>,
+    /// Stations put down, to notice if one goes missing.
+    built: Vec<(i32, i32, TileId)>,
+}
+
+impl Bot {
+    fn new(seed: u64) -> Self {
+        let mut g = Game::new(seed, None);
+        // Pacing only: raids and the Hush are measured elsewhere.
+        g.next_tide = 9999;
+        g.ext.next_raid = 9999;
+        Bot { g, secs: 0.0, log: vec![], lifts: 0, deaths: 0, armed: None, built: vec![] }
+    }
+    fn mark(&mut self, what: &'static str) {
+        if std::env::var_os("BOT_TRACE").is_some() {
+            let c = |id| (self.g.player.bag.count(id), self.g.stores.get(id));
+            println!(
+                "  {what} at {:.0}s: wood {:?} stone {:?} coal {:?} copper {:?}",
+                self.secs,
+                c(item::WOOD),
+                c(item::STONE),
+                c(item::COAL),
+                c(item::COPPER_ORE)
+            );
+        }
+        self.log.push((what, self.secs));
+    }
+    fn tick(&mut self, mut i: Input) {
+        // Swat whatever comes to bite.
+        let me = self.g.player.body.center();
+        let foe = self
+            .g
+            .mobs
+            .iter()
+            .filter(|m| m.def().dmg > 0.0 && m.hp > 0.0 && m.body.dist_to_box(me) < 2.6)
+            .filter(|m| !matches!(m.def().ai, Ai::Moth | Ai::Boar) || m.anger > 0.0)
+            .map(|m| m.body.center())
+            .next();
+        if let Some(c) = foe.filter(|_| self.g.siege.is_none()) {
+            // The best weapon in the pack, then back to work.
+            let blade = self
+                .g
+                .player
+                .bag
+                .0
+                .iter()
+                .flatten()
+                .filter_map(|s| match item_def(s.id).kind {
+                    ItemKind::Blade { dmg, rate, .. } => Some((s.id, dmg * rate)),
+                    _ => None,
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((id, _)) = blade {
+                let was = self.g.player.sel;
+                self.select(id);
+                if self.g.player.sel != was {
+                    self.armed = Some(was);
+                }
+            }
+            i = Input {
+                aim: c,
+                main: true,
+                x: if (c.x - me.x).abs() > 1.4 { (c.x - me.x).signum() } else { 0.0 },
+                ..Default::default()
+            };
+        } else if let Some(was) = self.armed.take() {
+            self.g.player.sel = was;
+        }
+        // Out of breath: up, towards air.
+        if self.g.player.breath < 0.55 && self.g.player.body.wet {
+            i = Input {
+                up: true,
+                jump: true,
+                jump_hit: self.g.tick.is_multiple_of(20),
+                aim: i.aim,
+                ..Default::default()
+            };
+        }
+        let dead = self.g.player.dead > 0.0;
+        let hp = self.g.player.hp;
+        self.g.step(&i);
+        if let Some(k) = self.built.iter().position(|(x, y, t)| self.g.world.get(*x, *y) != *t) {
+            let (x, y, _) = self.built.remove(k);
+            println!(
+                "  station at {x},{y} gone at {:.0}s, now {}; player at {:?} main {} aim {:?} drops {}",
+                self.secs,
+                tile_def(self.g.world.get(x, y)).name,
+                self.g.player.body.tile(),
+                i.main,
+                i.aim,
+                self.g.ext.trees.len()
+            );
+        }
+        if self.g.player.hp < hp - 1.0 && std::env::var_os("BOT_TRACE").is_some_and(|v| v == "2") {
+            let p = self.g.player.body.tile();
+            println!("  hurt {:.0} at {:.0}s {p:?}", hp - self.g.player.hp, self.secs);
+        }
+        self.g.fx.clear();
+        self.secs += DT;
+        if std::env::var_os("BOT_TRACE").is_some_and(|v| v == "3") && self.g.tick.is_multiple_of(180) {
+            let b = &self.g.player.body;
+            println!(
+                "    {:.0}s at {:?} ground {} wall {} sel {:?}",
+                self.secs,
+                b.tile(),
+                b.ground,
+                b.wall,
+                self.g.player.held().map(|s| item_name(s.id))
+            );
+        }
+        if !dead && self.g.player.dead > 0.0 {
+            self.deaths += 1;
+            if std::env::var_os("BOT_TRACE").is_some() {
+                println!(
+                    "  died at {:.0}s at {:?}: {:?}",
+                    self.secs,
+                    self.g.player.body.tile(),
+                    self.g.chronicle.last()
+                );
+            }
+        }
+    }
+    fn wait(&mut self, secs: f32) {
+        for _ in 0..(secs / DT) as usize {
+            self.tick(Input::default());
+        }
+    }
+    fn me(&self) -> Vec2 {
+        self.g.player.body.pos
+    }
+    fn have(&self, id: ItemId) -> u32 {
+        self.g.player.bag.count(id) + self.g.stores.get(id)
+    }
+
+    /// Puts an item in hand, moving it to the hotbar if need be.
+    fn select(&mut self, id: ItemId) -> bool {
+        let Some(i) = self.g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == id)) else {
+            return false;
+        };
+        let i = if i >= HOTBAR {
+            self.g.command(Cmd::Swap(i, HOTBAR - 1));
+            HOTBAR - 1
+        } else {
+            i
+        };
+        self.g.player.sel = i;
+        true
+    }
+    /// Empty hands, or something that works like them.
+    fn bare(&mut self) {
+        let bag = &self.g.player.bag.0;
+        let ok = |s: &Option<Stack>| s.is_none_or(|s| item_def(s.id).kind == ItemKind::Material);
+        if let Some(i) = (0..HOTBAR).find(|i| ok(&bag[*i])) {
+            self.g.player.sel = i;
+            return;
+        }
+        if let Some(j) = (HOTBAR..bag.len()).find(|j| bag[*j].is_none()) {
+            self.g.command(Cmd::Swap(HOTBAR - 2, j));
+            self.g.player.sel = HOTBAR - 2;
+        }
+    }
+    /// The best thing in the pack for breaking a tile, and how fast it is.
+    fn best_for(&self, t: TileId) -> (Option<ItemId>, f32) {
+        let d = tile_def(t);
+        let mut best = (None, d.power(None).0);
+        for s in self.g.player.bag.0.iter().flatten() {
+            if let Some(tool) = item_def(s.id).kind.tool() {
+                let (p, ok) = d.power(Some(tool));
+                if ok && p > best.1 {
+                    best = (Some(s.id), p);
+                }
+            }
+        }
+        best
+    }
+    fn grip_for(&mut self, t: TileId) -> bool {
+        match self.best_for(t) {
+            (_, p) if p <= 0.0 => false,
+            (Some(id), _) => self.select(id),
+            (None, _) => {
+                self.bare();
+                true
+            }
+        }
+    }
+
+    /// Breaks one tile in reach. False if it would not break.
+    fn dig(&mut self, x: i32, y: i32) -> bool {
+        let was = self.g.world.get(x, y);
+        if !self.grip_for(was) {
+            return false;
+        }
+        let aim = super::game::tile_center(x, y);
+        let mut t = 0.0;
+        let mut off = 0.0;
+        while self.g.world.get(x, y) == was && t < 40.0 && self.g.player.dead <= 0.0 && off < 0.5 {
+            if self.g.dig_target(aim) != Some((x, y)) {
+                off += DT;
+            }
+            self.tick(Input { aim, main: true, ..Default::default() });
+            t += DT;
+        }
+        self.g.world.get(x, y) != was
+    }
+
+    /// Walks, climbs and digs until the feet stand within `near` tiles of a spot.
+    fn go(&mut self, tx: i32, ty: i32, near: i32) -> bool {
+        let mut best = f32::MAX;
+        let mut since = 0.0;
+        let mut jump_t = 0.0;
+        for _ in 0..(240.0 / DT) as usize {
+            if self.g.player.dead > 0.0 {
+                self.wait(6.0);
+                return false;
+            }
+            let b = &self.g.player.body;
+            let (px, py) = b.tile();
+            if (px - tx).abs() <= near && (py - ty).abs() <= near && b.ground {
+                return true;
+            }
+            let pos = b.pos;
+            let goal = vec2(tx as f32 + 0.5, ty as f32 + 1.0);
+            let left = pos.distance(goal);
+            if left < best - 0.5 {
+                best = left;
+                since = 0.0;
+            }
+            since += DT;
+            if since > 8.0 {
+                self.lift(tx, ty);
+                return false;
+            }
+            let dx = goal.x - pos.x;
+            let dy = goal.y - pos.y;
+            let mut i = Input::default();
+            let w = &self.g.world;
+            let ground = b.ground;
+            if dy > 1.2 && dx.abs() < 0.6 {
+                // Straight down: centre on the column, then take the floor away.
+                let col = pos.x.floor();
+                let off = col + 0.5 - pos.x;
+                if off.abs() > 0.12 {
+                    i.x = off.signum() * 0.5;
+                } else {
+                    let floor = (col as i32, pos.y.floor() as i32);
+                    // Keep falls short: break into a cave from the side instead.
+                    let drop = (1..14).take_while(|k| !w.solid(floor.0, floor.1 + k)).count();
+                    if drop > 9 && w.solid(floor.0, floor.1) || self.holds_up(floor.0, floor.1) {
+                        self.side_step(tx);
+                        continue;
+                    }
+                    i.aim = vec2(pos.x, pos.y + 0.5);
+                    i.main = w.solid(floor.0, floor.1);
+                }
+            } else {
+                let dir = if dx.abs() > 0.3 { dx.signum() } else { 0.0 };
+                i.x = dir;
+                let chest = b.center();
+                // Aim along the way, at chest height, so the sweep cuts a walkable tunnel.
+                let to = vec2(dx, dy.clamp(-2.0, 2.0)).normalize_or_zero();
+                i.aim = chest + to * 1.6;
+                let ahead = |dy: i32| w.solid((pos.x + dir * 0.6).floor() as i32, pos.y.floor() as i32 + dy);
+                let blocked = dir != 0.0 && (ahead(-1) || ahead(-2) || b.wall != 0);
+                let above = w.solid(pos.x.floor() as i32, pos.y.floor() as i32 - 2);
+                if dy < -1.2 {
+                    // Up: cling to a wall and climb, or hop up the steps we cut.
+                    i.up = true;
+                    i.main = above || blocked;
+                    i.aim = if above && dir == 0.0 { chest - vec2(0.0, 1.5) } else { i.aim };
+                    if ground && jump_t <= 0.0 {
+                        i.jump_hit = true;
+                        jump_t = 0.35;
+                    }
+                } else if blocked {
+                    let wall_high = ahead(-1) && ahead(-2) && ahead(-3);
+                    i.main = true;
+                    if !wall_high && ground && jump_t <= 0.0 && !ahead(-2) {
+                        i.jump_hit = true;
+                        jump_t = 0.35;
+                    }
+                }
+                if i.main {
+                    match self.g.dig_target(i.aim) {
+                        // Only rock and earth in the way; never the furniture.
+                        Some((x, y)) if self.g.world.solid(x, y) && !self.holds_up(x, y) => {
+                            let t = self.g.world.get(x, y);
+                            if !self.grip_for(t) {
+                                i.main = false;
+                            }
+                        }
+                        _ => i.main = false,
+                    }
+                }
+            }
+            if jump_t > 0.0 {
+                i.jump = true;
+                jump_t -= DT;
+            }
+            // Falling: grab the nearest wall and slide, as anyone would.
+            let b = &self.g.player.body;
+            if !b.ground && b.vel.y > 9.0 {
+                let c = b.center();
+                let wall = |s: f32| self.g.world.solid((c.x + s * 0.6).floor() as i32, c.y.floor() as i32);
+                if let Some(s) = [-1.0, 1.0].into_iter().find(|s| wall(*s)) {
+                    i = Input { x: s, down: true, ..Default::default() };
+                }
+            }
+            self.tick(i);
+        }
+        false
+    }
+    /// One tile sideways, towards x if there is a choice.
+    fn side_step(&mut self, x: i32) {
+        let (px, py) = self.g.player.body.tile();
+        let s = if x < px { -1 } else { 1 };
+        for y in [py - 1, py] {
+            let t = self.g.world.get(px + s, y);
+            if tile_def(t).solid && !self.dig(px + s, y) {
+                self.lift(px + s, py);
+                return;
+            }
+        }
+        for _ in 0..40 {
+            self.tick(Input { x: s as f32, ..Default::default() });
+        }
+    }
+    /// Does this tile carry a station, a bed or a plant?
+    fn holds_up(&self, x: i32, y: i32) -> bool {
+        let above = self.g.world.get(x, y - 1);
+        let d = tile_def(above);
+        above == tile::HEARTH || above != tile::AIR && d.needs == super::db::Needs::Below && !d.frail
+    }
+    /// Gets out of a corner the bot cannot reason its way out of.
+    fn lift(&mut self, x: i32, y: i32) {
+        self.lifts += 1;
+        if std::env::var_os("BOT_TRACE").is_some() {
+            let me = self.g.player.body.tile();
+            println!("  lift at {:.0}s from {me:?} to ({x}, {y}) hp {:.0}", self.secs, self.g.player.hp);
+        }
+        let w = &self.g.world;
+        let spot = (0..6)
+            .flat_map(|r| (-r..=r).flat_map(move |dx| (-r..=r).map(move |dy| (x + dx, y + dy))))
+            .find(|(a, b)| !w.solid(*a, *b) && !w.solid(*a, *b - 1) && w.solid(*a, *b + 1));
+        let (a, b) = spot.unwrap_or((x, y));
+        self.g.player.teleport(vec2(a as f32 + 0.5, b as f32 + 1.0));
+        self.wait(3.0);
+    }
+    /// Sings the Homeward Hymn, or walks if home is close.
+    fn home(&mut self) {
+        let (hx, hy) = self.g.world.hearth;
+        let (px, py) = self.g.player.body.tile();
+        if (px - hx).abs() < 30 && (py - hy).abs() < 22 {
+            self.go(hx + 2, hy, 1);
+            return;
+        }
+        for _ in 0..(2.4 / DT) as usize {
+            self.tick(Input { hymn: true, ..Default::default() });
+        }
+        self.tick(Input::default());
+    }
+    /// What a panel does, with a moment of reading for the person using it.
+    fn craft(&mut self, out: ItemId, times: u32) -> bool {
+        let before = self.g.player.bag.count(out);
+        let r = recipe(out);
+        if let Some(t) = db().recipes[r].at.tile()
+            && !self.g.station_ok(db().recipes[r].at)
+        {
+            let (hx, hy) = self.g.world.hearth;
+            let spot = (hx - 14..=hx + 14).find(|x| self.g.world.get(*x, hy) == t);
+            if let Some(x) = spot {
+                let ok = self.go(x + if x > hx { -1 } else { 1 }, hy, 1);
+                if !self.g.station_ok(db().recipes[r].at) {
+                    println!("  station at {x},{hy}; went {ok}, standing at {:?}", self.g.player.body.tile());
+                }
+            } else {
+                println!("  no station for {}", item_name(out));
+            }
+        }
+        self.g.command(Cmd::Craft(r, times));
+        self.wait(1.5);
+        let ok = self.g.player.bag.count(out) > before;
+        if !ok && std::env::var_os("BOT_TRACE").is_some() {
+            let r = &db().recipes[r];
+            let have: Vec<(&str, u32, u32)> =
+                r.needs.iter().map(|(i, n)| (item_name(*i), *n, self.have(*i))).collect();
+            println!(
+                "  could not make {} at {:.0}s: {have:?} station {} stores {}",
+                item_name(out),
+                self.secs,
+                self.g.station_ok(r.at),
+                self.g.at_stores()
+            );
+        }
+        ok
+    }
+    /// Sets a station down a few steps from the Hearth, on the side `dx` points to.
+    fn place(&mut self, id: ItemId, dx: i32) -> bool {
+        let (hx, hy) = self.g.world.hearth;
+        let t = item_def(id).tile.expect("a placeable");
+        let spot = (4..14)
+            .flat_map(|d| [dx.signum() * d, -dx.signum() * d])
+            .map(|d| hx + d)
+            .find(|x| self.g.can_place(id, *x, hy, false) && !self.g.world.solid(*x, hy - 1));
+        let Some(x) = spot else {
+            println!("  nowhere to put {}", item_name(id));
+            return false;
+        };
+        self.go(x + if x > hx { -2 } else { 2 }, hy, 1);
+        if !self.select(id) {
+            return false;
+        }
+        for _ in 0..30 {
+            self.tick(Input { aim: super::game::tile_center(x, hy), main: true, ..Default::default() });
+            if self.g.world.get(x, hy) == t {
+                self.built.push((x, hy, t));
+                return true;
+            }
+        }
+        println!("  could not put {} at {x}", item_name(id));
+        false
+    }
+
+    /// Fells the nearest tree and carries off its wood.
+    fn chop(&mut self) -> bool {
+        let me = self.me();
+        let Some((x, y)) = self
+            .g
+            .world
+            .find_all(tile::TRUNK)
+            .into_iter()
+            .filter(|(x, y)| self.g.world.solid(*x, y + 1))
+            .filter(|(x, _)| !self.g.ext.trees.iter().any(|t| t.at.x.floor() as i32 == *x))
+            .min_by_key(|(x, y)| (x - me.x as i32).abs() + (y - me.y as i32).abs() * 3)
+        else {
+            return false;
+        };
+        let side = if me.x < x as f32 + 0.5 { -1 } else { 1 };
+        self.go(x + side, y, 0);
+        self.dig(x, y);
+        // Stand clear until it is down.
+        for _ in 0..(8.0 / DT) as usize {
+            if self.g.ext.trees.is_empty() {
+                break;
+            }
+            self.tick(Input::default());
+        }
+        self.collect(14.0);
+        true
+    }
+    /// Picks up everything lying close by.
+    fn collect(&mut self, r: f32) {
+        for _ in 0..12 {
+            self.wait(0.6);
+            let me = self.me();
+            let Some(p) = self
+                .g
+                .drops
+                .iter()
+                .filter(|d| d.body.pos.distance(me) < r)
+                .map(|d| d.body.tile())
+                .min_by_key(|(x, y)| (x - me.x as i32).abs() + (y - me.y as i32).abs())
+            else {
+                return;
+            };
+            self.go(p.0, p.1, 1);
+        }
+    }
+    fn wood_until(&mut self, n: u32) {
+        while self.have(item::WOOD) < n && self.secs < 7200.0 {
+            if !self.chop() {
+                break;
+            }
+        }
+    }
+    /// Goes to the nearest tiles of a kind and mines them until the pack holds `n` of an item.
+    fn mine(&mut self, t: TileId, want: ItemId, n: u32) {
+        let start = self.secs;
+        let mut skip: Vec<(i32, i32)> = vec![];
+        while self.have(want) < n && self.secs - start < 1500.0 {
+            let me = self.me();
+            let tier = self.best_for(t).1;
+            if tier <= 0.0 {
+                break;
+            }
+            let (hx, hy) = self.g.world.hearth;
+            // Not under the Hearth: a shaft there swallows whoever sings their way home.
+            let Some((x, y)) = self
+                .g
+                .world
+                .find_all(t)
+                .into_iter()
+                .filter(|p| !skip.contains(p) && (p.0 - hx).abs() > 6)
+                .min_by_key(|(x, y)| {
+                    // Close to where we are; failing that, close to home.
+                    ((x - me.x as i32).abs() + (y - me.y as i32).abs())
+                        .min((x - hx).abs() + (y - hy).abs() + 12)
+                })
+            else {
+                break;
+            };
+            let far = (x - me.x as i32).abs() + (y - me.y as i32).abs() > 40;
+            if far && (me.y as i32 - hy).abs() > 20 {
+                self.home();
+            }
+            self.approach(x, y);
+            if !self.reach_and_dig(x, y) {
+                // Something odd; do not try that one forever.
+                skip.push((x, y));
+            }
+            self.collect(4.0);
+        }
+    }
+    /// Gets close enough to strike a tile.
+    fn approach(&mut self, x: i32, y: i32) {
+        let eye = self.g.player.body.center() - vec2(0.0, 0.25);
+        if super::game::tile_center(x, y).distance(eye) < 3.6 {
+            return;
+        }
+        // Stand beside it, on the near side.
+        let me = self.me();
+        let side = if me.x < x as f32 + 0.5 { -1 } else { 1 };
+        self.go(x + side, y, 1);
+    }
+    /// Digs a tile once it is in reach, clearing what stands between.
+    fn reach_and_dig(&mut self, x: i32, y: i32) -> bool {
+        for _ in 0..4 {
+            let aim = super::game::tile_center(x, y);
+            match self.g.dig_target(aim) {
+                Some(p) if p == (x, y) => return self.dig(x, y),
+                Some(p) => {
+                    if !self.g.world.solid(p.0, p.1) || !self.dig(p.0, p.1) {
+                        return false;
+                    }
+                }
+                None => {
+                    let me = self.me();
+                    let side = if me.x < x as f32 + 0.5 { -1 } else { 1 };
+                    self.go(x + side, y, 0);
+                }
+            }
+        }
+        false
+    }
+}
+
+#[test]
+fn balance_of_progress() {
+    let mut runs = vec![];
+    let seeds: Vec<u64> = match std::env::var("BOT_SEED") {
+        Ok(v) => vec![v.parse().unwrap_or(21)],
+        Err(_) => vec![21, 5, 9],
+    };
+    for seed in seeds {
+        let b = progress(seed);
+        println!("seed {seed}: {:?} lifts {} deaths {}", b.log, b.lifts, b.deaths);
+        runs.push(b.log);
+    }
+    // Minutes a focused player should need, with some room for an unlucky mountain.
+    let want = [
+        ("workbench", 0.75, 4.0),
+        ("flint tools", 4.0, 10.0),
+        ("copper pick", 11.0, 24.0),
+        ("silver pick", 24.0, 55.0),
+    ];
+    for log in &runs {
+        for (what, lo, hi) in want {
+            let t = log.iter().find(|l| l.0 == what).map(|l| l.1 / 60.0);
+            let t = t.unwrap_or_else(|| panic!("never reached {what}: {log:?}"));
+            assert!((lo..=hi).contains(&t), "{what} after {t:.1} min, wanted {lo}..{hi}: {log:?}");
+        }
+    }
+}
+
+/// From nothing to the first silver.
+fn progress(seed: u64) -> Bot {
+    let mut b = Bot::new(seed);
+    // Bare hands: a tree or two, planks, a workbench.
+    b.make(item::WORKBENCH, 1);
+    b.place(item::WORKBENCH, -5);
+    b.mark("workbench");
+    b.make(item::AXE_WOOD, 1);
+    b.make(item::PICK_WOOD, 1);
+    b.mark("wooden tools");
+    b.make(item::PICK_FLINT, 1);
+    b.make(item::AXE_FLINT, 1);
+    b.mark("flint tools");
+    b.make(item::FORGE, 1);
+    b.place(item::FORGE, 5);
+    b.mark("forge");
+    b.make(item::PICK_COPPER, 1);
+    b.mark("copper pick");
+    // A blade for the Warden, a song, and the first bell; silver lies below its seal.
+    b.make(item::BLADE_COPPER, 1);
+    b.mark("ready for the bell");
+    for _ in 0..4 {
+        if b.g.rung[0] {
+            break;
+        }
+        b.ring_first_bell();
+    }
+    if b.g.rung[0] {
+        b.mark("first bell");
+        b.get(item::SILVER_ORE, 1);
+        b.mark("first silver");
+        b.make(item::PICK_SILVER, 1);
+        if b.have(item::PICK_SILVER) > 0 {
+            b.mark("silver pick");
+        }
+    }
+    b
+}
+
+impl Bot {
+    /// Gathers raw materials the way a player would: trees, veins, grass.
+    fn get(&mut self, id: ItemId, n: u32) {
+        match id {
+            item::WOOD => self.wood_until(n),
+            item::STONE => self.mine(tile::STONE, id, n),
+            item::CLAY => self.mine(tile::CLAY, id, n),
+            item::COAL => self.mine(tile::COAL, id, n),
+            item::FIBER => self.mine(tile::TALLGRASS, id, n),
+            item::COPPER_ORE => self.mine(tile::COPPER, id, n),
+            item::SILVER_ORE => self.mine(tile::SILVER, id, n),
+            item::QUARTZ => self.mine(tile::QUARTZ, id, n),
+            _ => panic!("the bot cannot find {}", item_name(id)),
+        }
+    }
+    /// Gathers, smelts and cuts whatever a recipe needs, then makes it at home.
+    fn make(&mut self, out: ItemId, times: u32) {
+        let r = &db().recipes[recipe(out)];
+        let need: Vec<(ItemId, u32)> = r.needs.iter().map(|(i, n)| (*i, n * times)).collect();
+        for _ in 0..3 {
+            // Raw things first, then what is made from them.
+            for &(i, n) in &need {
+                let made = db().recipes.iter().any(|q| q.out == i);
+                if !made {
+                    let extra: u32 = need
+                        .iter()
+                        .filter(|(j, _)| *j != i)
+                        .filter_map(|(j, m)| {
+                            let q = db().recipes.iter().find(|q| q.out == *j)?;
+                            let short = m.saturating_sub(self.have(*j)).div_ceil(q.n);
+                            q.needs.iter().find(|(k, _)| *k == i).map(|(_, k)| k * short)
+                        })
+                        .sum();
+                    if self.have(i) < n + extra {
+                        self.get(i, n + extra);
+                    }
+                }
+            }
+            for &(i, n) in &need {
+                if self.have(i) < n && db().recipes.iter().any(|q| q.out == i) {
+                    let q = db().recipes.iter().find(|q| q.out == i).expect("a recipe");
+                    let k = (n - self.have(i)).div_ceil(q.n);
+                    self.make(i, k);
+                }
+            }
+            if need.iter().all(|(i, n)| self.have(*i) >= *n) {
+                break;
+            }
+        }
+        self.home();
+        self.craft(out, times);
+    }
+
+    fn ring_first_bell(&mut self) {
+        if self.g.songs.is_empty() {
+            let mut ids: Vec<(u32, u32)> = self.g.deeds.iter().map(|d| (d.weight, d.id)).collect();
+            ids.sort_unstable_by(|a, b| b.cmp(a));
+            self.home();
+            self.g.command(Cmd::Weave(ids.iter().take(3).map(|d| d.1).collect()));
+            self.wait(3.0);
+        }
+        // Friends, and something to eat.
+        self.home();
+        let ids: Vec<u32> = self.g.kin.iter().filter(|k| !k.follow).map(|k| k.id).take(3).collect();
+        for id in ids {
+            self.g.command(Cmd::Follow(id));
+        }
+        for food in [item::BERRY, item::ROAST, item::BREAD] {
+            let n = self.g.stores.get(food);
+            self.g.command(Cmd::Withdraw(food, n.min(20)));
+        }
+        let Some(&(bx, by)) = self
+            .g
+            .world
+            .places
+            .iter()
+            .find(|p| p.kind == PlaceKind::Bell && self.g.world.layer_index(p.y) == 0)
+            .map(|p| (p.x, p.y))
+            .as_ref()
+        else {
+            return;
+        };
+        for _ in 0..12 {
+            if self.g.bell_here().is_some() || self.go(bx + 3, by, 1) {
+                break;
+            }
+        }
+        let Some(song) = (0..self.g.songs.len()).max_by_key(|i| self.g.songs[*i].power) else { return };
+        self.g.command(Cmd::Perform(song));
+        if self.g.siege.is_none() {
+            println!("  the bell would not take the song at {:.0}s", self.secs);
+            return;
+        }
+        let home = vec2(bx as f32 + 0.5, by as f32);
+        while self.g.siege.is_some() && !self.g.rung[0] {
+            let me = self.g.player.body.center();
+            let foe = self
+                .g
+                .mobs
+                .iter()
+                .filter(|m| m.raider)
+                .map(|m| {
+                    let c = m.body.center();
+                    let near_bell = m.def().ai == Ai::Hush && c.distance(home) < 3.0;
+                    (c, c.distance(me) - if near_bell { 12.0 } else { 0.0 }, m.def().boss)
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            self.select(item::BLADE_COPPER);
+            let mut i = Input { aim: home, ..Default::default() };
+            let mut go = home.x - me.x;
+            if let Some((c, _, boss)) = foe {
+                i.aim = c;
+                i.main = c.distance(me) < 4.5;
+                go = c.x - me.x;
+                if boss && go.abs() < 2.4 {
+                    go = -go;
+                }
+                i.jump = c.y < me.y - 1.6;
+                i.jump_hit = i.jump && self.g.tick.is_multiple_of(24);
+            }
+            i.x = if go.abs() > 1.2 { go.signum() } else { 0.0 };
+            if self.g.player.hp < self.g.max_hp() * 0.45 && self.g.player.dead <= 0.0 {
+                let food = [item::ROAST, item::BREAD, item::BERRY]
+                    .into_iter()
+                    .find(|f| self.g.player.bag.count(*f) > 0);
+                if let Some(f) = food {
+                    self.select(f);
+                    i.main = true;
+                    i.main_hit = true;
+                }
+            }
+            let st = self.g.siege.as_ref().map(|s| (s.strokes, s.t));
+            let w = self.g.mobs.iter().find(|m| m.def().boss).map(|m| m.hp / m.def().hp);
+            let foll = self
+                .g
+                .kin
+                .iter()
+                .filter(|k| k.follow && k.downed <= 0.0 && k.body.center().distance(me) < 12.0)
+                .count();
+            self.tick(i);
+            if self.g.siege.is_none() && std::env::var_os("BOT_TRACE").is_some() {
+                println!("  siege over: {st:?} warden {w:?} near kin {foll} hp {:.0}", self.g.player.hp);
+            }
+        }
+        self.wait(5.0);
+    }
 }

@@ -387,7 +387,13 @@ impl Game {
 
     fn bury(&mut self, i: usize) {
         let k = self.kin.remove(i);
-        let cause = k.memories.last().map_or("Lost in the dark.".to_string(), |m| m.1.clone() + ".");
+        // What brought them down, not the grief for whoever went before.
+        let cause = k
+            .memories
+            .iter()
+            .rev()
+            .find(|m| !m.1.starts_with("We lost"))
+            .map_or("Lost in the dark.".to_string(), |m| m.1.clone() + ".");
         let (x, y) = k.tile();
         // A grave by the Hearth, and the things they carried returned.
         for s in &k.carry {
@@ -743,6 +749,10 @@ impl Game {
         if self.kin[i].carried() > 0 && self.walk_home(i, from, Task::Deposit, "Putting things away.") {
             return;
         }
+        // Nothing they were asked for: tidy up and fill the larder rather than stand about.
+        if self.kin[i].role != Role::Guard && (self.job_fetch(i, from) || self.job_forage(i, from)) {
+            return;
+        }
         self.idle(i, from);
     }
 
@@ -987,7 +997,7 @@ impl Game {
             }
         });
         if let Some(p) = ripe
-            && self.food_days() < 9.0
+            && self.food_days() < 12.0
             && let Some(r) = self.route_beside(from, p, 4000)
         {
             self.kin[i].think("This one is ready. And this one. And mine.");
@@ -1006,6 +1016,24 @@ impl Game {
             }
         }
         false
+    }
+
+    /// Picks whatever is ripe near home when the larder is not full, whatever their jobs say.
+    fn job_forage(&mut self, i: usize, from: P) -> bool {
+        if self.food_days() > 12.0 {
+            return false;
+        }
+        let ripe = self.near_home(from, 60, |w, x, y| match w.get(x, y) {
+            tile::BARLEY => w.meta(x, y) >= 3,
+            tile::BERRYBUSH => w.meta(x, y) == 0,
+            tile::MUSHROOM => true,
+            _ => false,
+        });
+        let Some(p) = ripe else { return false };
+        let Some(r) = self.route_beside(from, p, 4000) else { return false };
+        self.kin[i].think("Nobody asked, but somebody has to.");
+        self.kin[i].go(r, Task::Gather(p));
+        true
     }
 
     fn job_cook(&mut self, i: usize, from: P) -> bool {
@@ -1032,6 +1060,11 @@ impl Game {
 
     fn job_chop(&mut self, i: usize, from: P) -> bool {
         if self.stores.get(item::WOOD) + self.stores.get(item::PLANKS) > 60 {
+            return false;
+        }
+        // Nobody fells a tree with their fists for long: an axe of their own, or one in the Stores.
+        if self.kin_tool(i, Tool::Axe).is_none_or(|t| t.0 != Tool::Axe) {
+            self.kin[i].gear.stuck = "trees need an axe: give me one, or put one in the Stores".into();
             return false;
         }
         let Some(p) = self.near_home(from, 80, |w, x, y| {

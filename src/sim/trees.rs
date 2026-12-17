@@ -124,7 +124,8 @@ impl Game {
             let y = (0..8).map(|d| y - d).find(|y| !g.world.solid(x, *y)).unwrap_or(y - 8);
             tile_center(x, y)
         };
-        for k in 1..=t.h {
+        // The crown's thin wood is not worth carrying: two logs in three.
+        for k in (1..=t.h).filter(|k| k % 3 != 0) {
             let p = free(self, t.point(0.0, k as f32));
             self.drop_item(p, item::WOOD, 1);
             self.fx.push(Fx::Burst { at: p, color: [150, 112, 74], n: 4, up: 1.5 });
@@ -135,6 +136,11 @@ impl Game {
                 let color = super::worldgen::leaf_color(t.climate);
                 self.fx.push(Fx::Burst { at: p, color, n: 5, up: 1.0 });
             }
+        }
+        // A torch's worth of resin, now and then.
+        if self.rng.chance(0.5) {
+            let p = free(self, t.point(0.0, 1.0));
+            self.drop_item(p, item::RESIN, 1);
         }
         if !t.leaves.is_empty() && self.rng.chance(0.6) {
             let p = free(self, t.point(0.0, t.h as f32));
@@ -149,7 +155,7 @@ mod tests {
     use crate::sim::worldgen::grow_tree;
 
     #[test]
-    fn a_tree_falls_whole_away_from_the_axe_and_gives_all_its_wood() {
+    fn a_tree_falls_whole_away_from_the_axe_and_gives_its_wood() {
         let mut g = Game::new(5, None);
         g.kin.clear();
         let (hx, hy) = g.world.hearth;
@@ -173,7 +179,7 @@ mod tests {
         }
         assert!((60..400).contains(&ticks), "fell in {ticks} ticks");
         let wood: u32 = g.drops.iter().filter(|d| d.id == item::WOOD).map(|d| d.n).sum();
-        assert_eq!(wood, 7);
+        assert_eq!(wood, 5);
         assert!(g.drops.iter().filter(|d| d.id == item::WOOD).all(|d| d.body.pos.x > x as f32));
     }
 }

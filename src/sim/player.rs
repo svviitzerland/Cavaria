@@ -478,9 +478,20 @@ impl Game {
         }
     }
 
+    /// Firm ground by the Hearth to arrive on, so a pit dug under the doorstep is never a death trap.
+    pub fn home_spot(&self) -> (i32, i32) {
+        let (hx, hy) = self.world.hearth;
+        let w = &self.world;
+        let ok = |x: i32, y: i32| w.solid(x, y + 1) && !w.solid(x, y) && !w.solid(x, y - 1);
+        (0..14)
+            .flat_map(|d| [hx + 1 + d, hx - 1 - d])
+            .flat_map(|x| (-3..=3).map(move |dy| (x, hy + dy)))
+            .find(|(x, y)| ok(*x, *y))
+            .unwrap_or((hx + 1, hy))
+    }
     fn respawn(&mut self) {
-        let (x, y) = self.world.hearth;
-        self.player.teleport(vec2(x as f32 + 1.5, y as f32 + 1.0));
+        let (x, y) = self.home_spot();
+        self.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
         self.player.hp = self.max_hp() * 0.6;
         self.player.breath = 1.0;
         self.player.invuln = if self.ext.raid.is_some() || self.tide.is_some() { 5.0 } else { 2.0 };
@@ -517,7 +528,8 @@ impl Game {
         if (at.x - hx as f32).abs() < 30.0 && (at.y - hy as f32).abs() < 22.0 {
             self.fx.push(Fx::Open(Panel::Travel));
         } else {
-            self.command(super::game::Cmd::Travel(hx + 1, hy));
+            let (x, y) = self.home_spot();
+            self.command(super::game::Cmd::Travel(x, y));
         }
     }
     /// Waystones and rung bells you can travel to from the Hearth.
@@ -1033,8 +1045,8 @@ impl Game {
             }
             tile::HEARTH => self.fx.push(Fx::Open(Panel::Songs)),
             tile::WAYSTONE => {
-                let (hx, hy) = self.world.hearth;
-                self.command(super::game::Cmd::Travel(hx + 1, hy));
+                let (x, y) = self.home_spot();
+                self.command(super::game::Cmd::Travel(x, y));
             }
             tile::BELL => {
                 if self.siege.is_some() {

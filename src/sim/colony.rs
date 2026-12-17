@@ -135,6 +135,14 @@ impl Game {
         }
     }
 
+    /// Fresh food goes off overnight: a sixth of it each dawn. Cooked food keeps.
+    pub(super) fn spoil(&mut self) {
+        for it in [item::BERRY, item::RAW_MEAT, item::MUSHROOM, item::DEEPFISH, item::TROUT, item::MUDCAT] {
+            let n = self.stores.get(it) / 6;
+            self.stores.take(it, n);
+        }
+    }
+
     // ---- newcomers -----------------------------------------------------------------------------
 
     /// Three people on the road, each good at something.
@@ -446,6 +454,15 @@ impl Game {
 
     fn end_raid(&mut self, won: bool) {
         self.mobs.retain(|m| m.def().ai != Ai::Raider || !m.raider);
+        // Thieves, not butchers: once they are gone, whoever they knocked down by the Hearth gets up.
+        let home = tile_center(self.world.hearth.0, self.world.hearth.1);
+        for k in &mut self.kin {
+            if k.downed > 0.0 && k.body.center().distance(home) < 40.0 {
+                k.downed = 0.0;
+                k.hp = k.max_hp() * 0.25;
+                k.think("Did they take everything?");
+            }
+        }
         self.ext.loot.clear();
         self.ext.raids += 1;
         if won {

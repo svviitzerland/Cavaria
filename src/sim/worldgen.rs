@@ -375,6 +375,10 @@ impl Gen {
                 let star = if ore == tile::QUARTZ && self.w.omen == Omen::Starfall { 2.5 } else { 1.0 };
                 for _ in 0..(area * density * rich * star * 0.62) as i32 {
                     let (x, y) = (self.rng.int(self.x0 + 2, self.x1 - 2), self.rng.int(l.top, l.bottom));
+                    // Metal lies deeper than coal: nothing a flint pick wants within a short dig of the grass.
+                    if tile_def(ore).tier > 0 && y < self.w.surface_at(x) + 24 {
+                        continue;
+                    }
                     if matches!(self.w.biome_at(x, y), BiomeId::Surface) || self.w.biome_at(x, y) == b {
                         self.vein(x, y, ore);
                     }
@@ -384,10 +388,10 @@ impl Gen {
         if !self.is_home() {
             return;
         }
-        // Copper and coal guaranteed close to home.
-        for (ore, dx) in [(tile::COPPER, -14), (tile::COAL, 12), (tile::COPPER, 20), (tile::COAL, -24)] {
+        // Coal guaranteed close to home, and one seam of copper a proper dig below it.
+        for (ore, dx, deep) in [(tile::COPPER, -14, 28), (tile::COAL, 12, 13), (tile::COAL, -24, 13)] {
             let x = self.w.hearth.0 + dx;
-            let y = self.w.surface_at(x) + self.rng.int(13, 18);
+            let y = self.w.surface_at(x) + deep + self.rng.int(0, 6);
             self.vein(x, y, ore);
             self.vein(x + 1, y + 1, ore);
         }

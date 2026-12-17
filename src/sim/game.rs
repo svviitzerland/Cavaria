@@ -237,10 +237,10 @@ impl Game {
             ext: Ext::default(),
         };
         // Nothing to dig stone with: the first tree comes down by hand.
-        for (i, n) in [(item::CLUB, 1), (item::TORCH, 6), (item::ROPE, 8)] {
+        for (i, n) in [(item::CLUB, 1), (item::TORCH, 4), (item::ROPE, 6)] {
             g.player.bag.add(i, n);
         }
-        for (i, n) in [(item::BERRY, 20), (item::FIBER, 6)] {
+        for (i, n) in [(item::BERRY, 16), (item::FIBER, 4)] {
             g.stores.add(i, n);
         }
         for i in 0..3 {
@@ -438,19 +438,19 @@ impl Game {
         let l = self.world.layer_index(at.y as i32).min(4);
         let ores =
             [item::COPPER_ORE, item::SILVER_ORE, item::DEEPSTEEL_ORE, item::EMBERGLASS, item::HEARTSONG];
-        let mult = if tier > 0 { 4 } else { 1 };
-        let rolls = if tier > 0 { 4 } else { 1 + self.rng.chance(self.luck()) as i32 };
+        let mult = if tier > 0 { 2 } else { 1 };
+        let rolls = if tier > 0 { 3 } else { 1 + self.rng.chance(self.luck()) as i32 };
         for _ in 0..rolls {
             let pool: [(ItemId, i32); 9] = [
                 (ores[l], 2),
-                (item::TORCH, 3),
-                (item::ARROW, 6),
+                (item::TORCH, 2),
+                (item::ARROW, 4),
                 (item::COAL, 2),
                 (item::QUARTZ, 1),
                 (item::GLOWDUST, 1),
                 (item::THUNDERPOT, 1),
-                (item::ROPE, 5),
-                (item::BERRY, 2),
+                (item::ROPE, 3),
+                (item::RESIN, 1),
             ];
             let (i, n) = *self.rng.pick(&pool);
             let n = self.rng.int(n, n * 2 + 1) * mult;
@@ -479,12 +479,12 @@ impl Game {
             g.player.bag.count(i) > 0 || g.stores.get(i) > 0 || g.player.charms.contains(&Some(i))
         };
         let fresh: Vec<ItemId> = charms.into_iter().filter(|i| !owned(self, *i)).collect();
-        if !fresh.is_empty() && self.rng.chance(0.75) {
+        if !fresh.is_empty() && self.rng.chance(0.5) {
             let c = *self.rng.pick(&fresh);
             self.drop_item(at, c, 1);
             self.toast(item_def(c).label.clone(), item_def(c).desc.clone(), [255, 214, 120]);
         } else {
-            self.drop_item(at, item::AMBER, 4);
+            self.drop_item(at, item::AMBER, 2);
         }
     }
 
