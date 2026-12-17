@@ -123,3 +123,13 @@ The owner found Add Server and Direct Connect confusing. They did nearly the sam
 - **One form, Join a Server.** Address first, since it is the one box that must be filled, then an optional name and the player's name. Join connects at once.
 - **Saving is a switch, on by default.** "Save to my server list" keeps the server after the join, even when the join fails, so a typo can be fixed with Edit. Turned off, the join leaves the list alone.
 - **Saved servers stay as they were.** Click or Enter joins, Edit and Remove sit on the row. Status stays a neutral dot until the server can answer a ping.
+
+## Downloads without archives
+The owner asked why the downloads were zip and tar files. From the next release each system gets one file to run.
+
+- **The game was already one file.** Data, sounds, font and shaders are built in with `include_str!` and `include_bytes!`, and the art is drawn in code. So nothing needs to sit next to the binary.
+- **Windows: `Cavaria-windows-x64.exe`.** `build.rs` packs the logo icon into the exe and writes the version into its details (with `winresource`, only when built on Windows). The release build already opens no console window.
+- **macOS: two disk images.** `Cavaria-macos-apple-silicon.dmg` and `Cavaria-macos-intel.dmg`, each with the app and a shortcut to Applications. A universal app is twice the size for everyone, and a disk image is what Mac players expect. Both are built on one runner, and the Apple silicon build draws the icon for both, since the runner may not run Intel code.
+- **Linux: AppImages.** `Cavaria-linux-x86_64.AppImage` and `Cavaria-linux-arm64.AppImage`, one runnable file each, with the .desktop entry and icon inside. Made with a pinned `appimagetool` on Ubuntu 22.04 for older glibc. System libraries (graphics, sound, windows) are not bundled, the same as the old tarball.
+- **`SHA256SUMS`** sits next to the files so a download can be checked.
+- **Old links keep working.** The site and the download page know the old names too, and use whichever the newest release has.

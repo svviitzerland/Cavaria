@@ -99,12 +99,16 @@ jobs:
           - name: windows
             os: windows-latest
             targets: ""
+          # One runner builds both chips: the Apple silicon build draws the icon for both.
           - name: macos
             os: macos-latest
             targets: aarch64-apple-darwin,x86_64-apple-darwin
           # The oldest supported Ubuntu, so the binary runs on older glibc too.
-          - name: linux
+          - name: linux-x86_64
             os: ubuntu-22.04
+            targets: ""
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
             targets: ""
     runs-on: ${{ matrix.os }}
     env:
@@ -121,48 +125,49 @@ jobs:
           key: release-${{ matrix.name }}
 
       - name: Linux libraries
-        if: matrix.name == 'linux'
+        if: startsWith(matrix.name, 'linux')
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev \
             libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libwayland-dev
-      - name: Build Linux
-        if: matrix.name == 'linux'
+      - name: Build Linux (one AppImage file)
+        if: startsWith(matrix.name, 'linux')
         run: |
           cargo build --release
-          mkdir -p dist/Cavaria
-          cp target/release/cavaria dist/Cavaria/cavaria
-          cp LICENSE dist/Cavaria/
-          tar -czf Cavaria-linux.tar.gz -C dist Cavaria
+          mkdir -p dist
+          BIN=target/release/cavaria OUT="dist/Cavaria-${{ matrix.name }}.AppImage" sh scripts/package-linux.sh
 
-      - name: Build Windows
+      # The exe carries its icon and version (build.rs) and opens no console window.
+      - name: Build Windows (one exe file)
         if: matrix.name == 'windows'
         shell: pwsh
         run: |
           cargo build --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Force dist/Cavaria | Out-Null
-          Copy-Item target/release/cavaria.exe dist/Cavaria/Cavaria.exe
-          Copy-Item LICENSE dist/Cavaria/LICENSE.txt
-          Compress-Archive -Path dist/Cavaria -DestinationPath Cavaria-windows.zip
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/cavaria.exe dist/Cavaria-windows-x64.exe
 
-      - name: Build macOS (Apple silicon and Intel)
+      - name: Build macOS (a disk image per chip)
         if: matrix.name == 'macos'
         run: |
           cargo build --release --target aarch64-apple-darwin
           cargo build --release --target x86_64-apple-darwin
           mkdir -p dist
-          lipo -create -output dist/cavaria \
-            target/aarch64-apple-darwin/release/cavaria \
-            target/x86_64-apple-darwin/release/cavaria
-          lipo -info dist/cavaria
-          BIN=dist/cavaria VERSION="$CAVARIA_VERSION" sh scripts/package-macos.sh
-          ditto -c -k --keepParent dist/Cavaria.app Cavaria-macos.zip
+          arm=target/aarch64-apple-darwin/release/cavaria
+          intel=target/x86_64-apple-darwin/release/cavaria
+          lipo -info "$arm" "$intel"
+          BIN=$arm OUT=dist/arm VERSION="$CAVARIA_VERSION" DMG=dist/Cavaria-macos-apple-silicon.dmg \
+            sh scripts/package-macos.sh
+          BIN=$intel DRAW=$arm OUT=dist/intel VERSION="$CAVARIA_VERSION" DMG=dist/Cavaria-macos-intel.dmg \
+            sh scripts/package-macos.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.name }}
-          path: Cavaria-${{ matrix.name }}.*
+          path: |
+            dist/Cavaria-*.exe
+            dist/Cavaria-*.dmg
+            dist/Cavaria-*.AppImage
           if-no-files-found: error
 
   release:
@@ -177,7 +182,12 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: out
-      - run: ls -l out
+      - name: Checksums
+        working-directory: out
+        run: |
+          sha256sum Cavaria-* > SHA256SUMS
+          cat SHA256SUMS
+          ls -l
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
@@ -187,9 +197,12 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            out/Cavaria-windows.zip
-            out/Cavaria-macos.zip
-            out/Cavaria-linux.tar.gz
+            out/Cavaria-windows-x64.exe
+            out/Cavaria-macos-apple-silicon.dmg
+            out/Cavaria-macos-intel.dmg
+            out/Cavaria-linux-x86_64.AppImage
+            out/Cavaria-linux-arm64.AppImage
+            out/SHA256SUMS
       # A release made with the workflow token does not start other workflows by itself, so ask
       # Pages to redeploy. The site then lists the new build even when the GitHub API is slow.
       - name: Refresh the site
