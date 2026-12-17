@@ -716,9 +716,9 @@ impl Game {
                 self.player.swing = 1.0;
                 self.fx_at(Sfx::Swing, at);
                 self.strike_mobs(dir, *reach, *dmg, *kb, *burn);
-                // A blade works like a hand on earth and wood, for as fast as it swings.
-                let (x, y) = (input.aim.x.floor() as i32, input.aim.y.floor() as i32);
-                if tile_center(x, y).distance(at) < REACH && self.world.get(x, y) != tile::AIR {
+                // A blade works like a hand on earth and wood, for as fast as it swings, and like
+                // every blow it lands on the first block in the way, never one behind it.
+                if let Some((x, y)) = self.dig_target(input.aim) {
                     let d = tile_def(self.world.get(x, y));
                     let (p, ok) = d.power(None);
                     if ok {

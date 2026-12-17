@@ -807,3 +807,38 @@ fn audit_dark_tunnels_near_home_get_torches() {
     assert!(lit, "the tunnel is still dark; dark spots {:?}", g.ext.brain.dark);
     assert!(g.lit(x - 6, y));
 }
+
+#[test]
+fn a_club_strikes_the_top_block_not_the_one_under_it() {
+    let mut g = Game::new(6, None);
+    let (hx, hy) = g.world.hearth;
+    let (x, y) = (hx + 30, hy - 30);
+    for dx in -3..6 {
+        for dy in -3..1 {
+            g.world.set(x + dx, y + dy, tile::AIR);
+        }
+        for dy in 1..5 {
+            g.world.set(x + dx, y + dy, tile::DIRT);
+        }
+    }
+    g.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
+    g.keep_world();
+    g.player.bag.add(item::CLUB, 1);
+    let i = g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == item::CLUB)).unwrap();
+    if i >= super::inv::HOTBAR {
+        g.command(Cmd::Swap(i, 0));
+        g.player.sel = 0;
+    } else {
+        g.player.sel = i;
+    }
+    // Aim at the third block down, a little to the side: the top one is in the way.
+    let aim = vec2(x as f32 + 1.5, y as f32 + 3.5);
+    for _ in 0..(3.0 / DT) as usize {
+        g.step(&Input { aim, main: true, ..Default::default() });
+    }
+    assert_eq!(g.world.get(x + 1, y + 3), tile::DIRT, "the hidden block is untouched");
+    assert!(
+        g.world.get(x, y + 1) == tile::AIR || g.world.get(x + 1, y + 1) == tile::AIR,
+        "a top block took the blows"
+    );
+}

@@ -934,7 +934,10 @@ impl Client {
             return ov;
         }
         // Bare hands dig too: the first tree is felled with them.
-        if held.is_none_or(|s| item_def(s.id).kind.tool().is_some()) {
+        if held.is_none_or(|s| {
+            let k = &item_def(s.id).kind;
+            k.tool().is_some() || matches!(k, crate::sim::db::ItemKind::Blade { .. })
+        }) {
             ov.target = g.dig_target(aim);
         }
         if let Some(s) = held {
