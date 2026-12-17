@@ -58,7 +58,9 @@ fn walking_and_digging_through_the_client() {
     run(&mut c, &mut k, 90);
     k.held.clear();
     assert!(c.game.player.body.pos.x > x + 4.0);
-    // Aim straight down and hold the button.
+    // Aim straight down and hold the button, with a shovel.
+    c.game.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::SHOVEL_FLINT, n: 1 });
+    c.game.player.sel = 0;
     run(&mut c, &mut k, 60);
     let broken = c.game.stats.broken;
     k.left = true;

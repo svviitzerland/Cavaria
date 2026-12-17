@@ -1,6 +1,6 @@
 //! The Cantor: movement, digging, building, fighting and calling.
 use super::body::{Body, DT, GRAVITY, Move};
-use super::db::{Buff, Charm, ItemId, ItemKind, Needs, Pot, db, item, item_def, tile, tile_def};
+use super::db::{Buff, Charm, ItemId, ItemKind, Needs, Pot, Tool, db, item, item_def, tile, tile_def};
 use super::game::{Fx, Game, Panel, Sfx, tile_center};
 use super::inv::{Bag, Stack};
 use super::mobs::{Shot, ShotKind};
@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 pub const REACH: f32 = 4.6;
 const BUILD_REACH: f32 = 6.0;
+/// Tool swings a second, before bonuses.
+pub const SWINGS: f32 = 3.2;
 
 /// Controls for one tick. `*_hit` is true only on the tick of the press.
 #[derive(Clone, Debug, Default)]
@@ -328,7 +330,9 @@ impl Game {
                 let before = p.walk;
                 p.walk += b.vel.x.abs() * DT * 0.62;
                 if before.floor() != p.walk.floor() {
-                    self.fx.push(Fx::Sound(Sfx::Step, b.pos));
+                    let (x, y) = (b.pos.x.floor() as i32, (b.pos.y + 0.1).floor() as i32);
+                    let under = self.world.get(x, y);
+                    self.fx.push(Fx::Sound(Sfx::Footstep(under), b.pos));
                 }
             }
             p.air_jump = true;
@@ -352,7 +356,8 @@ impl Game {
                 self.fx.push(Fx::Burst { at, color: [180, 170, 160], n: 8, up: 1.5 });
             }
             if fell > 11.0 {
-                let dmg = (fell - 10.0) * 5.0;
+                let soft = if self.player.charm(Charm::Feather) { 0.3 } else { 1.0 };
+                let dmg = (fell - 10.0) * 5.0 * soft;
                 self.fx.push(Fx::Shake(0.35));
                 self.hurt_player(dmg, at, "Fell a very long way.");
                 if self.player.dead <= 0.0 && fell > 15.0 {
@@ -431,6 +436,12 @@ impl Game {
         self.fx.push(Fx::Stop(0.05));
         self.fx.push(Fx::Burst { at: c, color: [214, 64, 72], n: 10, up: 3.0 });
         self.fx_at(Sfx::Hurt, c);
+        if self.player.charm(Charm::Bramble) && !fall {
+            let near = (0..self.mobs.len()).find(|i| self.mobs[*i].body.center().distance(from) < 1.5);
+            if let Some(i) = near {
+                self.hurt_mob(i, d * 0.6 + 4.0, c, 3.0, true);
+            }
+        }
         if self.player.hp <= 0.0 {
             self.die();
         }
@@ -466,7 +477,7 @@ impl Game {
         self.player.teleport(vec2(x as f32 + 1.5, y as f32 + 1.0));
         self.player.hp = self.max_hp() * 0.6;
         self.player.breath = 1.0;
-        self.player.invuln = 2.0;
+        self.player.invuln = if self.ext.raid.is_some() || self.tide.is_some() { 5.0 } else { 2.0 };
         self.stir *= 0.3;
         self.bring_followers();
         self.arrive_fx();
@@ -513,9 +524,8 @@ impl Game {
                 out.push((p.name.clone(), p.x + 2, p.y));
             }
         }
-        for (i, t) in self.world.fg.iter().enumerate() {
-            if *t == tile::WAYSTONE {
-                let (x, y) = (i as i32 % super::world::W, i as i32 / super::world::W);
+        for (x, y) in self.world.find_all(tile::WAYSTONE) {
+            {
                 out.push((format!("Waystone, {} fathoms", self.world.depth_m(y as f32)), x, y));
             }
         }
@@ -623,9 +633,10 @@ impl Game {
 
     pub fn dig_speed(&self) -> f32 {
         let p = &self.player;
-        1.0 + p.flow.min(25) as f32 * 0.016
+        (1.0 + p.flow.min(25) as f32 * 0.016
             + self.powers.of(Theme::Delving) * 0.9
-            + if p.buff(Buff::Swift) { 0.1 } else { 0.0 }
+            + if p.buff(Buff::Swift) { 0.1 } else { 0.0 })
+            * if p.charm(Charm::Delver) { 1.2 } else { 1.0 }
     }
     fn damage_scale(&self) -> f32 {
         1.0 + self.powers.of(Theme::Valor) * 0.9 + if self.player.buff(Buff::Might) { 0.25 } else { 0.0 }
@@ -635,34 +646,48 @@ impl Game {
         if self.player.cooldown > 0.0 {
             return;
         }
-        let Some(s) = self.player.held() else { return };
         let at = self.player.body.center();
         let dir = (input.aim - at).normalize_or_zero();
+        let Some(s) = self.player.held() else {
+            // Bare hands: slow on earth and wood, useless on stone.
+            self.player.cooldown = 1.0 / (SWINGS * self.dig_speed());
+            self.player.swing = 1.0;
+            self.strike_mobs(dir, 1.6, 3.0, 3.0, false);
+            self.work_tile(input.aim, None, 0.3);
+            return;
+        };
         match &item_def(s.id).kind {
-            ItemKind::Pick { power, tier, noise } => {
-                let rate = 5.0 * self.dig_speed();
-                self.player.cooldown = 1.0 / rate;
+            k @ (ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. }) => {
+                let tool = k.tool();
+                let (power, noise) = match k {
+                    ItemKind::Pick { power, noise, .. } => (*power, *noise),
+                    _ => (tool.map_or(0.0, |t| t.1), 0.3),
+                };
+                self.player.cooldown = 1.0 / (SWINGS * self.dig_speed());
                 self.player.swing = 1.0;
                 self.strike_mobs(dir, 2.1, 4.0 + power * 2.5, 5.0, false);
-                let Some((x, y)) = self.dig_target(input.aim) else {
-                    self.fx_at(Sfx::Swing, at);
-                    return;
-                };
-                let wall = false;
-                self.strike_tile(x, y, power * 0.2, *tier, *noise, wall);
+                self.work_tile(input.aim, tool, noise);
             }
             ItemKind::Blade { dmg, rate, reach, kb, burn } => {
                 self.player.cooldown = 1.0 / rate;
                 self.player.swing = 1.0;
                 self.fx_at(Sfx::Swing, at);
                 self.strike_mobs(dir, *reach, *dmg, *kb, *burn);
-                // Blades clear plants and cut wood.
+                // A blade works like a hand on earth and wood, for as fast as it swings.
                 let (x, y) = (input.aim.x.floor() as i32, input.aim.y.floor() as i32);
-                if tile_center(x, y).distance(at) < REACH {
+                if tile_center(x, y).distance(at) < REACH && self.world.get(x, y) != tile::AIR {
                     let d = tile_def(self.world.get(x, y));
-                    if d.frail || matches!(self.world.get(x, y), tile::CHEST | tile::CAGE | tile::TRUNK) {
-                        self.strike_tile(x, y, 0.25, 0, 0.3, false);
+                    let (p, ok) = d.power(None);
+                    if ok {
+                        self.strike_tile(x, y, p / rate, 0, 0.3, false);
                     }
+                }
+            }
+            ItemKind::Rod(_) => self.fish(input),
+            ItemKind::Use(t) => {
+                if input.main_hit {
+                    self.player.cooldown = 0.4;
+                    self.use_trick(t);
                 }
             }
             ItemKind::Bow { dmg, rate, speed } => {
@@ -733,8 +758,41 @@ impl Game {
                     self.command(super::game::Cmd::Equip(self.player.sel));
                 }
             }
-            ItemKind::Material | ItemKind::Ammo => {}
+            ItemKind::Material | ItemKind::Ammo => {
+                self.player.cooldown = 1.0 / (SWINGS * self.dig_speed());
+                self.player.swing = 1.0;
+                self.work_tile(input.aim, None, 0.3);
+            }
         }
+    }
+
+    /// One blow of a tool, or a hand, on whatever the cursor points at.
+    fn work_tile(&mut self, aim: Vec2, tool: Option<(Tool, f32, u8)>, noise: f32) {
+        let at = self.player.body.center();
+        let Some((x, y)) = self.dig_target(aim) else {
+            self.fx_at(Sfx::Swing, at);
+            return;
+        };
+        let t = self.world.get(x, y);
+        let d = tile_def(t);
+        let (p, ok) = d.power(tool);
+        if !ok {
+            let c = tile_center(x, y);
+            self.fx.push(Fx::Strike { at: c, tile: tile::STILLSTONE, flow: 0, mine: true });
+            self.player.flow = 0;
+            if self.tick % 40 < 12 {
+                let need = if d.tier > tool.map_or(0, |t| t.2) && d.tool == Tool::Pick {
+                    format!("{} needs a better pick", d.label)
+                } else if d.tier > tool.map_or(0, |t| t.2) {
+                    format!("{} needs a better {}", d.label, d.tool.label().trim_start_matches("a "))
+                } else {
+                    format!("{} needs {}", d.label, d.tool.label())
+                };
+                self.say(c - vec2(0.0, 1.0), need, [230, 190, 170]);
+            }
+            return;
+        }
+        self.strike_tile(x, y, p / SWINGS, 255, noise, false);
     }
 
     /// Right mouse: place or dig background walls.
@@ -746,6 +804,7 @@ impl Game {
         match item_def(s.id).kind {
             ItemKind::Block(_) => self.place_held(input.aim, true),
             ItemKind::Pick { power, tier, noise } => {
+                let (power, noise) = (power * 0.66, noise);
                 let (x, y) = (input.aim.x.floor() as i32, input.aim.y.floor() as i32);
                 let at = self.player.body.center();
                 if tile_center(x, y).distance(at) > REACH
@@ -754,9 +813,9 @@ impl Game {
                 {
                     return;
                 }
-                self.player.cooldown = 1.0 / (5.0 * self.dig_speed());
+                self.player.cooldown = 1.0 / (SWINGS * self.dig_speed());
                 self.player.swing = 1.0;
-                self.strike_tile(x, y, power * 0.3, tier, noise * 0.7, true);
+                self.strike_tile(x, y, power / SWINGS, tier, noise * 0.7, true);
             }
             _ => {}
         }
@@ -766,7 +825,7 @@ impl Game {
         let t = if wall { self.world.wall(x, y) } else { self.world.get(x, y) };
         let d = tile_def(t);
         let at = tile_center(x, y);
-        if d.tier > tier {
+        if d.tier > tier && tier != 255 {
             self.fx.push(Fx::Strike { at, tile: tile::STILLSTONE, flow: 0, mine: true });
             self.player.flow = 0;
             if self.tick % 40 < 12 {
@@ -822,7 +881,8 @@ impl Game {
             let to = m.body.center() - at;
             if m.body.dist_to_box(at) < reach && (to.normalize_or_zero().dot(dir) > 0.15 || to.length() < 1.1)
             {
-                let roll = self.rng.range(0.85, 1.2);
+                let lark = self.player.charm(Charm::Crit) && self.rng.chance(1.0 / 6.0);
+                let roll = self.rng.range(0.85, 1.2) * if lark { 2.0 } else { 1.0 };
                 self.hurt_mob(i, dmg * roll, at, kb, true);
                 if burn {
                     self.mobs[i].burn = 4.0;
@@ -892,7 +952,8 @@ impl Game {
     fn place_held(&mut self, aim: Vec2, as_wall: bool) {
         let Some(s) = self.player.held() else { return };
         let (x, y) = (aim.x.floor() as i32, aim.y.floor() as i32);
-        if tile_center(x, y).distance(self.player.body.center()) > BUILD_REACH
+        let reach = if self.player.charm(Charm::Mason) { BUILD_REACH + 5.0 } else { BUILD_REACH };
+        if tile_center(x, y).distance(self.player.body.center()) > reach
             || !self.can_place(s.id, x, y, as_wall)
         {
             return;
@@ -910,6 +971,9 @@ impl Game {
             self.world.wake(x, y);
         } else {
             self.world.set(x, y, t);
+            if t == tile::TURRET {
+                self.ext.turrets.push(((x, y), 0.0));
+            }
             if !self.stats.placed.contains(&t) {
                 self.stats.placed.push(t);
             }
@@ -1097,6 +1161,7 @@ impl Game {
                     None => self.drop_item(at, item::GLOWPOT, 1),
                 }
             }
+            Pot::Fire => self.fire_at(at),
             Pot::Decoy => {
                 self.fx.push(Fx::Ring { at, r: 9.0, color: [1.0, 0.8, 0.4], ping: false });
                 self.fx_at(Sfx::Chatter, at);

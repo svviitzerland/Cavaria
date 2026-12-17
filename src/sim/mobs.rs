@@ -105,6 +105,13 @@ impl Game {
             m.body.vel = m.body.vel * 0.3 + vec2(dir.x * kb, -kb * 0.45) * mass;
             m.stun = m.stun.max(0.16 * mass);
         }
+        // Madam Snuff leaves before she can lose, twice.
+        if d.name == "madam_snuff" && m.hp < d.hp * 0.25 && self.ext.snuff < 2 {
+            m.hp = 0.0;
+            m.raider = false;
+            self.snuff_falls(c);
+            return;
+        }
         let dead = m.hp <= 0.0;
         self.fx.push(Fx::Number {
             at: c - vec2(0.0, d.h * 0.6),
@@ -122,8 +129,16 @@ impl Game {
     }
 
     fn mob_dies(&mut self, i: usize, by_us: bool) {
-        let (kind, c) = (self.mobs[i].kind, self.mobs[i].body.center());
+        let (kind, c, id) = (self.mobs[i].kind, self.mobs[i].body.center(), self.mobs[i].id);
         let d = &db().creatures[kind as usize];
+        // What a thief carried comes back.
+        for (_, it, n) in self.ext.loot.iter().filter(|l| l.0 == id).copied().collect::<Vec<_>>() {
+            self.drop_item(c, it, n);
+        }
+        self.ext.loot.retain(|l| l.0 != id);
+        if d.name == "madam_snuff" {
+            self.snuff_falls(c);
+        }
         let luck = self.luck();
         let veil = if self.world.omen == Omen::ThinVeil && d.ai == Ai::Hush { 0.3 } else { 0.0 };
         for (it, n, p) in &d.drop_ids {
@@ -155,7 +170,7 @@ impl Game {
     }
 
     /// Nearest person a creature could attack, as (position, is_player, index).
-    fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
+    pub(super) fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
         let mut best = None;
         let mut bd = max;
         if self.player.dead <= 0.0 {
@@ -253,7 +268,16 @@ impl Game {
         }
         let d = self.mobs[i].def();
         let c = self.mobs[i].body.center();
-        let prey = match d.ai {
+        if d.ai == Ai::Raider {
+            return self.raider_think(i);
+        }
+        let calm_boar = d.ai == Ai::Boar && self.mobs[i].anger <= 0.0;
+        let ai = match d.ai {
+            Ai::Boar if calm_boar => Ai::Graze,
+            Ai::Boar => Ai::Walk,
+            a => a,
+        };
+        let prey = match ai {
             Ai::Graze => None,
             Ai::Listener => None,
             _ => {
@@ -279,7 +303,8 @@ impl Game {
         let to = goal.map_or(Vec2::ZERO, |g| g - c);
         let speed = d.speed * slow;
         let mut step = Move { step_up: true, ..Default::default() };
-        match d.ai {
+        match ai {
+            Ai::Boar | Ai::Raider => {}
             Ai::Graze => {
                 let scared = m.anger > 0.0;
                 if r < 0.01 {
@@ -428,7 +453,7 @@ impl Game {
     }
 
     /// The Hush puts out torches.
-    fn snuff(&mut self, c: Vec2) {
+    pub(super) fn snuff(&mut self, c: Vec2) {
         let (x, y) = (c.x.floor() as i32, c.y.floor() as i32);
         for dy in -1..=1 {
             for dx in -1..=1 {
@@ -594,7 +619,8 @@ impl Game {
     fn mob_contact(&mut self, i: usize) {
         let m = &self.mobs[i];
         let d = m.def();
-        if d.dmg <= 0.0 || m.hp <= 0.0 || m.stun > 0.0 || d.ai == Ai::Moth && m.anger <= 0.0 {
+        let calm = matches!(d.ai, Ai::Moth | Ai::Boar) && m.anger <= 0.0;
+        if d.dmg <= 0.0 || m.hp <= 0.0 || m.stun > 0.0 || calm {
             return;
         }
         let (b, c) = (m.body.clone(), m.body.center());
@@ -747,6 +773,7 @@ impl Game {
                 .iter()
                 .enumerate()
                 .filter(|(_, d)| d.biomes.contains(&b))
+                .filter(|(_, d)| d.climates.is_empty() || d.climates.contains(&self.world.climate_at(x)))
                 .filter(|(_, d)| match d.when {
                     When::Any => true,
                     When::Day => !night,

@@ -1,0 +1,663 @@
+//! Running a colony: gear, priorities, newcomers, homes, and the Dimmers who envy all of it.
+use super::body::DT;
+use super::db::{Ai, ItemId, ItemKind, creature, item, item_def, tile, tile_def};
+use super::game::{Fx, Game, Sfx, tile_center};
+use super::kin::{Kin, Role, Task};
+use super::mobs::{Shot, ShotKind};
+use super::path::P;
+use super::songs::{DeedKind, short};
+use super::trees::Falling;
+use super::world::PlaceKind;
+use glam::{Vec2, vec2};
+use serde::{Deserialize, Serialize};
+
+/// Kinds of work, in the order shown on the Kin panel.
+pub const JOBS: [(&str, &str); 5] = [
+    ("Dig", "Clears ground and ore you marked with B."),
+    ("Build", "Places blocks you planned with B, from the Stores."),
+    ("Farm", "Harvests and plants barley, berries and mushrooms near the Hearth."),
+    ("Cook", "Cooks whatever the Stores allow, at a Kitchen."),
+    ("Wood", "Fells trees near home and carries in what lies about."),
+];
+
+/// What one Kin has been given and told.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Gear {
+    pub tool: Option<ItemId>,
+    pub weapon: Option<ItemId>,
+    pub garb: Option<ItemId>,
+    /// 0 never, 1 if nothing else, 2 normal, 3 first. In `JOBS` order.
+    pub jobs: [u8; 5],
+    /// Why the last job could not be done.
+    #[serde(skip)]
+    pub stuck: String,
+}
+impl Role {
+    pub fn jobs(self) -> [u8; 5] {
+        match self {
+            Role::Helper => [2, 2, 2, 2, 2],
+            Role::Digger => [3, 1, 0, 0, 2],
+            Role::Builder => [1, 3, 0, 0, 2],
+            Role::Grower => [0, 1, 3, 2, 1],
+            Role::Guard => [0; 5],
+        }
+    }
+    pub fn text(self) -> &'static str {
+        match self {
+            Role::Helper => "Does a bit of everything.",
+            Role::Digger => "Digs what you mark, then cuts wood.",
+            Role::Builder => "Builds what you plan, then cuts wood.",
+            Role::Grower => "Farms and cooks for everyone.",
+            Role::Guard => "Patrols the Hearth with a bow and stands in front.",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Raid {
+    pub left: f32,
+    pub total: u32,
+    pub captain: bool,
+}
+
+/// State added after the first release. Saved behind the older data, so old worlds still open.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Ext {
+    pub trees: Vec<Falling>,
+    pub felled: u32,
+    /// Times the player told a Kin what to do.
+    pub orders: u32,
+    pub raid: Option<Raid>,
+    pub next_raid: u32,
+    /// Raids beaten or survived.
+    pub raids: u32,
+    /// Times Madam Snuff has been driven off.
+    pub snuff: u32,
+    /// Dimmer camps emptied; fewer raiders come.
+    pub camps: u32,
+    /// What raiders are running away with: creature, item, count.
+    pub loot: Vec<(u32, ItemId, u32)>,
+    pub wanderers: Vec<Kin>,
+    /// Everyone to the Hearth until told otherwise.
+    pub rally: bool,
+    pub gear: Vec<(u32, Gear)>,
+    pub clans: super::clans::Clans,
+    pub nature: super::nature::Nature,
+    #[serde(skip)]
+    pub turrets: Vec<(P, f32)>,
+}
+
+/// What a bed still lacks to be a home.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Home {
+    pub roof: bool,
+    pub walls: bool,
+    pub light: bool,
+}
+impl Home {
+    pub fn good(self) -> bool {
+        self.roof && self.walls && self.light
+    }
+    pub fn missing(self) -> String {
+        let mut v = vec![];
+        for (ok, t) in [(self.roof, "a roof"), (self.walls, "walls on both sides"), (self.light, "a light")] {
+            if !ok {
+                v.push(t);
+            }
+        }
+        v.join(" and ")
+    }
+}
+
+/// Food value a newcomer is welcomed with.
+pub const WELCOME: f32 = 15.0;
+
+impl Game {
+    /// Makes sure everything that older saves lack is filled in.
+    pub(super) fn ext_fit(&mut self) {
+        if self.ext.next_raid == 0 {
+            self.ext.next_raid = (self.day + 1).max(2);
+        }
+        for (id, g) in std::mem::take(&mut self.ext.gear) {
+            if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
+                k.gear = g;
+            }
+        }
+        for k in &mut self.kin {
+            if k.gear.jobs == [0; 5] {
+                k.gear.jobs = k.role.jobs();
+            }
+        }
+        self.ext.turrets = self.world.find_all(tile::TURRET).into_iter().map(|p| (p, 0.0)).collect();
+        if self.ext.wanderers.is_empty() {
+            self.new_wanderers();
+        }
+    }
+
+    // ---- newcomers -----------------------------------------------------------------------------
+
+    /// Three people on the road, each good at something.
+    pub(super) fn new_wanderers(&mut self) {
+        let at = tile_center(self.world.hearth.0, self.world.hearth.1);
+        let n = self.kin.len();
+        for i in 0..3 {
+            let k = self.spawn_kin(at);
+            let best = (self.day as usize + i * 2) % 5;
+            let lift = self.rng.range(2.0, 4.0) + self.day as f32 * 0.05;
+            let role = [Role::Digger, Role::Builder, Role::Grower, Role::Grower, Role::Guard][best];
+            let k = &mut self.kin[k];
+            k.skills[best] = (k.skills[best] + lift).min(8.0);
+            k.role = role;
+            k.gear.jobs = role.jobs();
+        }
+        self.ext.wanderers = self.kin.drain(n..).collect();
+    }
+    pub fn beds(&self) -> usize {
+        let (hx, hy) = self.world.hearth;
+        (hy - 30..hy + 40)
+            .flat_map(|y| (hx - 60..hx + 60).map(move |x| (x, y)))
+            .filter(|p| self.world.get(p.0, p.1) == tile::BED)
+            .count()
+    }
+    pub fn larder(&self) -> f32 {
+        let v = self.stores.iter().map(|(i, n)| match item_def(i).kind {
+            ItemKind::Food { nourish, .. } => nourish * n as f32,
+            _ => 0.0,
+        });
+        v.sum()
+    }
+    pub fn kin_cap(&self) -> usize {
+        8 + self.rung.iter().filter(|r| **r).count() * 2
+    }
+    /// What it takes to invite somebody, and whether each part is ready.
+    pub fn welcome(&self) -> [(String, bool); 3] {
+        let (beds, n) = (self.beds(), self.kin.len());
+        [
+            (format!("A free bed near the Hearth ({beds} beds for {n} Kin)"), beds > n),
+            (
+                format!("Food in the Stores ({:.0} of {WELCOME:.0})", self.larder().min(WELCOME)),
+                self.larder() >= WELCOME,
+            ),
+            (
+                format!("Room in the choir ({n} of {}; each bell makes room for two)", self.kin_cap()),
+                n < self.kin_cap(),
+            ),
+        ]
+    }
+    pub(super) fn invite(&mut self, i: usize) {
+        let at = self.player.body.center();
+        if i >= self.ext.wanderers.len() || self.welcome().iter().any(|w| !w.1) {
+            self.fx_at(Sfx::Deny, at);
+            return;
+        }
+        // Plain food goes first.
+        let mut owed = WELCOME;
+        while owed > 0.0 {
+            let Some((f, v)) = self
+                .stores
+                .iter()
+                .filter_map(|(i, _)| match item_def(i).kind {
+                    ItemKind::Food { nourish, .. } => Some((i, nourish)),
+                    _ => None,
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+            else {
+                break;
+            };
+            self.stores.take(f, 1);
+            owed -= v;
+        }
+        let mut k = self.ext.wanderers.remove(i);
+        let (hx, hy) = self.world.hearth;
+        let x = hx + if self.rng.chance(0.5) { 18 } else { -18 };
+        let y = self.world.surface_at(x).min(hy + 1);
+        k.body.pos = vec2(x as f32 + 0.5, y as f32);
+        k.body.was = k.body.pos;
+        k.joined = self.day;
+        let why = "I was asked to stay. Nobody asks that.";
+        k.remember(self.day, why);
+        k.think(why);
+        let name = k.name.clone();
+        self.kin.push(k);
+        self.record(DeedKind::Newcomer, &name, "", "", 0);
+        self.fx_at(Sfx::Hymn, at);
+    }
+
+    // ---- gear ----------------------------------------------------------------------------------
+
+    /// Hands the item in the player's hand to a Kin.
+    pub(super) fn give(&mut self, id: u32) {
+        let at = self.player.body.center();
+        let Some(s) = self.player.held() else { return };
+        let Some(i) = self.kin.iter().position(|k| k.id == id) else { return };
+        let k = &mut self.kin[i];
+        let slot = match item_def(s.id).kind {
+            ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. } => &mut k.gear.tool,
+            ItemKind::Blade { .. } | ItemKind::Bow { .. } => &mut k.gear.weapon,
+            ItemKind::Garb(_) => &mut k.gear.garb,
+            _ => {
+                self.toast(
+                    "They look at it politely",
+                    "Kin can use tools, weapons and garb.",
+                    [220, 200, 160],
+                );
+                return;
+            }
+        };
+        let old = slot.replace(s.id);
+        k.spirits = (k.spirits + 10.0).min(100.0);
+        k.think("For me? Really?");
+        self.player.bag.take_slot(self.player.sel, 1);
+        if let Some(o) = old {
+            let left = self.player.bag.add(o, 1);
+            self.stores.add(o, left);
+        }
+        self.ext.orders += 1;
+        self.fx_at(Sfx::Pickup, at);
+    }
+    pub(super) fn take_gear(&mut self, id: u32, slot: u8) {
+        let Some(k) = self.kin.iter_mut().find(|k| k.id == id) else { return };
+        let g = match slot {
+            0 => &mut k.gear.tool,
+            1 => &mut k.gear.weapon,
+            _ => &mut k.gear.garb,
+        };
+        if let Some(i) = g.take() {
+            let left = self.player.bag.add(i, 1);
+            self.stores.add(i, left);
+        }
+    }
+
+    // ---- homes ---------------------------------------------------------------------------------
+
+    pub fn home_at(&self, b: P) -> Home {
+        let w = &self.world;
+        let wall = |dx: i32| {
+            (1..14).any(|d| {
+                let x = b.0 + dx * d;
+                w.solid(x, b.1) || w.solid(x, b.1 - 1) || w.get(x, b.1) == tile::DOOR_OPEN
+            })
+        };
+        Home {
+            roof: (2..10).any(|d| w.solid(b.0, b.1 - d)),
+            walls: wall(-1) && wall(1),
+            light: (-9..=9).any(|dx: i32| {
+                (-7..=3).any(|dy: i32| {
+                    let l = tile_def(w.get(b.0 + dx, b.1 + dy)).light;
+                    l[0] + l[1] + l[2] > 1.0
+                })
+            }),
+        }
+    }
+
+    // ---- what they are up to -------------------------------------------------------------------
+
+    /// Plain words for what a Kin is doing, and an icon-sized tag for it.
+    pub fn doing(&self, k: &Kin) -> (String, &'static str) {
+        let there = k.route.len() > k.step;
+        let what = |p: P| tile_def(self.world.get(p.0, p.1)).label.to_lowercase();
+        if k.downed > 0.0 {
+            return ("Down! Needs help".into(), "!");
+        }
+        if k.asleep {
+            return ("Sleeping".into(), "z");
+        }
+        match k.task {
+            Task::Idle if k.follow => ("Following you".into(), "follow"),
+            Task::Walk if k.follow => ("Keeping up with you".into(), "follow"),
+            Task::Idle if k.role == Role::Guard => ("Keeping watch".into(), "guard"),
+            Task::Walk if k.role == Role::Guard => ("On patrol".into(), "guard"),
+            Task::Idle | Task::Walk => {
+                let why = if k.gear.stuck.is_empty() { "nothing to do" } else { &k.gear.stuck };
+                (format!("Resting: {why}"), "idle")
+            }
+            Task::Dig(p) if there => (format!("Walking to dig {}", what(p)), "dig"),
+            Task::Dig(p) => (format!("Digging {}", what(p)), "dig"),
+            Task::Build(_) => ("Building".into(), "build"),
+            Task::Chop(_) if there => ("Walking to a tree".into(), "wood"),
+            Task::Chop(_) => ("Felling a tree".into(), "wood"),
+            Task::Fetch(_) => ("Picking up what lies about".into(), "carry"),
+            Task::Gather(_) => ("Harvesting".into(), "farm"),
+            Task::Plant(_) => ("Planting barley".into(), "farm"),
+            Task::Cook(_) => ("Cooking".into(), "cook"),
+            Task::Deposit => ("Bringing things to the Stores".into(), "carry"),
+            Task::Eat => ("Going to eat".into(), "eat"),
+            Task::Sleep => ("Going to bed".into(), "z"),
+            Task::Fireside if self.tide.is_some() => ("Singing against the Hush".into(), "sing"),
+            Task::Fireside if self.ext.raid.is_some() => ("Sheltering at the Hearth".into(), "guard"),
+            Task::Fireside => ("Sitting at the fire".into(), "sing"),
+            Task::Chat(id) => {
+                let n = self.kin.iter().find(|o| o.id == id).map_or("someone", |o| short(&o.name));
+                (format!("Chatting with {n}"), "chat")
+            }
+            Task::Help(_) => ("Running to help".into(), "!"),
+        }
+    }
+
+    // ---- the Dimmers ---------------------------------------------------------------------------
+
+    /// Time of day raids begin: mid-afternoon, with light left to fight by.
+    pub const RAID_TIME: f32 = 0.44;
+
+    /// Days and seconds until the next raid and the next Hush Tide.
+    pub fn forecast(&self) -> [(u32, f32); 2] {
+        let until = |day: u32, at: f32| {
+            let t = (day as f32 - self.day as f32) + at - self.time;
+            (day.saturating_sub(self.day), t.max(0.0) * super::game::DAY_SECS)
+        };
+        [until(self.ext.next_raid, Self::RAID_TIME), until(self.next_tide, self.night_start() + 0.02)]
+    }
+
+    pub(super) fn raid_tick(&mut self) {
+        let Some(mut r) = self.ext.raid.take() else {
+            if self.ext.next_raid < self.day || self.ext.next_raid == self.day && self.time > 0.6 {
+                self.ext.next_raid = self.day + 1;
+            }
+            if self.ext.next_raid == self.next_tide {
+                self.ext.next_raid += 1;
+            }
+            if self.day == self.ext.next_raid
+                && self.time >= Self::RAID_TIME
+                && self.siege.is_none()
+                && self.tide.is_none()
+            {
+                self.begin_raid();
+            }
+            return;
+        };
+        r.left -= DT;
+        // The Hearth burns anyone who comes to put it out, harder the more Kin stand by it.
+        if self.tick.is_multiple_of(90) {
+            let (hx, hy) = self.world.hearth;
+            let fire = vec2(hx as f32 + 0.5, hy as f32);
+            let voices =
+                self.kin.iter().filter(|k| k.downed <= 0.0 && k.body.center().distance(fire) < 9.0).count();
+            let dmg = 4.0 + voices as f32 * 1.5;
+            for i in 0..self.mobs.len() {
+                let m = &self.mobs[i];
+                if m.raider && m.def().ai == Ai::Raider && m.body.center().distance(fire) < 9.0 {
+                    self.hurt_mob(i, dmg, fire, 5.0, true);
+                }
+            }
+            self.fx.push(Fx::Ring { at: fire, r: 9.0, color: [1.0, 0.7, 0.35], ping: false });
+        }
+        let alive = self.mobs.iter().filter(|m| m.def().ai == Ai::Raider && m.raider && m.hp > 0.0).count();
+        if r.left <= 0.0 {
+            for m in self.mobs.iter_mut().filter(|m| m.def().ai == Ai::Raider) {
+                m.phase = 1;
+            }
+        }
+        if alive == 0 || r.left < -25.0 {
+            self.end_raid(alive == 0);
+            return;
+        }
+        self.ext.raid = Some(r);
+    }
+
+    pub fn begin_raid(&mut self) {
+        let n = self.ext.raids;
+        let rung = self.rung.iter().filter(|r| **r).count() as u32;
+        let size = (2 + n / 2 + rung * 2 + self.day / 6).saturating_sub(self.ext.camps * 2).clamp(2, 14);
+        let captain = n >= 3 && n.is_multiple_of(3) && self.ext.snuff < 3;
+        let side = if self.rng.chance(0.5) { -1 } else { 1 };
+        let (hx, _) = self.world.hearth;
+        for i in 0..size {
+            let kind = match self.rng.int(0, 10) {
+                0..=1 if n >= 3 => "dimmer_brute",
+                2 if n >= 2 => "dimmer_sapper",
+                3..=5 if n >= 1 => "dimmer_slinger",
+                _ => "dimmer",
+            };
+            self.raider(kind, hx + side * (44 + i as i32 * 2));
+        }
+        if captain {
+            let i = self.raider("madam_snuff", hx + side * 50);
+            self.mobs[i].hp *= 1.0 + self.ext.snuff as f32 * 0.8;
+        }
+        self.ext.raid = Some(Raid { left: 110.0, total: size + captain as u32, captain });
+        self.ext.next_raid = self.day + 3;
+        let way = if side < 0 { "west" } else { "east" };
+        let title = if captain { "Madam Snuff is coming" } else { "Dimmers!" };
+        self.toast(
+            title,
+            format!("{size} raiders from the {way}. They want the Stores and the light. Get home."),
+            [255, 130, 100],
+        );
+        self.fx_at(Sfx::Horn, self.player.body.center());
+        for k in &mut self.kin {
+            if !k.follow {
+                k.reset_task();
+            }
+        }
+    }
+    fn raider(&mut self, kind: &str, x: i32) -> usize {
+        let y = self.world.surface_at(x);
+        let y = (0..40).map(|d| y - d).find(|y| !self.world.solid(x, y - 1) && !self.world.solid(x, y - 2));
+        let at = vec2(x as f32 + 0.5, y.unwrap_or(40) as f32);
+        self.spawn_mob(creature(kind), at, true)
+    }
+
+    fn end_raid(&mut self, won: bool) {
+        self.mobs.retain(|m| m.def().ai != Ai::Raider || !m.raider);
+        self.ext.loot.clear();
+        self.ext.raids += 1;
+        if won {
+            let n = self.ext.raids as i32;
+            self.record(DeedKind::Raid, "", "", "", n);
+            for k in &mut self.kin {
+                k.spirits = (k.spirits + 12.0).min(100.0);
+            }
+        } else {
+            self.toast("The Dimmers are gone", "So are some of our things.", [220, 180, 150]);
+        }
+    }
+
+    /// The villain leaves the stage twice before she stays down.
+    pub(super) fn snuff_falls(&mut self, at: Vec2) {
+        self.ext.snuff += 1;
+        let line = match self.ext.snuff {
+            1 => "\"Enjoy your little lamp. I have the rest of the dark.\"",
+            2 => "\"Twice! I shall have to start taking you seriously.\"",
+            _ => "\"Leave one candle,\" she said at the end. \"Just the one.\"",
+        };
+        self.toast("Madam Snuff", line, [255, 190, 140]);
+        self.fx.push(Fx::Burst { at, color: [90, 80, 96], n: 60, up: 4.0 });
+        if self.ext.snuff >= 3 {
+            self.drop_item(at, item::HOOK_SNUFF, 1);
+        }
+        if self.ext.snuff >= 3 {
+            let who = self.companion_or_cantor();
+            self.record(DeedKind::Warden, &who, "Madam Snuff", "", 0);
+        } else {
+            self.chronicle.push((
+                self.day,
+                "Madam Snuff got away, laughing.".into(),
+                super::songs::Theme::Mischief,
+            ));
+        }
+    }
+
+    /// One Dimmer's thinking: rob the Stores, hit whoever is close, break what is in the way.
+    pub(super) fn raider_think(&mut self, i: usize) {
+        let (hx, hy) = self.world.hearth;
+        let m = &self.mobs[i];
+        let (c, id, kind) = (m.body.center(), m.id, m.def().name.as_str());
+        let fleeing = m.phase == 1;
+        // Thieves first: they only fight whoever stands right in the way, or guards their camp.
+        let prey = if fleeing { None } else { self.nearest_person(c, if m.raider { 4.5 } else { 14.0 }) };
+        let prey = prey.filter(|(p, _)| self.world.sees(c.x, c.y, p.x, p.y)).map(|p| p.0);
+        let home = tile_center(hx, hy);
+        let slings = kind == "dimmer_slinger";
+        let away = if c.x < hx as f32 { -1.0 } else { 1.0 };
+        let to = match prey {
+            Some(p) => p - c,
+            None if fleeing => vec2(away * 50.0, 0.0),
+            None if m.raider => home - c,
+            None => Vec2::ZERO,
+        };
+        let want = if slings && prey.is_some() && to.length() < 6.0 {
+            -to.x.signum()
+        } else if slings && prey.is_some() && to.length() < 9.0 || to.x.abs() < 0.4 {
+            0.0
+        } else {
+            to.x.signum()
+        };
+        // Robbing the Stores.
+        if !fleeing && self.mobs[i].raider && c.distance(home) < 1.8 && prey.is_none() {
+            let pile: Vec<(ItemId, u32)> = self.stores.iter().filter(|(_, n)| *n >= 3).collect();
+            self.mobs[i].phase = 1;
+            if !pile.is_empty() {
+                let (it, n) = *self.rng.pick(&pile);
+                let n = self.stores.take(it, (n / 4).clamp(1, 15));
+                self.ext.loot.push((id, it, n));
+                self.fx_at(Sfx::Chest, c);
+                let what = item_def(it).label.to_lowercase();
+                self.say(c - vec2(0.0, 1.4), format!("Took {n} {what}!"), [255, 170, 130]);
+            }
+        }
+        if fleeing && (c.x - hx as f32).abs() > 52.0 {
+            self.mobs[i].hp = 0.0;
+            self.ext.loot.retain(|l| l.0 != id);
+            return;
+        }
+        let m = &mut self.mobs[i];
+        let d = m.def();
+        let free = m.stun <= 0.0;
+        if free {
+            m.body.vel.x += (want * d.speed * if fleeing { 1.3 } else { 1.0 } - m.body.vel.x) * 0.14;
+            if want != 0.0 {
+                m.facing = want as i8;
+            }
+        }
+        let blocked = m.body.wall != 0 && want != 0.0;
+        m.mind = if blocked { m.mind.max(0.0) + DT * 2.0 } else { (m.mind - DT).max(0.0) };
+        if m.body.ground
+            && free
+            && (blocked && m.mind < 3.0 || to.y < -2.5 && (self.tick + id as u64).is_multiple_of(70))
+        {
+            m.body.vel.y = -14.5;
+        }
+        m.body.vel.y += super::body::GRAVITY * DT;
+        let step = super::body::Move { step_up: true, drop_through: to.y > 1.5, ..Default::default() };
+        m.body.step(&self.world, step);
+        // Stuck at a wall: take it apart.
+        let (stuck, cd) = (m.mind > 1.2, m.cd);
+        if stuck && cd <= 0.0 && free {
+            let (x, y) = m.body.tile();
+            let dir = m.facing as i32;
+            m.cd = 0.55;
+            if kind == "dimmer_sapper" {
+                m.cd = 4.0;
+                self.raider_blast(vec2(x as f32 + 0.5 + dir as f32, y as f32));
+                return;
+            }
+            let force = if kind == "dimmer_brute" || d.hp > 200.0 { 0.9 } else { 0.32 };
+            let spot = [(x + dir, y - 1), (x + dir, y), (x + dir, y - 2)]
+                .into_iter()
+                .find(|p| self.world.solid(p.0, p.1) && tile_def(self.world.get(p.0, p.1)).hard >= 0.0);
+            if let Some((tx, ty)) = spot {
+                let t = self.world.get(tx, ty);
+                let hurt = self.world.damage.entry((tx, ty)).or_insert(0.0);
+                *hurt += force;
+                let broke = *hurt >= tile_def(t).hard;
+                let at = tile_center(tx, ty);
+                if broke {
+                    self.break_tile(tx, ty, 0, false);
+                } else {
+                    self.fx.push(Fx::Strike { at, tile: t, flow: 0, mine: false });
+                }
+            }
+            return;
+        }
+        if slings && free && cd <= 0.0 && prey.is_some() && to.length() < 13.0 {
+            self.mobs[i].cd = 2.4;
+            let v = to.normalize_or_zero() * 13.0 + vec2(0.0, -to.length() * 0.3);
+            self.shots.push(Shot::new(ShotKind::Spit, c - vec2(0.0, 0.3), v, d.dmg, false));
+            self.fx_at(Sfx::Swing, c);
+        }
+        if (self.tick + id as u64).is_multiple_of(25) {
+            self.snuff(c);
+        }
+    }
+    fn raider_blast(&mut self, at: Vec2) {
+        for y in -2..=2i32 {
+            for x in -2..=2i32 {
+                let (tx, ty) = (at.x.floor() as i32 + x, at.y.floor() as i32 + y);
+                let d = tile_def(self.world.get(tx, ty));
+                if x * x + y * y <= 4 && d.hard >= 0.0 && d.hard < 4.0 && self.world.get(tx, ty) != tile::AIR
+                {
+                    self.break_tile(tx, ty, 0, false);
+                }
+            }
+        }
+        if self.player.body.center().distance(at) < 2.6 {
+            self.hurt_player(16.0, at, "Opened the door to a Dimmer Sapper.");
+        }
+        for i in 0..self.kin.len() {
+            if self.kin[i].body.center().distance(at) < 2.6 {
+                self.hurt_kin(i, 14.0, "Caught in a Sapper's blast.");
+            }
+        }
+        self.fx.push(Fx::Burst { at, color: [255, 170, 80], n: 50, up: 6.0 });
+        self.fx.push(Fx::Shake(0.7));
+        self.fx_at(Sfx::Boom, at);
+    }
+
+    /// Bolt Posts shoot whatever means harm, with arrows from the Stores.
+    pub(super) fn turrets_tick(&mut self) {
+        let power = 9.0 + self.best_tier as f32 * 5.0;
+        for i in 0..self.ext.turrets.len() {
+            let (p, cd) = self.ext.turrets[i];
+            self.ext.turrets[i].1 = (cd - DT).max(0.0);
+            if cd > 0.0 || !(self.tick + i as u64).is_multiple_of(6) {
+                continue;
+            }
+            if self.world.get(p.0, p.1) != tile::TURRET {
+                self.ext.turrets.swap_remove(i);
+                return;
+            }
+            let at = tile_center(p.0, p.1) - vec2(0.0, 0.4);
+            let foe = self
+                .mobs
+                .iter()
+                .filter(|m| {
+                    m.hp > 0.0 && m.def().dmg > 0.0 && (m.raider || m.anger > 0.0 || m.def().ai != Ai::Boar)
+                })
+                .map(|m| m.body.center())
+                .filter(|c| c.distance(at) < 14.0 && self.world.sees(at.x, at.y, c.x, c.y))
+                .min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
+            if let Some(c) = foe
+                && self.stores.take(item::ARROW, 1) == 1
+            {
+                let to = c - at;
+                let v = to.normalize_or_zero() * 26.0 + vec2(0.0, -to.length() * 0.24);
+                self.shots.push(Shot::new(ShotKind::Arrow { burn: false }, at, v, power, true));
+                self.fx_at(Sfx::Bow, at);
+                self.ext.turrets[i].1 = 1.3;
+            }
+        }
+    }
+
+    /// Walking into a Dimmer camp wakes everybody in it.
+    pub(super) fn wake_camp(&mut self, x: i32, y: i32) {
+        self.toast("A Dimmer camp", "Empty their chests and fewer will come to ours.", [255, 150, 110]);
+        let kinds = ["dimmer", "dimmer", "dimmer_slinger", "dimmer_brute"];
+        for (i, k) in kinds.into_iter().enumerate() {
+            let at = vec2(x as f32 - 6.0 + i as f32 * 4.0, y as f32);
+            self.spawn_mob(creature(k), at, false);
+        }
+    }
+    pub(super) fn camp_chest(&mut self, x: i32, y: i32) {
+        let camp = |p: &super::world::Place| {
+            p.kind == PlaceKind::Warren && (p.x - x).abs() < 14 && (p.y - y).abs() < 8
+        };
+        let Some(p) = self.world.places.iter().find(|p| camp(p)) else { return };
+        let (cx, cy, name) = (p.x, p.y, p.name.clone());
+        let left =
+            (cx - 13..=cx + 13).any(|tx| (cy - 4..cy + 4).any(|ty| self.world.get(tx, ty) == tile::CHEST));
+        if !left {
+            self.ext.camps += 1;
+            self.toast(name, "Their larder is empty. Raids will be smaller.", [190, 230, 150]);
+        }
+    }
+}

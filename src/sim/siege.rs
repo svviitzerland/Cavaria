@@ -3,7 +3,7 @@ use super::body::DT;
 use super::db::{Ai, creature, db, tile};
 use super::game::{Fx, Game, Sfx, tile_center};
 use super::songs::{DeedKind, Song, Theme};
-use super::world::{PlaceKind, W};
+use super::world::{PlaceKind, R};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
 
@@ -200,6 +200,9 @@ impl Game {
             .map_or("The bell".to_string(), |p| p.name.clone());
         self.record(DeedKind::Bell, &who, "", &name, 0);
         let bottom = self.world.layers[s.index].bottom;
+        if let Some(w) = self.world.woken.get_mut(s.index) {
+            *w = true;
+        }
         self.shatter = Some(Shatter { x: s.bell.0, y: bottom, r: 0.0 });
         self.fx.push(Fx::Ring { at, r: 60.0, color: [1.0, 0.9, 0.6], ping: true });
         self.fx.push(Fx::Shake(1.2));
@@ -232,7 +235,10 @@ impl Game {
         let Some(mut s) = self.shatter.take() else { return };
         let before = s.r;
         s.r += 55.0 * DT;
-        for x in 0..W {
+        let regions = self.world.hot_regions();
+        let (lo, hi) =
+            (regions.first().copied().unwrap_or(0) * R, (regions.last().copied().unwrap_or(0) + 1) * R);
+        for x in lo..hi {
             let d = (x - s.x).abs() as f32;
             if d >= before && d < s.r {
                 for y in s.y - 5..s.y + 6 {
@@ -247,7 +253,7 @@ impl Game {
                 }
             }
         }
-        if s.r < W as f32 {
+        if s.r < (hi - lo) as f32 {
             self.shatter = Some(s);
         }
     }

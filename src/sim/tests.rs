@@ -25,7 +25,7 @@ fn simulation_is_deterministic_and_saves_round_trip() {
     assert!(bytes.len() < 1_000_000, "{}", bytes.len());
     let mut b = save::decode(&bytes).unwrap();
     assert_eq!(a.player.body.pos, b.player.body.pos);
-    assert_eq!(a.world.fg, b.world.fg);
+    assert!(a.world.parts().regions == b.world.parts().regions);
     let mut c = Game::new(42, None);
     run(&mut c, 20.0, &i);
     assert_eq!(a.player.body.pos, c.player.body.pos);
@@ -37,6 +37,8 @@ fn simulation_is_deterministic_and_saves_round_trip() {
 #[test]
 fn digging_down_works_and_builds_flow() {
     let mut g = Game::new(5, None);
+    g.player.bag.0[0] = Some(super::inv::Stack { id: item::PICK_COPPER, n: 1 });
+    g.player.sel = 0;
     g.player.body.pos.x += 14.0;
     let start = g.player.body.pos.y;
     let mut best = 0;
@@ -63,6 +65,8 @@ fn digging_sideways_leaves_a_walkable_tunnel() {
     g.world.put(x, y, tile::AIR);
     g.world.put(x, y - 1, tile::AIR);
     g.player.body.pos = vec2(x as f32 + 0.5, y as f32 + 1.0);
+    g.player.bag.0[0] = Some(super::inv::Stack { id: item::SHOVEL_FLINT, n: 1 });
+    g.player.sel = 0;
     for _ in 0..60 * 12 {
         let aim = g.player.body.center() + vec2(12.0, 0.0);
         g.step(&Input { main: true, x: 1.0, aim, ..Default::default() });
@@ -76,6 +80,13 @@ fn kin_dig_marks_build_plans_and_bring_everything_home() {
     let mut g = Game::new(11, None);
     let (hx, hy) = g.world.hearth;
     let before = g.stores.get(item::DIRT);
+    g.stores.add(item::PICK_FLINT, 1);
+    g.stores.add(item::SHOVEL_FLINT, 1);
+    for y in hy + 1..=hy + 4 {
+        for x in hx + 6..=hx + 9 {
+            g.world.put(x, y, tile::DIRT);
+        }
+    }
     g.command(Cmd::Mark(MarkKind::Dig, (hx + 6, hy + 1), (hx + 9, hy + 4)));
     assert_eq!(g.marks.len(), 16);
     run(&mut g, 120.0, &Input::default());
@@ -140,10 +151,20 @@ fn songs_empower_and_a_bell_opens_the_next_layer() {
     assert!(g.deeds.is_empty());
     assert_eq!(g.songs[0].theme, Theme::Valor);
     assert!(g.powers.of(Theme::Valor) > 0.3);
-    let bell = g.world.places.iter().find(|p| p.kind == PlaceKind::Bell).unwrap().clone();
+    let bell = g
+        .world
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::Bell && g.world.layer_index(p.y) == 0)
+        .unwrap()
+        .clone();
     g.command(Cmd::Travel(bell.x + 2, bell.y));
     let seal = g.world.layers[0].bottom;
-    let count = |g: &Game| (0..super::world::W).filter(|x| g.world.get(*x, seal) == tile::STILLSTONE).count();
+    let span = |g: &Game| {
+        let r = g.world.hot_regions();
+        r[0] * super::world::R..(r[r.len() - 1] + 1) * super::world::R
+    };
+    let count = |g: &Game| span(g).filter(|x| g.world.get(*x, seal) == tile::STILLSTONE).count();
     assert!(count(&g) > 350);
     g.command(Cmd::Perform(0));
     assert!(g.siege.is_some());
@@ -213,7 +234,7 @@ fn a_fallen_kin_can_be_lost_and_is_mourned() {
     run(&mut g, 100.0, &Input::default());
     assert_eq!(g.kin.len(), 2);
     assert!(g.deeds.iter().any(|d| d.kind == DeedKind::Death));
-    assert!(g.world.fg.contains(&tile::GRAVE));
+    assert!(!g.world.find_all(tile::GRAVE).is_empty());
     assert!(g.saga().contains("died."));
 }
 
@@ -236,4 +257,26 @@ fn step_cost_stays_small() {
     let per = t.elapsed().as_secs_f32() * 1000.0 / 1800.0;
     println!("{per:.3} ms per step");
     assert!(per < 4.0, "{per} ms");
+}
+
+/// `CAVARIA_OLD_SAVE=path cargo test old_saves -- --ignored` checks a save from the first release.
+#[test]
+#[ignore]
+fn old_saves_open_and_grow() {
+    let Some(p) = std::env::var_os("CAVARIA_OLD_SAVE") else { return };
+    let mut g = save::load(std::path::Path::new(&p)).expect("an old save opens");
+    let (hx, hy) = g.world.hearth;
+    assert_eq!(g.world.get(hx, hy), tile::HEARTH, "home is where it was");
+    let before = g.world.places.len();
+    // Walk far east, past where the old world ended.
+    for x in [600, 900, 1300] {
+        g.player.teleport(vec2(x as f32, 20.0));
+        g.keep_world();
+    }
+    assert!(g.world.places.len() > before, "new land has new places");
+    let edge = (g.world.surface_at(399) - g.world.surface_at(400)).abs();
+    assert!(edge < 14, "a cliff of {edge} at the old edge");
+    let again = save::decode(&save::encode(&g)).expect("and saves again");
+    assert_eq!(again.world.get(hx, hy), tile::HEARTH);
+    println!("old save: {} places, kin {}, day {}", again.world.places.len(), again.kin.len(), again.day);
 }

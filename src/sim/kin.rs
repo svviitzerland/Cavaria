@@ -1,6 +1,7 @@
 //! The Kin: needs, work, fear, friendship. Each always shows what it is thinking.
 use super::body::{Body, DT, GRAVITY};
-use super::db::{ItemId, ItemKind, Station, db, item, item_def, tile, tile_def};
+use super::colony::{Gear, JOBS};
+use super::db::{ItemId, ItemKind, Station, Tool, db, item, item_def, tile, tile_def};
 use super::game::{Cmd, Fx, Game, MarkKind, Sfx, tile_center};
 use super::inv::Stack;
 use super::mobs::{Shot, ShotKind};
@@ -115,6 +116,8 @@ pub enum Task {
     Fireside,
     Chat(u32),
     Help(u32),
+    /// Pick up whatever lies about here and carry it home.
+    Fetch(P),
 }
 
 pub const SKILLS: [&str; 6] = ["Digging", "Building", "Growing", "Cooking", "Fighting", "Singing"];
@@ -158,6 +161,8 @@ pub struct Kin {
     pub climbing: bool,
     pub asleep: bool,
     pub joined: u32,
+    #[serde(skip)]
+    pub gear: Gear,
 }
 
 impl Kin {
@@ -290,6 +295,7 @@ impl Game {
             climbing: false,
             asleep: false,
             joined: self.day,
+            gear: Gear { jobs: Role::Helper.jobs(), ..Default::default() },
         };
         k.hp = k.max_hp();
         self.kin.push(k);
@@ -345,7 +351,11 @@ impl Game {
 
     pub fn hurt_kin(&mut self, i: usize, dmg: f32, cause: &str) {
         let guard = 1.0 - self.powers.of(Theme::Sorrow) * 0.35;
-        let gear = [0.0, 0.0, 2.0, 5.0, 8.0, 11.0, 15.0][self.best_tier.min(6) as usize];
+        let k = &self.kin[i];
+        let gear = match k.gear.garb.map(|g| &item_def(g).kind) {
+            Some(ItemKind::Garb(d)) => *d,
+            _ => 0.0,
+        };
         let k = &mut self.kin[i];
         if k.downed > 0.0 {
             return;
@@ -549,7 +559,9 @@ impl Game {
             .iter()
             .enumerate()
             .filter(|(_, m)| m.def().dmg > 0.0 && m.hp > 0.0)
-            .filter(|(_, m)| m.def().ai != super::db::Ai::Moth || m.anger > 0.0)
+            .filter(|(_, m)| {
+                !matches!(m.def().ai, super::db::Ai::Moth | super::db::Ai::Boar) || m.anger > 0.0
+            })
             .map(|(j, m)| (j, m.body.center().distance(at)))
             .filter(|(_, d)| *d < range)
             .min_by(|a, b| a.1.total_cmp(&b.1));
@@ -578,7 +590,12 @@ impl Game {
         }
         k.facing = if to.x >= 0.0 { 1 } else { -1 };
         let strong = if k.has(Trait::Strong) { 1.35 } else { 1.0 };
-        let power = (4.0 + tier * 4.5 + k.skills[4] * 1.2) * strong * (1.0 + valor);
+        let arm = match k.gear.weapon.map(|w| &item_def(w).kind) {
+            Some(ItemKind::Blade { dmg, .. }) => *dmg,
+            Some(ItemKind::Bow { dmg, .. }) => *dmg * 0.8,
+            _ => 4.0 + tier * 2.0,
+        };
+        let power = (arm + k.skills[4] * 1.2) * strong * (1.0 + valor);
         if dist < 1.8 {
             if k.cd <= 0.0 {
                 k.cd = 0.7;
@@ -689,9 +706,15 @@ impl Game {
         {
             return;
         }
-        if self.tide.is_some() || self.time > self.night_start() - 0.06 && !night || spirits < 18.0 {
+        let shelter = self.ext.raid.is_some() && self.kin[i].role != Role::Guard || self.ext.rally;
+        if self.tide.is_some() || shelter || self.time > self.night_start() - 0.06 && !night || spirits < 18.0
+        {
             let t = if self.tide.is_some() {
                 "Sing! Keep singing!"
+            } else if self.ext.raid.is_some() {
+                "Dimmers! Everyone inside!"
+            } else if self.ext.rally {
+                "Coming, coming!"
             } else if spirits < 18.0 {
                 "I do not feel like it today."
             } else {
@@ -702,8 +725,21 @@ impl Game {
             }
         }
         if self.find_job(i, from) {
+            self.kin[i].gear.stuck.clear();
             return;
         }
+        let jobs = self.kin[i].gear.jobs;
+        let why = if self.kin[i].role == Role::Guard {
+            String::new()
+        } else if jobs.iter().all(|j| *j == 0) {
+            "every job is switched off".into()
+        } else if self.kin[i].gear.stuck.is_empty() {
+            let on: Vec<&str> = JOBS.iter().zip(jobs).filter(|(_, p)| *p > 0).map(|(j, _)| j.0).collect();
+            format!("no {} work right now", on.join(" or ").to_lowercase())
+        } else {
+            self.kin[i].gear.stuck.clone()
+        };
+        self.kin[i].gear.stuck = why;
         if self.kin[i].carried() > 0 && self.walk_home(i, from, Task::Deposit, "Putting things away.") {
             return;
         }
@@ -825,26 +861,25 @@ impl Game {
     }
 
     fn find_job(&mut self, i: usize, from: P) -> bool {
-        let role = self.kin[i].role;
-        let order: &[u8] = match role {
-            Role::Helper => &[0, 1, 2, 3, 4],
-            Role::Digger => &[0, 4, 1, 2, 3],
-            Role::Builder => &[1, 4, 0, 3, 2],
-            Role::Grower => &[2, 3, 4, 1, 0],
-            Role::Guard => &[],
-        };
-        order.iter().any(|j| match j {
+        if self.kin[i].role == Role::Guard {
+            return false;
+        }
+        // Highest priority first; equal priorities in the order of the Kin panel.
+        let jobs = self.kin[i].gear.jobs;
+        let mut order: Vec<usize> = (0..jobs.len()).filter(|j| jobs[*j] > 0).collect();
+        order.sort_by_key(|j| std::cmp::Reverse(jobs[*j]));
+        self.kin[i].gear.stuck.clear();
+        order.into_iter().any(|j| match j {
             0 => self.job_mark(i, from, true),
             1 => self.job_mark(i, from, false),
             2 => self.job_grow(i, from),
             3 => self.job_cook(i, from),
-            _ => self.job_chop(i, from),
+            _ => self.job_chop(i, from) || self.job_fetch(i, from),
         })
     }
 
     fn job_mark(&mut self, i: usize, from: P, dig: bool) -> bool {
         let id = self.kin[i].id;
-        let tier = self.best_tier;
         let mut c: Vec<(i32, P)> = self
             .marks
             .iter()
@@ -866,10 +901,21 @@ impl Game {
                         self.marks.remove(&p);
                         continue;
                     }
-                    if d.tier > tier {
-                        self.kin[i].think(format!("{} is too hard for our picks.", d.label));
+                    let tool = self.kin_tool(i, d.tool);
+                    if !d.power(tool).1 {
+                        let why = if d.tier > tool.map_or(0, |t| t.2) {
+                            format!("{} needs a better {}", d.label, d.tool.label().trim_start_matches("a "))
+                        } else {
+                            format!(
+                                "{} needs {}: give me one, or put one in the Stores",
+                                d.label,
+                                d.tool.label()
+                            )
+                        };
+                        self.kin[i].think(why.clone());
+                        self.kin[i].gear.stuck = why;
                         if let Some(m) = self.marks.get_mut(&p) {
-                            m.retry = tick + 1200;
+                            m.retry = tick + 600;
                         }
                         continue;
                     }
@@ -993,10 +1039,54 @@ impl Game {
         }) else {
             return false;
         };
+        if self.ext.trees.len() > 1 {
+            return false;
+        }
         let Some(r) = self.route_beside(from, p, 5000) else { return false };
         self.kin[i].think("Sorry, tree.");
         self.kin[i].go(r, Task::Chop(p));
         true
+    }
+
+    /// Wood and anything else lying about near home gets carried in.
+    fn job_fetch(&mut self, i: usize, from: P) -> bool {
+        let (hx, hy) = self.world.hearth;
+        let taken: Vec<P> = self
+            .kin
+            .iter()
+            .filter_map(|k| if let Task::Fetch(p) = k.task { Some(p) } else { None })
+            .collect();
+        let spot = self
+            .drops
+            .iter()
+            .filter(|d| d.age > 2.0 && d.body.ground)
+            .map(|d| d.body.tile())
+            .filter(|p| (p.0 - hx).abs() < 70 && (p.1 - hy).abs() < 30 && !taken.contains(p))
+            .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
+        let Some(p) = spot else { return false };
+        let Some(r) = path::find(&self.world, from, p, 4000, |q| {
+            (q.0 - p.0).abs() <= 1 && (q.1 - p.1).abs() <= 1 && path::footing(&self.world, q.0, q.1)
+        }) else {
+            return false;
+        };
+        self.kin[i].think("Waste not.");
+        self.kin[i].go(r, Task::Fetch(p));
+        true
+    }
+
+    /// The tool a Kin would use on a material: their own if it fits, else the best one in the Stores.
+    pub fn kin_tool(&self, i: usize, want: Tool) -> Option<(Tool, f32, u8)> {
+        let own = self.kin[i].gear.tool.and_then(|t| item_def(t).kind.tool());
+        if own.is_some_and(|t| t.0 == want) || want == Tool::Hand {
+            return own;
+        }
+        let shared = self
+            .stores
+            .iter()
+            .filter_map(|(it, _)| item_def(it).kind.tool())
+            .filter(|t| t.0 == want)
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        shared.or(own)
     }
 
     fn idle(&mut self, i: usize, from: P) {
@@ -1131,7 +1221,6 @@ impl Game {
         let at = self.kin[i].body.center();
         let face = |g: &mut Game, p: P| g.kin[i].facing = if p.0 as f32 + 0.5 >= at.x { 1 } else { -1 };
         let delving = self.powers.of(Theme::Delving);
-        let tier = self.best_tier;
         self.kin[i].work += DT;
         let work = self.kin[i].work;
         match task {
@@ -1145,7 +1234,9 @@ impl Game {
                 let t = self.world.get(p.0, p.1);
                 let d = tile_def(t);
                 let near = (p.0 - self.kin[i].tile().0).abs() <= 2 && (p.1 - self.kin[i].tile().1).abs() <= 2;
-                if t == tile::AIR || d.hard < 0.0 || d.tier > tier || !near {
+                let tool = self.kin_tool(i, d.tool);
+                let (p0, ok) = d.power(tool);
+                if t == tile::AIR || d.hard < 0.0 || !ok || !near {
                     self.marks.remove(&p);
                     self.kin[i].reset_task();
                     return;
@@ -1155,9 +1246,9 @@ impl Game {
                     return;
                 }
                 let strong = if k.has(Trait::Strong) { 1.4 } else { 1.0 };
-                k.cd = 0.34 / (1.0 + delving * 0.8);
+                k.cd = 1.0 / 2.6;
                 k.swing = 1.0;
-                let power = 0.24 * (1.0 + 0.35 * tier as f32) * (1.0 + k.skills[0] * 0.06) * strong;
+                let power = p0 / 2.6 * (1.0 + k.skills[0] * 0.06) * strong * (1.0 + delving * 0.8);
                 let loud = if k.has(Trait::Booming) { 0.45 } else { 0.15 };
                 let c = tile_center(p.0, p.1);
                 let dmg = self.world.damage.entry(p).or_insert(0.0);
@@ -1267,6 +1358,21 @@ impl Game {
                     self.stores.add(r.out, r.n + extra);
                     self.kin[i].train(3, 0.2);
                     self.fx_at(Sfx::Craft, at);
+                }
+                self.kin[i].reset_task();
+            }
+            Task::Fetch(_) => {
+                let me = self.kin[i].body.center();
+                let mut got = vec![];
+                self.drops.retain(|d| {
+                    let near = d.body.center().distance(me) < 2.2;
+                    if near {
+                        got.push((d.id, d.n));
+                    }
+                    !near
+                });
+                for (id, n) in got {
+                    self.kin[i].pocket(id, n);
                 }
                 self.kin[i].reset_task();
             }

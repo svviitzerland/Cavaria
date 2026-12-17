@@ -504,7 +504,11 @@ pub fn icon(id: ItemId) -> Canvas {
             }
             c
         }
-        ItemKind::Pick { .. } => {
+        ItemKind::Pick { .. }
+        | ItemKind::Axe { .. }
+        | ItemKind::Shovel { .. }
+        | ItemKind::Rod(_)
+        | ItemKind::Use(_) => {
             c.line((3.0, 13.5), (11.0, 5.0), 1.9, WOOD);
             c.poly(
                 &[

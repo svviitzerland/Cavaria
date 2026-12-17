@@ -179,6 +179,7 @@ mod tests {
 
     fn floor() -> World {
         let mut w = World::empty(1);
+        w.insert(0, crate::sim::world::Region::empty());
         (0..60).for_each(|x| w.put(x, 20, tile::STONE));
         w
     }

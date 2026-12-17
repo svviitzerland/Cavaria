@@ -178,7 +178,7 @@ fn balance_of_ore() {
             ("quartz", tile::QUARTZ, 60),
             ("clay", tile::CLAY, 60),
         ] {
-            let n = g.world.fg.iter().filter(|f| **f == t).count();
+            let n = g.world.find_all(t).len();
             if seed == 0 {
                 println!("{name}: {n} {:?}", tile_def(t).tier);
             }
@@ -232,6 +232,11 @@ fn balance_of_colony() {
         if seed == 1 {
             println!("{}", g.saga());
         }
+        if seed == 1 || g.kin.len() < 2 {
+            for c in &g.chronicle {
+                println!("  day {} {}", c.0, c.1);
+            }
+        }
         assert!(g.kin.len() >= 2, "seed {seed}: the colony collapsed");
         assert!(g.chronicle.len() > 10, "seed {seed}: nothing happens");
     }
@@ -263,11 +268,8 @@ fn gather(g: &mut Game, t: u8, want: super::db::ItemId, n: u32) -> f32 {
     let mut secs = 0.0;
     let home = g.world.hearth;
     while g.player.bag.count(want) + g.stores.get(want) < n && secs < 900.0 {
-        let w = super::world::W;
-        let spot = (0..g.world.fg.len())
-            .filter(|i| g.world.fg[*i] == t)
-            .map(|i| (i as i32 % w, i as i32 / w))
-            .min_by_key(|(x, y)| (x - home.0).abs() + (y - home.1).abs() * 2);
+        let spot =
+            g.world.find_all(t).into_iter().min_by_key(|(x, y)| (x - home.0).abs() + (y - home.1).abs() * 2);
         let Some((x, y)) = spot else { break };
         // Stand in the nearest open tile or a little dug pocket.
         let stand = (-2..=2)
@@ -294,12 +296,15 @@ fn balance_of_first_hour() {
     g.next_tide = 9999;
     let (hx, hy) = g.world.hearth;
     let mut log = vec![];
-    hold(&mut g, item::PICK_FLINT);
+    g.player.bag.add(item::PICK_FLINT, 1);
+    g.player.bag.add(item::AXE_FLINT, 1);
+    hold(&mut g, item::AXE_FLINT);
     log.push(("wood", gather(&mut g, tile::TRUNK, item::WOOD, 45)));
+    hold(&mut g, item::PICK_FLINT);
     log.push(("stone", gather(&mut g, tile::STONE, item::STONE, 30)));
     log.push(("clay", gather(&mut g, tile::CLAY, item::CLAY, 10)));
-    log.push(("coal", gather(&mut g, tile::COAL, item::COAL, 6)));
-    log.push(("copper", gather(&mut g, tile::COPPER, item::COPPER_ORE, 36)));
+    log.push(("coal", gather(&mut g, tile::COAL, item::COAL, 18)));
+    log.push(("copper", gather(&mut g, tile::COPPER, item::COPPER_ORE, 45)));
     println!("gathering seconds: {log:?}");
     for (what, t) in &log {
         assert!(*t < 240.0, "{what} takes {t:.0} s");
@@ -307,6 +312,7 @@ fn balance_of_first_hour() {
     // Build the first stations by hand, using real placement.
     for (id, t, dx) in [(item::WORKBENCH, tile::WORKBENCH, -3), (item::FORGE, tile::FORGE, 3)] {
         g.command(Cmd::Travel(hx, hy));
+        g.command(Cmd::Craft(recipe(item::PLANKS), 6));
         g.command(Cmd::Craft(recipe(id), 1));
         assert!(g.player.bag.count(id) == 1, "{} could not be crafted", item_name(id));
         hold(&mut g, id);
@@ -316,7 +322,7 @@ fn balance_of_first_hour() {
         work_on(&mut g, hx + dx, hy);
         assert_eq!(g.world.get(hx + dx, hy), t);
     }
-    g.command(Cmd::Craft(recipe(item::COPPER_BAR), 12));
+    g.command(Cmd::Craft(recipe(item::COPPER_BAR), 15));
     g.command(Cmd::Craft(recipe(item::PICK_COPPER), 1));
     g.command(Cmd::Craft(recipe(item::BLADE_COPPER), 1));
     assert_eq!(g.player.bag.count(item::PICK_COPPER), 1);

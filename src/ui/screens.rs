@@ -7,7 +7,7 @@ use crate::sim::game::{Cmd, Game};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::{Role, SKILLS};
 use crate::sim::songs::{Song, Theme, preview};
-use crate::sim::world::{H, PlaceKind, W};
+use crate::sim::world::{H, PlaceKind};
 use glam::{Vec2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,7 +41,7 @@ struct MapView {
     zoom: f32,
     drag: Option<Vec2>,
     /// Runs of equal colour: x, y, length, colour.
-    runs: Vec<(u16, u16, u16, Rgb)>,
+    runs: Vec<(i32, i32, i32, Rgb)>,
     built: f32,
 }
 
@@ -472,7 +472,7 @@ impl Panels {
         p.panel(f);
         p.text(f.x + 20.0, f.y + 12.0, 40.0, &format!("The Kin · {}", g.kin.len()), GOLD);
         let food = g.food_days();
-        let beds = g.world.fg.iter().filter(|t| **t == tile::BED).count();
+        let beds = g.beds();
         p.right(
             f.x + f.w - 20.0,
             f.y + 24.0,
@@ -619,35 +619,29 @@ impl Panels {
         if m.built < 0.0 {
             m.built = 1.0;
             m.runs.clear();
-            let color = |x: i32, y: i32| -> Option<Rgb> {
-                if g.world.explored[(y * W + x) as usize] == 0 {
-                    return None;
-                }
-                let t = g.world.get(x, y);
-                let (l, lava) = g.world.liquid(x, y);
-                Some(if l > 30 {
-                    if lava { [240, 120, 40] } else { [58, 116, 168] }
-                } else if t != tile::AIR {
-                    tile_def(t).color
-                } else if g.world.wall(x, y) != 0 {
-                    tile_def(g.world.wall(x, y)).color.map(|c| c / 4 + 8)
-                } else if y <= g.world.surface_at(x) {
-                    [74, 110, 150]
-                } else {
-                    [20, 16, 34]
-                })
-            };
-            for y in 0..H {
-                let mut x = 0;
-                while x < W {
-                    let c = color(x, y);
-                    let s = x;
-                    while x < W && color(x, y) == c {
-                        x += 1;
-                    }
-                    if let Some(c) = c {
-                        m.runs.push((s as u16, y as u16, (x - s) as u16, c));
-                    }
+            // Every region ever visited, folded away or not, in runs of one colour.
+            let mut px: Vec<(i32, i32, Rgb)> = vec![];
+            for r in g.world.known_regions() {
+                g.world.survey(r, |x, y, t, wall, (l, lava), sky| {
+                    let c = if l > 30 {
+                        if lava { [240, 120, 40] } else { [58, 116, 168] }
+                    } else if t != tile::AIR {
+                        tile_def(t).color
+                    } else if wall != 0 {
+                        tile_def(wall).color.map(|c| c / 4 + 8)
+                    } else if sky {
+                        [74, 110, 150]
+                    } else {
+                        [20, 16, 34]
+                    };
+                    px.push((y, x, c));
+                });
+            }
+            px.sort_unstable_by_key(|p| (p.0, p.1));
+            for (y, x, c) in px {
+                match m.runs.last_mut() {
+                    Some(r) if r.1 == y && r.0 + r.2 == x && r.3 == c => r.2 += 1,
+                    _ => m.runs.push((x, y, 1, c)),
                 }
             }
         }
@@ -669,14 +663,14 @@ impl Panels {
         } else {
             m.drag = None;
         }
-        m.center = m.center.clamp(Vec2::ZERO, vec2(W as f32, H as f32));
+        m.center.y = m.center.y.clamp(0.0, H as f32);
         let (z, c) = (m.zoom, f.center());
         let i = f.inset(4.0);
         let tl = m.center - vec2(i.w, i.h) * 0.5 / z;
         let to = |v: Vec2| c + (v - m.center) * z;
         let (y0, y1) = (tl.y.floor() as i32, (tl.y + i.h / z) as i32);
         for (x, y, n, col) in &m.runs {
-            if (*y as i32) < y0 || *y as i32 > y1 {
+            if *y < y0 || *y > y1 {
                 continue;
             }
             let a = to(vec2(*x as f32, *y as f32));

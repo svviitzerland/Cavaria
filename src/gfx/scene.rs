@@ -183,7 +183,7 @@ impl Frame {
         for y in y0..y0 + ny {
             for x in x0..x0 + nx {
                 if World::inside(x, y) && self.light.seen(x, y) > 0.16 {
-                    g.world.explored[(y * crate::sim::world::W + x) as usize] = 1;
+                    g.world.see(x, y);
                 }
             }
         }
@@ -244,7 +244,7 @@ impl Frame {
             hush: cam.hush * ov.drain,
             hurt: (fx.hurt + low).min(1.0),
             fade: dead,
-            climate: g.world.climate as f32,
+            climate: g.world.climate_at(c.x as i32) as f32,
             surface: g.world.surface_at(c.x as i32) as f32,
             clock: t,
             ring_n: fx.rings.len().min(MAX_RINGS) as f32,
@@ -344,7 +344,7 @@ impl Frame {
                 }
                 if t == tile::GRASS && !w.solid(x, y - 1) {
                     let deep = y > w.surface_at(x) + 14;
-                    let set = if deep { 3 } else { w.climate as usize };
+                    let set = if deep { 3 } else { w.climate_at(x) as usize % 3 };
                     let s = at.fringe[set][(hash2(x, 3) % 4) as usize];
                     self.world.rect(s, px, py - 5.0, 16.0, 12.0, Look::default());
                 }
@@ -416,7 +416,7 @@ impl Frame {
             _ => h % set.len(),
         };
         let s = if t == tile::LEAVES {
-            at.leaves[w.climate as usize % 3][h % 4]
+            at.leaves[w.climate_at(x) as usize % 3][h % 4]
         } else {
             set[v.min(set.len() - 1)]
         };

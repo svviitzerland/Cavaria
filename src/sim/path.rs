@@ -88,6 +88,7 @@ mod tests {
     #[test]
     fn climbs_shafts_and_respects_solid_rock() {
         let mut w = World::empty(1);
+        w.insert(0, crate::sim::world::Region::empty());
         for y in 20..40 {
             for x in 5..30 {
                 w.put(x, y, tile::STONE);

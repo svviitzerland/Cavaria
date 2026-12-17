@@ -1,5 +1,6 @@
 //! Whole-game state and the fixed-step tick. Rules live in sibling modules as `impl Game` blocks.
 use super::body::DT;
+use super::colony::Ext;
 use super::db::{Charm, ItemId, ItemKind, Station, TileId, db, item, item_def, tile, tile_def};
 use super::director::{Director, Goals, Tide};
 use super::inv::Stores;
@@ -9,7 +10,7 @@ use super::player::{Input, Player};
 use super::rng::Rng;
 use super::siege::{Shatter, Siege};
 use super::songs::{Deed, DeedKind, Powers, Song, Theme, preview, weave};
-use super::world::{H, Omen, PlaceKind, W, World};
+use super::world::{H, Omen, PlaceKind, R, World};
 use super::worldgen;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,13 @@ pub enum Sfx {
     Chest,
     Roar,
     Hymn,
+    TreeCrack,
+    TreeFall,
+    /// A step on this tile.
+    Footstep(TileId),
+    Cast,
+    Nibble,
+    Taunt,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
@@ -125,6 +133,16 @@ pub enum Cmd {
     Perform(usize),
     Travel(i32, i32),
     Finish(bool),
+    /// Kin id, job index, priority 0..=3.
+    SetJob(u32, usize, u8),
+    /// Hand the held item to a Kin.
+    Give(u32),
+    /// Kin id and slot: 0 tool, 1 weapon, 2 garb.
+    TakeGear(u32, u8),
+    Invite(usize),
+    Rally,
+    /// Clan commands, handled in clans.rs: place index and what.
+    Clan(u32, u8),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -161,6 +179,9 @@ pub struct Game {
     pub best_tier: u8,
     pub next_id: u32,
     pub ended: bool,
+    /// Everything added since the first release; saved after the rest.
+    #[serde(skip)]
+    pub ext: Ext,
     #[serde(skip)]
     pub fx: Vec<Fx>,
     /// Noises made this tick: position and loudness.
@@ -205,17 +226,19 @@ impl Game {
             goals: Goals::default(),
             stats: Stats::default(),
             chronicle: vec![],
-            best_tier: 1,
+            best_tier: 0,
             next_id: 1,
             ended: false,
             fx: vec![],
             noises: vec![],
             powers: Powers::default(),
+            ext: Ext::default(),
         };
-        for (i, n) in [(item::PICK_FLINT, 1), (item::CLUB, 1), (item::TORCH, 12), (item::ROPE, 16)] {
+        // Nothing to dig stone with: the first tree comes down by hand.
+        for (i, n) in [(item::CLUB, 1), (item::TORCH, 6), (item::ROPE, 8)] {
             g.player.bag.add(i, n);
         }
-        for (i, n) in [(item::BERRY, 24), (item::WOOD, 20), (item::FIBER, 10)] {
+        for (i, n) in [(item::BERRY, 20), (item::FIBER, 6)] {
             g.stores.add(i, n);
         }
         for i in 0..3 {
@@ -233,6 +256,7 @@ impl Game {
             g.active.push(0);
         }
         g.refresh();
+        g.ext_fit();
         g
     }
 
@@ -341,6 +365,20 @@ impl Game {
         if t == tile::AIR || d.hard < 0.0 {
             return tile::AIR;
         }
+        if t == tile::TRUNK {
+            // A tree comes down whole, away from whoever is nearest.
+            let base = (0..40).map(|d| y + d).take_while(|y| self.world.get(x, *y) == tile::TRUNK).last();
+            let at = tile_center(x, y);
+            let mut from = self.player.body.center();
+            for k in &self.kin {
+                if k.body.center().distance(at) < from.distance(at) {
+                    from = k.body.center();
+                }
+            }
+            self.fell(x, base.unwrap_or(y), from.x, true);
+            self.stats.broken += 1;
+            return t;
+        }
         let at = tile_center(x, y);
         let meta = self.world.meta(x, y);
         self.world.set(x, y, tile::AIR);
@@ -369,7 +407,10 @@ impl Game {
                 }
             }
             tile::URN => self.loot(drop_at, 0),
-            tile::CHEST => self.open_chest(x, y),
+            tile::CHEST => {
+                self.open_chest(x, y);
+                self.camp_chest(x, y);
+            }
             tile::CAGE => self.free_captive(x, y),
             _ => {
                 if let Some(i) = d.item {
@@ -499,14 +540,15 @@ impl Game {
         self.note_crafted(rec.out);
     }
     pub fn note_crafted(&mut self, id: ItemId) {
-        if let ItemKind::Pick { tier, .. } = item_def(id).kind {
+        if let Some((_, _, tier)) = item_def(id).kind.tool() {
             self.best_tier = self.best_tier.max(tier);
         }
         if self.stats.crafted.contains(&id) {
             return;
         }
         self.stats.crafted.push(id);
-        if matches!(item_def(id).kind, ItemKind::Pick { .. } | ItemKind::Garb(_) | ItemKind::Horn { .. }) {
+        let k = &item_def(id).kind;
+        if k.tool().is_some() || matches!(k, ItemKind::Garb(_) | ItemKind::Horn { .. }) {
             let maker = self.player.name.clone();
             self.record(DeedKind::Craft, &maker, &item_def(id).label, "", 0);
         }
@@ -585,7 +627,9 @@ impl Game {
             Cmd::SetRole(id, role) => {
                 if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
                     k.role = role;
+                    k.gear.jobs = role.jobs();
                     k.reset_task();
+                    self.ext.orders += 1;
                 }
             }
             Cmd::Follow(id) => {
@@ -613,10 +657,38 @@ impl Game {
             Cmd::Perform(i) => self.begin_siege(i),
             Cmd::Travel(x, y) => {
                 self.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
+                self.keep_world();
                 self.bring_followers();
                 self.arrive_fx();
             }
             Cmd::Finish(_) => self.ended = true,
+            Cmd::SetJob(id, job, p) => {
+                if let Some(k) = self.kin.iter_mut().find(|k| k.id == id)
+                    && job < k.gear.jobs.len()
+                {
+                    k.gear.jobs[job] = p.min(3);
+                    k.reset_task();
+                    self.ext.orders += 1;
+                }
+            }
+            Cmd::Give(id) => self.give(id),
+            Cmd::TakeGear(id, slot) => self.take_gear(id, slot),
+            Cmd::Invite(i) => self.invite(i),
+            Cmd::Rally => {
+                self.ext.rally = !self.ext.rally;
+                for k in &mut self.kin {
+                    if !k.follow {
+                        k.reset_task();
+                    }
+                }
+                let (t, b) = if self.ext.rally {
+                    ("Everyone to the Hearth!", "The Kin drop what they are doing and come home.")
+                } else {
+                    ("Back to work", "The Kin go back to their jobs.")
+                };
+                self.toast(t, b, [255, 200, 120]);
+            }
+            Cmd::Clan(place, what) => self.clan_command(place, what),
         }
     }
 
@@ -709,14 +781,25 @@ impl Game {
         self.mobs_tick();
         self.shots_tick();
         self.drops_tick();
+        self.trees_tick();
+        self.raid_tick();
+        self.turrets_tick();
+        self.clans_tick();
+        self.nature_tick();
+        if self.tick.is_multiple_of(20) {
+            self.keep_world();
+        }
         if self.tick.is_multiple_of(3) {
             self.world.step(self.tick / 3);
             self.settle();
         }
         self.siege_tick();
         self.director_tick();
-        for _ in 0..120 {
-            self.random_tick();
+        // About as many tiles a second per region as the first, smaller world had in all.
+        for r in self.world.hot_regions() {
+            for _ in 0..75 {
+                self.random_tick(r);
+            }
         }
         self.stir_tick();
         if self.tick.is_multiple_of(15) {
@@ -724,7 +807,24 @@ impl Game {
         }
     }
 
+    /// Keeps the land around everyone in memory and folds away the rest.
+    pub fn keep_world(&mut self) {
+        let mut at = vec![self.player.body.pos.x as i32, self.world.hearth.0];
+        at.extend(self.kin.iter().map(|k| k.body.pos.x as i32));
+        at.sort_unstable();
+        at.dedup_by(|a, b| a.div_euclid(R) == b.div_euclid(R));
+        self.world.keep_near(&at);
+    }
+
     fn settle(&mut self) {
+        let mut toppled = std::mem::take(&mut self.world.toppled);
+        toppled.sort_unstable();
+        toppled.dedup();
+        for (x, y) in toppled {
+            if self.world.get(x, y) == tile::TRUNK {
+                self.fell(x, y, x as f32 - 1.0, false);
+            }
+        }
         for (x, y, t) in std::mem::take(&mut self.world.fallen) {
             let at = tile_center(x, y);
             if self.tick.is_multiple_of(2) {
@@ -803,8 +903,8 @@ impl Game {
         self.drops.retain(|d| d.age < 600.0);
     }
 
-    fn random_tick(&mut self) {
-        let (x, y) = (self.rng.int(1, W - 1), self.rng.int(1, H - 1));
+    fn random_tick(&mut self, r: i32) {
+        let (x, y) = (r * R + self.rng.int(0, R), self.rng.int(1, H - 1));
         match self.world.get(x, y) {
             tile::BARLEY => {
                 let m = self.world.meta(x, y);
@@ -866,7 +966,15 @@ impl Game {
             let (name, kind) = (self.world.places[i].name.clone(), self.world.places[i].kind);
             let who = self.companion_or_cantor();
             self.fx.push(Fx::Ring { at: p, r: 16.0, color: [0.6, 0.95, 0.9], ping: true });
-            if kind == PlaceKind::Vault || kind == PlaceKind::Camp {
+            if kind == PlaceKind::Hold {
+                self.meet_hold(i);
+            } else if kind == PlaceKind::Warren {
+                let (x, y) = (self.world.places[i].x, self.world.places[i].y);
+                self.wake_camp(x, y);
+                self.toast(name, "Discovered", [255, 150, 110]);
+            } else if kind == PlaceKind::Hut {
+                self.toast(name, "Nobody has lived here for a long time.", [210, 190, 150]);
+            } else if kind == PlaceKind::Vault || kind == PlaceKind::Camp {
                 self.chronicle.push((self.day, format!("{who} came upon {name}."), Theme::Wonder));
                 self.toast(name, "Discovered", [150, 230, 220]);
             } else {

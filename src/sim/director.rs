@@ -68,6 +68,13 @@ pub enum Test {
     Tides(u32),
     Charms(usize),
     Depth(i32),
+    Felled(u32),
+    Orders(u32),
+    Raids(u32),
+    Holds(usize),
+    Fished(u32),
+    Giants(u32),
+    Allies(usize),
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct Goal {
@@ -102,6 +109,13 @@ impl Game {
             Test::Tides(n) => s.tides >= *n,
             Test::Charms(n) => self.player.charms.iter().flatten().count() >= *n,
             Test::Depth(m) => s.max_depth >= *m,
+            Test::Felled(n) => self.ext.felled >= *n,
+            Test::Orders(n) => self.ext.orders >= *n,
+            Test::Raids(n) => self.ext.raids >= *n,
+            Test::Holds(n) => self.ext.clans.met.len() >= *n,
+            Test::Fished(n) => self.ext.nature.fished >= *n,
+            Test::Giants(n) => self.ext.nature.giants >= *n,
+            Test::Allies(n) => self.ext.clans.allies() >= *n,
         }
     }
     /// The next few unfinished goals.
@@ -118,6 +132,7 @@ impl Game {
 
     pub(super) fn new_day(&mut self) {
         self.fx.push(Fx::Morning);
+        self.new_wanderers();
         for k in &mut self.kin {
             k.spirits = (k.spirits + 5.0).min(100.0);
         }
@@ -222,7 +237,7 @@ impl Game {
     fn story_beat(&mut self) {
         let strained = self.director.strain > 0.35;
         let rung = self.rung.iter().filter(|r| **r).count();
-        let room = self.kin.len() < 5 + rung * 2;
+        let room = self.kin.len() < self.kin_cap().min(5 + rung * 2);
         let deep =
             self.player.body.pos.y > self.world.surface_at(self.player.body.pos.x as i32) as f32 + 20.0;
         let happy = self.kin.iter().filter(|k| k.spirits > 60.0).count() >= 3;
@@ -417,7 +432,7 @@ impl Game {
         self.director.star_day = self.day + if self.world.omen == Omen::Starfall { 2 } else { 7 };
         let (hx, _) = self.world.hearth;
         let side = if self.rng.chance(0.5) { -1 } else { 1 };
-        let x = (hx + side * self.rng.int(35, 110)).clamp(12, super::world::W - 12);
+        let x = hx + side * self.rng.int(35, 110);
         let y = self.world.surface_at(x);
         for dy in -3..=3i32 {
             for dx in -4..=4i32 {
@@ -494,8 +509,8 @@ impl Game {
                 // They describe it well enough to draw on the map.
                 for ty in y - 7..=y + 7 {
                     for tx in x - 12..=x + 12 {
-                        if super::world::World::inside(tx, ty) && (tx - x).pow(2) / 3 + (ty - y).pow(2) < 46 {
-                            self.world.explored[(ty * super::world::W + tx) as usize] = 1;
+                        if (tx - x).pow(2) / 3 + (ty - y).pow(2) < 46 {
+                            self.world.see(tx, ty);
                         }
                     }
                 }

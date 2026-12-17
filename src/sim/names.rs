@@ -88,6 +88,9 @@ pub fn place(kind: PlaceKind, rng: &mut Rng) -> String {
         PlaceKind::Lake => *rng.pick(&["Mere", "Lake", "Font", "Basin"]),
         PlaceKind::Gallery => *rng.pick(&["Gallery", "Cathedral", "Hall", "Choir"]),
         PlaceKind::Garden => *rng.pick(&["Garden", "Orchard", "Meadow", "Bower"]),
+        PlaceKind::Hut => *rng.pick(&["Homestead", "Cottage", "Lodge", "Croft"]),
+        PlaceKind::Hold => *rng.pick(&["Hold", "Steading", "Market", "Crossing"]),
+        PlaceKind::Warren => *rng.pick(&["Snuffery", "Warren", "Wickhouse", "Darkhouse"]),
         PlaceKind::Bones => *rng.pick(&["Giant", "Ribs", "Sleeper", "Colossus"]),
     };
     format!("The {adj} {noun}")

@@ -103,6 +103,7 @@ pub fn buff_text(b: Buff) -> &'static str {
         Buff::Swift => "Swift: faster feet",
         Buff::Depth => "Depth: longer breath",
         Buff::Glow => "Glow: brighter light",
+        Buff::Sight => "Sight: ore shows through stone",
     }
 }
 pub fn clock(g: &Game) -> String {

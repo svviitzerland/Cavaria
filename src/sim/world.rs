@@ -1,11 +1,16 @@
 //! Tile grid, liquids, loose ground and everything else that is "the mountain".
 use super::db::{BiomeDef, BiomeId, Loose, Needs, TileId, biome_def, tile, tile_def};
+use super::rng::hash2;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-pub const W: i32 = 400;
-pub const H: i32 = 640;
-const N: usize = (W * H) as usize;
+/// Depth of the world. There is no width.
+pub const H: i32 = 800;
+/// Width of one region.
+pub const R: i32 = 200;
+/// Size of worlds made by the first release; they become two regions when loaded.
+pub const OLD_W: i32 = 400;
+pub const OLD_H: i32 = 640;
 pub const FULL: u8 = 100;
 const LAVA_BIT: u8 = 0x80;
 
@@ -21,6 +26,12 @@ pub enum PlaceKind {
     Gallery,
     Garden,
     Bones,
+    /// An abandoned house on the surface.
+    Hut,
+    /// Where the Dimmers come from.
+    Warren,
+    /// A village of another clan.
+    Hold,
 }
 /// A named spot worth finding.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,36 +73,136 @@ impl Omen {
     }
 }
 
+/// One slice of country, `R` tiles wide and as deep as the world goes.
 #[derive(Clone, Serialize, Deserialize)]
+pub struct Region {
+    fg: Vec<u8>,
+    bg: Vec<u8>,
+    /// Per-tile state: crop growth, triggered rubble, tree variant.
+    meta: Vec<u8>,
+    liq: Vec<u8>,
+    explored: Vec<u8>,
+    surface: Vec<i16>,
+}
+impl Region {
+    pub fn empty() -> Self {
+        let n = (R * H) as usize;
+        Region {
+            fg: vec![0; n],
+            bg: vec![0; n],
+            meta: vec![0; n],
+            liq: vec![0; n],
+            explored: vec![0; n],
+            surface: vec![60; R as usize],
+        }
+    }
+    fn pack(&self) -> Vec<u8> {
+        lz4_flex::compress_prepend_size(&postcard::to_stdvec(self).expect("a region always serialises"))
+    }
+    fn unpack(b: &[u8]) -> Option<Self> {
+        let raw = lz4_flex::decompress_size_prepended(b).ok()?;
+        let r: Region = postcard::from_bytes(&raw).ok()?;
+        let n = (R * H) as usize;
+        let whole = [&r.fg, &r.bg, &r.meta, &r.liq, &r.explored].iter().all(|v| v.len() == n);
+        let known = r.fg.iter().chain(&r.bg).all(|t| (*t as usize) < tile::NAMES.len());
+        (whole && known && r.surface.len() == R as usize).then_some(r)
+    }
+}
+
+/// Everything needed to make any part of a mountain, in any order.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Parts {
+    pub regions: Vec<(i32, Vec<u8>)>,
+    /// Ground level at both edges of a world made before regions existed.
+    pub legacy: Option<(i16, i16)>,
+    pub woken: Vec<bool>,
+}
+
+/// The mountain has no left or right end: regions are made from the seed when somebody comes near,
+/// and folded away, compressed, when everybody has left.
 pub struct World {
     pub seed: u64,
     pub name: String,
     pub climate: u8,
     pub omen: Omen,
-    pub fg: Vec<u8>,
-    pub bg: Vec<u8>,
-    /// Per-tile state: crop growth, triggered rubble, tree variant.
-    pub meta: Vec<u8>,
-    liq: Vec<u8>,
-    pub explored: Vec<u8>,
-    pub surface: Vec<i16>,
     pub layers: Vec<Layer>,
     pub places: Vec<Place>,
     pub hearth: (i32, i32),
+    pub legacy: Option<(i16, i16)>,
+    /// Layers whose seal has been rung open.
+    pub woken: Vec<bool>,
+    hot: Vec<Option<Box<Region>>>,
+    /// Region index of `hot[0]`.
+    base: i32,
+    cold: BTreeMap<i32, Vec<u8>>,
     /// Partially dug tiles.
-    #[serde(skip)]
     pub damage: HashMap<(i32, i32), f32>,
-    #[serde(skip)]
-    active: HashSet<i32>,
-    #[serde(skip)]
+    /// Tiles to look at next step, as (y, x).
+    active: HashSet<(i32, i32)>,
     pub fallen: Vec<(i32, i32, TileId)>,
-    #[serde(skip)]
     pub popped: Vec<(i32, i32, TileId)>,
+    /// Trunks that have lost their footing.
+    pub toppled: Vec<(i32, i32)>,
 }
 
-#[inline]
-fn ix(x: i32, y: i32) -> usize {
-    (y * W + x) as usize
+/// The shape worlds were saved in by the first release. Newer saves leave the grids empty here and
+/// keep their regions in `Parts`.
+#[derive(Serialize, Deserialize)]
+struct Flat {
+    seed: u64,
+    name: String,
+    climate: u8,
+    omen: Omen,
+    fg: Vec<u8>,
+    bg: Vec<u8>,
+    meta: Vec<u8>,
+    liq: Vec<u8>,
+    explored: Vec<u8>,
+    surface: Vec<i16>,
+    layers: Vec<Layer>,
+    places: Vec<Place>,
+    hearth: (i32, i32),
+}
+impl Serialize for World {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        Flat {
+            seed: self.seed,
+            name: self.name.clone(),
+            climate: self.climate,
+            omen: self.omen,
+            fg: vec![],
+            bg: vec![],
+            meta: vec![],
+            liq: vec![],
+            explored: vec![],
+            surface: vec![],
+            layers: self.layers.clone(),
+            places: self.places.clone(),
+            hearth: self.hearth,
+        }
+        .serialize(s)
+    }
+}
+impl<'de> Deserialize<'de> for World {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let f = Flat::deserialize(d)?;
+        let mut w = World::empty(f.seed);
+        w.layers = f.layers.clone();
+        let n = (OLD_W * OLD_H) as usize;
+        let grids = [&f.fg, &f.bg, &f.meta, &f.liq, &f.explored];
+        let old = grids.iter().all(|v| v.len() == n) && f.surface.len() == OLD_W as usize;
+        if old {
+            w.adopt(&f);
+        } else if !f.fg.is_empty() {
+            return Err(serde::de::Error::custom("the world has an unknown size"));
+        }
+        w.name = f.name;
+        w.climate = f.climate;
+        w.omen = f.omen;
+        w.places = f.places.clone();
+        w.hearth = f.hearth;
+        Ok(w)
+    }
 }
 
 impl World {
@@ -101,38 +212,249 @@ impl World {
             name: String::new(),
             climate: 0,
             omen: Omen::Plenty,
-            fg: vec![0; N],
-            bg: vec![0; N],
-            meta: vec![0; N],
-            liq: vec![0; N],
-            explored: vec![0; N],
-            surface: vec![60; W as usize],
             layers: vec![],
             places: vec![],
-            hearth: (W / 2, 60),
+            hearth: (R / 2, 60),
+            legacy: None,
+            woken: vec![false; 5],
+            hot: vec![],
+            base: 0,
+            cold: BTreeMap::new(),
             damage: HashMap::new(),
             active: HashSet::new(),
             fallen: vec![],
             popped: vec![],
+            toppled: vec![],
         }
     }
+    /// The same mountain without any ground in it: what the generator starts from.
+    pub fn plan(&self) -> World {
+        World {
+            name: self.name.clone(),
+            climate: self.climate,
+            omen: self.omen,
+            layers: self.layers.clone(),
+            hearth: self.hearth,
+            legacy: self.legacy,
+            ..World::empty(self.seed)
+        }
+    }
+
+    // ---- regions -------------------------------------------------------------------------------
+
     #[inline]
-    pub fn inside(x: i32, y: i32) -> bool {
-        x >= 0 && y >= 0 && x < W && y < H
+    fn at(&self, x: i32, y: i32) -> Option<(&Region, usize)> {
+        if !(0..H).contains(&y) {
+            return None;
+        }
+        let r = x.div_euclid(R);
+        let g = self.hot.get((r - self.base) as usize)?.as_deref()?;
+        Some((g, (y * R + x - r * R) as usize))
+    }
+    #[inline]
+    fn at_mut(&mut self, x: i32, y: i32) -> Option<(&mut Region, usize)> {
+        if !(0..H).contains(&y) {
+            return None;
+        }
+        let r = x.div_euclid(R);
+        let g = self.hot.get_mut((r - self.base) as usize)?.as_deref_mut()?;
+        Some((g, (y * R + x - r * R) as usize))
+    }
+    pub fn is_hot(&self, r: i32) -> bool {
+        self.hot.get((r - self.base) as usize).is_some_and(|g| g.is_some())
+    }
+    /// Regions in memory, west to east.
+    pub fn hot_regions(&self) -> Vec<i32> {
+        (0..self.hot.len() as i32).map(|i| i + self.base).filter(|r| self.is_hot(*r)).collect()
+    }
+    pub fn insert(&mut self, r: i32, g: Region) {
+        if self.hot.is_empty() {
+            self.base = r;
+        }
+        while r < self.base {
+            self.hot.insert(0, None);
+            self.base -= 1;
+        }
+        while r >= self.base + self.hot.len() as i32 {
+            self.hot.push(None);
+        }
+        self.hot[(r - self.base) as usize] = Some(Box::new(g));
+        // Seals rung while nobody was looking are open here too.
+        for i in 0..self.woken.len() {
+            if self.woken[i] {
+                self.open_seal(i, r * R, r * R + R);
+            }
+        }
+    }
+    fn open_seal(&mut self, layer: usize, x0: i32, x1: i32) {
+        let Some(l) = self.layers.get(layer).copied() else { return };
+        for y in l.bottom - 6..l.bottom + 6 {
+            for x in x0..x1 {
+                if self.get(x, y) == tile::STILLSTONE {
+                    self.put(x, y, tile::WOKENSTONE);
+                    self.put_wall(x, y, tile::STONE);
+                }
+            }
+        }
+    }
+    /// Makes a region real: from memory, from its folded copy, or from the seed.
+    pub fn ensure(&mut self, r: i32) {
+        if self.is_hot(r) {
+            return;
+        }
+        if let Some(g) = self.cold.remove(&r).and_then(|b| Region::unpack(&b)) {
+            self.insert(r, g);
+            return;
+        }
+        let (g, places) = super::worldgen::region(self, r);
+        self.insert(r, g);
+        self.places.extend(places);
+    }
+    /// Keeps the country around some points ready, and folds away what is far from all of them.
+    pub fn keep_near(&mut self, points: &[i32]) {
+        let mut keep: Vec<i32> = vec![];
+        for x in points {
+            let r = x.div_euclid(R);
+            keep.extend([r - 1, r, r + 1]);
+            for q in [r - 2, r + 2] {
+                if !self.is_hot(q) && !self.cold.contains_key(&q) {
+                    super::worldgen::prepare(self, q);
+                }
+            }
+        }
+        for r in &keep {
+            self.ensure(*r);
+        }
+        for i in 0..self.hot.len() {
+            let r = self.base + i as i32;
+            if keep.iter().all(|k| (k - r).abs() > 2)
+                && let Some(g) = self.hot[i].take()
+            {
+                self.cold.insert(r, g.pack());
+                let gone = |x: i32| x.div_euclid(R) == r;
+                self.active.retain(|c| !gone(c.1));
+                self.damage.retain(|c, _| !gone(c.0));
+            }
+        }
+    }
+    pub fn take_region(&mut self, r: i32) -> Option<Region> {
+        self.hot.get_mut((r - self.base) as usize)?.take().map(|b| *b)
+    }
+    pub fn parts(&self) -> Parts {
+        let mut regions: Vec<(i32, Vec<u8>)> = self.cold.iter().map(|(r, b)| (*r, b.clone())).collect();
+        for r in self.hot_regions() {
+            if let Some((g, _)) = self.at(r * R, 0) {
+                regions.push((r, g.pack()));
+            }
+        }
+        Parts { regions, legacy: self.legacy, woken: self.woken.clone() }
+    }
+    pub fn set_parts(&mut self, p: Parts) -> Result<(), String> {
+        self.legacy = p.legacy;
+        self.woken = p.woken;
+        self.woken.resize(5, false);
+        for (r, b) in p.regions {
+            if Region::unpack(&b).is_none() {
+                return Err(format!("region {r} is damaged"));
+            }
+            self.cold.insert(r, b);
+        }
+        Ok(())
+    }
+    /// Cuts a world from the first release into regions 0 and 1.
+    fn adopt(&mut self, f: &Flat) {
+        self.legacy = Some((f.surface[0], f.surface[OLD_W as usize - 1]));
+        for r in 0..OLD_W / R {
+            let mut g = Region::empty();
+            g.fg.fill(tile::STILLSTONE);
+            for y in 0..OLD_H {
+                let from = (y * OLD_W + r * R) as usize;
+                let to = (y * R) as usize;
+                let n = R as usize;
+                g.fg[to..to + n].copy_from_slice(&f.fg[from..from + n]);
+                g.bg[to..to + n].copy_from_slice(&f.bg[from..from + n]);
+                g.meta[to..to + n].copy_from_slice(&f.meta[from..from + n]);
+                g.liq[to..to + n].copy_from_slice(&f.liq[from..from + n]);
+                g.explored[to..to + n].copy_from_slice(&f.explored[from..from + n]);
+            }
+            let a = (r * R) as usize;
+            g.surface.copy_from_slice(&f.surface[a..a + R as usize]);
+            self.insert(r, g);
+        }
+    }
+    /// Reads folded regions too, for the map: calls `f(x, y, tile, wall, (liquid, lava))` for seen tiles.
+    pub fn survey(&self, r: i32, mut f: impl FnMut(i32, i32, TileId, TileId, (u8, bool), bool)) {
+        let thawed;
+        let g = match self.at(r * R, 0) {
+            Some((g, _)) => g,
+            None => match self.cold.get(&r).and_then(|b| Region::unpack(b)) {
+                Some(g) => {
+                    thawed = g;
+                    &thawed
+                }
+                None => return,
+            },
+        };
+        for (i, _) in g.explored.iter().enumerate().filter(|(_, e)| **e > 0) {
+            let l = g.liq[i];
+            let (x, y) = (r * R + i as i32 % R, i as i32 / R);
+            let sky = y <= g.surface[(x - r * R) as usize] as i32;
+            f(x, y, g.fg[i], g.bg[i], (l & 0x7f, l & LAVA_BIT != 0), sky);
+        }
+    }
+    /// Every region that exists, in memory or folded away.
+    pub fn known_regions(&self) -> Vec<i32> {
+        let mut v: Vec<i32> = self.cold.keys().copied().chain(self.hot_regions()).collect();
+        v.sort_unstable();
+        v
+    }
+    /// Marks everything loaded as seen (screenshots and tests).
+    pub fn reveal_all(&mut self) {
+        for r in self.hot_regions() {
+            if let Some((g, _)) = self.at_mut(r * R, 0) {
+                g.explored.fill(1);
+            }
+        }
+    }
+    /// Every loaded tile of a kind.
+    pub fn find_all(&self, t: TileId) -> Vec<(i32, i32)> {
+        let mut v = vec![];
+        for r in self.hot_regions() {
+            if let Some((g, _)) = self.at(r * R, 0) {
+                let hits = g.fg.iter().enumerate().filter(|(_, f)| **f == t);
+                v.extend(hits.map(|(i, _)| (r * R + i as i32 % R, i as i32 / R)));
+            }
+        }
+        v
+    }
+    pub fn see(&mut self, x: i32, y: i32) {
+        if let Some((g, i)) = self.at_mut(x, y) {
+            g.explored[i] = 1;
+        }
+    }
+    pub fn set_surface(&mut self, x: i32, y: i32) {
+        if let Some((g, i)) = self.at_mut(x, 0) {
+            g.surface[i] = y as i16;
+        }
+    }
+
+    // ---- tiles ---------------------------------------------------------------------------------
+
+    #[inline]
+    pub fn inside(_x: i32, y: i32) -> bool {
+        (0..H).contains(&y)
     }
     #[inline]
     pub fn get(&self, x: i32, y: i32) -> TileId {
-        if Self::inside(x, y) {
-            self.fg[ix(x, y)]
-        } else if y < 0 && (0..W).contains(&x) {
-            tile::AIR
-        } else {
-            tile::STILLSTONE
+        match self.at(x, y) {
+            Some((g, i)) => g.fg[i],
+            None if y < 0 => tile::AIR,
+            None => tile::STILLSTONE,
         }
     }
     #[inline]
     pub fn wall(&self, x: i32, y: i32) -> TileId {
-        if Self::inside(x, y) { self.bg[ix(x, y)] } else { 0 }
+        self.at(x, y).map_or(0, |(g, i)| g.bg[i])
     }
     #[inline]
     pub fn solid(&self, x: i32, y: i32) -> bool {
@@ -143,30 +465,30 @@ impl World {
         tile_def(self.get(x, y)).opaque
     }
     pub fn meta(&self, x: i32, y: i32) -> u8 {
-        if Self::inside(x, y) { self.meta[ix(x, y)] } else { 0 }
+        self.at(x, y).map_or(0, |(g, i)| g.meta[i])
     }
     pub fn set_meta(&mut self, x: i32, y: i32, m: u8) {
-        if Self::inside(x, y) {
-            self.meta[ix(x, y)] = m;
+        if let Some((g, i)) = self.at_mut(x, y) {
+            g.meta[i] = m;
         }
     }
     /// Sets a tile without waking neighbours (world generation).
     pub fn put(&mut self, x: i32, y: i32, t: TileId) {
-        if Self::inside(x, y) {
-            self.fg[ix(x, y)] = t;
-            self.meta[ix(x, y)] = 0;
+        if let Some((g, i)) = self.at_mut(x, y) {
+            g.fg[i] = t;
+            g.meta[i] = 0;
         }
     }
     pub fn put_wall(&mut self, x: i32, y: i32, t: TileId) {
-        if Self::inside(x, y) {
-            self.bg[ix(x, y)] = t;
+        if let Some((g, i)) = self.at_mut(x, y) {
+            g.bg[i] = t;
         }
     }
     /// Sets a tile and lets the surroundings react.
     pub fn set(&mut self, x: i32, y: i32, t: TileId) {
         self.put(x, y, t);
-        if tile_def(t).solid && Self::inside(x, y) {
-            self.liq[ix(x, y)] = 0;
+        if tile_def(t).solid {
+            self.set_liquid(x, y, 0, false);
         }
         self.damage.remove(&(x, y));
         self.wake(x, y);
@@ -175,7 +497,7 @@ impl World {
         for dy in -1..=1 {
             for dx in -1..=1 {
                 if Self::inside(x + dx, y + dy) {
-                    self.active.insert((y + dy) * W + x + dx);
+                    self.active.insert((y + dy, x + dx));
                 }
             }
         }
@@ -183,22 +505,43 @@ impl World {
     /// Liquid amount (0..=100) and whether it is lava.
     #[inline]
     pub fn liquid(&self, x: i32, y: i32) -> (u8, bool) {
-        if !Self::inside(x, y) {
-            return (0, false);
-        }
-        let l = self.liq[ix(x, y)];
+        let l = self.at(x, y).map_or(0, |(g, i)| g.liq[i]);
         (l & 0x7f, l & LAVA_BIT != 0)
     }
     pub fn set_liquid(&mut self, x: i32, y: i32, amt: u8, lava: bool) {
-        if Self::inside(x, y) {
-            self.liq[ix(x, y)] = if amt == 0 { 0 } else { amt.min(FULL) | if lava { LAVA_BIT } else { 0 } };
+        if let Some((g, i)) = self.at_mut(x, y) {
+            g.liq[i] = if amt == 0 { 0 } else { amt.min(FULL) | if lava { LAVA_BIT } else { 0 } };
         }
     }
     pub fn biome_at(&self, x: i32, y: i32) -> BiomeId {
-        if y < self.surface[x.clamp(0, W - 1) as usize] as i32 + 12 {
+        if y < self.surface_at(x) + 12 {
             return BiomeId::Surface;
         }
-        self.layers.iter().find(|l| y < l.bottom).map_or(BiomeId::Hush, |l| l.biome)
+        let i = self.layer_index(y);
+        let Some(l) = self.layers.get(i) else { return BiomeId::Hush };
+        // Home keeps its own biome; further out it trades places with its sister, always on one side first.
+        let dx = x - self.hearth.0 + ((y as f32 * 0.07).sin() * 9.0) as i32;
+        let cell = (dx + 120).div_euclid(240);
+        let h = hash2(self.seed as i32 ^ (cell * 7919), i as i32 + 5);
+        let side = if hash2(self.seed as i32, i as i32 + 5) & 1 == 0 { 1 } else { -1 };
+        let other = match cell {
+            0 => false,
+            c if c == side => true,
+            _ => h & 1 == 0,
+        };
+        if other { l.biome.sister() } else { l.biome }
+    }
+    /// Surface country: 0 green wood, 1 snow, 2 red wood, 3 dunes. Home keeps the world's own.
+    pub fn climate_at(&self, x: i32) -> u8 {
+        let dx = x - self.hearth.0;
+        if dx.abs() <= 205 {
+            return self.climate;
+        }
+        // Neighbouring countries always differ: each is one to three steps on from the last.
+        let n = (dx.abs() - 205) / 230;
+        (0..=n).fold(self.climate, |c, k| {
+            (c + 1 + (hash2(k * dx.signum() + 900, self.seed as i32) % 3) as u8) % 4
+        })
     }
     pub fn biome_def_at(&self, x: i32, y: i32) -> &'static BiomeDef {
         biome_def(self.biome_at(x, y))
@@ -207,7 +550,7 @@ impl World {
         self.layers.iter().position(|l| y < l.bottom).unwrap_or(self.layers.len() - 1)
     }
     pub fn surface_at(&self, x: i32) -> i32 {
-        self.surface[x.clamp(0, W - 1) as usize] as i32
+        self.at(x, 0).map_or(60, |(g, i)| g.surface[i] as i32)
     }
     /// 0 at the surface, 1 at the bottom of the world.
     pub fn depth01(&self, y: f32) -> f32 {
@@ -225,6 +568,7 @@ impl World {
             self.solid(x, y + 1) || (d.frail || t == tile::TORCH) && tile_def(self.get(x, y + 1)).platform;
         match d.needs {
             Needs::Nothing => true,
+            Needs::Below if t == tile::CACTUS && self.get(x, y + 1) == tile::CACTUS => true,
             Needs::Below => below || tile_def(self.get(x, y + 1)).platform,
             Needs::Above => self.solid(x, y - 1),
             Needs::Any => {
@@ -289,12 +633,11 @@ impl World {
         if self.active.is_empty() {
             return;
         }
-        let mut cells: Vec<i32> = self.active.drain().collect();
+        let mut cells: Vec<(i32, i32)> = self.active.drain().collect();
         // Bottom-up so columns move together; sorted so runs are deterministic.
         cells.sort_unstable_by(|a, b| b.cmp(a));
         let flip = tick.is_multiple_of(2);
-        for &c in &cells {
-            let (x, y) = (c % W, c / W);
+        for &(y, x) in &cells {
             let t = self.get(x, y);
             if t != tile::AIR {
                 let d = tile_def(t);
@@ -320,9 +663,11 @@ impl World {
                     self.set(x, y, tile::AIR);
                     self.popped.push((x, y, t));
                 }
-                if t == tile::TRUNK && !matches!(self.get(x, y + 1), tile::TRUNK) && !self.solid(x, y + 1) {
-                    self.set(x, y, tile::AIR);
-                    self.popped.push((x, y, t));
+                if t == tile::TRUNK
+                    && !matches!(self.get(x, y + 1), tile::TRUNK | tile::STUMP)
+                    && !self.solid(x, y + 1)
+                {
+                    self.toppled.push((x, y));
                 }
                 if t == tile::LEAVES && !self.leaf_held(x, y) {
                     self.set(x, y, tile::AIR);
@@ -333,7 +678,7 @@ impl World {
         }
     }
 
-    fn leaf_held(&self, x: i32, y: i32) -> bool {
+    pub(super) fn leaf_held(&self, x: i32, y: i32) -> bool {
         (-3..=4).any(|dy| (-3..=3).any(|dx| self.get(x + dx, y + dy) == tile::TRUNK))
     }
 
@@ -343,7 +688,7 @@ impl World {
             return;
         }
         if lava && !tick.is_multiple_of(4) {
-            self.active.insert(y * W + x);
+            self.active.insert((y, x));
             return;
         }
         let open = |w: &Self, x: i32, y: i32| Self::inside(x, y) && !w.solid(x, y);
@@ -401,6 +746,7 @@ mod tests {
 
     fn boxed() -> World {
         let mut w = World::empty(1);
+        w.insert(0, Region::empty());
         for x in 10..=20 {
             w.put(x, 30, tile::STONE);
         }

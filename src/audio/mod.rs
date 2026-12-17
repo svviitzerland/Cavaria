@@ -384,7 +384,10 @@ impl Audio {
         let d = Voice::default();
         let noise = |vol: f32, dec: f32, cut: f32| Voice { wave: Wave::Noise, vol, dec, cut, ..d };
         match s {
-            Sfx::Step => p(noise(0.10, 0.05, 900.0 * j)),
+            Sfx::Step | Sfx::Footstep(_) => p(noise(0.10, 0.05, 900.0 * j)),
+            Sfx::TreeCrack | Sfx::TreeFall | Sfx::Cast | Sfx::Nibble | Sfx::Taunt => {
+                p(noise(0.2, 0.3, 600.0 * j))
+            }
             Sfx::Jump => p(Voice { freq: 190.0 * j, to: 330.0, vol: 0.07, dec: 0.11, ..d }),
             Sfx::Land => {
                 p(noise(0.16, 0.09, 500.0));

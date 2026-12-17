@@ -2,6 +2,8 @@
 #[cfg(test)]
 mod balance;
 pub mod body;
+pub mod clans;
+pub mod colony;
 pub mod db;
 pub mod director;
 pub mod game;
@@ -9,6 +11,7 @@ pub mod inv;
 pub mod kin;
 pub mod mobs;
 pub mod names;
+pub mod nature;
 pub mod path;
 pub mod player;
 pub mod rng;
@@ -17,5 +20,6 @@ pub mod siege;
 pub mod songs;
 #[cfg(test)]
 mod tests;
+pub mod trees;
 pub mod world;
 pub mod worldgen;

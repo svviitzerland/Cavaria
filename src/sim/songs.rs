@@ -73,13 +73,14 @@ pub enum DeedKind {
     Memory,
     Quake,
     Craft,
+    Raid,
 }
 impl DeedKind {
     pub fn theme(self) -> Theme {
         use DeedKind::*;
         match self {
             Depth | Riches | GreatDig | Craft => Theme::Delving,
-            Slain | Warden | Tide | Rescue => Theme::Valor,
+            Slain | Warden | Tide | Rescue | Raid => Theme::Valor,
             Downed | Death | CantorFell | Quake => Theme::Sorrow,
             Feast | Friends | Home | Newcomer => Theme::Hearth,
             Place | Listener | Bell | Memory => Theme::Wonder,
@@ -91,7 +92,7 @@ impl DeedKind {
         match self {
             Tumble | Swim | BadMushroom | Quarrel | Friends | Craft => 1,
             Depth | Riches | GreatDig | Place | Slain | Home | CaveIn | Bomb | Downed | Newcomer | Quake => 2,
-            Rescue | Tide | Feast | CantorFell | Memory | Listener => 3,
+            Rescue | Tide | Feast | CantorFell | Memory | Listener | Raid => 3,
             Death | Warden | Bell => 5,
         }
     }
@@ -124,6 +125,7 @@ impl DeedKind {
             Memory => "An Old Memory",
             Quake => "The Mountain Shrugged",
             Craft => "Made by Hand",
+            Raid => "The Dimmers Turned Back",
         }
     }
     /// Couplets with {who}, {what}, {where}, {n}.
@@ -233,6 +235,10 @@ impl DeedKind {
                 "And the mountain turned in sleeping, as a sleeper sometimes will,|and the crockery went dancing, and the birds went from the hill.",
                 "When the ground forgot its manners and the lamps swung to and fro,|{who} held on to what was nearest, and they've not let go.",
             ],
+            Raid => &[
+                "Up the hill they came in hoods, with snuffers on their heads,|and we met them at the doorway, and we sent them home to bed.",
+                "Every candle they put out, we lit two more behind,|till the Dimmers ran for darkness and the dark was not so kind.",
+            ],
             Craft => &[
                 "Take the fire and take the hammer, take a stubborn piece of ore:|{who} made a {what} out of it that was not there before.",
                 "It's a little bit uneven, and it's singed along the side,|but {who} made the {what}, and you can't hammer in that pride.",
@@ -287,6 +293,7 @@ impl Deed {
             Memory => format!("{w} heard an old song in {p}."),
             Quake => format!("The mountain shook, day {n}."),
             Craft => format!("{w} made the first {t}."),
+            Raid => format!("The Kin drove off the Dimmers, raid {n}."),
         }
     }
 }

@@ -234,7 +234,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "songs" => c.panels.show(Screen::Songs),
         "kin" => c.panels.show(Screen::Kin),
         "map" => {
-            c.game.world.explored.fill(1);
+            c.game.world.reveal_all();
             c.game.world.places.iter_mut().for_each(|p| p.found = true);
             c.panels.show(Screen::Map);
         }
