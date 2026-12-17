@@ -110,6 +110,9 @@ pub struct Ext {
     pub hints: Vec<String>,
     /// Other people steering Kin of their own in a shared world (multiplayer).
     pub guests: Vec<super::guests::Guest>,
+    /// On a player's copy of a shared world: who else is playing, and which Kin they steer.
+    #[serde(skip)]
+    pub seats: Vec<super::guests::Seat>,
     #[serde(skip)]
     pub turrets: Vec<(P, f32)>,
     /// Orders left at stations for the Kin: recipe index and how many more to make.

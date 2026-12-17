@@ -138,6 +138,62 @@ impl Player {
         let g = self.garb.map_or(0.0, |i| if let ItemKind::Garb(d) = item_def(i).kind { d } else { 0.0 });
         g + if self.buff(Buff::Stout) { 5.0 } else { 0.0 }
     }
+    /// Everything about how this person moves, the hidden timers included.
+    pub fn motion(&self) -> Motion {
+        let b = &self.body;
+        Motion {
+            pos: b.pos,
+            vel: b.vel,
+            ground: b.ground,
+            wall: b.wall,
+            wet: b.wet,
+            lava: b.lava,
+            facing: self.facing,
+            climbing: self.climbing,
+            walk: self.walk,
+            swing: self.swing,
+            coyote: self.coyote,
+            jump_buf: self.jump_buf,
+            hop: self.hop,
+            air_jump: self.air_jump,
+            dash_t: self.dash_t,
+            dash_cd: self.dash_cd,
+            fall_from: self.fall_from,
+            was_wet: self.was_wet,
+        }
+    }
+    pub fn set_motion(&mut self, m: &Motion) {
+        let b = &mut self.body;
+        (b.pos, b.vel, b.ground, b.wall, b.wet, b.lava) = (m.pos, m.vel, m.ground, m.wall, m.wet, m.lava);
+        (self.facing, self.climbing, self.walk, self.swing) = (m.facing, m.climbing, m.walk, m.swing);
+        (self.coyote, self.jump_buf, self.hop, self.air_jump) = (m.coyote, m.jump_buf, m.hop, m.air_jump);
+        (self.dash_t, self.dash_cd, self.fall_from, self.was_wet) =
+            (m.dash_t, m.dash_cd, m.fall_from, m.was_wet);
+    }
+}
+
+/// How the steered person moves: what a client guesses ahead of its server, and what the server
+/// sends back to correct the guess.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Motion {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub ground: bool,
+    pub wall: i8,
+    pub wet: bool,
+    pub lava: bool,
+    pub facing: i8,
+    pub climbing: bool,
+    pub walk: f32,
+    pub swing: f32,
+    pub coyote: f32,
+    pub jump_buf: f32,
+    pub hop: f32,
+    pub air_jump: bool,
+    pub dash_t: f32,
+    pub dash_cd: f32,
+    pub fall_from: f32,
+    pub was_wet: bool,
 }
 
 impl Game {
@@ -219,6 +275,31 @@ impl Game {
         } else if input.alt {
             self.use_alt(input);
         }
+    }
+
+    /// A client's guess at one tick of its own person, ahead of the server: the same movement
+    /// the server runs, but nothing is hurt, recorded or heard, and nothing but the motion kept.
+    /// The server's word replaces the guess when it arrives (see `net::remote`).
+    pub fn predict(&mut self, input: &Input) {
+        if self.player.dead > 0.0 {
+            return;
+        }
+        let keep = self.player.clone();
+        let marks = (self.fx.len(), self.deeds.len(), self.chronicle.len(), self.noises.len(), self.next_id);
+        self.movement(input);
+        if input.main || input.alt {
+            let dx = input.aim.x - self.player.body.pos.x;
+            if dx.abs() > 0.2 {
+                self.player.facing = dx.signum() as i8;
+            }
+        }
+        self.fx.truncate(marks.0);
+        self.deeds.truncate(marks.1);
+        self.chronicle.truncate(marks.2);
+        self.noises.truncate(marks.3);
+        self.next_id = marks.4;
+        let m = std::mem::replace(&mut self.player, keep).motion();
+        self.player.set_motion(&m);
     }
 
     fn movement(&mut self, input: &Input) {

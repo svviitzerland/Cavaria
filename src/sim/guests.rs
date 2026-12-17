@@ -6,9 +6,10 @@
 //! out afterwards. Everything the one Lantern can do, a guest can do the same way, checked by the
 //! same code. What runs once a tick for the whole world (creatures, Kin, weather) still looks at
 //! the first Lantern only; see docs/DECISIONS.md.
+use super::db::ItemKind;
 use super::db::db;
 use super::game::{Cmd, Fx, Game, MarkKind, Sfx};
-use super::kin::Kin;
+use super::kin::{Kin, Task};
 use super::player::{Input, Player};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,35 @@ pub struct Guest {
     pub peer: u32,
     pub me: Option<Kin>,
     pub player: Player,
+}
+
+/// Someone playing, as the others are told: the Kin they steer, their name and their colour.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    pub kin: u32,
+    pub name: String,
+    pub color: [u8; 3],
+}
+/// Name tag colours, one per connection in turn: warm and bright, apart from the teal of the Kin.
+const SEAT_COLORS: [[u8; 3]; 8] = [
+    [255, 196, 92],
+    [120, 200, 255],
+    [255, 128, 150],
+    [170, 230, 120],
+    [210, 160, 255],
+    [255, 160, 90],
+    [110, 230, 210],
+    [240, 230, 140],
+];
+pub fn seat_color(peer: u32) -> [u8; 3] {
+    SEAT_COLORS[peer as usize % SEAT_COLORS.len()]
+}
+
+impl Game {
+    /// The seat of whoever steers Kin `id` on this copy of a shared world, if anyone does.
+    pub fn seat(&self, id: u32) -> Option<&Seat> {
+        self.ext.seats.iter().find(|s| s.kin == id)
+    }
 }
 
 /// Largest side of a marked area a remote command may cover.
@@ -185,13 +215,13 @@ impl Game {
                 ok && (*place as usize) < self.world.places.len()
             }
             Cmd::Invite(i) => *i < self.ext.wanderers.len(),
-            Cmd::SetRole(..)
-            | Cmd::Follow(_)
-            | Cmd::SetJob(..)
-            | Cmd::Give(_)
-            | Cmd::TakeGear(..)
-            | Cmd::Rally
-            | Cmd::Deposit => true,
+            // Orders go to the colony's own Kin only, never to a Kin another person steers.
+            Cmd::SetRole(id, _)
+            | Cmd::Follow(id)
+            | Cmd::SetJob(id, ..)
+            | Cmd::Give(id)
+            | Cmd::TakeGear(id, _) => self.kin.iter().any(|k| k.id == *id) && self.seat(*id).is_none(),
+            Cmd::Rally | Cmd::Deposit => true,
             // Each player already steers a Kin of their own; passing Lanterns is not shared yet.
             Cmd::Take(_) => false,
         }
@@ -224,6 +254,10 @@ impl Game {
     /// `player`, and everyone else who is steered walking among the Kin. `f` reads the view;
     /// the world is put back exactly as it was afterwards.
     pub fn view_as<T>(&mut self, guest: Option<usize>, f: impl FnOnce(&Game) -> T) -> T {
+        self.view_as_mut(guest, |g| f(g))
+    }
+    /// `view_as` for readers that borrow parts of the view for a moment and put them back.
+    pub fn view_as_mut<T>(&mut self, guest: Option<usize>, f: impl FnOnce(&mut Game) -> T) -> T {
         if let Some(i) = guest {
             self.swap_guest(i);
         }
@@ -257,7 +291,24 @@ fn steered_kin(g: &Guest) -> Option<Kin> {
     k.follow = false;
     k.asleep = false;
     k.thought = String::new();
+    k.task = doing(p);
     Some(k)
+}
+
+/// What a steered person is busy with, told the way a Kin's task is, so others see them dig,
+/// chop or build.
+fn doing(p: &Player) -> Task {
+    let held = p.held().map(|s| &super::db::item_def(s.id).kind);
+    if p.swing <= 0.0 || p.dead > 0.0 {
+        return if p.body.vel.x.abs() > 1.0 { Task::Walk } else { Task::Idle };
+    }
+    let at = (p.aim.x.floor() as i32, p.aim.y.floor() as i32);
+    match held {
+        Some(ItemKind::Pick { .. } | ItemKind::Shovel { .. }) => Task::Dig(at),
+        Some(ItemKind::Axe { .. }) => Task::Chop(at),
+        Some(ItemKind::Block(_) | ItemKind::Place(_)) => Task::Build(at),
+        _ => Task::Idle,
+    }
 }
 
 #[cfg(test)]
