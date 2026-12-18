@@ -1,0 +1,251 @@
+//! Packs every generated sprite and glyph into one texture pair.
+use super::canvas::Canvas;
+use super::{art, terrain};
+use crate::sim::db::{ItemId, TileId, db, item, tile, tile_def};
+use std::collections::HashMap;
+
+pub const SIZE: usize = 2048;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spr {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+impl Spr {
+    pub fn sub(self, x: u16, y: u16, w: u16, h: u16) -> Spr {
+        Spr { x: self.x + x, y: self.y + y, w, h }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Glyph {
+    pub spr: Spr,
+    pub ox: f32,
+    pub oy: f32,
+    pub adv: f32,
+}
+pub struct Font {
+    pub size: f32,
+    pub glyphs: HashMap<char, Glyph>,
+    pub ascent: f32,
+}
+
+pub struct Atlas {
+    pub color: Vec<u8>,
+    /// rg: normal, b: echo mask, a: glow.
+    pub normal: Vec<u8>,
+    shelf: (usize, usize, usize),
+    pub white: Spr,
+    pub soft: Spr,
+    pub sheets: Vec<Spr>,
+    pub ores: Vec<[Spr; 4]>,
+    pub fringe: Vec<[Spr; 4]>,
+    pub objects: Vec<Vec<Spr>>,
+    pub leaves: [[Spr; 4]; 3],
+    pub flora: super::flora::FloraArt,
+    pub cracks: [Spr; 4],
+    pub items: Vec<Spr>,
+    pub mobs: Vec<[Spr; 4]>,
+    pub parts: HashMap<&'static str, Spr>,
+    /// Tools and weapons as held in hand, by item; empty where the icon is used instead.
+    pub held: Vec<Option<Spr>>,
+    /// Soft cone of headlamp light, apex at the left middle.
+    pub beam: Spr,
+    /// The Cavaria wordmark, for the title screen.
+    pub logo: Spr,
+    pub fonts: Vec<Font>,
+}
+
+pub const FONT_SIZES: [f32; 4] = [20.0, 30.0, 40.0, 70.0];
+
+impl Atlas {
+    pub fn build() -> Self {
+        let mut a = Atlas {
+            color: vec![0; SIZE * SIZE * 4],
+            normal: vec![0; SIZE * SIZE * 4],
+            shelf: (0, 0, 0),
+            white: Spr::default(),
+            soft: Spr::default(),
+            sheets: vec![],
+            ores: vec![],
+            fringe: vec![],
+            objects: vec![],
+            leaves: Default::default(),
+            flora: super::flora::FloraArt::default(),
+            cracks: Default::default(),
+            items: vec![],
+            mobs: vec![],
+            parts: HashMap::new(),
+            held: vec![],
+            beam: Spr::default(),
+            logo: Spr::default(),
+            fonts: vec![],
+        };
+        let mut w = Canvas::new(4, 4);
+        w.rect(0, 0, 4, 4, [255, 255, 255]);
+        a.white = a.add(&w).sub(1, 1, 2, 2);
+        let mut soft = Canvas::new(32, 32);
+        for y in 0..32 {
+            for x in 0..32 {
+                let d = ((x as f32 - 15.5).hypot(y as f32 - 15.5) / 16.0).min(1.0);
+                let v = ((1.0 - d).powi(2) * 255.0) as u8;
+                soft.rgba[(y * 32 + x) as usize] = [255, 255, 255, v];
+            }
+        }
+        a.soft = a.add(&soft);
+        a.logo = a.add(&super::logo::wordmark());
+        for (i, d) in db().tiles.iter().enumerate() {
+            let t = i as TileId;
+            let terrain = d.solid && !d.ore && t != tile::DOOR;
+            let s = if terrain { a.add(&terrain::sheet(t)) } else { Spr::default() };
+            a.sheets.push(s);
+            let o = if d.ore {
+                std::array::from_fn(|v| a.add(&terrain::ore(t, v as i32)))
+            } else {
+                Default::default()
+            };
+            a.ores.push(o);
+            let mut v = vec![];
+            if !terrain && !d.ore {
+                while v.len() < 8
+                    && let Some(c) = art::object(t, v.len() as i32)
+                {
+                    v.push(a.add(&c));
+                }
+            }
+            a.objects.push(v);
+        }
+        // Sets 0..=2 are the green, snow and autumn countries, 3 glowmoss underground, 4 dunes.
+        for set in 0..5u8 {
+            let climate = if set == 4 { 3 } else { set };
+            let f = std::array::from_fn(|v| a.add(&terrain::fringe(v as i32, climate, set == 3)));
+            a.fringe.push(f);
+        }
+        a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
+        a.flora = super::flora::FloraArt::build(&mut |c| a.add(c));
+        for s in 0..4usize {
+            let mut c = Canvas::new(16, 16);
+            for k in 0..(s + 1) * 2 {
+                let h = crate::sim::rng::hash2(k as i32, 99);
+                let ang = k as f32 * 2.1 + (h % 100) as f32 * 0.01;
+                let len = 3.5 + s as f32 * 1.4;
+                let mid = (8.0 + ang.cos() * len * 0.5 + (h >> 8 & 1) as f32, 8.0 + ang.sin() * len * 0.5);
+                c.line((8.0, 8.0), mid, 0.9, [16, 10, 26]);
+                c.line(
+                    mid,
+                    (8.0 + (ang + 0.3).cos() * len, 8.0 + (ang + 0.3).sin() * len),
+                    0.9,
+                    [16, 10, 26],
+                );
+            }
+            a.cracks[s] = a.add(&c);
+        }
+        for i in 0..item::NAMES.len() {
+            let s = a.add(&art::icon(i as ItemId));
+            a.items.push(s);
+        }
+        for d in &db().creatures {
+            let f = std::array::from_fn(|f| a.add(&art::mob(&d.name, f as i32)));
+            a.mobs.push(f);
+        }
+        for p in art::PARTS {
+            let s = a.add(&art::part(p));
+            a.parts.insert(p, s);
+        }
+        for i in 0..item::NAMES.len() {
+            let s = art::held(i as ItemId).map(|c| a.add(&c));
+            a.held.push(s);
+        }
+        a.beam = a.add(&art::beam());
+        a.load_fonts();
+        // Keep only the rows in use: about half the sheet, so half the memory here and on the GPU.
+        let n = a.rows() * SIZE * 4;
+        for v in [&mut a.color, &mut a.normal] {
+            v.truncate(n);
+            v.shrink_to_fit();
+        }
+        a
+    }
+    /// Rows of the sheet holding sprites, rounded up a little. Always `SIZE` wide.
+    pub fn rows(&self) -> usize {
+        (self.shelf.1 + self.shelf.2 + 2).next_multiple_of(64).min(SIZE)
+    }
+
+    fn alloc(&mut self, w: usize, h: usize) -> (usize, usize) {
+        let (mut x, mut y, mut row) = self.shelf;
+        if x + w + 2 > SIZE {
+            x = 0;
+            y += row + 2;
+            row = 0;
+        }
+        assert!(y + h + 2 <= SIZE, "atlas is full");
+        self.shelf = (x + w + 2, y, row.max(h));
+        (x + 1, y + 1)
+    }
+
+    pub fn add(&mut self, c: &Canvas) -> Spr {
+        let (ox, oy) = self.alloc(c.w as usize, c.h as usize);
+        for y in 0..c.h {
+            for x in 0..c.w {
+                let i = (y * c.w + x) as usize;
+                let o = ((oy + y as usize) * SIZE + ox + x as usize) * 4;
+                self.color[o..o + 4].copy_from_slice(&c.rgba[i]);
+                let (nx, ny) = c.slope(x, y);
+                let enc = |v: f32| (v * 127.0 + 128.0) as u8;
+                self.normal[o..o + 4].copy_from_slice(&[enc(nx), enc(ny), c.echo[i], c.glow[i]]);
+            }
+        }
+        Spr { x: ox as u16, y: oy as u16, w: c.w as u16, h: c.h as u16 }
+    }
+
+    fn load_fonts(&mut self) {
+        let bytes = include_bytes!("../../assets/fonts/Jersey10-Regular.ttf");
+        let font = fontdue::Font::from_bytes(&bytes[..], fontdue::FontSettings::default())
+            .expect("bundled font is valid");
+        let chars: Vec<char> = (32u8..127).map(|c| c as char).chain("—·×•…’“”♪→←↑↓é".chars()).collect();
+        for size in FONT_SIZES {
+            let mut glyphs = HashMap::new();
+            for &ch in &chars {
+                if font.lookup_glyph_index(ch) == 0 && ch != ' ' {
+                    continue;
+                }
+                let (m, bits) = font.rasterize(ch, size);
+                let mut c = Canvas::new(m.width.max(1) as i32, m.height.max(1) as i32);
+                for (i, b) in bits.iter().enumerate() {
+                    // The face is a pixel font: snap coverage so it stays crisp.
+                    c.rgba[i] = [255, 255, 255, if *b > 110 { 255 } else { 0 }];
+                }
+                let spr = self.add(&c);
+                let oy = -(m.height as f32 + m.ymin as f32);
+                glyphs.insert(ch, Glyph { spr, ox: m.xmin as f32, oy, adv: m.advance_width.round() });
+            }
+            let ascent = font.horizontal_line_metrics(size).map_or(size * 0.8, |l| l.ascent);
+            self.fonts.push(Font { size, glyphs, ascent });
+        }
+    }
+    pub fn fill(&self) -> f32 {
+        self.shelf.1 as f32 / SIZE as f32
+    }
+    /// Frees the pixels once the GPU holds its own copy. Where each sprite sits is kept,
+    /// which is all drawing needs.
+    pub fn release_pixels(&mut self) {
+        self.color = Vec::new();
+        self.normal = Vec::new();
+    }
+    /// Material whose sheet a tile should use; ores borrow their host rock.
+    pub fn sheet_of(&self, t: TileId, host: TileId) -> Spr {
+        if tile_def(t).ore { self.sheets[host as usize] } else { self.sheets[t as usize] }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn atlas_has_room_to_spare() {
+        let a = super::Atlas::build();
+        assert!(a.fill() < 0.85, "atlas {:.0}% full", a.fill() * 100.0);
+        assert!(a.held[crate::sim::db::item::PICK_FLINT as usize].is_some());
+    }
+}

@@ -1,0 +1,134 @@
+# Decisions
+What the game does and why. Numbers come from the tests and benches named beside them.
+
+## Foundations
+| # | Decision | Why |
+|---|---|---|
+| 1 | Concept: the Listening Mountain | See DESIGN.md |
+| 2 | wgpu + winit + cpal, no engine | Control over lighting and windowless rendering for self-testing; see TECH.md |
+| 3 | No ECS | Hundreds of entities; plain structs are easier to save, test and read |
+| 4 | Art is painted by code | Coherent style and no licence risk |
+| 5 | Physical sounds are real CC0/CC-BY recordings, synth only for magic | Earth must sound like earth |
+| 6 | Player has no hunger, tools have no durability | Both are commonly called chores |
+| 7 | Kin can climb any wall | Removes the main cause of stuck colonists |
+| 8 | Stations are single-tile objects with larger sprites | Much simpler placement, saving and pathing |
+| 9 | Panels pause the world, planning does not | Reading recipes should not be punished; marking work is part of play |
+| 10 | Interface scales in half steps, world in whole steps | Keeps the pixel font and art crisp |
+| 11 | Balance is checked by bots in the test suite | Difficulty spikes show up as failing tests |
+| 12 | Kin may discover places on their own | Makes the colony a source of wonder, and shows on the map |
+| 13 | Smallest window is 1180 x 700 | Panels need the room; smaller text would be unreadable |
+| 14 | The world is endless, in 200 x 800 regions generated per region from the seed | No walls; regions are deterministic and order-independent, so travel never changes what is found |
+| 15 | Far regions fold into compressed memory, not files | Saves stay one atomic file; a region is about 20 KB folded |
+| 16 | Tool classes with a hand fallback | Different materials need different tools; nothing is impossible except stone by hand |
+| 17 | Trees fall as one body and drop all their wood on landing | Vanishing trees read as a bug |
+| 18 | A press is held until the world steps | On fast screens half the frames have no step, and presses would be lost |
+| 19 | Clans trade by tally and trust, never by currency | Keeps barter readable and makes trust the thing you earn |
+| 20 | Alerts are a few words with an icon; the HUD decides their kind | The sim says title, body and colour; a tested classifier in hud.rs picks danger, discovery, colony or info, and the full text waits behind a hover |
+| 21 | One right column: an icon rail at the screen edge, the next goals | Forecasts show only when a day or less away; a goal's how-to opens on hover |
+| 22 | Teach with contextual key prompts, not text | A key cap and two to four words over the thing, gone once done. Data in hints.ron, learned ids in `Ext` |
+| 23 | Hands craft in a pouch in the pack; each station has a view of its own | A station should feel like that station, and the few hand recipes are one click away |
+| 24 | Station makes take 0.9 s; hand makes are instant | The blow, sparks and sound make a make feel earned; nothing is spent until it ends |
+| 25 | Kin fill station orders from the Stores through the Cook job | Reuses cooking and priorities; orders sit in `Ext.work` |
+| 26 | Multiplayer through an authoritative dedicated server in its own repository (Cavaria-Server) | The world is too large and lively to keep identical on several machines; see "Playing together" |
+| 27 | The wiki is static files fed by data the game exports itself | No build step or framework, and the numbers cannot drift from the rules |
+| 28 | Kin solve their own blockers: make missing tools, light the dark, mend raid damage, keep stock lines, replant | A colony should look after itself; player orders still come first |
+| 29 | The land around home is surveyed into short lists every 5 s | Choosing a chore reads a few spots instead of scanning thousands of tiles |
+| 30 | The site opens in English, dark only, with the game's pixel font for headings; Indonesian loads only when picked | English reaches more players, and English readers download no translation |
+
+## Saves
+- **One file per world.** `CAVR`, a version, then lz4 of: the `Game` (postcard), its regions (`Parts`), and `Ext` as named fields (RON). Written to a temporary file and renamed, so a crash never damages a save. Autosave every morning and on opening the pause menu.
+- **Version 1.** `Game`, `Player`, `Kin` and `World` keep their postcard layout. New saved state goes in `Ext` (`src/sim/colony.rs`) with `#[serde(default)]`, so adding a field never breaks a save. If `Ext` cannot be read the colony extras start fresh rather than losing the world.
+- **A save from another version is left alone.** It shows in the world list as "This world is from an older version and cannot be opened." (or as damaged), cannot be opened, and is never overwritten: a new world goes to a free slot. Deleting it is the player's choice. `tests/old_world.rs` checks this through the real menu.
+
+## Balance
+`balance_of_progress` is a bot that plays from bare hands to a Chimesilver Pick through real inputs (three seeds, raids and Hush Tides off). It asserts these windows, in minutes: Workbench 0.75 to 4, flint tools 4 to 10, copper pick 11 to 24, silver pick 24 to 55.
+
+- **Tools:** each tier is 1.7 times faster: wood 0.55, flint 1.0, copper 1.7, silver 2.9, steel 4.9, ember 8, heart 13. Bare hands: 0.18 on wood and 0.3 on earth, and nothing on stone.
+- **Hardness:** each layer's stone takes about 1 s with that layer's pick (stone 1.5, chimestone 3.6, drownstone 5.5, emberrock 8.5, hushstone 14). The first ore of a tier takes about 3 s with the least pick that can cut it (copper 3.0, silver 6.5, deepsteel 9.5, emberglass 16, heartstone 26). A trunk takes about 22 s by hand.
+- **Costs:** Workbench 12 planks + 4 wood. Flint pick 14 stone, 4 wood, 4 fibre. Forge 40 stone, 14 clay, 6 coal. A silver bar is 4 ore. From silver up, tools need the bars of the tier below and something from another layer.
+- **Scarcity:** a tree gives two logs in three. Metal ore never lies within 24 tiles of the grass. The home copper seam is 28+ deep. Torches cost resin or coal. Fresh food loses a sixth each dawn.
+- **Raids:** Dimmers are thieves. When a raid ends, Kin they knocked down near home get back up, so an undefended colony loses Stores, not everyone.
+- **Seals:** `balance_of_seals` holds each shrine with a plain bot and the right gear; it must win at least 4 of 8 on every layer.
+
+## Homes, renown and seals
+- **Rooms by flood fill.** From each piece of furniture the open space around it is filled, up to 240 tiles. Closed, with a way in (door, ladder, rope or platform in its edge) and a light, it is a room. Rooms are found again only around changed tiles, every 20 ticks, so a big colony costs little. Rooms are never sent over the network: each side finds them in its own copy of the world.
+- **One Stores, many doors.** The Stores are one shared pool. The first campfire and every Storeroom reach it, and Kin use the nearest. Separate stocks per room would make hauling a chore and break every recipe that reads the Stores.
+- **Kin live where their bed is.** Home is a bed in a room. Kin look for work and wander around it and survey for digging around every outpost, so Kin who live deep work deep. With no home they sleep around the nearest campfire. You wake at your own bed, else the nearest campfire, else the first one.
+- **Raids go for rooms.** A raid picks a storeroom or a bedroom near the surface on its side, else the first campfire (`Ext::raid_at`).
+- **Renown is the progression.** Goals in `assets/data/renown.ron` give points. A level brings one newcomer, one more Kin in the cap and a choice of three perks. Goals, levels and perks are all data.
+- **A newcomer needs a free bed in a room.** Building homes is the gate for growth. They walk in from the hill, or out of a tunnel when the bed is deep, so you see them arrive.
+- **Seal keys.** A layer opens with a key made at the Forge from the riches of the layer above, set in its shrine and held against the Hush and the layer's Warden. Only the host chooses a perk online: a guest's `Cmd::Perk` is dropped on the server.
+
+## The Kin
+- **Only hands-on work may cling.** Digging, chopping, building and planting may hang on a wall. Anyone else needs ground, a platform or a ladder, falls otherwise, and drops what they were doing. Waiting spots must be firm and not at the lip of a drop.
+- **Routes jump and lay platforms.** A route may hop a gap of one to three tiles or step up a one-tile ledge. Where there is no floor a route may lay platforms, each resting on rock or the one before, up to 24, from the Stores or made from wood on the spot. A Kin lays the first, then thinks again, so it lays as few as it needs.
+- **Routes are checked as they go.** If the ground under the next step has gone, the Kin stops, falls and thinks again. Stuck in one tile for four seconds, it gives up the route. Failing to find a way home twice, it cuts a step through rock.
+- **The job is kept.** While a Kin makes its way to a job nobody else takes it. A work spot someone stands on or walks to is not offered to anyone else.
+- **Nothing left to rot.** Kin pick up what lies within ten tiles first, and fetch up to 120 tiles from home. Drops a player just dug are left to them for 40 s within 12 tiles.
+- **Through rock to lit ore.** Ore one to three blocks behind a lit tunnel face is dug through to, only through stone, dirt and clay, never next to water. Ore too hard for their tools makes them ask for, and make, a better one.
+- **What Kin never do** (`src/sim/manners.rs`). Always: dig under a player or the block a player is striking, open lava, dig the floor they stand on over a drop, or dig a spot planned for building. Unless a player marked it: dig what people made or put down, the floor under furniture, next to water, or into a dark cave. Never fell a tree a player planted unless asked. Each refusal leaves a short reason in the Kin panel, and every rule has a test.
+- **Helping any player.** A free Kin goes to the newest block a player struck within 24 tiles and mines beside it, chops, or lights the dark. At most two per player. Free Kin within 40 tiles also fight beside a player in trouble and bring food when they are below half health.
+- **Fights by the square law.** Strength is total damage per second times total health, for both sides. Kin fight at 1.5 times the foe's (1.0 if Brave, 2.5 if Timid, doubled under 30% health), kite with a bow, and otherwise run home and call up to three healthy Kin. Bosses only with a player there and three or more on our side. Numbers in `assets/data/kin.ron`.
+- **At home they hold.** During a tide or a raid Kin near the fire strike what reaches them but do not chase. In a raid, armed Kin go to a door on the raid side; the hurt and the timid go to the fire.
+- **Priorities.** Food when the larder is under six days, torches before dusk, then repairs, tools, beds, lighting, preserving, better tools, stock, farm plots, saplings. Kin never spend below a keep floor, nor what a player's station order needs.
+- **Nobody stands about.** With nothing asked of them, Kin gather raw things that are short near where they are and in the light, then put torches up in the dark.
+- **Followers walk.** A follower far away walks, lays platforms or digs through, with a wider route search the farther they are, and says once if they cannot reach you. Journeys bring followers along with a small hop.
+- **Thinking within a budget.** New thinks stop once a tick has used 6,000 route tiles; one think may use 12,000 (about 3 ms) before it is cut and tried again. After three cuts in a row one runs to the end. A spot no route reached is skipped for 30 s by Kin nearby. Fleeing and getting out of lava are never cut. `bench_kin_thinking`: with 30 Kin, about 113,000 ticks a second and a worst tick of 5.7 ms.
+- **Short lines.** Bubbles say what they are doing in a few words. The full reason is in the Kin panel.
+- **Each Kin keeps their own pack** (`Ext::packs`). Leading a Kin hands you their tool, weapon, garb and pack; letting go leaves yours with them. When the one you steer falls, the pack goes with the Lantern.
+
+## Arrivals and animation
+- **Each arrival has its own moment.** You drop from the sky as an ember with a flip and a hero landing. A guest does the same with a trail in their colour. A newcomer drops in a pod that cracks open. Someone cut from a Silk Cocoon bursts out. Taking the Lantern is a small hop.
+- **The body never moves.** The fall is drawn, not simulated, so it cannot pass through tiles. The sim only holds controls for about 1 s, and running off cuts the stand-up short.
+- **One event, one timeline.** `Fx::Arrive` carries the place, the height, the fall time and any wait, so every screen draws and sounds it on the same clock. `Game::arrive(kin_id, style)` is the one hook.
+- **Animation is presentation only.** `Effects::watch` (gfx/anim.rs) reads the game once a tick and keeps its own memory per person. It never writes to the game, so saves and the network are untouched; a test checks the game runs byte for byte the same with it.
+- **Blows are drawn backwards from the hit.** The impact frame comes first and is held two frames, then the recoil and the wind-up for the next blow. Each tool has its own swing, and chips come from the tile's data.
+- **A hard landing never holds you.** A sit, stars and a rub of the head, but holding a direction gets up at once. Holding control would be lag.
+- **Gentle on the senses.** Flashes off removes the white flash and dims sparks; shake follows its setting and fades with distance.
+
+## Playing together
+The server lives in `../Cavaria-Server` and depends on this crate by path.
+
+- **Headless build.** A default-on `client` feature gates the window, renderer, sound and UI. The server builds with `default-features = false`.
+- **One protocol, one place.** `src/net` holds the messages, framing, version and the player's side of a connection, so server and game cannot drift. postcard frames behind a 4-byte length, large server frames lz4-packed, plain TCP on 7777. `PROTOCOL` is 1 and both sides must match exactly. The greeting's protocol is read the way every version writes it (`Hello` first, `protocol` its first field), so a mismatch is told plainly with both versions named.
+- **Authoritative server.** The server steps the world at 60 Hz and owns the save. Players send controls and commands. Every command passes `Game::allowed`.
+- **Each player steers a Kin.** A guest gets an idle Kin near home with their own pack. The first player steers the world's own Lantern bearer, so a single-player save can be hosted as it is. Guests live in `Ext` and are folded back into the colony on load.
+- **Guests reuse the player's rules by swapping.** A guest's `Player` is swapped into `Game::player` for their controls and commands, so every check applies to guests through the same code. Creatures, drops, falling trees and helpers treat guests like the first Lantern.
+- **Send what changed, small.** One frame per player per step carries only changes: places in fixed point, a few bits per person or creature in sight, far ones at half rate, ground as changed tiles, and the slow part every two seconds as byte patches. About 2 KB/s per player. TCP delivers in order, so deltas need no acks.
+- **Predict your own person, draw others in the past.** The client runs the same movement code (`Game::predict`) and the swing timer (`Game::predict_work`), and replays on a wrong guess. Others are drawn 100 ms behind. Blocks break only when the server says.
+- **Effects go to their owner.** `Game::as_person` marks what each person did, and `net::heard_by` routes it. `net::loopback` runs a server and a guest in one process for tests.
+- **Sessions, not names.** Joining gives a token; coming back with it takes the old seat at once. Heartbeats each second, 5 s of silence ends a link, a seat is kept 60 s, and the client reconnects by itself.
+- **Backpressure, not kicks.** A player who falls behind is skipped for a step or two. An empty server sleeps and saves only when something changed.
+- **Defence in depth.** Frames from players are capped at 64 KB and never decompressed, lengths are checked before allocating, inputs are clamped, names are checked and unique.
+- **One colour per player** for name tags, the Kin panel and the landing trail.
+
+## Interface
+- **Menus.** One look: a bronze-rimmed frame, chunky buttons, inset text wells, pixel sliders. Keys and pointer share one selection. The title has Singleplayer, Multiplayer, Settings and Quit over the living title world. New World has a name and a pre-rolled seed. Worlds are made or read on a thread behind a loading screen of at least 0.9 s. Nothing blinks.
+- **Panels** take their colours from `src/ui/theme.rs`: dark walnut in a bronze rim, parchment text, hearth gold for what is chosen, teal for the Kin. Stations draw their own surface. The Kin row is laid out from the right so nothing hides under the detail pane.
+- **No tool advice.** Hovering or striking a block says what it is and how long it takes, never which tool to use. Players find that out themselves.
+- **One way to join a server.** Join a Server: address first, then an optional name and the player's name. "Save to my server list" is on by default.
+- **Version on the title,** from the build, so bug reports and joining a friend name the build.
+
+## Performance
+Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a storm and a flooded pit). The bench prints checksums of the world and the sound, so a faster build is shown to play and sound the same.
+
+- **The CPU side of a frame is small,** about 0.3 ms at any window size, since the world is drawn at art resolution. Light floods row by row in buffers kept between frames.
+- **The window loop sleeps.** Frames are asked for one at a time. Out of focus the game draws 30 frames a second; hidden, it draws nothing and steps the world 10 times a second.
+- **The integrated GPU is preferred.** `WGPU_POWER_PREF=high` picks the fast one.
+- **The atlas keeps only the rows it uses,** and the CPU copy is freed once the GPU has it.
+- **The mixer works out filters and pans once per voice,** not per sample.
+- **F3 shows the frame rate** and the CPU time of a frame.
+- **Release profile stays default.** Fat LTO gave no gain beyond noise, and `panic = "abort"` would turn a failed world load into a crash.
+
+## Screenshots
+README and site pictures are staged scenes, `cavaria shot show:<name>` in `src/shot/show.rs`. Each lays its own ground, rooms, ore and lamps, places the Kin with a task, and runs a few seconds so swings, sparks and weather are live. One clear focus per picture, no HUD.
+
+## Downloads and releases
+- **Two branches.** Work lands on `dev`, `main` holds what was released. CI (fmt, clippy, tests, headless build) runs on both.
+- **Releases are made by Actions, never by hand.** The Release workflow takes a channel (alpha, beta, stable) and works out the version from the tags and Cargo.toml (`scripts/next-version.py`): `0.1.0-alpha.N`, `0.1.0-beta.N`, then `0.1.0`. Stable only from `main`. Cargo.toml is a floor. The workflow never commits back.
+- **The tag is made last,** only when every build passed, so a failed run leaves nothing to clean up.
+- **One file to run per system.** `Cavaria-windows-x64.exe` with the icon and version inside, a dmg each for Apple silicon and Intel, AppImages for x86_64 and arm64 built on Ubuntu 22.04. `SHA256SUMS` beside them. Everything the game needs is built into the binary.
+- **The site finds the download.** It reads the newest releases from the GitHub API, falls back to `releases.json`, and guesses the system and Mac chip. The README buttons link to `download.html?os=...`.
+- **Cache-busting.** `pages.py` adds `?v=<hash>` to every css and js link.
+- **Not signed yet.** Signing needs paid certificates. The site says how to open the Mac app the first time.
+- **Release notes.** `scripts/release-notes.py` groups Conventional Commit subjects since the last tag (or all of them for the first release) into New, Fixes, Faster and lighter, and Under the hood. `docs/releases/<tag>.md` holds short player-facing highlights on top. The server repo does the same.

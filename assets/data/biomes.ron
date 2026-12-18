@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+// hue: cave ambience. scale: semitones used for dig notes and score. ores: (tile, veins per 1000 tiles)
+[
+ (id:Surface, label:"The Greenwood", stone:"stone", hue:(0.36,0.46,0.62), scale:(0,2,4,7,9), root:57, ores:[("coal",1.4),("copper",0.4)], floor:["tallgrass"], ceil:[], liquid:Water, pools:0.0),
+ (id:Rootways, label:"The Rootways", stone:"stone", hue:(0.30,0.22,0.20), scale:(0,2,4,7,9), root:55, ores:[("coal",2.4),("copper",1.6),("quartz",0.5),("garnet",0.35)], floor:["mushroom","tallgrass","bones"], ceil:["roots","spike"], liquid:Water, pools:0.25),
+ (id:Chime, label:"The Chime Caves", stone:"chimestone", hue:(0.22,0.26,0.52), scale:(0,2,4,7,11), root:52, ores:[("coal",1.4),("copper",1.2),("silver",1.4),("quartz",2.2),("garnet",0.6)], floor:["crystal","crystal","mushroom"], ceil:["spike"], liquid:Water, pools:0.2),
+ (id:Glowmoss, label:"The Glowmoss Gardens", stone:"mossloam", hue:(0.12,0.40,0.34), scale:(0,2,5,7,9), root:50, ores:[("coal",1.4),("copper",1.2),("silver",1.4),("amber",1.0),("garnet",0.6)], floor:["glowcap","glowcap","mushroom","tallgrass"], ceil:["roots","roots"], liquid:Water, pools:0.35),
+ (id:Drowned, label:"The Drowned Halls", stone:"drownstone", hue:(0.10,0.32,0.44), scale:(0,3,5,7,10), root:48, ores:[("silver",1.5),("deepsteel",2.2),("quartz",1.4),("sapphire",0.7)], floor:["bones","urn","glowcap"], ceil:["spike"], liquid:Water, pools:1.0),
+ (id:Frost, label:"The Frost Hollows", stone:"froststone", hue:(0.30,0.40,0.60), scale:(0,2,3,7,10), root:53, ores:[("silver",1.5),("deepsteel",2.2),("quartz",1.4),("sapphire",0.7)], floor:["crystal","bones"], ceil:["spike","spike"], liquid:Water, pools:0.15),
+ (id:Ember, label:"The Emberdeep", stone:"emberrock", hue:(0.50,0.16,0.10), scale:(0,1,5,7,8), root:45, ores:[("deepsteel",1.6),("emberglass",2.2),("coal",2.0)], floor:["emberbloom","bones"], ceil:["spike"], liquid:Lava, pools:0.9),
+ (id:Ossuary, label:"The Amber Ossuary", stone:"amberrock", hue:(0.44,0.30,0.12), scale:(0,2,3,7,8), root:47, ores:[("deepsteel",1.6),("emberglass",2.2),("amber",2.4)], floor:["bones","bones","urn"], ceil:["spike","roots"], liquid:Lava, pools:0.3),
+ (id:Hush, label:"The Hush", stone:"hushstone", hue:(0.16,0.15,0.20), scale:(0,1,6,7,11), root:40, ores:[("emberglass",1.4),("heartstone",1.6)], floor:["bones"], ceil:["spike"], liquid:Water, pools:0.1),
+]

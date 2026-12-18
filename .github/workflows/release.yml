@@ -1,0 +1,218 @@
+# Builds the game for Windows, macOS and Linux and publishes a GitHub Release.
+#
+# Run it from the Actions tab ("Release", "Run workflow"): pick the branch and the channel.
+#   alpha  -> 0.1.0-alpha.N  (from dev or main)
+#   beta   -> 0.1.0-beta.N   (from dev or main)
+#   stable -> 0.1.0          (from main only)
+# The version comes from the existing tags and Cargo.toml (see scripts/next-version.py). The tag is
+# made only when every build passed, so a failed run leaves nothing behind.
+# Pushing a tag such as v0.2.0-beta.1 by hand builds and publishes that version too.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel
+        type: choice
+        options: [alpha, beta, stable]
+        default: alpha
+      bump:
+        description: Next version, used only when starting a new one
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      title: ${{ steps.v.outputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        name: Work out the version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          CHANNEL: ${{ inputs.channel }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -eu
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ "$REF_TYPE" != "branch" ]; then
+              echo "::error::Run the release from a branch, not a tag."; exit 1
+            fi
+            case "$CHANNEL:$REF_NAME" in
+              stable:main | alpha:main | alpha:dev | beta:main | beta:dev) ;;
+              stable:*) echo "::error::Stable releases come from main. This run is on $REF_NAME."; exit 1 ;;
+              *) echo "::error::Releases come from dev or main. This run is on $REF_NAME."; exit 1 ;;
+            esac
+            version=$(python3 scripts/next-version.py "$CHANNEL" "$BUMP")
+            if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+              echo "::error::Tag v$version already exists."; exit 1
+            fi
+          else
+            version=${REF_NAME#v}
+          fi
+          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$'; then
+            echo "::error::$version is not a release version (X.Y.Z, X.Y.Z-alpha.N or X.Y.Z-beta.N)."; exit 1
+          fi
+          core=${version%%-*}
+          case "$version" in
+            *-alpha.*) prerelease=true; title="Cavaria $core Alpha ${version##*.}" ;;
+            *-beta.*) prerelease=true; title="Cavaria $core Beta ${version##*.}" ;;
+            *) prerelease=false; title="Cavaria $core" ;;
+          esac
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$prerelease"
+            echo "title=$title"
+          } >> "$GITHUB_OUTPUT"
+          echo "### $title (v$version)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            targets: ""
+          # One runner builds both chips: the Apple silicon build draws the icon for both.
+          - name: macos
+            os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          # The oldest supported Ubuntu, so the binary runs on older glibc too.
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            targets: ""
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            targets: ""
+    runs-on: ${{ matrix.os }}
+    env:
+      # Read by the game at compile time for the version on the title screen.
+      CAVARIA_VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.1
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.name }}
+
+      - name: Linux libraries
+        if: startsWith(matrix.name, 'linux')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libwayland-dev
+      - name: Build Linux (one AppImage file)
+        if: startsWith(matrix.name, 'linux')
+        run: |
+          cargo build --release
+          mkdir -p dist
+          BIN=target/release/cavaria OUT="dist/Cavaria-${{ matrix.name }}.AppImage" sh scripts/package-linux.sh
+
+      # The exe carries its icon and version (build.rs) and opens no console window.
+      - name: Build Windows (one exe file)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          cargo build --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/cavaria.exe dist/Cavaria-windows-x64.exe
+
+      - name: Build macOS (a disk image per chip)
+        if: matrix.name == 'macos'
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          mkdir -p dist
+          arm=target/aarch64-apple-darwin/release/cavaria
+          intel=target/x86_64-apple-darwin/release/cavaria
+          lipo -info "$arm" "$intel"
+          BIN=$arm OUT=dist/arm VERSION="$CAVARIA_VERSION" DMG=dist/Cavaria-macos-apple-silicon.dmg \
+            sh scripts/package-macos.sh
+          BIN=$intel OUT=dist/intel VERSION="$CAVARIA_VERSION" DMG=dist/Cavaria-macos-intel.dmg \
+            sh scripts/package-macos.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.name }}
+          path: |
+            dist/Cavaria-*.exe
+            dist/Cavaria-*.dmg
+            dist/Cavaria-*.AppImage
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the release
+      actions: write # start the Pages workflow so the site shows the new build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every tag and commit, for the notes
+      - name: Release notes
+        run: python3 scripts/release-notes.py "${{ needs.version.outputs.tag }}" | tee notes.md
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: out
+      - name: Checksums
+        working-directory: out
+        run: |
+          sha256sum Cavaria-* > SHA256SUMS
+          cat SHA256SUMS
+          ls -l
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.version.outputs.title }}
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+          body_path: notes.md
+          fail_on_unmatched_files: true
+          files: |
+            out/Cavaria-windows-x64.exe
+            out/Cavaria-macos-apple-silicon.dmg
+            out/Cavaria-macos-intel.dmg
+            out/Cavaria-linux-x86_64.AppImage
+            out/Cavaria-linux-arm64.AppImage
+            out/SHA256SUMS
+      # A release made with the workflow token does not start other workflows by itself, so ask
+      # Pages to redeploy. The site then lists the new build even when the GitHub API is slow.
+      - name: Refresh the site
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --ref main

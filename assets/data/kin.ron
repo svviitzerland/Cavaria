@@ -1,0 +1,23 @@
+// How the Kin judge their work and their fights. Read by src/sim/brain.rs.
+(
+    // What the colony keeps in the Stores. Anyone free tops these up, in this order.
+    stock: [("torch", 24), ("fiber", 60), ("wood", 300), ("planks", 60), ("coal", 60), ("stone", 120), ("copper_ore", 48)],
+    // Arrows kept once there is a Bolt Post or a bow to shoot them.
+    arrows: 40,
+    // Kin never spend below these on their own work. The rest is the player's to use.
+    // Station orders from the player may go below them.
+    keep: [
+        ("stone", 40), ("clay", 14), ("coal", 12), ("fiber", 8), ("planks", 12), ("wood", 16),
+        ("dirt", 8), ("copper_ore", 24), ("copper_bar", 8), ("silver_ore", 24), ("silver_bar", 8),
+        ("quartz", 4), ("hide", 4), ("silk", 4),
+    ],
+    // A fight is taken when our side is this many times stronger than theirs.
+    margin: 1.5,
+    brave: 1.0,
+    timid: 2.5,
+    // A boss is only fought with a player there and at least this many Kin beside them.
+    boss_group: 3,
+    // How far, in tiles, a free Kin looks for a player at work, and how many help one player.
+    help_range: 24,
+    helpers: 2,
+)

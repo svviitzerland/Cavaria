@@ -1,0 +1,1561 @@
+//! Turns the simulation into sprites, light and globals for one frame.
+use super::anim::{self, Blow, Ctx, Face, Fig};
+use super::arrive::{self as arrival, Pose};
+use super::art::{self, Hold};
+use super::atlas::{Atlas, Spr};
+use super::canvas::mix;
+use super::fx::Effects;
+use super::light::{Lamp, Light};
+use super::renderer::{Batch, Globals, Look, MAX_RINGS};
+use crate::sim::body::DT;
+use crate::sim::db::{Ai, BiomeId, ItemId, ItemKind, TileId, item_def, tile, tile_def};
+use crate::sim::game::Game;
+use crate::sim::kin::{Kin, Mark, Role, Task};
+use crate::sim::mobs::ShotKind;
+use crate::sim::rng::hash2;
+use crate::sim::world::World;
+use glam::{Vec2, vec2};
+use std::f32::consts::FRAC_PI_2;
+
+pub const PX: f32 = 16.0;
+
+pub struct Camera {
+    pub pos: Vec2,
+    look: Vec2,
+    pub zoom: f32,
+    hue: [f32; 4],
+    hush: f32,
+    /// Backdrop shapes: the one fading out, the one fading in, progress.
+    cave: [f32; 4],
+}
+impl Camera {
+    pub fn new(pos: Vec2) -> Self {
+        Camera {
+            pos,
+            look: Vec2::ZERO,
+            zoom: 3.0,
+            hue: [0.3, 0.3, 0.4, 0.0],
+            hush: 0.0,
+            cave: [0.0, 0.0, 1.0, 0.0],
+        }
+    }
+    /// Follows the player with a little look-ahead towards the cursor.
+    pub fn follow(&mut self, target: Vec2, aim: Vec2, dt: f32) {
+        if target.distance(self.pos) > 40.0 {
+            self.pos = target;
+        }
+        let want = ((aim - target) * 0.16).clamp_length_max(3.2);
+        self.look += (want - self.look) * (1.0 - (-dt * 4.0).exp());
+        self.pos += (target + self.look - self.pos) * (1.0 - (-dt * 9.0).exp());
+    }
+    pub fn view_tiles(&self, win: Vec2) -> Vec2 {
+        win / (self.zoom * PX)
+    }
+    pub fn to_world(&self, screen: Vec2, win: Vec2) -> Vec2 {
+        self.pos + (screen - win * 0.5) / (self.zoom * PX)
+    }
+    pub fn to_screen(&self, world: Vec2, win: Vec2) -> Vec2 {
+        (world - self.pos) * self.zoom * PX + win * 0.5
+    }
+}
+
+#[derive(Default)]
+pub struct Frame {
+    pub world: Batch,
+    pub glow: Batch,
+    pub light: Light,
+    /// -1..1, leans trees, grass and weather.
+    pub wind: f32,
+    /// The backdrop's calm copies of the world: ground height averaged over a wide stretch and
+    /// eased over seconds, and wind and rain eased over tens of seconds, so the sky never jumps
+    /// with the camera or the weather.
+    sky: Option<[f32; 3]>,
+    /// Wind integrated over time: how far the sky has drifted. Using time x wind instead makes
+    /// every change of wind fling the clouds across the screen.
+    drift: f32,
+}
+/// Overlays chosen by the interface.
+#[derive(Clone)]
+pub struct Overlay {
+    pub target: Option<(i32, i32)>,
+    pub ghost: Option<(i32, i32, TileId, bool)>,
+    pub drag: Option<((i32, i32), (i32, i32))>,
+    /// Rooms to outline: every one (planning), or only the one under the pointer.
+    pub rooms: RoomShow,
+    pub hide_player: bool,
+    /// 0..=1: how strongly the Hush may drain colour.
+    pub drain: f32,
+    /// 0..=1: how far this frame lies between the last two ticks.
+    pub between: f32,
+}
+
+impl Default for Overlay {
+    fn default() -> Self {
+        Overlay {
+            target: None,
+            ghost: None,
+            drag: None,
+            rooms: RoomShow::None,
+            hide_player: false,
+            drain: 1.0,
+            between: 1.0,
+        }
+    }
+}
+
+/// Which rooms are outlined.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RoomShow {
+    None,
+    All,
+    At((i32, i32)),
+}
+
+impl RoomShow {
+    /// The rooms of `g` to outline, with their places in its list.
+    pub fn pick(self, g: &Game) -> Vec<&crate::sim::rooms::Room> {
+        match self {
+            RoomShow::None => vec![],
+            RoomShow::All => g.ext.rooms.list.iter().collect(),
+            RoomShow::At(p) => g.ext.rooms.at(p).into_iter().collect(),
+        }
+    }
+}
+
+pub const HAIR: [[u8; 3]; 7] = [
+    [214, 120, 62],
+    [92, 62, 56],
+    [232, 196, 120],
+    [196, 190, 200],
+    [66, 58, 86],
+    [172, 74, 66],
+    [128, 92, 60],
+];
+/// Skin tones, as tints over a near-white face.
+pub const SKIN: [[u8; 3]; 6] =
+    [[255, 222, 192], [240, 190, 150], [214, 156, 112], [170, 114, 80], [126, 84, 62], [255, 206, 178]];
+/// Dungarees and trousers.
+const DENIM: [[u8; 3]; 6] =
+    [[92, 118, 170], [74, 96, 140], [130, 104, 84], [104, 124, 96], [150, 96, 76], [96, 96, 118]];
+/// Hard hats.
+pub const HATS: [[u8; 3]; 6] =
+    [[255, 206, 64], [250, 150, 52], [226, 84, 64], [246, 244, 236], [96, 160, 220], [134, 200, 112]];
+pub const CLOTH: [[u8; 3]; 8] = [
+    [196, 84, 78],
+    [88, 136, 186],
+    [126, 160, 92],
+    [214, 162, 82],
+    [152, 108, 176],
+    [92, 162, 152],
+    [204, 122, 150],
+    [140, 120, 104],
+];
+
+/// A posed figure: places parts relative to the feet, with flip and whole-body rotation.
+struct Rig<'a> {
+    out: &'a mut Batch,
+    feet: Vec2,
+    dir: f32,
+    tilt: f32,
+    white: f32,
+    glow: f32,
+    squash: f32,
+    /// Opacity, used by the faint copies that trail a swing.
+    alpha: u8,
+}
+impl Rig<'_> {
+    /// Where a rig-space offset lands in world pixels.
+    fn world(&self, off: Vec2) -> Vec2 {
+        self.feet + Vec2::from_angle(self.tilt).rotate(vec2(off.x * self.dir, off.y * self.squash))
+    }
+    fn part(&mut self, s: Spr, off: Vec2, rot: f32, tint: [u8; 3]) {
+        let p = self.world(off);
+        self.out.at(
+            s,
+            p.round(),
+            Look {
+                rot: rot * self.dir + self.tilt,
+                flip: self.dir < 0.0,
+                white: self.white,
+                glow: self.glow,
+                color: [tint[0], tint[1], tint[2], self.alpha],
+            },
+        );
+    }
+    /// A limb that hangs `drop` pixels below its joint at `joint`.
+    fn limb(&mut self, s: Spr, joint: Vec2, drop: f32, rot: f32, tint: [u8; 3]) {
+        self.part(s, joint + Vec2::from_angle(rot).rotate(vec2(0.0, drop)), rot, tint);
+    }
+    fn tool(&mut self, s: Spr, hand: Vec2, angle: f32, reach: f32) {
+        let d = Vec2::from_angle(angle);
+        self.part(s, hand + d * reach, angle + std::f32::consts::FRAC_PI_4, [255; 3]);
+    }
+    /// An upright held sprite (grip near the bottom) pointing along `dir`, centred `reach` from the hand.
+    fn held(&mut self, s: Spr, hand: Vec2, dir: f32, reach: f32) {
+        self.part(s, hand + Vec2::from_angle(dir) * reach, dir + FRAC_PI_2, [255; 3]);
+    }
+    /// `held`, squashed along its length by `k` (1 is as drawn) and widened to match: the head
+    /// of a tool at the instant it hits. The grip stays in the hand.
+    fn held_squashed(&mut self, s: Spr, hand: Vec2, dir: f32, reach: f32, k: f32) {
+        if k >= 1.0 {
+            self.held(s, hand, dir, reach);
+            return;
+        }
+        let (w, h) = (f32::from(s.w) * (1.0 + (1.0 - k) * 0.6), f32::from(s.h) * k);
+        let c = self.world(hand + Vec2::from_angle(dir) * (reach - f32::from(s.h) * (1.0 - k) * 0.5)).round();
+        let look = Look {
+            rot: (dir + FRAC_PI_2) * self.dir + self.tilt,
+            flip: self.dir < 0.0,
+            white: self.white,
+            glow: self.glow,
+            color: [255, 255, 255, self.alpha],
+        };
+        self.out.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, look);
+    }
+    /// An item's icon, `size` pixels across, centred at `off`.
+    fn icon(&mut self, s: Spr, off: Vec2, size: f32) {
+        let c = self.world(off).round();
+        let look = Look {
+            rot: self.tilt,
+            white: self.white,
+            color: [255, 255, 255, self.alpha],
+            ..Default::default()
+        };
+        self.out.rect(s, c.x - size * 0.5, c.y - size * 0.5, size, size, look);
+    }
+    /// One pixel of colour at `off`.
+    fn dot(&mut self, white: Spr, off: Vec2, c: [u8; 3]) {
+        let p = self.world(off).floor();
+        self.out.rect(white, p.x, p.y, 1.0, 1.0, Look::tint(c));
+    }
+}
+
+impl Frame {
+    /// Builds everything for the camera's view. `win` is the output size in pixels.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build(
+        &mut self,
+        g: &mut Game,
+        at: &Atlas,
+        cam: &mut Camera,
+        fx: &Effects,
+        ov: &Overlay,
+        win: Vec2,
+        player: Vec2,
+        dt: f32,
+    ) -> Globals {
+        self.world.0.clear();
+        self.glow.0.clear();
+        // Leaves and grass follow the wind, but never snap to a new one.
+        let wx0 = g.ext.nature.weather;
+        let ease = |v: &mut f32, to: f32, secs: f32| *v += (to - *v) * (dt / secs).min(1.0);
+        ease(&mut self.wind, wx0.wind, 6.0);
+        let cx = player.x as i32;
+        let ground = (-6..=6).map(|i| g.world.surface_at(cx + i * 8) as f32).sum::<f32>() / 13.0;
+        let s = self.sky.get_or_insert([ground, wx0.wind, wx0.rain]);
+        ease(&mut s[0], ground, 4.0);
+        ease(&mut s[1], wx0.wind, 25.0);
+        ease(&mut s[2], wx0.rain, 10.0);
+        self.drift = (self.drift + s[1] * dt.min(0.25)) % 100_000.0;
+        let z = cam.zoom;
+        let res = (win / z).ceil() + 2.0;
+        let shaken = cam.pos * PX + fx.shake() / z.max(1.0) * 1.5;
+        let tl = shaken - win / z * 0.5;
+        let origin = tl.floor();
+        let sub = tl - origin;
+        let (x0, y0) = ((origin.x / PX).floor() as i32 - 1, (origin.y / PX).floor() as i32 - 1);
+        let (nx, ny) = ((res.x / PX) as i32 + 3, (res.y / PX) as i32 + 3);
+
+        self.tiles(&g.world, at, x0, y0, nx, ny, fx.time);
+        self.falling(g, &at.flora, fx.time);
+        self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
+        self.things(g, at, fx, player, ov);
+        self.arrivals(at, fx);
+        fx.draw(at.white, &mut self.world, &mut self.glow);
+        if let Some((x, y)) = ov.target {
+            self.frame(at.white, x, y, 1, 1, [255, 236, 190, 110]);
+        }
+
+        let day = g.daylight();
+        let t = g.time;
+        let n = g.night_start();
+        let bump = |c: f32, w: f32| (1.0 - ((t - c) / w).abs()).clamp(0.0, 1.0);
+        let dusk = bump(n - 0.03, 0.10).max(bump(0.0, 0.05)).max(bump(1.0, 0.04));
+        let warm = [1.0 + dusk * 0.15, 0.96 - dusk * 0.26, 0.90 - dusk * 0.42];
+        let wx = g.ext.nature.weather;
+        // Cloud cover dims and cools daylight; lightning floods the open air for an instant.
+        let overcast = 1.0 - wx.rain * 0.38 - if wx.storm { 0.14 } else { 0.0 };
+        let strike = fx.bolt[2] * fx.bolt[2];
+        let sky: [f32; 3] = std::array::from_fn(|i| {
+            let c = (warm[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90;
+            let grey = (warm[0] + warm[1] + warm[2]) / 3.0 * day * 0.9;
+            (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike
+        });
+        let lamps = self.lamps(ov.between, g, player, fx);
+        self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
+        // What has been lit has been seen.
+        for y in y0..y0 + ny {
+            for x in x0..x0 + nx {
+                if World::inside(x, y) && self.light.seen(x, y) > 0.16 {
+                    g.world.see(x, y);
+                }
+            }
+        }
+
+        let c = cam.pos;
+        let b = g.world.biome_def_at(c.x as i32, c.y as i32);
+        let under = ((c.y - g.world.surface_at(c.x as i32) as f32) / 20.0).clamp(0.0, 1.0);
+        let k = 1.0 - (-dt * 1.5).exp();
+        for i in 0..3 {
+            cam.hue[i] += (b.hue[i] - cam.hue[i]) * k;
+        }
+        cam.hue[3] = under;
+        let shape = match b.id {
+            BiomeId::Surface | BiomeId::Rootways => 0.0,
+            BiomeId::Chime | BiomeId::Frost => 1.0,
+            BiomeId::Glowmoss => 2.0,
+            BiomeId::Drowned => 3.0,
+            BiomeId::Ember => 4.0,
+            BiomeId::Ossuary => 5.0,
+            BiomeId::Hush => 6.0,
+        };
+        if shape != cam.cave[1] && cam.cave[2] >= 1.0 {
+            cam.cave = [cam.cave[1], shape, 0.0, 0.0];
+        }
+        cam.cave[2] = (cam.cave[2] + dt * 0.8).min(1.0);
+        let hushed = if b.id == BiomeId::Hush && !g.ended { 0.8 } else { 0.0 };
+        let near = g
+            .mobs
+            .iter()
+            .filter(|m| matches!(m.def().ai, Ai::Hush | Ai::Listener) || m.def().name == "silence")
+            .map(|m| 1.0 - (m.body.pos.distance(player) / 12.0).min(1.0))
+            .fold(0.0f32, f32::max);
+        let tide = if g.tide.is_some() { 0.25 } else { 0.0 };
+        let want = (hushed + near * 0.5 + tide).min(0.92f32);
+        cam.hush += (want - cam.hush) * k;
+
+        let mut rings = [[0.0; 4]; MAX_RINGS];
+        let mut ring_c = [[0.0; 4]; MAX_RINGS];
+        for (i, r) in fx.rings.iter().take(MAX_RINGS).enumerate() {
+            let (rad, s) = Effects::ring_state(r);
+            rings[i] = [r.at.x * PX, r.at.y * PX, rad * PX, s];
+            ring_c[i] = [r.color[0], r.color[1], r.color[2], f32::from(u8::from(r.ping))];
+        }
+        let dead = if g.player.dead > 0.0 { ((4.0 - g.player.dead) / 3.0).clamp(0.0, 0.85) } else { 0.0 };
+        let low = (1.0 - g.player.hp / (g.max_hp() * 0.35)).clamp(0.0, 1.0) * 0.35;
+        Globals {
+            cam: origin.into(),
+            res: res.into(),
+            win: win.into(),
+            sub: sub.into(),
+            light_at: [self.light.x as f32, self.light.y as f32],
+            light_n: [self.light.w as f32, self.light.h as f32],
+            time: fx.time,
+            zoom: z,
+            day,
+            dusk,
+            hue: cam.hue,
+            hush: cam.hush * ov.drain,
+            hurt: (fx.hurt + low).min(1.0),
+            fade: dead,
+            climate: f32::from(g.world.climate_at(c.x as i32)),
+            surface: self.sky.map_or(0.0, |s| s[0]),
+            clock: t,
+            ring_n: fx.rings.len().min(MAX_RINGS) as f32,
+            flash: fx.flash,
+            cave: cam.cave,
+            weather: self.sky.map_or([wx.rain, wx.wind, wx.fog, 0.0], |s| {
+                [s[2], s[1], wx.fog, f32::from(u8::from(wx.storm))]
+            }),
+            bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2], self.drift],
+            clim: climate_border(&g.world, c.x as i32),
+            rings,
+            ring_c,
+        }
+    }
+
+    fn lamps(&self, k01: f32, g: &Game, player: Vec2, fx: &Effects) -> Vec<Lamp> {
+        let mut v = vec![];
+        // Everyone wears a hat lamp; in the dark a second, dimmer lamp lights where they look.
+        if g.player.dead <= 0.0 {
+            let c = player - vec2(0.0, 0.8);
+            // Moth-dust in the eyes dims the Lantern bearer's light.
+            let dim = 1.0 - (g.ext.nature.blind / 5.0).min(1.0) * 0.75;
+            let l = g.player_light().map(|v| v * dim);
+            v.push(Lamp { x: c.x, y: c.y, color: l });
+            let dark = dark_at(g, player);
+            if dark > 0.05 {
+                let d = (g.player.aim - c).normalize_or(vec2(f32::from(g.player.facing), 0.0));
+                let p = c + d * 2.6;
+                v.push(Lamp { x: p.x, y: p.y, color: l.map(|v| v * 0.6 * dark) });
+            }
+        }
+        for f in &g.ext.nature.fires {
+            let k = (f.left / 2.0).min(1.0) * (0.85 + 0.15 * (fx.time * 13.0 + f.at.x).sin());
+            v.push(Lamp { x: f.at.x, y: f.at.y, color: [0.85 * k, 0.45 * k, 0.15 * k] });
+        }
+        for w in &g.ext.nature.wisps {
+            v.push(Lamp { x: w.at.x, y: w.at.y, color: [0.25, 0.35, 0.5] });
+        }
+        for k in &g.kin {
+            let c = k.body.shown(k01) - vec2(0.0, 1.15);
+            let on = !k.asleep && k.downed <= 0.0;
+            let dark = if on { dark_at(g, k.body.pos) } else { 0.0 };
+            let color = if on {
+                std::array::from_fn(|i| {
+                    [0.52, 0.40, 0.26][i] + ([0.68, 0.62, 0.48][i] - [0.52, 0.40, 0.26][i]) * dark
+                })
+            } else {
+                [0.10, 0.08, 0.06]
+            };
+            v.push(Lamp { x: c.x, y: c.y, color });
+            if dark > 0.05 {
+                let p = c + vec2(f32::from(k.facing) * 2.2, 0.7);
+                v.push(Lamp { x: p.x, y: p.y, color: [0.40, 0.36, 0.27].map(|v| v * dark) });
+            }
+        }
+        for m in &g.mobs {
+            let l = m.def().light;
+            if l != [0.0; 3] {
+                let c = m.body.shown(k01) - vec2(0.0, m.body.h * 0.5);
+                v.push(Lamp { x: c.x, y: c.y, color: l });
+            }
+        }
+        for s in &g.shots {
+            let color = match s.kind {
+                ShotKind::Arrow { burn: true } => [0.7, 0.35, 0.1],
+                ShotKind::Pot(_) => [0.5, 0.35, 0.2],
+                ShotKind::Spit => [0.45, 0.28, 0.2],
+                ShotKind::Note => [0.35, 0.45, 0.6],
+                ShotKind::Chatter => [0.5, 0.4, 0.2],
+                ShotKind::Arrow { .. } => continue,
+            };
+            v.push(Lamp { x: s.pos.x, y: s.pos.y, color });
+        }
+        if let Some(s) = &g.siege {
+            let p = 0.9 + 0.2 * (fx.time * 2.0).sin();
+            let c = if s.muffled { [0.4, 0.4, 0.5] } else { [1.3 * p, 1.0 * p, 0.55 * p] };
+            v.push(Lamp { x: s.shrine.0 as f32 + 0.5, y: s.shrine.1 as f32 - 1.5, color: c });
+        }
+        v
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tiles(&mut self, w: &World, at: &Atlas, x0: i32, y0: i32, nx: i32, ny: i32, time: f32) {
+        // Background walls.
+        let filled = |x: i32, y: i32| w.wall(x, y) != 0 || w.solid(x, y);
+        for y in y0..y0 + ny {
+            for x in x0..x0 + nx {
+                let b = w.wall(x, y);
+                if b == 0 || w.opaque(x, y) && self.buried(w, x, y) {
+                    continue;
+                }
+                let look = Look { color: [178, 172, 206, 128], ..Default::default() };
+                self.blocky(at.sheets[b as usize], x, y, x + 2, y + 1, look, &filled);
+            }
+        }
+        // Hearth, beds and friends sit behind terrain so hills can overlap them.
+        for y in y0 - 1..y0 + ny + 2 {
+            for x in x0 - 2..x0 + nx + 2 {
+                let t = w.get(x, y);
+                if t != tile::AIR {
+                    self.object(w, at, x, y, t, time);
+                }
+            }
+        }
+        self.crowns(w, &at.flora, x0, y0, nx, ny, time);
+        let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR;
+        for y in y0..y0 + ny {
+            for x in x0..x0 + nx {
+                let t = w.get(x, y);
+                let d = tile_def(t);
+                if !d.solid || t == tile::DOOR {
+                    continue;
+                }
+                let host = if d.ore { w.biome_def_at(x, y).stone_id } else { t };
+                self.blocky(at.sheet_of(t, host), x, y, x, y, Look::default(), &solid);
+                let (px, py) = (x as f32 * PX, y as f32 * PX);
+                if d.ore {
+                    let v = (hash2(x, y) % 4) as usize;
+                    let flip = hash2(y, x) & 1 == 1;
+                    self.world.rect(
+                        at.ores[t as usize][v],
+                        px,
+                        py,
+                        PX,
+                        PX,
+                        Look { flip, ..Default::default() },
+                    );
+                }
+                if t == tile::GRASS && !w.solid(x, y - 1) {
+                    let deep = y > w.surface_at(x) + 14;
+                    let set = match w.climate_at(x) {
+                        _ if deep => 3,
+                        3 => 4,
+                        c => c as usize % 3,
+                    };
+                    let s = at.fringe[set][(hash2(x, 3) % 4) as usize];
+                    self.world.rect(s, px, py - 5.0, 16.0, 12.0, Look::default());
+                }
+                if let Some(dm) = w.damage.get(&(x, y)) {
+                    let k = ((dm / d.hard.max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
+                    self.world.rect(at.cracks[k], px, py, PX, PX, Look::default());
+                }
+            }
+        }
+    }
+    fn buried(&self, w: &World, x: i32, y: i32) -> bool {
+        (-1..=1).all(|dy| (-1..=1).all(|dx| w.opaque(x + dx, y + dy)))
+    }
+    /// Draws a tile as four quadrants, each picking its border shape from the neighbours.
+    #[allow(clippy::too_many_arguments)]
+    fn blocky(
+        &mut self,
+        sheet: Spr,
+        x: i32,
+        y: i32,
+        tx: i32,
+        ty: i32,
+        look: Look,
+        full: &dyn Fn(i32, i32) -> bool,
+    ) {
+        let (u, v) = (tx.rem_euclid(4) as u16 * 16, ty.rem_euclid(4) as u16 * 16);
+        let (px, py) = (x as f32 * PX, y as f32 * PX);
+        let mut shapes = [0u16; 4];
+        for (i, s) in shapes.iter_mut().enumerate() {
+            let sx = if i & 1 == 0 { -1 } else { 1 };
+            let sy = if i & 2 == 0 { -1 } else { 1 };
+            let (h, vv) = (full(x + sx, y), full(x, y + sy));
+            *s = match (h, vv) {
+                (true, true) => {
+                    if full(x + sx, y + sy) {
+                        0
+                    } else {
+                        4
+                    }
+                }
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            };
+        }
+        if shapes == [0; 4] {
+            self.world.rect(sheet.sub(u, v, 16, 16), px, py, PX, PX, look);
+            return;
+        }
+        for (i, s) in shapes.iter().enumerate() {
+            let (qx, qy) = ((i as u16 & 1) * 8, (i as u16 >> 1) * 8);
+            let spr = sheet.sub(s * 64 + u + qx, v + qy, 8, 8);
+            self.world.rect(spr, px + f32::from(qx), py + f32::from(qy), 8.0, 8.0, look);
+        }
+    }
+
+    fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
+        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) {
+            self.tree_part(w, &at.flora, x, y, t, time);
+            return;
+        }
+        let set = &at.objects[t as usize];
+        if set.is_empty() {
+            return;
+        }
+        let h = hash2(x, y) as usize;
+        let m = w.meta(x, y) as usize;
+        let beat = (time * 8.0) as usize + h % 7;
+        let v = match t {
+            tile::TORCH | tile::HEARTH | tile::CAMPFIRE => beat % 4,
+            tile::BARLEY => m.min(3),
+            tile::BERRYBUSH | tile::ECHOSTONE => (h % 4) + if m > 0 { 4 } else { 0 },
+            _ => h % set.len(),
+        };
+        let s = if t == tile::LEAVES {
+            at.leaves[w.climate_at(x) as usize % 3][h % 4]
+        } else {
+            set[v.min(set.len() - 1)]
+        };
+        let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
+        let sway = match t {
+            tile::TALLGRASS | tile::FLOWER | tile::BARLEY => {
+                (time * (1.6 + self.wind.abs() * 2.0) + x as f32 * 0.7).sin()
+                    * (0.07 + self.wind.abs() * 0.08)
+                    + self.wind * 0.3
+            }
+            tile::ROOTS | tile::CHIME | tile::CAGE | tile::BANNER => (time * 1.1 + x as f32).sin() * 0.04,
+            _ => 0.0,
+        };
+        let hangs = matches!(t, tile::BANNER | tile::ROOTS | tile::SPIKE | tile::CHIME);
+        let cy = match t {
+            tile::LEAVES => floor - 8.0,
+            _ if hangs => y as f32 * PX + f32::from(s.h) * 0.5,
+            _ => floor - f32::from(s.h) * 0.5,
+        };
+        let mut look = Look { flip: h & 8 == 8 && !tile_def(t).wide, rot: sway, ..Default::default() };
+        // A torch on a wall leans out from it.
+        if t == tile::TORCH && !w.solid(x, y + 1) {
+            if w.solid(x - 1, y) {
+                look.rot = 0.35;
+            } else if w.solid(x + 1, y) {
+                look.rot = -0.35;
+            }
+        }
+        self.world.at(s, vec2(cx, cy), look);
+        let l = tile_def(t).light;
+        if l != [0.0; 3] && l[0].max(l[2]) > 0.3 {
+            let c = l.map(|v| (v * 255.0).min(255.0) as u8);
+            let r = if t == tile::HEARTH { 90.0 } else { 44.0 } + (time * 7.0 + h as f32).sin() * 1.5;
+            let p = vec2(cx, cy - if t == tile::HEARTH { 0.0 } else { 3.0 });
+            self.halo(at.soft, p, r, [c[0], c[1], c[2], 26]);
+        }
+    }
+    /// What goes with an arrival besides the person: the ember's streak and glow, the scorch it
+    /// leaves, the pod and its shell, the cocoon, dizzy stars.
+    fn arrivals(&mut self, at: &Atlas, fx: &Effects) {
+        use crate::sim::arrive::Style;
+        let hot = if fx.flashes { 1.0 } else { 0.45 };
+        for v in &fx.arrivals {
+            if v.t < 0.0 {
+                continue;
+            }
+            let feet = (v.feet() * PX).round();
+            let land = v.at * PX;
+            let l = v.t - v.fall;
+            let [r, gr, b] = v.color;
+            match v.style {
+                Style::Hero | Style::Guest => {
+                    if l < 0.0 {
+                        // A streak back up the way it came, widest and brightest at the figure.
+                        // The streak starts above the head so the figure stays readable.
+                        let c = feet - vec2(0.0, 20.0);
+                        let len = (c.y - (v.top * PX - 20.0)).clamp(0.0, 80.0);
+                        let n = (len / 2.0) as i32;
+                        for i in 0..n {
+                            let k = i as f32 / n.max(1) as f32;
+                            let w = (6.0 * (1.0 - k)).max(1.0).round();
+                            let a = ((1.0 - k) * 200.0 * hot) as u8;
+                            let y = c.y - i as f32 * 2.0;
+                            self.glow.rect(
+                                at.white,
+                                c.x - w * 0.5,
+                                y,
+                                w,
+                                2.0,
+                                Look { color: [r, gr, b, a], ..Default::default() },
+                            );
+                            if k < 0.6 {
+                                let core = [255, 248, 226, (f32::from(a) * 0.8) as u8];
+                                self.glow.rect(
+                                    at.white,
+                                    c.x - 0.5,
+                                    y,
+                                    1.0,
+                                    2.0,
+                                    Look { color: core, ..Default::default() },
+                                );
+                            }
+                        }
+                        self.halo(at.soft, c, 40.0, [r, gr, b, (90.0 * hot) as u8]);
+                    } else {
+                        // A flash on impact, then a scorch on the ground that fades.
+                        if l < 0.3 {
+                            let k = 1.0 - l / 0.3;
+                            self.halo(
+                                at.soft,
+                                land - vec2(0.0, 4.0),
+                                40.0 + 60.0 * (1.0 - k),
+                                [r, gr, b, (k * 170.0 * hot) as u8],
+                            );
+                        }
+                        // Faint alpha reads as a pale slab once lit, so the scorch ends while dark.
+                        let k = 1.0 - l / 0.9;
+                        if k > 0.45 {
+                            let a = (k * 150.0) as u8;
+                            let soot = Look { color: [40, 30, 30, a], ..Default::default() };
+                            self.world.rect(at.white, land.x - 9.0, land.y - 1.0, 18.0, 2.0, soot);
+                            self.world.rect(at.white, land.x - 5.0, land.y - 2.0, 10.0, 1.0, soot);
+                            let ember = Look { glow: k, color: [r, gr, b, a], ..Default::default() };
+                            self.world.rect(at.white, land.x - 3.0, land.y - 1.0, 6.0, 1.0, ember);
+                        }
+                    }
+                }
+                Style::Pod => {
+                    let burst = v.t - v.burst();
+                    if burst < 0.0 {
+                        // Spins a little as it drops; squashes, bounces, wobbles, cracks.
+                        let (mut rot, mut lift, mut sq) = ((v.t * 13.0).sin() * 0.3, 0.0, 1.0);
+                        if l >= 0.0 {
+                            let bounce = |t: f32, len: f32| {
+                                if (0.0..len).contains(&t) {
+                                    (t / len * std::f32::consts::PI).sin()
+                                } else {
+                                    0.0
+                                }
+                            };
+                            lift = bounce(l - 0.05, 0.2) * 5.0;
+                            sq = 1.0 - bounce(l, 0.07) * 0.22 - bounce(l - 0.25, 0.06) * 0.1;
+                            let shake = ((l - 0.28) / 0.2).clamp(0.0, 1.0);
+                            rot = (l * 38.0).sin() * 0.25 * shake * (1.0 - rot.abs() * 0.0);
+                            if l < 0.05 {
+                                rot *= 0.0;
+                            }
+                        }
+                        let s = at.parts[if l > 0.3 { "egg_crack" } else { "egg" }];
+                        let (w, h) = (16.0 * (2.0 - sq), 16.0 * sq);
+                        let c = feet - vec2(0.0, h * 0.5 - 0.5 + lift);
+                        self.world.rect(
+                            s,
+                            c.x - w * 0.5,
+                            c.y - h * 0.5,
+                            w,
+                            h,
+                            Look { rot, ..Default::default() },
+                        );
+                    } else if burst < 0.5 {
+                        let k = 1.0 - burst / 0.5;
+                        let a = (k.min(0.5) * 2.0 * 255.0) as u8;
+                        let lo = feet - vec2(0.0, 7.5);
+                        self.world.at(
+                            at.parts["egg_lo"],
+                            lo,
+                            Look { color: [255, 255, 255, a], ..Default::default() },
+                        );
+                        // The cap flies off and tumbles.
+                        let hi = lo + vec2(burst * 34.0, -burst * 70.0 + burst * burst * 160.0);
+                        self.world.at(
+                            at.parts["egg_hi"],
+                            hi.round(),
+                            Look { rot: burst * 14.0, color: [255, 255, 255, a], ..Default::default() },
+                        );
+                    }
+                    if let Some(s) = arrival::dizzy(v) {
+                        self.stars(at.white, feet - vec2(1.0, 24.0), s * 2.0, (1.0 - s / 0.5).min(1.0));
+                    }
+                }
+                Style::Cocoon => {
+                    let k = v.t / v.burst().max(DT);
+                    if k < 1.0 {
+                        let Some(&s) = at.objects[tile::CAGE as usize].first() else { continue };
+                        let rot = (v.t * (16.0 + 46.0 * v.t)).sin() * 0.14 * (0.3 + k);
+                        let swell = 1.0 + ((k - 0.75) / 0.25).clamp(0.0, 1.0) * 0.22;
+                        let (w, h) =
+                            (f32::from(s.w) * swell, f32::from(s.h) * (1.0 + (v.t * 28.0).sin() * 0.04));
+                        let c = land - vec2(0.0, h * 0.5);
+                        self.world.rect(
+                            s,
+                            c.x - w * 0.5,
+                            c.y - h * 0.5,
+                            w,
+                            h,
+                            Look { rot, ..Default::default() },
+                        );
+                    }
+                }
+                Style::Hop => {}
+            }
+        }
+    }
+
+    fn halo(&mut self, soft: Spr, c: Vec2, size: f32, color: [u8; 4]) {
+        self.glow.rect(
+            soft,
+            c.x - size * 0.5,
+            c.y - size * 0.5,
+            size,
+            size,
+            Look { color, ..Default::default() },
+        );
+    }
+    fn frame(&mut self, white: Spr, x: i32, y: i32, w: i32, h: i32, c: [u8; 4]) {
+        let (px, py) = (x as f32 * PX, y as f32 * PX);
+        let (pw, ph) = (w as f32 * PX, h as f32 * PX);
+        let l = Look { color: c, ..Default::default() };
+        self.glow.rect(white, px, py, pw, 1.0, l);
+        self.glow.rect(white, px, py + ph - 1.0, pw, 1.0, l);
+        self.glow.rect(white, px, py + 1.0, 1.0, ph - 2.0, l);
+        self.glow.rect(white, px + pw - 1.0, py + 1.0, 1.0, ph - 2.0, l);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn marks(&mut self, g: &Game, at: &Atlas, x0: i32, y0: i32, nx: i32, ny: i32, ov: &Overlay, time: f32) {
+        let pulse = (90.0 + 50.0 * (time * 4.0).sin()) as u8;
+        for ((x, y), m) in &g.marks {
+            if *x < x0 || *y < y0 || *x > x0 + nx || *y > y0 + ny {
+                continue;
+            }
+            match m.mark {
+                Mark::Dig => self.frame(at.white, *x, *y, 1, 1, [255, 190, 90, pulse]),
+                Mark::Build(i) => {
+                    self.ghost(at, *x, *y, item_def(i).tile.unwrap_or(0), [120, 200, 255, pulse]);
+                }
+            }
+        }
+        if let Some((x, y, t, ok)) = ov.ghost {
+            self.ghost(at, x, y, t, if ok { [190, 255, 190, 150] } else { [255, 90, 80, 110] });
+        }
+        for r in ov.rooms.pick(g) {
+            if r.max.0 < x0 || r.max.1 < y0 || r.min.0 > x0 + nx || r.min.1 > y0 + ny {
+                continue;
+            }
+            let c = r.kind.color();
+            let fill = Look { color: [c[0], c[1], c[2], 26], ..Default::default() };
+            let l = Look { color: [c[0], c[1], c[2], 200], ..Default::default() };
+            for &(x, y) in &r.tiles {
+                let (px, py) = (x as f32 * PX, y as f32 * PX);
+                self.glow.rect(at.white, px, py, PX, PX, fill);
+                // A line on each edge that borders something outside the room.
+                if !r.has((x, y - 1)) {
+                    self.glow.rect(at.white, px, py, PX, 1.0, l);
+                }
+                if !r.has((x, y + 1)) {
+                    self.glow.rect(at.white, px, py + PX - 1.0, PX, 1.0, l);
+                }
+                if !r.has((x - 1, y)) {
+                    self.glow.rect(at.white, px, py, 1.0, PX, l);
+                }
+                if !r.has((x + 1, y)) {
+                    self.glow.rect(at.white, px + PX - 1.0, py, 1.0, PX, l);
+                }
+            }
+        }
+        if let Some((a, b)) = ov.drag {
+            let (x, y) = (a.0.min(b.0), a.1.min(b.1));
+            self.frame(at.white, x, y, (a.0 - b.0).abs() + 1, (a.1 - b.1).abs() + 1, [255, 240, 200, 220]);
+        }
+    }
+    fn ghost(&mut self, at: &Atlas, x: i32, y: i32, t: TileId, color: [u8; 4]) {
+        let l = Look { color, ..Default::default() };
+        if let Some(s) = at.objects[t as usize].first() {
+            let h = f32::from(s.h);
+            let top = if tile_def(t).needs == crate::sim::db::Needs::Above {
+                y as f32 * PX
+            } else {
+                (y + 1) as f32 * PX - h
+            };
+            self.glow.rect(*s, x as f32 * PX + 8.0 - f32::from(s.w) * 0.5, top, f32::from(s.w), h, l);
+        } else {
+            self.glow.rect(at.sheets[t as usize].sub(0, 0, 16, 16), x as f32 * PX, y as f32 * PX, PX, PX, l);
+            self.frame(at.white, x, y, 1, 1, color);
+        }
+    }
+
+    fn things(&mut self, g: &Game, at: &Atlas, fx: &Effects, player: Vec2, ov: &Overlay) {
+        let time = fx.time;
+        for d in &g.drops {
+            let s = at.items[d.id as usize];
+            let bob = if d.body.ground { (time * 3.0 + d.body.pos.x * 2.0).sin() * 1.2 - 1.5 } else { 0.0 };
+            let c = (d.body.shown(ov.between) - vec2(0.0, d.body.h * 0.5)) * PX + vec2(0.0, bob);
+            self.world.rect(
+                s,
+                (c.x - 5.0).round(),
+                (c.y - 5.0).round(),
+                10.0,
+                10.0,
+                Look { glow: 0.06, ..Default::default() },
+            );
+            if matches!(item_def(d.id).kind, ItemKind::Charm(_)) {
+                self.halo(at.soft, c, 30.0 + (time * 4.0).sin() * 4.0, [255, 220, 120, 70]);
+            }
+        }
+        for k in &g.kin {
+            let moving = k.step < k.route.len();
+            let pose = fx.visit(k.id).and_then(|v| arrival::pose(v, moving, fx.flashes));
+            let _ = self.kin(k, at, fx, g, k.body.shown(ov.between) * PX, pose, fx.fig(k.id), None);
+        }
+        // Folk of the other clans: drawn like the Kin, with a sash in their clan's colour.
+        for (k, c) in g.ext.clans.people() {
+            let feet = k.body.shown(ov.between) * PX;
+            let _ = self.kin(k, at, fx, g, feet, None, None, None);
+            if !k.asleep {
+                self.world.rect(
+                    at.white,
+                    (feet.x - 3.0).round(),
+                    (feet.y - 8.0).round(),
+                    6.0,
+                    2.0,
+                    Look::tint(c),
+                );
+            }
+        }
+        if g.player.dead <= 0.0 && !ov.hide_player {
+            self.player(g, at, fx, player);
+            self.fishing_line(g, at, player);
+        }
+        for m in &g.mobs {
+            if m.hidden() {
+                continue;
+            }
+            let d = m.def();
+            let rate = if d.boss { 5.0 } else { 7.0 };
+            let f = ((m.t * rate) as usize) % 4;
+            let s = at.mobs[m.kind as usize][f];
+            let feet = m.body.shown(ov.between) * PX;
+            let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };
+            let look = Look {
+                flip: m.facing < 0,
+                white: if m.hurt > 0.06 { if fx.flashes { 0.85 } else { 0.4 } } else { 0.0 },
+                glow: if m.burn > 0.0 { 0.35 } else { 0.0 },
+                ..Default::default()
+            };
+            let p = vec2(feet.x + wind, feet.y - f32::from(s.h) * 0.5 + 1.0).round();
+            // A blow squashes it flat and wide for an instant, feet on the ground.
+            let hit = (m.hurt / 0.18).clamp(0.0, 1.0);
+            let (w, hh) = (f32::from(s.w) * (1.0 + 0.2 * hit), f32::from(s.h) * (1.0 - 0.16 * hit));
+            let bottom = p.y + f32::from(s.h) * 0.5;
+            self.world.rect(s, (p.x - w * 0.5).round(), (bottom - hh).round(), w.round(), hh.round(), look);
+            if d.light != [0.0; 3] {
+                let c = d.light.map(|v| (v * 255.0).min(255.0) as u8);
+                self.halo(at.soft, p, 40.0 + d.w * 20.0, [c[0], c[1], c[2], 60]);
+            }
+            let max = d.hp;
+            if m.hp < max && !d.boss {
+                let w = (d.w * 14.0).max(12.0);
+                let y = p.y - f32::from(s.h) * 0.5 - 4.0;
+                self.world.rect(
+                    at.white,
+                    (p.x - w * 0.5).round(),
+                    y,
+                    w,
+                    2.0,
+                    Look { glow: 0.2, ..Look::tint([40, 24, 44]) },
+                );
+                let fill = (w * m.hp / max).ceil();
+                self.world.rect(
+                    at.white,
+                    (p.x - w * 0.5).round(),
+                    y,
+                    fill,
+                    2.0,
+                    Look { glow: 0.7, ..Look::tint([240, 96, 84]) },
+                );
+            }
+        }
+        for s in &g.shots {
+            let c = (s.pos - s.vel * DT * (1.0 - ov.between)) * PX;
+            match s.kind {
+                ShotKind::Arrow { burn } => {
+                    let rot = s.vel.to_angle() + std::f32::consts::FRAC_PI_4;
+                    let i = at.items[crate::sim::db::item::ARROW as usize];
+                    self.world.rect(
+                        i,
+                        c.x - 6.0,
+                        c.y - 6.0,
+                        12.0,
+                        12.0,
+                        Look { rot, glow: if burn { 0.8 } else { 0.1 }, ..Default::default() },
+                    );
+                }
+                ShotKind::Pot(p) => {
+                    let i = at.items[crate::sim::db::item::THUNDERPOT as usize + p as usize];
+                    self.world.rect(
+                        i,
+                        c.x - 5.0,
+                        c.y - 5.0,
+                        10.0,
+                        10.0,
+                        Look { rot: time * 12.0, ..Default::default() },
+                    );
+                }
+                ShotKind::Spit | ShotKind::Note => {
+                    let col = if s.kind == ShotKind::Spit { [255, 176, 110] } else { [170, 220, 255] };
+                    self.world.rect(
+                        at.white,
+                        c.x - 2.0,
+                        c.y - 2.0,
+                        4.0,
+                        4.0,
+                        Look { rot: time * 6.0, glow: 1.0, ..Look::tint(col) },
+                    );
+                    self.halo(at.soft, c, 22.0, [col[0], col[1], col[2], 120]);
+                }
+                ShotKind::Chatter => self.halo(at.soft, c, 26.0, [255, 210, 120, 130]),
+            }
+        }
+    }
+
+    /// The line from the rod tip, sagging, and the bobber on it (nature.rs).
+    fn fishing_line(&mut self, g: &Game, at: &Atlas, pos: Vec2) {
+        let Some(l) = g.ext.nature.line else { return };
+        let tip = pos * PX + vec2(f32::from(g.player.facing) * 12.0, -18.0);
+        let end = l.bobber * PX;
+        let sag = if g.ext.nature.floating { 10.0 } else { 2.0 };
+        let n = ((end - tip).length() / 2.0).clamp(2.0, 120.0) as i32;
+        for k in 0..=n {
+            let t = k as f32 / n as f32;
+            let p = tip.lerp(end, t) + vec2(0.0, (t * std::f32::consts::PI).sin() * sag);
+            self.world.rect(at.white, p.x.round(), p.y.round(), 1.0, 1.0, Look::tint([220, 220, 210]));
+        }
+        let bite = l.wait < 0.0 && g.ext.nature.floating;
+        let top = if bite { [255, 90, 70] } else { [236, 70, 60] };
+        self.world.rect(at.white, end.x - 2.0, end.y - 3.0, 4.0, 2.0, Look { glow: 0.3, ..Look::tint(top) });
+        self.world.rect(at.white, end.x - 2.0, end.y - 1.0, 4.0, 2.0, Look::tint([240, 236, 225]));
+    }
+
+    /// The one you steer is drawn as who they are: a Kin like the rest, with the Lantern at the hip.
+    fn player(&mut self, g: &Game, at: &Atlas, fx: &Effects, pos: Vec2) {
+        use crate::sim::kin::Task;
+        let time = fx.time;
+        let p = &g.player;
+        let Some(me) = &g.ext.me else { return };
+        let moving = p.body.vel.x.abs() > 0.5 || !p.body.ground;
+        let pose = fx.visit(me.id).and_then(|v| arrival::pose(v, moving, fx.flashes));
+        let mut k = me.clone();
+        k.body = p.body.clone();
+        k.facing = p.facing;
+        k.walk = p.walk;
+        k.climbing = p.climbing;
+        k.swing = p.swing;
+        k.asleep = false;
+        k.downed = 0.0;
+        k.muted = 0.0;
+        k.follow = false;
+        k.hurt = if p.invuln > 0.0 && (time * 24.0).sin() > 0.3 { 0.5 } else { 0.0 };
+        let running = p.body.ground && p.body.vel.x.abs() > 0.8;
+        k.route = if running { vec![(0, 0)] } else { vec![] };
+        k.step = 0;
+        let held = p.held().map(|s| s.id);
+        let hold = held.map_or(Hold::Other, art::hold);
+        let tool = matches!(hold, Hold::Pick | Hold::Shovel | Hold::Axe | Hold::Hammer);
+        k.gear.tool = if tool || hold == Hold::Other { held } else { None };
+        k.gear.weapon = if tool || hold == Hold::Other { None } else { held };
+        let at_tile = (p.aim.x.floor() as i32, p.aim.y.floor() as i32);
+        k.task = match hold {
+            Hold::Pick | Hold::Shovel => g.dig_target(p.aim).map_or(Task::Idle, Task::Dig),
+            Hold::Axe => g.dig_target(p.aim).map_or(Task::Idle, Task::Chop),
+            Hold::Hammer if p.swing > 0.0 => Task::Build(at_tile),
+            _ => Task::Idle,
+        };
+        k.carry.clear();
+        let steer = Steer { held, aim: p.aim };
+        let hips = self.kin(&k, at, fx, g, pos * PX, pose, fx.fig(me.id), Some(steer));
+        // Mid-air or not yet here, the Lantern is lost in the glow.
+        if pose.is_some_and(|p| p.hidden || p.lift > 0.5) {
+            return;
+        }
+        // The Lantern: a warm light at the hip that marks who you are steering.
+        let dir = f32::from(p.facing);
+        let sway = (p.walk * std::f32::consts::PI).sin() * 1.2;
+        let l = (pos * PX + vec2(-4.0 * dir + sway * dir, -6.0 + hips)).round();
+        self.world.rect(at.white, l.x - 1.0, l.y - 4.0, 3.0, 1.0, Look::tint([70, 50, 40]));
+        self.world.rect(
+            at.white,
+            l.x - 1.5,
+            l.y - 3.0,
+            4.0,
+            4.0,
+            Look { glow: 0.9, ..Look::tint([255, 214, 120]) },
+        );
+        let beat = 0.5 + 0.5 * (time * 3.0).sin();
+        self.halo(at.soft, l + vec2(0.5, -1.0), 18.0 + beat * 4.0, [255, 200, 110, 90]);
+        self.halo(at.soft, pos * PX - vec2(0.0, 8.0), 46.0, [255, 200, 120, 22]);
+        if p.home_t > 0.0 {
+            self.halo(
+                at.soft,
+                pos * PX - vec2(0.0, 8.0),
+                60.0 + p.home_t * 120.0,
+                [255, 214, 130, (p.home_t * 160.0) as u8],
+            );
+        }
+    }
+
+    /// Lens glint and a soft beam from a hat lamp at `at_px`, pointing `ang` in mirrored space.
+    fn headlamp(&mut self, at: &Atlas, lamp: Vec2, ang: f32, dir: f32, dark: f32, strength: f32) {
+        if dark <= 0.02 {
+            return;
+        }
+        self.halo(at.soft, lamp, 12.0, [255, 236, 190, (dark * 150.0 * strength) as u8]);
+        let a = if dir < 0.0 { std::f32::consts::PI - ang } else { ang };
+        let (len, wide) = (64.0 * strength, 34.0 * strength);
+        let c = lamp + Vec2::from_angle(a) * (len * 0.5 - 1.0);
+        self.glow.rect(
+            at.beam,
+            c.x - len * 0.5,
+            c.y - wide * 0.5,
+            len,
+            wide,
+            Look { rot: a, color: [255, 232, 180, (dark * 46.0 * strength) as u8], ..Default::default() },
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn kin(
+        &mut self,
+        k: &Kin,
+        at: &Atlas,
+        fx: &Effects,
+        g: &Game,
+        feet: Vec2,
+        arriving: Option<Pose>,
+        fig: Option<&Fig>,
+        steer: Option<Steer>,
+    ) -> f32 {
+        use crate::sim::db::item::{
+            AXE_COPPER, AXE_EMBER, AXE_FLINT, AXE_HEART, AXE_SILVER, AXE_STEEL, BREAD, CLUB, HAMMER_COPPER,
+            HAMMER_SILVER, PICK_COPPER, PICK_EMBER, PICK_FLINT, PICK_HEART, PICK_SILVER, PICK_STEEL,
+            SPEAR_COPPER, SPEAR_FLINT, SPEAR_STEEL,
+        };
+        if arriving.is_some_and(|p| p.hidden) {
+            return 0.0;
+        }
+        let time = fx.time;
+        let part = |n: &str| at.parts[n];
+        let h = k.look;
+        let hair = HAIR[(h % 7) as usize];
+        let skin = SKIN[(h >> 3) as usize % SKIN.len()];
+        let shirt = CLOTH[(h >> 8 & 7) as usize];
+        let denim = DENIM[(h >> 11) as usize % DENIM.len()];
+        let hat_col = HATS[(h >> 14) as usize % HATS.len()];
+        let accent = CLOTH[(h >> 21 & 7) as usize];
+        let ph = k.walk * std::f32::consts::TAU * 0.5;
+        let moving = k.step < k.route.len();
+        let m = if moving { 1.0 } else { 0.0 };
+        let down = k.downed > 0.0;
+        let lying = down || k.asleep;
+        let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
+        let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
+        let resting = k.task == Task::Rest;
+        let tier = g.best_tier.min(6) as usize;
+        let target = match k.task {
+            Task::Dig(p) | Task::Build(p) | Task::Chop(p) | Task::Gather(p) | Task::Plant(p) => Some(p),
+            _ => None,
+        };
+        // The blow under way: a watched person keeps their rhythm, anyone else goes by the swing.
+        let rate = if steer.is_some() { 5.5 } else { 5.0 };
+        let crafting = matches!(
+            k.task,
+            Task::Dig(_) | Task::Build(_) | Task::Chop(_) | Task::Gather(_) | Task::Plant(_) | Task::Cook(_)
+        );
+        // A Kin's blow plays out only while they still do what it was for: one done with a block
+        // walks off with the pick at rest, not finishing a swing with a club.
+        let blow = fig
+            .map_or_else(|| Blow::from_swing(k.swing, rate), Fig::blow)
+            .filter(|_| steer.is_some() || fig.is_none_or(|f| f.fight != crafting));
+        let work = blow.is_some_and(|b| b.t < 1.0) || k.swing > 0.0;
+        let fighting = work && !crafting;
+        let act = anim::act(
+            fig,
+            &Ctx {
+                time,
+                id: k.id,
+                moving: moving || k.body.vel.x.abs() > 0.5,
+                ground: if steer.is_some() { k.body.ground } else { anim::kin_ground(&k.body) },
+                wet: k.body.wet,
+                climbing: k.climbing,
+                vel: k.body.vel,
+                walk: ph,
+                task: k.task,
+                asleep: k.asleep,
+                downed: down,
+                striking: work,
+                load: k.carry.first().map(|s| s.id),
+            },
+        );
+        let shape = arriving.or(act.pose).unwrap_or_default();
+        let bend = |plain: f32, to: f32| plain + (to - plain) * shape.limbs;
+        let mut dir = f32::from(act.face_to.unwrap_or(k.facing));
+        if act.turn {
+            dir = -dir;
+        }
+        let bob = if resting {
+            (time * 1.2 + k.id as f32).sin() * 0.4
+        } else {
+            (time * 2.0 + k.id as f32).sin() * 0.5
+        };
+        let up = bob + (ph * 2.0).sin().abs() * m * 1.2 - shape.sink;
+        // Arriving, the upper body may lean forward of the hips.
+        let lean_px = vec2(shape.lean, 0.0);
+        let is = |id: Option<ItemId>, want: &[Hold]| id.filter(|i| want.contains(&art::hold(*i)));
+        let weapon = k.gear.weapon.or(if k.role == Role::Guard {
+            Some(
+                [SPEAR_FLINT, SPEAR_FLINT, SPEAR_COPPER, SPEAR_COPPER, SPEAR_STEEL, SPEAR_STEEL, SPEAR_STEEL]
+                    [tier],
+            )
+        } else {
+            None
+        });
+        let tap = act.tap.filter(|_| !lying);
+        let in_hand: Option<ItemId> = if lying || arriving.is_some_and(|p| p.limbs > 0.5) {
+            None
+        } else if let Some(s) = steer {
+            s.held
+        } else if tap.is_some() {
+            Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER })
+        } else if fighting {
+            weapon.or(Some(CLUB))
+        } else if work || target.is_some() {
+            match k.task {
+                Task::Dig(_) => is(k.gear.tool, &[Hold::Pick, Hold::Shovel]).or(Some(
+                    [PICK_FLINT, PICK_FLINT, PICK_COPPER, PICK_SILVER, PICK_STEEL, PICK_EMBER, PICK_HEART]
+                        [tier],
+                )),
+                Task::Chop(_) => is(k.gear.tool, &[Hold::Axe]).or(Some(
+                    [AXE_FLINT, AXE_FLINT, AXE_COPPER, AXE_SILVER, AXE_STEEL, AXE_EMBER, AXE_HEART][tier],
+                )),
+                Task::Build(_) => Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER }),
+                Task::Gather(_) | Task::Plant(_) => is(k.gear.tool, &[Hold::Shovel]),
+                _ => None,
+            }
+        } else if k.role == Role::Guard || k.gear.weapon.is_some() && k.gear.tool.is_none() {
+            weapon
+        } else {
+            k.gear.tool
+        };
+        let hold = in_hand.map_or(Hold::Other, art::hold);
+        // Where the work is, in the rig's mirrored space.
+        let c = k.body.center();
+        let toward = |p: Vec2| {
+            let d = p - (c - vec2(0.0, 0.3));
+            d.y.atan2(d.x * dir).clamp(-1.4, 1.4)
+        };
+        let aim = match steer {
+            Some(s) if (s.aim - c).length() > 0.3 => toward(s.aim),
+            _ => target.map_or(0.35, |p| toward(vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5))),
+        };
+        let fist = steer.is_some() && in_hand.is_none();
+        let strike = match tap {
+            Some((hh, b)) => anim::strike(hh, false, b, 0.5),
+            None => blow.and_then(|b| anim::strike(hold, fist, b, aim)),
+        };
+        let (carry_arm, carry_dir, carry_reach) = carry(hold, aim, m * ph.sin());
+        let plain_arm = if k.climbing {
+            -2.5 + ph.sin() * 0.5
+        } else if in_hand.is_some() {
+            carry_arm
+        } else {
+            -ph.sin() * m * 0.8 - 0.15
+        };
+        let mut arm = bend(plain_arm, shape.arms[1]);
+        let mut back =
+            bend(if k.climbing { -2.5 - ph.sin() * 0.5 } else { ph.sin() * m * 0.8 + 0.1 }, shape.arms[0]);
+        if let Some((a, w)) = act.arms {
+            back += (a[0] - back) * w;
+            arm += (a[1] - arm) * w;
+        }
+        // The tool keeps its grip on the hand however the arm moves.
+        let (mut tool_dir, mut extra) = (carry_dir + (arm - carry_arm), carry_reach);
+        let (mut lean, mut lunge) = (0.0, 0.0);
+        if let Some(s) = strike {
+            let o = s.on;
+            let to = |a: f32, b: f32| a + (b - a) * o;
+            if s.fist {
+                if s.swap {
+                    (back, arm) = (to(back, s.arm), to(arm, anim::GUARD));
+                } else {
+                    (arm, back) = (to(arm, s.arm), to(back, anim::GUARD));
+                }
+            } else {
+                (arm, tool_dir, extra) = (to(arm, s.arm), to(tool_dir, s.dir), to(extra, s.reach));
+            }
+            lean = dir * s.lean * o;
+            lunge = s.lunge * o;
+        } else if steer.is_some() && k.body.ground && k.body.vel.x.abs() > 4.0 {
+            // Leaning into a run.
+            lean = dir * 0.07;
+        }
+        // A blow that glanced off: the hand stings.
+        let sting = if steer.is_some() { fx.time - fx.glanced } else { 9.0 };
+        if sting < 0.3 {
+            let k = 1.0 - sting / 0.3;
+            arm += (sting * 60.0).sin() * 0.14 * k;
+            if fist {
+                back += (sting * 60.0).sin() * 0.1 * k;
+            }
+        }
+        let face = if sting < 0.2 { Face::Shut } else { act.face };
+        let lean_px = lean_px + vec2(lunge, 0.0);
+        // A flip turns round the middle of the body, not the feet.
+        let mid = vec2(0.0, -8.0);
+        let spun = mid - Vec2::from_angle(dir * shape.spin).rotate(mid);
+        let flash = if fx.flashes { 0.7f32 } else { 0.35 };
+        let mut r = Rig {
+            out: &mut self.world,
+            feet: feet + if lying { vec2(-6.0 * dir, -3.0) } else { Vec2::ZERO }
+                - vec2(-act.jitter, shape.lift)
+                + spun,
+            dir,
+            tilt: if lying { dir * 1.45 } else { lean + dir * (shape.tilt + shape.spin) },
+            white: if k.hurt > 0.1 { flash } else { 0.0 }.max(shape.white),
+            glow: 0.0,
+            squash: shape.squash,
+            alpha: 255,
+        };
+        let nod = shape.nod;
+        let role = k.role;
+        let legs = match role {
+            Role::Guard => [70, 66, 84],
+            Role::Grower => mix(denim, [120, 160, 90], 0.5),
+            _ => denim,
+        };
+        let pack = vec2(-3.6, -8.6 - up) + lean_px;
+        match role {
+            Role::Digger => r.part(part("k_pack"), pack, 0.0, t([255; 3])),
+            Role::Grower => r.part(part("k_basket"), pack + vec2(-0.6, 0.0), 0.0, t([255; 3])),
+            Role::Guard => r.part(part("k_shield"), pack + vec2(-0.4, 0.4), 0.0, t([255; 3])),
+            _ => r.part(part("k_roll"), pack + vec2(0.4, -1.0), 0.0, t([255; 3])),
+        }
+        // Arms raised lift the shoulders too, so hands get above the hat.
+        let shrug = |a: f32| vec2(0.0, -3.0 * (-a.cos()).max(0.0).powi(2));
+        let back_shoulder = vec2(0.8, -10.4 - up) + lean_px + shrug(back);
+        let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
+        // A jab with the back fist comes round in front of the body.
+        let back_front = strike.is_some_and(|s| s.swap);
+        if !back_front {
+            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
+            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+        }
+        let strides =
+            [(-1.6, -ph.sin() * m * 0.8, 0.75, shape.legs[0]), (1.6, ph.sin() * m * 0.8, 1.0, shape.legs[1])];
+        for (x, a, c, to) in strides {
+            let shade = |v: [u8; 3]| t(mix([30, 24, 50], v, c));
+            let (hip, a) = (vec2(x, -5.6 + shape.sink), bend(a, to));
+            r.limb(part("k_leg"), hip, 6.0, a, shade(legs));
+            r.limb(part("k_boot"), hip, 6.0, a, shade([255; 3]));
+        }
+        let torso = vec2(0.0, -7.2 - up) + lean_px;
+        r.part(part("k_shirt"), torso, 0.0, t(shirt));
+        match role {
+            Role::Digger | Role::Grower => r.part(part("k_overalls"), torso, 0.0, t(legs)),
+            Role::Guard => r.part(part("k_brig"), torso, 0.0, t([255; 3])),
+            Role::Builder => {
+                r.part(part("k_belt"), torso, 0.0, t([255; 3]));
+                r.part(part("k_apron"), torso, 0.0, t([255; 3]));
+                if hold != Hold::Hammer {
+                    r.part(part("k_hammer"), torso, 0.0, t([255; 3]));
+                }
+            }
+            Role::Helper => r.part(part("k_belt"), torso, 0.0, t([255; 3])),
+        }
+        if let Some(gb) = k.gear.garb {
+            let (n, c) = art::garb_look(gb);
+            r.part(part(&format!("g_{n}")), torso, 0.0, t(c));
+        }
+        if ((h >> 19).trailing_zeros() >= 2 || role == Role::Helper) && role != Role::Guard {
+            r.part(part("k_scarf"), torso, 0.0, t(accent));
+        }
+        let head = vec2(0.8, -15.2 - (up + shape.sink) * 1.3 + shape.sink) + lean_px * 1.2;
+        let soot = role == Role::Digger || (h >> 24).trailing_zeros() >= 2;
+        r.part(part(if soot { "k_head_soot" } else { "k_head" }), head, nod, t(skin));
+        r.part(part("k_hair"), head, nod, t(hair));
+        match h >> 17 & 3 {
+            1 => r.part(part("k_beard0"), head, nod, t(hair)),
+            2 => r.part(part("k_beard1"), head, nod, t(hair)),
+            3 if role != Role::Guard => r.part(part("k_beard2"), head, nod, t(hair)),
+            _ => {}
+        }
+        match face {
+            Face::Open => {}
+            Face::Shut => r.part(part("k_shut"), head, nod, t(skin)),
+            Face::Wide => r.part(part("k_wide"), head, nod, t(skin)),
+        }
+        match role {
+            Role::Grower => r.part(part("k_straw"), head, nod, t([255; 3])),
+            Role::Guard => r.part(part("k_helmet"), head, nod, t([255; 3])),
+            Role::Helper => r.part(part("k_knit"), head, nod, t(accent)),
+            _ => r.part(part("k_hardhat"), head, nod, t(hat_col)),
+        }
+        r.part(part("k_lamp"), head, nod, [255; 3]);
+        // A load on the shoulder, sticking out behind the head.
+        if let Some((it, false)) = act.load {
+            r.icon(at.items[it as usize], vec2(-4.8, -12.6 - up) + lean_px, 9.0);
+        }
+        let lamp = r.world(head + vec2(5.6, -4.0));
+        let crown = r.world(head + vec2(-0.6, -8.0));
+        let brow = r.world(head + vec2(3.4, -1.0));
+        if k.asleep {
+            // Little z's drifting up, each a bit bigger than the last.
+            for i in 0..2 {
+                let z = (time * 0.6 + k.id as f32 * 0.3 + i as f32 * 0.5).fract();
+                let p = (feet + vec2(4.0 + z * 6.0, -10.0 - z * 14.0)).round();
+                let a = (255.0 * (1.0 - z) * (z * 5.0).min(1.0)) as u8;
+                letter_z(&mut self.world, at.white, p, if z > 0.5 { 4.0 } else { 3.0 }, [200, 210, 255, a]);
+            }
+            return 0.0;
+        }
+        let shoulder = vec2(-0.2, -10.4 - up) + lean_px + shrug(arm);
+        if back_front {
+            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
+            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+        }
+        let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
+        if let Some(id) = in_hand
+            && !k.climbing
+        {
+            match at.held[id as usize] {
+                Some(s) => {
+                    let base = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 };
+                    let squash = strike.map_or(1.0, |s| s.squash);
+                    r.held_squashed(s, hand, tool_dir, base + extra, squash);
+                    if let Some((d0, e0, k)) = strike.and_then(|s| s.smear) {
+                        // The arc the head just swept, as a streak of pale pixels.
+                        let len = base + f32::from(s.h) * 0.5 - 2.0;
+                        let tip = |d: f32, e: f32| {
+                            shoulder
+                                + Vec2::from_angle(d - FRAC_PI_2).rotate(vec2(0.0, 6.4))
+                                + Vec2::from_angle(d) * (len + e)
+                        };
+                        smear(
+                            &mut r,
+                            at.white,
+                            (d0, e0),
+                            (tool_dir, extra),
+                            tip,
+                            k * if fx.flashes { 1.0 } else { 0.6 },
+                        );
+                        let p = r.world(tip(tool_dir, extra - 2.5));
+                        spark(r.out, at.white, p, k, fx.flashes);
+                    }
+                }
+                None => r.tool(at.items[id as usize], hand, arm + FRAC_PI_2, 4.6),
+            }
+        }
+        if let Some((d0, _, k)) = strike.filter(|s| s.fist).and_then(|s| s.smear) {
+            // Speed streak behind the fist.
+            let (to, joint) =
+                if strike.is_some_and(|s| s.swap) { (back, back_shoulder) } else { (arm, shoulder) };
+            let fist = |a: f32, _: f32| joint + Vec2::from_angle(a).rotate(vec2(0.0, 6.4));
+            let from = d0 - FRAC_PI_2 + (to - (d0 - FRAC_PI_2)) * 0.55;
+            smear(&mut r, at.white, (from, 0.0), (to, 0.0), fist, k * if fx.flashes { 0.7 } else { 0.4 });
+            let p = r.world(joint + Vec2::from_angle(to).rotate(vec2(0.0, 8.4)));
+            spark(r.out, at.white, p, k, fx.flashes);
+        }
+        if act.food {
+            r.icon(at.items[BREAD as usize], hand + vec2(0.6, 0.0), 7.0);
+        }
+        if act.ladle {
+            let d = Vec2::from_angle(arm).rotate(vec2(0.0, 1.0));
+            for i in 0..6 {
+                r.dot(at.white, hand + d * i as f32, if i < 4 { [176, 128, 84] } else { [210, 210, 220] });
+            }
+        }
+        r.limb(part("k_sleeve"), shoulder, 5.0, arm, t(shirt));
+        r.limb(part("k_arm"), shoulder, 5.0, arm, t(skin));
+        if matches!(role, Role::Guard | Role::Builder) {
+            r.limb(part("k_glove"), shoulder, 5.0, arm, t([255; 3]));
+        }
+        if let Some((it, true)) = act.load {
+            r.icon(at.items[it as usize], head + vec2(-0.4, -9.0), 9.0);
+        }
+        if act.stars > 0.0 {
+            self.stars(at.white, crown - vec2(0.0, 2.0), time * 2.0, act.stars);
+        }
+        if let Some(s) = act.sweat {
+            let p = (brow + vec2(dir * s, s * 6.0)).round();
+            let a = (255.0 * (1.0 - s)) as u8;
+            self.world.rect(
+                at.white,
+                p.x,
+                p.y,
+                1.0,
+                2.0,
+                Look { glow: 0.3, color: [170, 214, 255, a], ..Default::default() },
+            );
+        }
+        if down {
+            let p = feet - vec2(0.0, 14.0);
+            let a = (140.0 + 100.0 * (time * 6.0).sin()) as u8;
+            self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
+        } else {
+            let dark = dark_at(g, k.body.pos);
+            self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
+        }
+        shape.sink - shape.lift
+    }
+
+    /// Dizzy stars wheeling round `c`, at `s` (in turns of a few seconds) and opacity `fade`.
+    fn stars(&mut self, white: Spr, c: Vec2, s: f32, fade: f32) {
+        for i in 0..3 {
+            let a = s * 5.5 + i as f32 * std::f32::consts::TAU / 3.0;
+            let p = (c + vec2(a.cos() * 6.0, a.sin() * 1.8)).round();
+            let col = [255, 230, 120, (fade * 255.0) as u8];
+            let look = Look { glow: 0.8, color: col, ..Default::default() };
+            self.world.rect(white, p.x, p.y - 1.0, 1.0, 3.0, look);
+            self.world.rect(white, p.x - 1.0, p.y, 3.0, 1.0, look);
+        }
+    }
+}
+
+/// The steered person's own say in how they are drawn: what is in hand and where they aim.
+#[derive(Clone, Copy)]
+struct Steer {
+    held: Option<ItemId>,
+    aim: Vec2,
+}
+
+/// A streak of pale pixels along a swept path, `at` giving the rig-space point for an angle
+/// and reach between `from` and `to`. Brightest and widest where the sweep ends.
+fn smear(r: &mut Rig, white: Spr, from: (f32, f32), to: (f32, f32), at: impl Fn(f32, f32) -> Vec2, k: f32) {
+    let n = ((to.0 - from.0).abs() / 0.1).max((to.1 - from.1).abs() / 1.2).ceil().clamp(2.0, 30.0) as i32;
+    for i in 1..=n {
+        let f = i as f32 / n as f32;
+        let p = r.world(at(from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f)).floor();
+        let a = (k * 210.0 * f.powf(1.4)) as u8;
+        let size = if f > 0.55 { 2.0 } else { 1.0 };
+        r.out.rect(white, p.x, p.y, size, size, Look { color: [255, 250, 236, a], ..Default::default() });
+    }
+}
+
+/// The little burst where a blow lands: a bright cross with four corner specks.
+fn spark(out: &mut Batch, white: Spr, p: Vec2, k: f32, flashes: bool) {
+    let p = p.floor();
+    let a = (k * if flashes { 255.0 } else { 150.0 }) as u8;
+    let look =
+        Look { glow: if flashes { 0.9 } else { 0.3 }, color: [255, 248, 220, a], ..Default::default() };
+    out.rect(white, p.x - 2.0, p.y, 5.0, 1.0, look);
+    out.rect(white, p.x, p.y - 2.0, 1.0, 5.0, look);
+    for (dx, dy) in [(-2.0, -2.0), (2.0, -2.0), (-2.0, 2.0), (2.0, 2.0)] {
+        out.rect(white, p.x + dx, p.y + dy, 1.0, 1.0, Look { color: [255, 236, 180, a / 2], ..look });
+    }
+}
+
+/// A small pixel "z", `s` pixels wide, top left at `p`.
+fn letter_z(out: &mut Batch, white: Spr, p: Vec2, s: f32, c: [u8; 4]) {
+    let look = Look { glow: 0.6, color: c, ..Default::default() };
+    out.rect(white, p.x, p.y, s, 1.0, look);
+    for i in 1..s as i32 - 1 {
+        out.rect(white, p.x + s - 1.0 - i as f32, p.y + i as f32, 1.0, 1.0, look);
+    }
+    out.rect(white, p.x, p.y + s - 1.0, s, 1.0, look);
+}
+
+/// Climates either side of the camera and where the border between them lies, so the backdrop
+/// can blend from one country into the next. Countries are far wider than the view.
+fn climate_border(w: &World, x: i32) -> [f32; 4] {
+    let (a, b) = (w.climate_at(x - 72), w.climate_at(x + 72));
+    if a == b {
+        return [f32::from(a), f32::from(b), 1.0e7, 1.0];
+    }
+    let (mut lo, mut hi) = (x - 72, x + 72);
+    while hi - lo > 1 {
+        let mid = i32::midpoint(lo, hi);
+        if w.climate_at(mid) == a {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    [f32::from(a), f32::from(b), hi as f32 * PX, 18.0 * PX]
+}
+
+/// 0 in open daylight, 1 underground or at night.
+fn dark_at(g: &Game, p: Vec2) -> f32 {
+    let under = ((p.y - g.world.surface_at(p.x as i32) as f32 - 2.0) / 4.0).clamp(0.0, 1.0);
+    (1.0 - g.daylight()).max(under)
+}
+
+/// Arm angle, tool direction and extra reach for a held thing carried at rest. `aim` is the
+/// direction of the work in the rig's mirrored space, `walk` sways it.
+fn carry(h: Hold, aim: f32, walk: f32) -> (f32, f32, f32) {
+    let along = |d: f32| (d - FRAC_PI_2, d, 0.0);
+    let (arm, d) = match h {
+        // Carried low and forward, head out in front where it reads.
+        Hold::Pick | Hold::Hammer => (-0.35 - walk * 0.3, -0.6 - walk * 0.1),
+        Hold::Axe => (-0.3 - walk * 0.3, -0.7 - walk * 0.1),
+        Hold::Blade => (-0.75 - walk * 0.35, -0.95),
+        Hold::Spear => (-1.35 - walk * 0.2, -1.5),
+        Hold::Shovel => (-0.35 - walk * 0.3, -1.25),
+        Hold::Torch => (-1.25 - walk * 0.15, -1.45),
+        Hold::Rod => (-0.9, -0.9),
+        Hold::Bow => return (aim - FRAC_PI_2, aim - FRAC_PI_2, 0.0),
+        Hold::Horn => return along(aim),
+        Hold::Other => (-0.4 - walk * 0.5, -1.0),
+    };
+    (arm, d, 0.0)
+}

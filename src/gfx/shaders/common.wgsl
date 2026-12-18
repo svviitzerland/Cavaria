@@ -1,0 +1,42 @@
+struct Globals {
+  cam: vec2f,        // world pixel at the top-left of the low-res target (whole pixels)
+  res: vec2f,        // low-res target size
+  win: vec2f,        // output size
+  sub: vec2f,        // sub-pixel camera remainder, in art pixels
+  light_at: vec2f,   // tile at the light texture origin
+  light_n: vec2f,    // light texture size
+  time: f32,
+  zoom: f32,
+  day: f32,          // 0 night .. 1 noon
+  dusk: f32,
+  hue: vec4f,        // cave ambience, w = underground amount
+  hush: f32,         // colour drained from the world
+  hurt: f32,
+  fade: f32,
+  climate: f32,
+  surface: f32,      // ground level in tiles near the camera
+  clock: f32,        // day fraction
+  ring_n: f32,
+  flash: f32,
+  cave: vec4f, // old shape, new shape, progress
+  weather: vec4f, // rain, wind, fog, storm
+  bolt: vec4f,    // lightning: screen x fraction, seed, strength; w = wind drift (integral of wind)
+  clim: vec4f,    // climate west, climate east, border world px, blend half-width
+  rings: array<vec4f, 16>,  // x, y, radius (world px), strength
+  ring_c: array<vec4f, 16>, // rgb, ping
+};
+fn hash(p: vec2f) -> f32 {
+  var q = fract(p * vec2f(0.1031, 0.1030));
+  q += dot(q, q.yx + 33.33);
+  return fract((q.x + q.y) * q.x * 1.7 + q.y);
+}
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p); let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x),
+             mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y);
+}
+fn fbm(p: vec2f) -> f32 {
+  return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.27 + vnoise(p * 4.1 + 3.7) * 0.15 + vnoise(p * 8.2) * 0.08;
+}
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.26, 0.60, 0.14)); }

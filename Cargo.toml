@@ -1,0 +1,85 @@
+[package]
+name = "cavaria"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A 2D sandbox colony game about a mountain that listens."
+license = "MIT"
+
+[lib]
+name = "cavaria"
+
+[[bin]]
+name = "cavaria"
+path = "src/main.rs"
+required-features = ["client"]
+
+[features]
+default = ["client"]
+# The window, renderer, sound and interface. A dedicated server builds with
+# `default-features = false` and gets only the simulation, saves and the network protocol.
+client = ["dep:wgpu", "dep:winit", "dep:bytemuck", "dep:pollster", "dep:cpal", "dep:fontdue", "dep:image"]
+
+[dependencies]
+wgpu = { version = "31", optional = true }
+winit = { version = "0.30", optional = true }
+glam = { version = "0.34", features = ["serde"] }
+bytemuck = { version = "1.25", features = ["derive"], optional = true }
+pollster = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+postcard = { version = "1.2", features = ["use-std"] }
+lz4_flex = "0.14"
+fastnoise-lite = "1.1"
+cpal = { version = "0.18", optional = true }
+fontdue = { version = "0.9", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+# The icon and version details inside the Windows exe (see build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
+# Keep the dev loop fast but the game playable in debug builds.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+[lints.rust]
+unsafe_code = "deny"
+unused_qualifications = "warn"
+unused_lifetimes = "warn"
+unreachable_pub = "allow"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# A game turns tile coordinates, pixels and timers between ints and floats on every line;
+# these values are small and bounded, so the casts are intended.
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+# Short names (x, y, w, h, dx, dy) are the clearest names in geometry and maths.
+many_single_char_names = "allow"
+similar_names = "allow"
+# An application, not a library: no callers to warn about unused results or to document panics for.
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+missing_panics_doc = "allow"
+missing_errors_doc = "allow"
+# Simulation steps and screens are read top to bottom; splitting them would scatter one idea.
+too_many_lines = "allow"
+# Settings and per-frame flags are plain switches.
+struct_excessive_bools = "allow"
+# Exact float equality is used on purpose: cache keys and "did the floored value change" checks.
+float_cmp = "allow"
+# Drawing helpers stay methods of their screen so every call reads the same way.
+unused_self = "allow"
+# Arms ordered with guards read as a table; merging them would hide which case wins.
+match_same_arms = "allow"
+# Indexing several parallel channel arrays reads better than zipped iterators.
+needless_range_loop = "allow"

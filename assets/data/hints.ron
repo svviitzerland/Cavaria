@@ -1,0 +1,64 @@
+// Prompts that teach while playing: a key and a few words, shown near the thing they are about,
+// one at a time, gone once done, never again once learned.
+//   keys:  Move, Jump, Use, Pack, Kin, Plan, Call, Slot (the hotbar number of `item`), Main and Alt
+//          (mouse buttons), Lantern. Labels follow the bindings in src/client.rs.
+//   at:    Player, Tree, Kin, Drop, Hearth (the first campfire), or Tile("name") for the nearest
+//          such tile.
+//   item:  for Slot keys: an item name, or "pick", "axe", "shovel", "food".
+//   when:  all must hold for the prompt to show. done: all must hold for it to count as learned.
+//          It is learned when done while `when` holds, or any time after it has been shown.
+//   danger: may show while something is attacking; other prompts wait for calm.
+// Order is priority: the first that fits is shown.
+[
+    // While in danger, only what helps right now.
+    (id:"hurt", keys:[Slot, Main], item:"food", text:"Eat to heal", at:Player,
+        when:[Hurt(0.35), HasFood], done:[Ate], danger:true),
+    (id:"raid", keys:[], text:"Defend your homes", at:Player,
+        when:[Raid], done:[Count(Raids, 1)], danger:true),
+    (id:"raid_soon", keys:[], text:"Dimmers come today", at:Player,
+        when:[RaidSoon], done:[Any([Raid, Count(Raids, 1)])], danger:true),
+    (id:"tide", keys:[], text:"Stay near your homes", at:Player,
+        when:[TideSoon], done:[Count(Tides, 1)], danger:true),
+
+    // The first minutes: moving, then the first tree.
+    (id:"walk", keys:[Move], text:"Walk", at:Player,
+        when:[Secs(1.5)], done:[Moved]),
+    (id:"jump", keys:[Jump], text:"Jump", at:Player,
+        when:[Learned("walk")], done:[Jumped]),
+    (id:"axe", keys:[Slot], item:"axe", text:"Hold your axe", at:Player,
+        when:[NearTree, HasTool(Axe), Not(HoldingTool(Axe))], done:[HoldingTool(Axe)]),
+    (id:"chop", keys:[Main], text:"Hold to chop", at:Tree,
+        when:[Learned("walk"), NearTree], done:[Any([Chopping, Count(Felled, 1)])]),
+    (id:"pickup", keys:[Move], text:"Pick it up", at:Drop,
+        when:[Drops], done:[Got]),
+
+    // Making things.
+    (id:"pack", keys:[Pack], text:"Open your pack", at:Player,
+        when:[Has("wood", 2)], done:[OpenedPack]),
+    (id:"planks", keys:[Pack], text:"Make Planks", at:Player,
+        when:[Learned("pack"), Has("wood", 2)], done:[Count(Crafted, 1)]),
+    (id:"bench", keys:[Slot, Main], item:"workbench", text:"Place the Workbench", at:Player,
+        when:[Has("workbench", 1)], done:[Placed("workbench")]),
+    (id:"bench_craft", keys:[Use], text:"Craft here", at:Tile("workbench"),
+        when:[Near("workbench")], done:[CraftedAt(Workbench)]),
+    (id:"mine", keys:[Main], text:"Hold to mine", at:Player,
+        when:[HoldingTool(Pick)], done:[Mining]),
+
+    // Night and the dark.
+    (id:"torch", keys:[Slot, Main], item:"torch", text:"Place a torch", at:Player,
+        when:[Any([Dusk, Underground]), Has("torch", 1)], done:[Placed("torch")]),
+    (id:"call", keys:[Call], text:"Call into the dark", at:Player,
+        when:[Underground, Secs(90)], done:[Count(Calls, 1)]),
+
+    // The colony.
+    (id:"full", keys:[Pack], text:"Pack full: store it", at:Player,
+        when:[BagFull, AtHome], done:[Not(BagFull)]),
+    (id:"room", keys:[Plan], text:"See your rooms", at:Tile("bed"),
+        when:[Near("bed"), Not(Count(Homes, 1))], done:[Count(Rooms, 1)]),
+    (id:"kin", keys:[Kin], text:"Give the Kin work", at:Kin,
+        when:[Secs(240), IdleKin], done:[Any([OpenedKin, Count(Orders, 1)])]),
+    (id:"plan", keys:[Plan], text:"Mark work for them", at:Player,
+        when:[Learned("kin"), Secs(420), AtHome], done:[Count(Marks, 1)]),
+    (id:"lantern", keys:[Lantern], text:"Steer another Kin", at:Player,
+        when:[Secs(900), KinCount(2), AtHome], done:[Switched]),
+]
