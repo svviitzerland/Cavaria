@@ -37,7 +37,7 @@
     thief: ["Pencuri. Merampok Stores lalu kabur.", "A thief. Robs the Stores and runs."],
     hush: ["Menyedot warna dan suara. Benci cahaya.", "Drains colour and voice. Hates light."],
     listener: ["Berburu lewat suara. Diam saja.", "Hunts by ear. Stand still."],
-    giant: ["Monster besar. Bawa teman dan lagu.", "A great beast. Bring friends and songs."],
+    giant: ["Monster besar. Bawa teman.", "A great beast. Bring friends."],
     caster: ["Ganas. Menyerang dari jauh.", "Hostile. Casts from a distance."],
     swim: ["Hidup di air.", "Lives in water."],
     ghost: ["Ganas. Menembus dinding.", "Hostile. Passes through walls."],
@@ -47,7 +47,7 @@
     raid: ["Datang bersama serangan Dimmer", "Comes with Dimmer raids"],
     tide: ["Datang saat Hush Tide", "Comes with Hush Tides"],
     stir: ["Datang saat Stir tinggi", "Comes when the Stir runs high"],
-    bell: ["Menjaga lonceng tua", "Guards an old bell"],
+    bell: ["Menjaga kuil segel", "Guards a seal shrine"],
     deep: ["Di suatu tempat yang dalam", "Somewhere deep"],
   };
   const CHARM = {

@@ -39,3 +39,5 @@ Each case has a test named `audit_*` in `src/sim/tests.rs`.
 | A broken chest | Drops its loot | None; tested |
 
 **Idle Kin.** `balance_of_colony` (12 days, nobody hands out tools) had Kin idle 66 to 76% of waking time, nearly all on "trees need an axe". Now 13 to 16% idle; 33 to 46% goes to practising songs at the fire when nothing needs doing, and the rest is work. The colony step went from about 0.008 to 0.014 ms (the 48 colony days run in 25 s instead of 14 s), mostly because busy Kin plan more routes.
+
+**M7 Homes and renown.** *Good:* any closed, lit room with furniture becomes a home, so outposts deep underground work like the first one. Renown goals give a clear next step, and newcomers only come when a bed is free. *Weak:* songs were hard to understand and tied everything to the first fire, so they were taken out. Seed 1 idle rose to 37%, mostly a guard on night watch. *Changed:* idle Kin gather what the stores lack, light the dark or pick up dropped items. Average idle went from 35% to about 27% on seeds 1 to 4.

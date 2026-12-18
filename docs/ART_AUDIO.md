@@ -9,8 +9,8 @@
 - *Footsteps* follow the tile underfoot (grass, dirt, stone, wood, snow, sand).
 - *Ambience* is a set of crossfaded loops driven by the mood the client builds each frame: birds by day and crickets by night on the surface, rain scaled by `weather.rain`, wind high up and in storms, cave air and drips that grow with depth, water when it is near, and thunder after each lightning strike in a storm.
 - *The mixer* (`synth.rs`) plays recordings, loops and synth voices together, caps how many clips sound at once (and how many takes of one sound), shares one reverb that follows how open the surroundings are, and ends in a soft limiter.
-- *Synthesis* remains only where nothing recorded fits: the Call and the ore answering it, bells and gongs, hymns and humming, creature growls, the villain's laugh, the bowstring, and interface clicks. These are kept soft.
-- *Music* is rare. Songs are still sung by formant voices with a light accompaniment, and tides and sieges have a slow drum, but there is no score while digging; at most a few soft notes now and then by the Hearth. The default music volume is low.
+- *Synthesis* remains only where nothing recorded fits: the Call and the ore answering it, gongs, creature growls, the villain's laugh, the bowstring, and interface clicks. These are kept soft.
+- *Music* is rare. There is no singing and no score while digging. Tides and sieges have a slow drum, and now and then a few soft notes play at home. The default music volume is low.
 
 **Feel plan for digging:** strike every 0.2 s with swing anticipation; chips in the tile's colour; cracks in stages; 2-frame hit-stop and small directional shake only on breaks of hard material and ore; drops hop, then magnet to the player with a soft pop. Forgiving movement: coyote time, jump buffer, automatic one-tile steps, corner correction.
 

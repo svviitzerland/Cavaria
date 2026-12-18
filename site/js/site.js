@@ -75,7 +75,7 @@
     ["colony#people", "Anggota baru", "Newcomers", "i_bed"],
     ["colony#danger", "Serangan Dimmer dan Hush Tide", "Dimmer raids and Hush Tides", "c_dimmer"],
     ["colony#clans", "Klan lain dan barter", "Other clans and barter", "i_copperplate"],
-    ["colony#songs", "Lagu dan lonceng", "Songs and bells", "t_bell"],
+    ["colony#homes", "Rumah, ruangan dan renown", "Homes, rooms and renown", "t_bed"],
     ["world#layers", "Lapisan bawah tanah", "Underground layers", "t_chimestone"],
     ["world#time", "Hari, cuaca, malam khusus", "Days, weather, special nights", "i_glowpot"],
     ["world#omens", "Pertanda", "Omens", "i_old_map"],
