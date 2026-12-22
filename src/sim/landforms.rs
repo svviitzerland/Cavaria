@@ -5,7 +5,7 @@ use super::db::{BiomeId, PoolKind, TileId, biome_def, tile, tile_def};
 use super::rng::{Rng, hash2};
 use super::strata::Feel;
 use super::world::{FULL, PlaceKind};
-use super::worldgen::{Gen, Zone, height, hills};
+use super::worldgen::{Gen, Zone, height, hills, rolls};
 
 /// Something with a shape of its own that may cross regions. The world is cut into cells, and a
 /// cell has at most one of a kind: every region asks the cells around it and draws its own part.
@@ -102,8 +102,8 @@ impl Gen {
                     let e = dx * dx + dy * dy + rough;
                     // Pillars left standing, wider at head and foot.
                     let pillar =
-                        self.patch.get_noise_2d(x as f32 * 1.6, c.salt as f32) + dy * dy * 0.25 > 0.55;
-                    if e < 1.0 && !pillar && self.free(x, y, &seals) {
+                        || self.patch.get_noise_2d(x as f32 * 1.6, c.salt as f32) + dy * dy * 0.25 > 0.55;
+                    if e < 1.0 && self.free(x, y, &seals) && !pillar() {
                         self.w.put(x, y, tile::AIR);
                         if e < 0.7 {
                             self.w.put_wall(x, y, 0);
@@ -492,7 +492,7 @@ impl Gen {
         };
         if x >= *next_tree {
             if climate == 7 {
-                self.w.put(x, y - 1, tile::STUMP);
+                self.plant(x, y - 1, tile::STUMP, 1);
             } else {
                 self.tree(x, y - 1);
             }
@@ -503,10 +503,54 @@ impl Gen {
             } else {
                 tile::TALLGRASS
             };
-            self.w.put(x, y - 1, t);
+            self.plant(x, y - 1, t, 1);
         } else if climate == 7 && self.rng.chance(0.09) {
-            self.w.put(x, y - 1, blooms);
+            self.plant(x, y - 1, blooms, 1);
         }
+    }
+
+    /// Shallow pools all over the fens, brim full. Each lies within one region and level with its
+    /// lowest bank, on a bed that holds it. Reeds come up in their edges with the rest that grows.
+    pub fn fens(&mut self) {
+        let rng = &mut rolls(self.w.seed, (self.r, self.band), 0xfe2);
+        let mut x = self.x0 + 6;
+        while x < self.x1 - 24 {
+            let (w, deepest) = (rng.int(5, 15), rng.int(1, 4));
+            // Where one does not fit, the next try is a step further on.
+            x += if self.fen_pool(x, w, deepest) { w + rng.int(3, 9) } else { 2 };
+        }
+    }
+    fn fen_pool(&mut self, x: i32, w: i32, deepest: i32) -> bool {
+        // The banks belong to it too: they have to be there and stand no lower than the water.
+        let span = x - 2..x + w + 2;
+        if span.clone().any(|x| self.w.climate_at(x) != 5) {
+            return false;
+        }
+        let tops: Vec<i32> = span.clone().map(|x| self.w.surface_at(x)).collect();
+        let (high, low) = tops.iter().fold((i32::MAX, i32::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
+        let built =
+            |p: &super::world::Place| p.x + p.r + 3 > x && p.x - p.r - 3 < x + w && p.y - p.r < low + 8;
+        let whole = |s: &Self| {
+            span.clone().zip(&tops).all(|(x, top)| (*top..low + deepest + 3).all(|y| s.w.solid(x, y)))
+        };
+        if low - high > 2 || self.w.places.iter().any(built) || !whole(self) {
+            return false;
+        }
+        for i in 0..w {
+            let edge = i.min(w - 1 - i);
+            let deep = (1 + edge / 2).min(deepest);
+            let px = x + i;
+            for y in high..low + deep {
+                self.w.put(px, y, tile::AIR);
+                self.w.put_wall(px, y, 0);
+                if y >= low {
+                    self.w.set_liquid(px, y, FULL, false);
+                }
+            }
+            self.w.put(px, low + deep, tile::CLAY);
+            self.w.set_surface(px, low + deep);
+        }
+        true
     }
 
     // ---- below and above --------------------------------------------------------------------------

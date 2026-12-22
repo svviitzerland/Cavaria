@@ -160,7 +160,7 @@ impl Game {
         }
         self.mob_fallen(i);
         if d.ai == Ai::Giant {
-            self.sleeper_falls(c);
+            self.sleeper_falls(id);
         }
         let luck = self.luck();
         let veil = if self.world.omen == Omen::ThinVeil && d.ai == Ai::Hush { 0.3 } else { 0.0 };

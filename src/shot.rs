@@ -1117,15 +1117,15 @@ fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
             stamp: seed,
         })
     };
-    // A world an earlier build saved: shown plainly, never opened.
-    let old = Some(SlotInfo {
-        name: "An older world".into(),
-        detail: crate::sim::save::OLD.into(),
+    // A world a later build saved: shown plainly, never opened.
+    let newer = Some(SlotInfo {
+        name: "A newer world".into(),
+        detail: crate::sim::save::NEWER.into(),
         broken: true,
         land: None,
         stamp: 0,
     });
-    let mut v = vec![one(11, 14, 7, 2), one(4242, 3, 4, 0), old, None];
+    let mut v = vec![one(11, 14, 7, 2), one(4242, 3, 4, 0), newer, None];
     if full {
         v[2] = one(90, 31, 12, 4);
         v[3] = one(5, 1, 3, 0);

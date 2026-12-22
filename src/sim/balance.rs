@@ -120,12 +120,13 @@ fn fight(seed: u64, layer: usize) -> Fight {
 #[test]
 fn balance_of_seals() {
     let mut wins = vec![];
-    for layer in 0..5 {
-        let fights: Vec<Fight> = (0..8).map(|s| fight(100 + s, layer)).collect();
+    // The fourth is close: over eight worlds the dice decide, not the game.
+    for (layer, worlds) in [8, 8, 8, 32, 8].into_iter().enumerate() {
+        let fights: Vec<Fight> = (0..worlds).map(|s| fight(100 + s, layer)).collect();
         let won = fights.iter().filter(|f| f.won).count();
         let avg = |v: fn(&Fight) -> f32| fights.iter().map(v).sum::<f32>() / fights.len() as f32;
         println!(
-            "seal {}: won {won}/8, {:.0} s, lowest health {:.0}%, deaths {}, strokes {:.1}, warden at {:.0}%",
+            "seal {}: won {won}/{worlds}, {:.0} s, lowest health {:.0}%, deaths {}, strokes {:.1}, warden at {:.0}%",
             layer + 1,
             avg(|f| f.secs),
             avg(|f| f.low) * 100.0,
@@ -133,10 +134,10 @@ fn balance_of_seals() {
             avg(|f| f.strokes as f32),
             avg(|f| f.warden) * 100.0
         );
-        wins.push(won);
+        wins.push((won, fights.len()));
     }
     // A plain bot with the right gear should usually hold the shrine.
-    assert!(wins.iter().all(|w| *w >= 4), "too hard for a prepared player: {wins:?}");
+    assert!(wins.iter().all(|(won, n)| won * 2 >= *n), "too hard for a prepared player: {wins:?}");
 }
 
 #[test]
@@ -522,7 +523,7 @@ fn beast(seed: u64, k: usize) -> Fight {
 
 #[test]
 fn balance_of_beasts() {
-    let mut wins = vec![];
+    let (mut wins, mut lows) = (vec![], vec![]);
     for k in 0..4 {
         let fights: Vec<Fight> = (0..6).map(|s| beast(200 + s, k)).collect();
         let won = fights.iter().filter(|f| f.won).count();
@@ -536,10 +537,12 @@ fn balance_of_beasts() {
             avg(|f| f.warden) * 100.0
         );
         wins.push(won);
+        lows.push(avg(|f| f.low));
     }
-    // Copper and silver should be enough, but not by much.
+    // Copper and silver should be enough, but not by much: each of them brings a player below half.
+    // (A lost fight says little about that. The only one there was had the beast stuck in a hole.)
     assert!(wins.iter().all(|w| *w >= 3), "too hard: {wins:?}");
-    assert!(wins.iter().any(|w| *w < 6) || cfg!(debug_assertions), "every beast is a pushover: {wins:?}");
+    assert!(lows.iter().all(|l| *l < 0.5), "a pushover among them, lowest health: {lows:?}");
 }
 
 // ---- a focused player, start to silver ---------------------------------------------------------
@@ -1352,7 +1355,7 @@ fn debug_colony_tasks() {
     let var = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
     let t = std::time::Instant::now();
     let days = var("DAYS", 4);
-    let (mut g, idle, awake, _, _, _) = colony_watched_days(var("SEED", 1), days as i32);
+    let (g, idle, awake, _, _, _) = colony_watched_days(var("SEED", 1), days as i32);
     let per = t.elapsed().as_secs_f32() * 1000.0 / (days as f32 * super::game::DAY_SECS / DT);
     let mut st: Vec<(String, u32)> = g.stores.iter().map(|(i, n)| (item_name(i).to_string(), n)).collect();
     st.sort();
@@ -1375,49 +1378,6 @@ fn debug_colony_tasks() {
             g.world.places.iter().map(|p| (p.kind, p.x, p.y, p.found)).collect::<Vec<_>>()
         );
         println!("ore {:?} trees {:?}", b.ore, b.trees);
-    }
-    if std::env::var_os("KIN_LOOP").is_some() {
-        let (cx, cy) = g.kin[0].tile();
-        for y in cy - 14..cy + 14 {
-            let l: String = (cx - 22..cx + 22)
-                .map(|x| {
-                    let (t, q) = (g.world.get(x, y), g.world.liquid(x, y).0);
-                    if g.kin.iter().any(|k| k.tile() == (x, y)) {
-                        '@'
-                    } else if t == tile::PLATFORM {
-                        '='
-                    } else if g.world.solid(x, y) {
-                        '#'
-                    } else if q > 0 {
-                        '~'
-                    } else if t == tile::AIR {
-                        if g.world.wall(x, y) != 0 { '.' } else { ' ' }
-                    } else {
-                        '?'
-                    }
-                })
-                .collect();
-            println!("{y:4} {l}");
-        }
-        for t in 0..900 {
-            g.step(&Input::default());
-            if t % 6 == 0 {
-                let k = &g.kin[0];
-                println!(
-                    "{t} {:?} {:?} lost {} food {} sp {} scaf {:?} route {:?} \"{}\" plat {} wood {}",
-                    k.body.pos,
-                    k.task,
-                    k.gear.lost,
-                    k.food,
-                    k.spirits,
-                    k.gear.scaffold,
-                    k.route,
-                    k.thought,
-                    g.stores.get(item::PLATFORM),
-                    g.stores.get(item::WOOD)
-                );
-            }
-        }
     }
     let b = &g.ext.brain;
     println!(
@@ -1513,5 +1473,38 @@ fn bench_kin_thinking() {
         if var("KIN", 0) > 0 {
             break;
         }
+    }
+}
+
+/// `cargo test --release --lib -- --ignored --nocapture bench_regions`: the time to make one
+/// region on one thread, the best of five, and a checksum of its ground. A change meant only to
+/// be faster must leave every checksum as it was.
+#[test]
+#[ignore = "a manual benchmark"]
+fn bench_regions() {
+    for (what, bands) in [("sky", -1..0), ("surface", 0..1), ("layers", 1..2), ("Below", 3..5)] {
+        let (mut best, mut sum, mut n) = (0.0, 0u64, 0);
+        for seed in [1, 2, 3] {
+            let w = super::worldgen::generate(seed);
+            for band in bands.clone() {
+                for col in [-7, -2, 0, 3, 11] {
+                    let mut least = f64::MAX;
+                    for _ in 0..5 {
+                        let t = std::time::Instant::now();
+                        let (g, places) = super::worldgen::region(&w, (col, band));
+                        least = least.min(t.elapsed().as_secs_f64() * 1000.0);
+                        if n % 5 == 0 {
+                            for b in postcard::to_stdvec(&g).expect("a region") {
+                                sum = (sum ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                            }
+                            sum ^= places.len() as u64;
+                        }
+                        n += 1;
+                    }
+                    best += least;
+                }
+            }
+        }
+        println!("{what}: {:.1} ms a region, checksum {sum:016x}", best / f64::from(n / 5));
     }
 }

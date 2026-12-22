@@ -176,6 +176,8 @@ pub struct Ext {
     pub waystones: std::collections::BTreeSet<P>,
     /// Sleepers' hollows whose sleeper has been beaten.
     pub giants_down: std::collections::BTreeSet<P>,
+    /// Which hollow each sleeper about belongs to, by creature id.
+    pub dens: std::collections::BTreeMap<u32, P>,
     /// Times everyone was lost, and the last day of peace for the wanderer who came after (anew.rs).
     pub wipes: u32,
     pub calm_day: u32,
