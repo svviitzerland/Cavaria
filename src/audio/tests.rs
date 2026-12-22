@@ -235,6 +235,23 @@ fn digging(a: &mut Audio, secs: f32) -> Vec<Sound> {
 }
 use glam::vec2;
 
+/// The Call, the ore that answers and the fanfare are chimes, not whistles, in every layer.
+#[test]
+fn chimes_are_in_tune() {
+    let at = Vec2::ZERO;
+    let mut a = Audio::recorder();
+    for b in &db().biomes {
+        a.tick(0.1, &Mood { biome: b, ..mood(-1.0, false, Weather::default()) });
+        a.handle(&Fx::Ring { at, r: 20.0, color: [1.0; 3], ping: true });
+        db().tiles.iter().filter(|t| t.ore).for_each(|t| a.answer(at, t.note, 0.0));
+        a.fanfare();
+        for s in take_log(&mut a) {
+            let Sound::Tone(v) = s else { continue };
+            assert!((150.0..3200.0).contains(&v.freq), "{}: a chime at {:.0} Hz", b.label, v.freq);
+        }
+    }
+}
+
 #[test]
 fn mix_is_balanced() {
     // The score at the Hearth over two minutes: a phrase or two at most.
