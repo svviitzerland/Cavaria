@@ -44,8 +44,8 @@ Every world comes from a seed and never ends. Play alone or with friends.
 - **Dig anywhere.** Use a pickaxe for stone, an axe for wood and a shovel for dirt. Better tools dig faster and break harder blocks.
 - **Craft.** Start with your hands, then build a Workbench, a Forge, a Kitchen and a Loom. Over 130 recipes.
 - **Build homes anywhere.** Close in a room with walls, a door and a light. A bed makes a bedroom, a chest a storeroom. Miners live where their beds are, so an outpost deep down works deep.
-- **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them.
-- **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose.
+- **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them. Left alone, they build their own rooms, dig for stone and go on expeditions.
+- **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose. Goals and levels never run out.
 - **Survive.** Raiders come to steal from your storerooms and homes. Build walls and fight back.
 - **Explore.** Forests, snow, red woods, deserts and deep caves, with other camps to trade with.
 - **Fight.** 37 creatures, including four giant beasts.
