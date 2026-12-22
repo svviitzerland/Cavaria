@@ -304,10 +304,11 @@ impl Frame {
 
         let c = cam.pos;
         let b = g.world.biome_def_at(c.x as i32, c.y as i32);
+        let hue = g.world.region_name(c.x as i32, c.y as i32).1;
         let under = ((c.y - g.world.surface_at(c.x as i32) as f32) / 20.0).clamp(0.0, 1.0);
         let k = 1.0 - (-dt * 1.5).exp();
         for i in 0..3 {
-            cam.hue[i] += (b.hue[i] - cam.hue[i]) * k;
+            cam.hue[i] += (hue[i] - cam.hue[i]) * k;
         }
         cam.hue[3] = under;
         let shape = match b.id {
@@ -318,12 +319,16 @@ impl Frame {
             BiomeId::Ember => 4.0,
             BiomeId::Ossuary => 5.0,
             BiomeId::Hush => 6.0,
+            BiomeId::Weft => 7.0,
+            BiomeId::Salt => 8.0,
+            BiomeId::Stonewood => 9.0,
+            BiomeId::Rust => 10.0,
         };
         if shape != cam.cave[1] && cam.cave[2] >= 1.0 {
             cam.cave = [cam.cave[1], shape, 0.0, 0.0];
         }
         cam.cave[2] = (cam.cave[2] + dt * 0.8).min(1.0);
-        let hushed = if b.id == BiomeId::Hush && !g.ended { 0.8 } else { 0.0 };
+        let hushed = if b.id == BiomeId::Hush { 0.8 } else { 0.0 };
         let near = g
             .mobs
             .iter()

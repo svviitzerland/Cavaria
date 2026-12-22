@@ -1,5 +1,5 @@
-//! Title screen, worlds, new world, loading, pause menu, settings, help and the ending.
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
+//! Title screen, worlds, new world, loading, pause menu, settings and help.
+use super::pen::{BAD, DIM, GOLD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::servers::{self, ConnView, Form, Servers};
 use crate::sim::game::Game;
 use crate::sim::worldgen::{Preview, preview};
@@ -71,7 +71,6 @@ pub enum Menu {
     Pause,
     Settings,
     Help,
-    Ending,
 }
 
 /// A save slot as shown in the list.
@@ -198,11 +197,6 @@ impl MenuState {
         }
         self.seen.as_ref().map(|(_, p)| p)
     }
-}
-
-/// "1 day", "2 days".
-fn count(n: u32, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 pub const SLOTS: usize = 4;
@@ -707,18 +701,14 @@ pub fn draw(
             p.centered(cx, p.h * 0.16, 40.0, &g.world.name, [255, 214, 130, 255]);
             let (o, t) = g.world.omen.text();
             p.centered(cx, p.h * 0.16 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
-            let mut items =
-                vec![("Resume", true), ("How to play", true), ("Settings", true), ("Save and leave", true)];
-            if g.ended {
-                items.push(("The end", true));
-            }
+            let items =
+                [("Resume", true), ("How to play", true), ("Settings", true), ("Save and leave", true)];
             let y = (p.h * 0.32).round();
             match list(p, st, cx, y, &items) {
                 Some(0) => return Some(Act::Resume),
                 Some(1) => return Some(Act::Go(Menu::Help)),
                 Some(2) => return Some(Act::Go(Menu::Settings)),
                 Some(3) => return Some(Act::ToTitle),
-                Some(4) => return Some(Act::Go(Menu::Ending)),
                 _ => {}
             }
             let y = y + 10.0 + items.len() as f32 * 60.0;
@@ -818,44 +808,6 @@ pub fn draw(
             if back || st.nav.enter {
                 return Some(Act::Back);
             }
-        }
-        Menu::Ending => {
-            p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 170]);
-            let f = rect(cx - 400.0, p.h * 0.5 - 290.0, 800.0, 580.0);
-            p.frame(f);
-            p.centered(cx, f.y + 16.0, 40.0, "The mountain wakes", [255, 214, 130, 255]);
-            let s = &g.stats;
-            p.para(f.x + 30.0, f.y + 66.0, 740.0, "The last seal broke. Colour is coming back to the deep places, and the Hush is going quiet. Somewhere above, the Kin are already arguing about who gets the best room.", INK);
-            let r = &g.ext.renown;
-            let line = format!(
-                "{} · renown {} · {} Kin · {} homes · {} broken · {} rescued · {} held · deepest {} fathoms",
-                count(g.day, "day"),
-                r.level,
-                g.kin.len() + 1,
-                g.homes(),
-                count(s.broken, "tile"),
-                s.rescued,
-                count(s.tides, "tide"),
-                s.max_depth
-            );
-            p.para(f.x + 30.0, f.y + 136.0, 740.0, &line, TEAL);
-            p.text(f.x + 30.0, f.y + 200.0, 20.0, "What the Kin became known for:", GOLD);
-            for (i, id) in r.perks.iter().enumerate() {
-                let Some(k) = crate::sim::renown::perk(id) else { continue };
-                let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-                let (x, y) = (f.x + 30.0 + col * 370.0, f.y + 232.0 + row * 34.0);
-                p.text(x, y, 20.0, &k.label, INK);
-            }
-            if r.perks.is_empty() {
-                p.text(f.x + 30.0, f.y + 232.0, 20.0, "Nothing yet. They did it the hard way.", DIM);
-            }
-            if p.button(rect(f.x + 30.0, f.y + 524.0, 230.0, 38.0), "Stay a while", true) {
-                return Some(Act::Resume);
-            }
-            if p.button(rect(f.x + 540.0, f.y + 524.0, 230.0, 38.0), "Save and leave", true) {
-                return Some(Act::ToTitle);
-            }
-            p.text(f.x + 30.0, f.y + 484.0, 20.0, &st.note, GOOD);
         }
     }
     None

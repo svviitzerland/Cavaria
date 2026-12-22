@@ -27,6 +27,8 @@ pub mod tile {
         BARREL CHAIR SHELF RUG LAMPPOST STATUE TURRET CACTUS CAMPFIRE GARNET SAPPHIRE
         POLISHED SANDBRICK COPPERPLATE CLOCK BOOKCASE VASE PAINTING TROPHY PAPERLAMP
         STORECHEST
+        THREADSTONE SALTSTONE BARKSTONE RUSTSTONE HARKSTONE WEB VENT SALTSPIRE THREADPOD STONEFERN REED
+        RAIL CART LIFT CALLSTONE LIGHTSTONE GATEBAR SPYGLASS CLOUDSTONE SKYBLOOM
     }
 }
 
@@ -56,6 +58,7 @@ pub mod item {
         FIREPOT CHOWDER TROUT_ROAST
         RESIN
         STORECHEST KEY_ROOT KEY_VEIN KEY_DEEP KEY_EMBER KEY_HEART
+        THREADSTONE SALTSTONE BARKSTONE RUSTSTONE CLOUDSTONE HARKSTONE SALT SKYBLOOM SALT_MEAT
     }
 }
 
@@ -333,8 +336,30 @@ pub enum BiomeId {
     Ember,
     Ossuary,
     Hush,
+    Weft,
+    Salt,
+    Stonewood,
+    Rust,
 }
 impl BiomeId {
+    /// Biomes that share a layer's place, this one among them: patches of each lie side by side.
+    pub fn sisters(self) -> &'static [BiomeId] {
+        match self {
+            BiomeId::Rootways | BiomeId::Stonewood => &[BiomeId::Rootways, BiomeId::Stonewood],
+            BiomeId::Chime | BiomeId::Glowmoss | BiomeId::Weft => {
+                &[BiomeId::Chime, BiomeId::Glowmoss, BiomeId::Weft]
+            }
+            BiomeId::Drowned | BiomeId::Frost | BiomeId::Salt => {
+                &[BiomeId::Drowned, BiomeId::Frost, BiomeId::Salt]
+            }
+            BiomeId::Ember | BiomeId::Ossuary | BiomeId::Rust => {
+                &[BiomeId::Ember, BiomeId::Ossuary, BiomeId::Rust]
+            }
+            BiomeId::Hush => &[BiomeId::Hush],
+            BiomeId::Surface => &[BiomeId::Surface],
+        }
+    }
+    /// The only other biome of the layer in a world made by v0.1.0.
     pub fn sister(self) -> Self {
         match self {
             BiomeId::Chime => BiomeId::Glowmoss,
@@ -392,6 +417,22 @@ pub enum Ai {
     Boar,
     /// Dimmers: rob, burn and break their way in.
     Raider,
+    /// Hangs from a ceiling, throws a thread and reels you in.
+    Tether,
+    /// Shut in its shell nothing hurts it. It opens to strike.
+    Shell,
+    /// Looks like a stump until you are close.
+    Lurk,
+    /// Snatches what you carry and runs. Catch it to have it back.
+    Thief,
+    /// Walks where you walked, a few seconds later.
+    Trail,
+    /// Swims through rock and bursts out under you.
+    Burrow,
+    /// Harmless. Follow it and it leads to a place nobody has found.
+    Guide,
+    /// Asleep until it hears you.
+    Giant,
 }
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub enum When {
@@ -436,6 +477,7 @@ pub struct Db {
     pub recipes: Vec<Recipe>,
     pub creatures: Vec<CreatureDef>,
     pub biomes: Vec<BiomeDef>,
+    pub strata: super::strata::Tables,
 }
 
 fn load<T: for<'a> Deserialize<'a>>(what: &str, src: &str) -> Vec<T> {
@@ -510,7 +552,7 @@ impl Db {
             b.floor_ids = b.floor.iter().map(|t| find_tile(t)).collect();
             b.ceil_ids = b.ceil.iter().map(|t| find_tile(t)).collect();
         }
-        Db { tiles, items, recipes, creatures, biomes }
+        Db { tiles, items, recipes, creatures, biomes, strata: super::strata::load() }
     }
 }
 

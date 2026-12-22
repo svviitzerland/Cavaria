@@ -351,15 +351,13 @@ impl Game {
     pub fn hurt_kin(&mut self, i: usize, dmg: f32, cause: &str) {
         let guard = 1.0 - self.boons.of(Boon::Tough);
         let k = &self.kin[i];
-        let gear = match k.gear.garb.map(|g| &item_def(g).kind) {
-            Some(ItemKind::Garb(d)) => *d,
-            _ => 0.0,
-        };
+        let gear = self.garb_of(k.gear.garb);
+        let grit = self.grit();
         let k = &mut self.kin[i];
         if k.downed > 0.0 {
             return;
         }
-        let d = (dmg - gear * 0.6).max(dmg * 0.25) * guard;
+        let d = (dmg - gear * 0.6).max(dmg * 0.25) * guard / grit;
         k.hp -= d;
         k.hurt = 0.25;
         k.asleep = false;
@@ -614,7 +612,7 @@ impl Game {
             .iter()
             .enumerate()
             .filter(|(_, m)| super::threat::hostile(m))
-            .map(|(j, m)| (j, m.body.center().distance(at), m.hp / m.def().hp))
+            .map(|(j, m)| (j, m.body.center().distance(at), m.hp / self.mob_max(m)))
             .filter(|(_, d, _)| *d < range)
             // The nearest, but one already hurt first: together they bring it down sooner.
             .min_by(|a, b| (a.1 + a.2 * 3.0).total_cmp(&(b.1 + b.2 * 3.0)))
@@ -1460,14 +1458,14 @@ impl Game {
 
     /// The tool a Kin would use on a material: their own if it fits, else the best one in the Stores.
     pub fn kin_tool(&self, i: usize, want: Tool) -> Option<(Tool, f32, u8)> {
-        let own = self.kin[i].gear.tool.and_then(|t| item_def(t).kind.tool());
+        let own = self.kin[i].gear.tool.and_then(|t| self.keen_tool(t));
         if own.is_some_and(|t| t.0 == want) || want == Tool::Hand {
             return own;
         }
         let shared = self
             .stores
             .iter()
-            .filter_map(|(it, _)| item_def(it).kind.tool())
+            .filter_map(|(it, _)| self.keen_tool(it))
             .filter(|t| t.0 == want)
             .max_by(|a, b| a.1.total_cmp(&b.1));
         shared.or(own)
@@ -1760,9 +1758,10 @@ impl Game {
                 let power = p0 / 2.6 * (1.0 + k.skills[0] * 0.06) * strong * (1.0 + delving);
                 let loud = if k.has(Trait::Booming) { 0.45 } else { 0.15 };
                 let c = tile_center(p.0, p.1);
+                let hard = self.world.hard(p.0, p.1, t);
                 let dmg = self.world.damage.entry(p).or_insert(0.0);
                 *dmg += power;
-                let broke = *dmg >= d.hard;
+                let broke = *dmg >= hard;
                 self.noise(at, loud, true);
                 if !broke {
                     self.fx.push(Fx::Strike { at: c, tile: t, flow: 0, mine: false });

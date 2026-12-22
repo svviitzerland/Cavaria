@@ -9,7 +9,7 @@
 use super::db::{TileId, find_tile, tile, tile_def};
 use super::game::Game;
 use super::path::P;
-use super::world::{R, World};
+use super::world::{H, PlaceKind, R, World};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -179,7 +179,7 @@ pub fn detect(w: &World, from: P) -> Result<Room, Lack> {
     let mut doors = 0u8;
     let mut edge: BTreeSet<P> = BTreeSet::new();
     while let Some(p) = todo.pop() {
-        if seen.len() > d.max_area || p.1 <= 0 {
+        if seen.len() > d.max_area {
             return Err(Lack::Walls);
         }
         for n in [(p.0 + 1, p.1), (p.0 - 1, p.1), (p.0, p.1 + 1), (p.0, p.1 - 1)] {
@@ -263,6 +263,8 @@ pub struct Rooms {
     pub loose: Vec<(P, Lack)>,
     /// Which room each open tile belongs to, by index into `list`.
     index: BTreeMap<P, usize>,
+    /// Furniture in rooms of places nobody has found yet. They are nobody's until then.
+    waiting: Vec<P>,
     /// Built at least once.
     pub ready: bool,
     /// Bumped whenever the list changes, so others can tell.
@@ -305,7 +307,16 @@ impl Game {
     pub fn rooms_now(&mut self) {
         let edits = std::mem::take(&mut self.world.edits);
         let fresh = std::mem::take(&mut self.world.fresh);
-        if edits.is_empty() && fresh.is_empty() && self.ext.rooms.ready {
+        let places = &self.world.places;
+        let hidden = |p: P| {
+            let mut ruins = places.iter().filter(|q| q.kind == PlaceKind::Ruin && !q.found);
+            ruins.any(|q| q.x.abs_diff(p.0) <= 12 && q.y.abs_diff(p.1) <= 14)
+        };
+        let (stay, mut found_now): (Vec<P>, Vec<P>) =
+            std::mem::take(&mut self.ext.rooms.waiting).into_iter().partition(|p| hidden(*p));
+        self.ext.rooms.waiting = stay;
+        found_now.retain(|p| anchor(self.world.get(p.0, p.1)));
+        if edits.is_empty() && fresh.is_empty() && found_now.is_empty() && self.ext.rooms.ready {
             return;
         }
         let first = !self.ext.rooms.ready;
@@ -319,7 +330,7 @@ impl Game {
         };
         let rooms = &mut self.ext.rooms;
         let before = rooms.list.len();
-        let mut look: BTreeSet<P> = BTreeSet::new();
+        let mut look: BTreeSet<P> = found_now.into_iter().collect();
         let (keep, gone): (Vec<Room>, Vec<Room>) =
             std::mem::take(&mut rooms.list).into_iter().partition(|r| !touches(r.min, r.max));
         for r in &gone {
@@ -331,7 +342,7 @@ impl Game {
         rooms.loose.retain(|(p, _)| !touches(*p, *p));
         let w = &self.world;
         let mut scan = |x0: i32, y0: i32, x1: i32, y1: i32| {
-            for y in y0.max(0)..y1.min(super::world::H) {
+            for y in y0..y1 {
                 for x in x0..x1 {
                     if anchor(w.get(x, y)) {
                         look.insert((x, y));
@@ -343,8 +354,8 @@ impl Game {
             scan(cx * CHUNK - 1, cy * CHUNK - 1, cx * CHUNK + CHUNK + 1, cy * CHUNK + CHUNK + 1);
         }
         let regions = if first { self.world.hot_regions() } else { fresh };
-        for r in regions {
-            scan(r * R, 0, r * R + R, super::world::H);
+        for (r, b) in regions {
+            scan(r * R, b * H, r * R + R, b * H + H);
         }
         let mut found = std::mem::take(&mut self.ext.rooms.list);
         let mut loose = std::mem::take(&mut self.ext.rooms.loose);
@@ -354,6 +365,9 @@ impl Game {
                 continue;
             }
             match detect(&self.world, p) {
+                Ok(_) if hidden(p) => {
+                    self.ext.rooms.waiting.push(p);
+                }
                 Ok(r) => found.push(r),
                 Err(why) => loose.push((p, why)),
             }

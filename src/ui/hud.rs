@@ -349,7 +349,7 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
             tile::CAGE => "Cut them free",
             tile::WAYSTONE => "Return home",
             tile::SEAL_SHRINE if g.siege.is_none() => {
-                if g.opened[g.seal_index(x, y)] {
+                if g.is_open(g.seal_index(x, y)) {
                     "The seal is open"
                 } else {
                     "Set the key"
@@ -510,14 +510,13 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         p.centered(p.w * 0.5, p.h * 0.24 + 46.0, 20.0, b, [244, 234, 214, al]);
     }
     if pl.dead > 0.0 {
-        p.centered(p.w * 0.5, p.h * 0.40, 40.0, "Everything goes dark...", [232, 130, 120, 255]);
-        p.centered(
-            p.w * 0.5,
-            p.h * 0.40 + 48.0,
-            20.0,
-            "You will wake at home. What you dropped waits where you fell.",
-            [244, 234, 214, 255],
-        );
+        let (title, body) = if v.g.ext.me.is_none() {
+            ("Nobody is left", "The fire still burns. Someone on the road will see it.")
+        } else {
+            ("Everything goes dark...", "You will wake at home. What you dropped waits where you fell.")
+        };
+        p.centered(p.w * 0.5, p.h * 0.40, 40.0, title, [232, 130, 120, 255]);
+        p.centered(p.w * 0.5, p.h * 0.40 + 48.0, 20.0, body, [244, 234, 214, 255]);
     }
     let mut y = p.h - 30.0;
     if let Some((f, ms)) = v.fps {
@@ -592,7 +591,7 @@ fn right_column(p: &mut Pen, g: &Game) {
     if under {
         let row = rail(p, y, Icon::Down, &format!("{depth} fm"), [176, 190, 214, 255], INK);
         if p.hover(row) {
-            p.tip(g.world.biome_def_at(px, py).label.clone(), GOLD);
+            p.tip(g.world.region_name(px, py).0, GOLD);
             p.tip(format!("{depth} fathoms below the grass"), INK);
         }
         y += 26.0;
@@ -871,7 +870,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     let g = v.g;
     let held = g.player.held();
     let tool = match held {
-        Some(s) => match item_def(s.id).kind.tool() {
+        Some(s) => match g.keen_tool(s.id) {
             Some(t) => Some(t),
             None => return,
         },
@@ -886,7 +885,8 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     let c = v.cam.to_screen(vec2(x as f32 + 0.5, y as f32 + 0.5), v.win) / p.s;
     let size = v.cam.zoom * crate::gfx::scene::PX / p.s;
     let (power, ok) = d.power(tool);
-    let done = g.world.damage.get(&(x, y)).copied().unwrap_or(0.0) / d.hard;
+    let hard = g.world.hard(x, y, t);
+    let done = g.world.damage.get(&(x, y)).copied().unwrap_or(0.0) / hard;
     let rad = size * 0.5 + 5.0;
     if ok && done > 0.0 {
         let n = 20;
@@ -901,7 +901,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     let (txt, col) = if ok {
         // Only what the block is and how long it takes. Which tool suits it is for the
         // player to find out.
-        let secs = d.hard / (power * g.dig_speed()).max(0.01);
+        let secs = hard / (power * g.dig_speed()).max(0.01);
         (format!("{} · {secs:.1}s", d.label), [244, 234, 214])
     } else {
         (format!("{} · too hard", d.label), BAD)
@@ -931,10 +931,9 @@ fn siege(p: &mut Pen, v: &HudView) {
         }
     }
     for m in g.mobs.iter().filter(|m| m.def().boss) {
-        let d = m.def();
         let w = 360.0;
-        p.bar(rect((p.w - w) * 0.5, y, w, 14.0), m.hp / d.hp, [206, 70, 90]);
-        p.centered(p.w * 0.5, y + 14.0, 20.0, &d.label, [244, 200, 190, 255]);
+        p.bar(rect((p.w - w) * 0.5, y, w, 14.0), m.hp / g.mob_max(m), [206, 70, 90]);
+        p.centered(p.w * 0.5, y + 14.0, 20.0, &g.mob_label(m), [244, 200, 190, 255]);
         y += 38.0;
     }
     if g.mobs.iter().any(|m| m.def().ai == Ai::Listener) {

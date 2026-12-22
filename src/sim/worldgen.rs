@@ -1,8 +1,12 @@
-//! Builds a whole mountain from a seed.
+//! Builds a mountain from a seed, one region at a time, in any order.
+//!
+//! Worlds made by v0.1.0 keep the generator they were made with for band 0 (`Gen::old`): their
+//! unseen country must match the country beside it. Everything newer is behind that flag.
 use super::db::{BiomeId, PoolKind, TileId, biome_def, tile, tile_def};
 use super::names;
 use super::rng::{Rng, hash2};
-use super::world::{FULL, H, Layer, Omen, Place, PlaceKind, R, Region, World};
+use super::strata::Feel;
+use super::world::{FULL, H, Layer, Omen, Place, PlaceKind, R, Region, Rk, World};
 use fastnoise_lite::{FastNoiseLite, FractalType, NoiseType};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -20,18 +24,47 @@ fn shape(b: BiomeId) -> (f32, f32, f32, f32) {
         BiomeId::Ember => (0.6, 1.4, 0.38, 0.080),
         BiomeId::Ossuary => (1.1, 1.1, 0.46, 0.110),
         BiomeId::Hush => (0.6, 0.8, 0.30, 0.090),
+        // Long slack curtains, low flat pans, tall narrow aisles, and wide shallow fens.
+        BiomeId::Weft => (1.3, 0.45, 0.44, 0.100),
+        BiomeId::Salt => (0.45, 1.7, 0.40, 0.060),
+        BiomeId::Stonewood => (2.2, 0.5, 0.48, 0.110),
+        BiomeId::Rust => (0.5, 1.9, 0.34, 0.085),
     }
 }
 
-struct Gen {
-    w: World,
-    r: i32,
-    x0: i32,
-    x1: i32,
-    rng: Rng,
+pub(super) struct Gen {
+    pub w: World,
+    pub r: i32,
+    pub band: i32,
+    pub x0: i32,
+    pub x1: i32,
+    pub y0: i32,
+    pub y1: i32,
+    /// Ground a v0.1.0 world would have made itself.
+    pub old: bool,
+    pub rng: Rng,
     cave: FastNoiseLite,
     tunnel: FastNoiseLite,
-    patch: FastNoiseLite,
+    pub patch: FastNoiseLite,
+}
+
+/// A layer or a stratum, cut to the rows of one region.
+pub(super) struct Zone {
+    pub top: i32,
+    pub bottom: i32,
+    /// Which of the five layers; 5 in the Below.
+    pub layer: usize,
+    /// Level of the Below; 0 above it.
+    pub level: i32,
+    /// Every biome that may lie in it.
+    pub biomes: Vec<BiomeId>,
+    pub feel: Feel,
+}
+impl Zone {
+    /// How much of a layer of v0.1.0 this is, by height: counts were set for those.
+    pub fn share(&self) -> f32 {
+        (self.bottom - self.top) as f32 / 146.0
+    }
 }
 
 fn noise(seed: i32, freq: f32, octaves: i32) -> FastNoiseLite {
@@ -46,15 +79,20 @@ fn noise(seed: i32, freq: f32, octaves: i32) -> FastNoiseLite {
 /// Counts below were set for a 400 x 640 stretch of ground; a region is this much of it.
 const SHARE: f32 = (R * H) as f32 / (400 * 640) as f32;
 
-fn start(plan: World, r: i32) -> Gen {
+fn start(plan: World, (r, band): Rk) -> Gen {
     let seed = plan.seed;
     let s = (seed ^ (seed >> 32)) as i32;
-    let mix = (i64::from(r) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let mix = (i64::from(r) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ (i64::from(band) as u64).wrapping_mul(0xd6e8_feb8_6659_fd93);
     Gen {
+        old: band == 0 && plan.old(),
         w: plan,
         r,
+        band,
         x0: r * R,
         x1: r * R + R,
+        y0: band * H,
+        y1: band * H + H,
         rng: Rng::new(seed ^ mix ^ 0x51ed),
         cave: noise(s, 0.022, 3),
         tunnel: noise(s.wrapping_add(71), 0.018, 2),
@@ -63,62 +101,86 @@ fn start(plan: World, r: i32) -> Gen {
 }
 
 type Made = (Region, Vec<Place>);
-type Jobs = Mutex<HashMap<(u64, i32, i32), JoinHandle<Made>>>;
+type Key = (u64, i32, i32, Rk);
+type Jobs = Mutex<HashMap<Key, JoinHandle<Made>>>;
 /// Regions being made ahead of time on other threads.
 fn jobs() -> &'static Jobs {
     static J: OnceLock<Jobs> = OnceLock::new();
     J.get_or_init(Jobs::default)
 }
-fn key(w: &World, r: i32) -> (u64, i32, i32) {
-    (w.seed, w.hearth.0, r)
+fn key(w: &World, k: Rk) -> Key {
+    (w.seed, w.hearth.0, w.below(), k)
 }
 /// Starts making a region in the background. The result never depends on when this is called.
-pub fn prepare(w: &World, r: i32) {
+pub fn prepare(w: &World, k: Rk) {
     let Ok(mut j) = jobs().lock() else { return };
-    if j.len() > 12 {
+    if j.len() > 16 {
         j.retain(|k, h| k.0 == w.seed && !h.is_finished());
     }
-    j.entry(key(w, r)).or_insert_with(|| {
+    j.entry(key(w, k)).or_insert_with(|| {
         let plan = w.plan();
-        std::thread::spawn(move || make(plan, r))
+        std::thread::spawn(move || make(plan, k))
     });
 }
-pub fn region(w: &World, r: i32) -> Made {
-    let job = jobs().lock().ok().and_then(|mut j| j.remove(&key(w, r)));
-    job.and_then(|h| h.join().ok()).unwrap_or_else(|| make(w.plan(), r))
+/// A region made in the background, once it is done.
+pub fn ready(w: &World, k: Rk) -> Option<Made> {
+    let mut j = jobs().lock().ok()?;
+    if !j.get(&key(w, k))?.is_finished() {
+        return None;
+    }
+    j.remove(&key(w, k))?.join().ok()
+}
+pub fn region(w: &World, k: Rk) -> Made {
+    let job = jobs().lock().ok().and_then(|mut j| j.remove(&key(w, k)));
+    job.and_then(|h| h.join().ok()).unwrap_or_else(|| make(w.plan(), k))
 }
 
-/// Builds one region. Noise is sampled in world coordinates so neighbours meet without a seam, and
-/// everything with a shape of its own stays inside the region's borders.
-fn make(plan: World, r: i32) -> Made {
-    let mut g = start(plan, r);
-    g.w.insert(r, Region::empty());
-    g.heights();
-    g.terrain();
-    g.caves();
-    g.seals();
-    g.ores();
-    g.places();
-    g.surface_sites();
-    g.pools();
-    g.loose_ceilings();
-    g.decorate();
-    g.surface_life();
-    if g.is_home() {
-        g.hearth();
+/// Builds one region. Noise is sampled in world coordinates so neighbours meet without a seam.
+/// What has a shape of its own either stays inside the region's borders, or follows from the seed
+/// alone, so that every region it crosses draws its own part of the same thing.
+fn make(plan: World, k: Rk) -> Made {
+    let mut g = start(plan, k);
+    g.w.insert(k, Region::empty());
+    g.w.fresh.clear();
+    if k.1 < 0 {
+        g.sky();
+    } else {
+        if k.1 == 0 {
+            g.heights();
+        }
+        g.terrain();
+        g.caves();
+        if !g.old {
+            g.landforms();
+        }
+        g.seals();
+        g.ores();
+        g.places();
+        if k.1 == 0 {
+            g.surface_sites();
+        }
+        g.pools();
+        g.loose_ceilings();
+        g.decorate();
+        if k.1 == 0 {
+            g.surface_life();
+            if g.is_home() {
+                g.hearth();
+            }
+        }
     }
     let places = std::mem::take(&mut g.w.places);
-    (g.w.take_region(r).unwrap_or_else(Region::empty), places)
+    (g.w.take_region(k).unwrap_or_else(Region::empty), places)
 }
 
 pub fn generate(seed: u64) -> World {
     let mut w = head(seed);
     let home = w.hearth.0.div_euclid(R);
     for q in [home - 1, home + 1] {
-        prepare(&w, q);
+        prepare(&w, (q, 0));
     }
     for q in [home, home - 1, home + 1] {
-        w.ensure(q);
+        w.ensure((q, 0));
     }
     w
 }
@@ -156,17 +218,18 @@ fn head(seed: u64) -> World {
     w.name = names::world(r);
     w.climate = r.int(0, 3) as u8;
     w.omen = *r.pick(&Omen::ALL);
-    let mut coin = |a, b| if r.chance(0.5) { a } else { b };
     let biomes = [
         BiomeId::Rootways,
-        coin(BiomeId::Chime, BiomeId::Glowmoss),
-        coin(BiomeId::Drowned, BiomeId::Frost),
-        coin(BiomeId::Ember, BiomeId::Ossuary),
+        *r.pick(&[BiomeId::Chime, BiomeId::Glowmoss, BiomeId::Weft]),
+        *r.pick(&[BiomeId::Drowned, BiomeId::Frost, BiomeId::Salt]),
+        *r.pick(&[BiomeId::Ember, BiomeId::Ossuary, BiomeId::Rust]),
         BiomeId::Hush,
     ];
     let mut top = 60;
+    // Each layer is thicker than the last, and no two mountains agree on by how much.
     for (i, b) in biomes.into_iter().enumerate() {
-        let bottom = if i == 4 { H } else { top + r.int(136, 152) };
+        let mean = 286 + 21 * i as i32;
+        let bottom = top + r.int(mean * 9 / 10, mean * 11 / 10);
         w.layers.push(Layer { biome: b, top, bottom });
         top = bottom;
     }
@@ -176,37 +239,121 @@ fn head(seed: u64) -> World {
     w
 }
 
-fn hills(w: &World) -> FastNoiseLite {
+/// What a harder country is made of, or air where it is like everywhere: heath, fen, peaks, ash.
+fn land_tile(climate: u8, y: i32, depth: i32, soil: i32) -> (TileId, TileId) {
+    let t = match (climate, depth) {
+        (4 | 5, 0) => tile::GRASS,
+        (4, d) if d < soil => tile::DIRT,
+        (5, d) if d < 4 => tile::DIRT,
+        (5, d) if d < soil + 4 => tile::CLAY,
+        (6, d) if y < 24 && d < 3 => tile::SNOW,
+        (6, 0) => tile::GRASS,
+        (6, d) if d < 2 => tile::DIRT,
+        (6, d) if d < 14 => tile::GRANITE,
+        (7, d) if d < 4 => tile::SAND,
+        (7, d) if d < soil + 6 => tile::OBSIDIAN,
+        _ => tile::AIR,
+    };
+    let wall = match climate {
+        6 => tile::STONE,
+        7 => tile::EMBERROCK,
+        _ => tile::DIRT,
+    };
+    (t, wall)
+}
+
+pub(super) fn hills(w: &World) -> FastNoiseLite {
     noise(w.seed as i32 ^ 0x55, 0.012, 4)
 }
-/// Ground level, the same whoever asks.
-fn height(w: &World, hills: &FastNoiseLite, x: i32) -> i32 {
+/// Ground level, the same whoever asks. Rows get smaller upwards: high peaks rise past row 0.
+pub(super) fn height(w: &World, hills: &FastNoiseLite, x: i32) -> i32 {
     let away = (x - w.hearth.0).abs() as f32;
     // High country further out, long low dunes in the sand, and changes between them eased.
-    let wild = |x: i32| {
-        if w.climate_at(x) == 3 { 0.55 } else { 1.0 + (away / 400.0 - 0.4).clamp(0.0, 0.45) }
+    let wild = |x: i32| match w.climate_at(x) {
+        3 => 0.55,
+        5 => 0.18,
+        _ => 1.0 + (away / 400.0 - 0.4).clamp(0.0, 0.45),
     };
     let wild = (-3..=3).map(|k| wild(x + k * 8)).sum::<f32>() / 7.0;
     let d = (away / 40.0 - 0.35).clamp(0.0, 1.0) * wild;
-    let h = 60.0 + hills.get_noise_2d(x as f32, 0.0) * 34.0 * d;
-    h.clamp(20.0, 110.0) as i32
+    let n = hills.get_noise_2d(x as f32, 0.0);
+    let h = 60.0 + n * 34.0 * d;
+    if w.old() || away < 400.0 {
+        return h.clamp(20.0, 110.0) as i32;
+    }
+    // The high peaks: one great shoulder across the country, broken into crags.
+    let high = (-6..=6).filter(|k| w.climate_at(x + k * 12) == 6).count() as f32 / 13.0;
+    let crag = (hills.get_noise_2d(x as f32 * 2.6, 900.0) * 0.6 + 0.7).clamp(0.2, 1.2);
+    let rise = high * high * (3.0 - 2.0 * high) * 190.0 * crag;
+    (h.clamp(20.0, 110.0) - rise).max(-240.0) as i32
 }
 
-/// Where the five seal shrines stand: within a region of home, the last one right beneath it.
-pub fn seal_sites(w: &World) -> Vec<(i32, usize)> {
-    let mut r = Rng::new(w.seed ^ 0o137_021);
+/// Column of the shrine of seal `i`: within a region of home, the last layer's right beneath it.
+pub fn seal_site(w: &World, i: usize) -> i32 {
     let home = w.hearth.0.div_euclid(R);
-    (0..5)
-        .map(|i| {
-            let x = (home + r.int(-1, 2)) * R + r.int(34, R - 34);
-            (if i == 4 { w.hearth.0 } else { x }, i)
-        })
-        .collect()
+    if i == 4 {
+        return w.hearth.0;
+    }
+    if i > 4 {
+        let mut r = Rng::new(w.seed ^ (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        return (home + r.int(-1, 2)) * R + r.int(34, R - 34);
+    }
+    let mut r = Rng::new(w.seed ^ 0o137_021);
+    let mut x = 0;
+    for _ in 0..=i {
+        x = (home + r.int(-1, 2)) * R + r.int(34, R - 34);
+    }
+    x
 }
 
 impl Gen {
-    fn is_home(&self) -> bool {
-        (self.x0..self.x1).contains(&self.w.hearth.0)
+    pub fn is_home(&self) -> bool {
+        self.band == 0 && (self.x0..self.x1).contains(&self.w.hearth.0)
+    }
+    /// Is a spot in this region?
+    pub fn mine(&self, x: i32, y: i32) -> bool {
+        (self.x0..self.x1).contains(&x) && (self.y0..self.y1).contains(&y)
+    }
+    /// The layers and strata of this region, top to bottom, cut to its rows.
+    pub fn zones(&self) -> Vec<Zone> {
+        let (y0, y1) = (self.y0, self.y1);
+        let mut v = vec![];
+        for (i, l) in self.w.layers.iter().enumerate() {
+            let (top, bottom) = (l.top.max(y0), l.bottom.min(y1));
+            if top >= bottom {
+                continue;
+            }
+            let mut biomes = vec![l.biome];
+            if !self.old {
+                biomes.extend(l.biome.sisters());
+            } else if l.biome.sister() != l.biome {
+                biomes.push(l.biome.sister());
+            }
+            biomes.dedup();
+            v.push(Zone { top, bottom, layer: i, level: 0, biomes, feel: Feel::PLAIN });
+        }
+        let mut y = y0.max(self.w.below());
+        while y < y1 {
+            let k = self.w.stratum_at(y);
+            let bottom = self.w.stratum_top(k + 1).min(y1);
+            let (biomes, feel) = (vec![self.w.stratum_biome(k)], self.w.feel(y));
+            v.push(Zone { top: y, bottom, layer: 5, level: k + 1, biomes, feel });
+            y = bottom;
+        }
+        v
+    }
+    /// Seals and gates whose row lies in or near this region: number and row.
+    pub fn seals_near(&self) -> Vec<(usize, i32)> {
+        let first = if self.y0 < 40 { 0 } else { self.w.seal_under(self.y0 - 40) };
+        (first..)
+            .map_while(|i| self.w.seal_row(i).map(|r| (i, r)))
+            .take_while(|(_, r)| *r < self.y1 + 40)
+            .collect()
+    }
+    /// Sets a tile and empties it of water, if solid.
+    pub fn lay(&mut self, x: i32, y: i32, t: TileId) {
+        self.w.put(x, y, t);
+        self.w.set_liquid(x, y, 0, false);
     }
     fn heights(&mut self) {
         let n = hills(&self.w);
@@ -218,14 +365,25 @@ impl Gen {
 
     fn terrain(&mut self) {
         for x in self.x0..self.x1 {
-            let top = self.w.surface_at(x);
+            // Ground level, or for deep regions something far enough above to be no part of this.
+            let top = if self.band == 0 { self.w.surface_at(x) } else { -H };
             let climate = self.w.climate_at(x);
-            for y in top..H {
+            for y in top.max(self.y0)..self.y1 {
                 let p = self.patch.get_noise_2d(x as f32, y as f32);
                 let depth = y - top;
                 let soil = 7 + (hash2(x / 3, 7) % 4) as i32;
                 let b = self.w.biome_at(x, y);
                 let base = biome_def(b).stone_id;
+                if self.band == 0 && !self.old && depth < 40 && climate > 3 {
+                    let (t, wall) = land_tile(climate, y, depth, soil);
+                    if t != tile::AIR {
+                        self.w.put(x, y, t);
+                        if depth > 1 {
+                            self.w.put_wall(x, y, wall);
+                        }
+                        continue;
+                    }
+                }
                 let speckled = matches!(b, BiomeId::Surface | BiomeId::Rootways)
                     && self.cave.get_noise_2d(x as f32 + 3000.0, y as f32 * 1.4) > 0.42;
                 let t = if climate == 3 && depth < 4 {
@@ -250,6 +408,13 @@ impl Gen {
                         BiomeId::Frost if p < -0.45 => tile::SNOW,
                         BiomeId::Ember if p > 0.45 => tile::OBSIDIAN,
                         BiomeId::Ossuary if p > 0.40 => tile::SAND,
+                        BiomeId::Weft if p > 0.44 => tile::CHIMESTONE,
+                        BiomeId::Salt if p > 0.42 => tile::SANDSTONE,
+                        BiomeId::Salt if p < -0.46 => tile::GLASS,
+                        BiomeId::Stonewood if p > 0.36 => tile::DIRT,
+                        BiomeId::Stonewood if p < -0.46 => tile::GRANITE,
+                        BiomeId::Rust if p > 0.38 => tile::CLAY,
+                        BiomeId::Rust if p < -0.46 => tile::GRANITE,
                         _ => base,
                     }
                 };
@@ -263,10 +428,33 @@ impl Gen {
     }
 
     fn caves(&mut self) {
+        let zones = self.zones();
         for x in self.x0..self.x1 {
-            let top = self.w.surface_at(x);
-            for y in top..H {
-                let (sx, sy, open, width) = shape(self.w.biome_at(x, y));
+            let top = if self.band == 0 { self.w.surface_at(x) } else { -H };
+            let mut z = 0;
+            for y in top.max(self.y0)..self.y1 {
+                let (sx, sy, mut open, mut width) = shape(self.w.biome_at(x, y));
+                if !self.old {
+                    while z + 1 < zones.len() && y >= zones[z].bottom {
+                        z += 1;
+                    }
+                    // Dense country and hollow country, on a scale of a few screens.
+                    // The first digs around home are the same for everyone: neither.
+                    let out = ((x - self.w.hearth.0).abs() as f32 - 120.0) / 160.0;
+                    let down = (y - top) as f32 / 70.0 - 0.8;
+                    let wild = if self.band == 0 { out.max(down).clamp(0.0, 1.0) } else { 1.0 };
+                    let d = self.patch.get_noise_2d(x as f32 * 0.09, y as f32 * 0.11 + 700.0) * wild;
+                    open -= d * 0.16;
+                    width *= 1.0 + d * 0.7;
+                    // Strata of the Below meet in a crust: caves of two shapes never cut each other.
+                    if zones[z].level > 0 {
+                        let k = (y - self.w.stratum_top(zones[z].level - 1))
+                            .min(self.w.stratum_top(zones[z].level) - 1 - y);
+                        let crust = (1.0 - k as f32 / 9.0).max(0.0);
+                        open += crust * 0.8 - (zones[z].feel.hollow - 1.0) * 0.03;
+                        width *= 1.0 - crust;
+                    }
+                }
                 let (fx, fy) = (x as f32 * sx, y as f32 * sy);
                 let near = ((y - top) as f32 / 26.0).min(1.0);
                 let c = self.cave.get_noise_2d(fx, fy) * 1.6;
@@ -281,6 +469,9 @@ impl Gen {
                     }
                 }
             }
+        }
+        if self.band != 0 {
+            return;
         }
         // A welcoming way in, not far from the settlement, and more of them out in the country.
         let home = self.w.hearth.0;
@@ -317,33 +508,30 @@ impl Gen {
     }
 
     fn seals(&mut self) {
-        let layers = self.w.layers.clone();
-        for (i, l) in layers.iter().enumerate() {
-            if i < 4 {
-                for x in self.x0..self.x1 {
-                    let wob = ((x as f32 * 0.11).sin() * 1.5) as i32;
-                    for y in l.bottom - 2 + wob..l.bottom + 2 + wob {
-                        self.w.put(x, y, tile::STILLSTONE);
+        for (i, bottom) in self.seals_near() {
+            let last = i == 4;
+            for x in self.x0..self.x1 {
+                let wob = ((x as f32 * 0.11).sin() * 1.5) as i32;
+                let rows = if last { bottom - 4..bottom } else { bottom - 2 + wob..bottom + 2 + wob };
+                for y in rows {
+                    self.w.put(x, y, tile::STILLSTONE);
+                    if !last {
                         self.w.put_wall(x, y, tile::HUSHSTONE);
+                    }
+                    if !self.old {
+                        self.w.set_liquid(x, y, 0, false);
                     }
                 }
             }
-            let spot =
-                seal_sites(&self.w).into_iter().find(|b| b.1 == i && (self.x0..self.x1).contains(&b.0));
-            let Some((cx, _)) = spot else { continue };
-            let last = i == 4;
-            let floor = if last { H - 14 } else { l.bottom - 8 };
+            let cx = seal_site(&self.w, i);
+            if !(self.x0..self.x1).contains(&cx) {
+                continue;
+            }
+            let floor = if last { bottom - 14 } else { bottom - 8 };
             self.seal_hall(cx, floor, if last { 22 } else { 14 }, if last { 15 } else { 10 });
-            self.place(
-                if last { PlaceKind::LastSeal } else { PlaceKind::Seal },
-                cx,
-                floor - 1,
-                if last { 20 } else { 13 },
-            );
-        }
-        for x in self.x0..self.x1 {
-            for y in H - 4..H {
-                self.w.put(x, y, tile::STILLSTONE);
+            if self.mine(cx, floor - 1) {
+                let kind = if last { PlaceKind::LastSeal } else { PlaceKind::Seal };
+                self.place(kind, cx, floor - 1, if last { 20 } else { 13 });
             }
         }
     }
@@ -354,6 +542,9 @@ impl Gen {
             let roof = high - (dx * dx) * 4 / (half * half);
             for dy in 0..roof {
                 self.w.put(cx + dx, floor - 1 - dy, tile::AIR);
+                if !self.old {
+                    self.w.set_liquid(cx + dx, floor - 1 - dy, 0, false);
+                }
                 self.w.put_wall(cx + dx, floor - 1 - dy, tile::BRICK);
             }
             for d in 0..2 {
@@ -368,28 +559,35 @@ impl Gen {
         self.w.put(cx, floor - 1, tile::SEAL_SHRINE);
     }
 
-    fn place(&mut self, kind: PlaceKind, x: i32, y: i32, r: i32) {
+    pub fn place(&mut self, kind: PlaceKind, x: i32, y: i32, r: i32) {
         let name = names::place(kind, &mut self.rng);
         self.w.places.push(Place { name, kind, x, y, r, found: false });
     }
 
     fn ores(&mut self) {
         let rich = if self.w.omen == Omen::LooseEarth { 1.5 } else { 1.0 };
-        for l in self.w.layers.clone() {
-            let area = (R * (l.bottom - l.top)) as f32 / 1000.0;
-            // Both sisters' veins are scattered over the whole layer, and kept only in their own rock.
-            let mut kinds = vec![l.biome];
-            if l.biome.sister() != l.biome {
-                kinds.push(l.biome.sister());
+        for l in self.zones() {
+            let area = (R * (l.bottom - l.top)) as f32 / 1000.0 * l.feel.ore;
+            if l.level > 0 {
+                // What tempers gear, found nowhere else, and one ore that has no business here.
+                let guest = [tile::COPPER, tile::SILVER, tile::DEEPSTEEL, tile::EMBERGLASS, tile::HEARTSTONE];
+                let guest = guest[hash2(l.level, self.w.seed as i32) as usize % 5];
+                for (ore, density) in [(tile::HARKSTONE, 0.25), (guest, 0.35)] {
+                    for _ in 0..(area * density * rich * 0.62) as i32 {
+                        let (x, y) = (self.rng.int(self.x0 + 2, self.x1 - 2), self.rng.int(l.top, l.bottom));
+                        self.vein(x, y, ore);
+                    }
+                }
             }
+            // Every sister's veins are scattered over the whole layer, and kept only in their own rock.
             for (b, &(ore, density)) in
-                kinds.iter().flat_map(|b| biome_def(*b).ore_ids.iter().map(move |o| (*b, o)))
+                l.biomes.iter().flat_map(|b| biome_def(*b).ore_ids.iter().map(move |o| (*b, o)))
             {
                 let star = if ore == tile::QUARTZ && self.w.omen == Omen::Starfall { 2.5 } else { 1.0 };
                 for _ in 0..(area * density * rich * star * 0.62) as i32 {
                     let (x, y) = (self.rng.int(self.x0 + 2, self.x1 - 2), self.rng.int(l.top, l.bottom));
                     // Metal lies deeper than coal: nothing a flint pick wants within a short dig of the grass.
-                    if tile_def(ore).tier > 0 && y < self.w.surface_at(x) + 24 {
+                    if tile_def(ore).tier > 0 && self.band == 0 && y < self.w.surface_at(x) + 24 {
                         continue;
                     }
                     if matches!(self.w.biome_at(x, y), BiomeId::Surface) || self.w.biome_at(x, y) == b {
@@ -427,7 +625,12 @@ impl Gen {
 
     /// Rooms and wonders, spread evenly through each layer.
     fn places(&mut self) {
-        for (li, l) in self.w.layers.clone().into_iter().enumerate() {
+        for l in self.zones() {
+            let li = l.layer;
+            if !self.old {
+                self.new_places(&l);
+                continue;
+            }
             let mut kinds = vec![
                 PlaceKind::Camp,
                 PlaceKind::Vault,
@@ -484,6 +687,15 @@ impl Gen {
             },
         };
         let x = self.x0 + self.rng.int(40, R - 40);
+        // Nobody builds on a crag, and what stands up there would be in the sky's region.
+        if !self.old && (-26..=26).any(|d| self.w.surface_at(x + d) < 24) {
+            return;
+        }
+        let kind = if self.old { kind } else { self.new_site(kind, k) };
+        if kind == PlaceKind::Tower {
+            self.tower(x);
+            return;
+        }
         let spots = [(x, kind)];
         for (x, kind) in spots {
             let half = match kind {
@@ -586,7 +798,7 @@ impl Gen {
         self.w.put(x + 2, y - 3, tile::SHELF);
     }
 
-    fn room(&mut self, cx: i32, floor: i32, half: i32, high: i32, block: TileId) {
+    pub fn room(&mut self, cx: i32, floor: i32, half: i32, high: i32, block: TileId) {
         for x in cx - half - 1..=cx + half + 1 {
             for y in floor - high - 1..=floor {
                 let edge = x < cx - half || x > cx + half || y < floor - high || y == floor;
@@ -606,7 +818,7 @@ impl Gen {
         }
     }
 
-    fn build_place(&mut self, kind: PlaceKind, x: i32, y: i32, biome: BiomeId) {
+    pub fn build_place(&mut self, kind: PlaceKind, x: i32, y: i32, biome: BiomeId) {
         let mut r = 9;
         match kind {
             PlaceKind::Camp => {
@@ -736,7 +948,7 @@ impl Gen {
         self.place(kind, x, y - 2, r);
     }
 
-    fn cavern(&mut self, cx: i32, cy: i32, rx: i32, ry: i32) {
+    pub fn cavern(&mut self, cx: i32, cy: i32, rx: i32, ry: i32) {
         for y in cy - ry - 2..=cy + ry + 2 {
             for x in cx - rx - 2..=cx + rx + 2 {
                 let e = ((x - cx) as f32 / rx as f32).powi(2) + ((y - cy) as f32 / ry as f32).powi(2);
@@ -751,15 +963,20 @@ impl Gen {
         }
     }
 
-    fn floor_below(&self, x: i32, y: i32, max: i32) -> Option<i32> {
+    pub fn floor_below(&self, x: i32, y: i32, max: i32) -> Option<i32> {
         (y..y + max).find(|&y| self.w.solid(x, y) && self.w.get(x, y - 1) == tile::AIR)
     }
 
     /// Fills closed basins so liquids start at rest.
     fn pools(&mut self) {
-        for l in self.w.layers.clone() {
-            let b = biome_def(l.biome);
-            for _ in 0..(b.pools * 170.0 * SHARE) as i32 {
+        for l in self.zones() {
+            let b = biome_def(l.biomes[0]);
+            let lava = b.liquid == PoolKind::Lava && !l.feel.wet;
+            let scale = if self.old { 1.0 } else { l.share() };
+            if l.bottom - l.top < 30 {
+                continue;
+            }
+            for _ in 0..((b.pools + l.feel.pools) * 170.0 * SHARE * scale) as i32 {
                 let (x, y) = (self.rng.int(self.x0 + 4, self.x1 - 4), self.rng.int(l.top + 20, l.bottom - 6));
                 if self.w.get(x, y) != tile::AIR || self.w.liquid(x, y).0 > 0 {
                     continue;
@@ -769,7 +986,7 @@ impl Gen {
                 let mut ok = true;
                 while let Some((cx, cy)) = todo.pop() {
                     // Nothing may lean on a neighbour that does not exist yet.
-                    let edge = cx <= self.x0 || cx >= self.x1 - 1;
+                    let edge = cx <= self.x0 || cx >= self.x1 - 1 || cy >= self.y1 - 1;
                     if edge || seen.len() > 420 || self.w.liquid(cx, cy).0 > 0 {
                         ok = false;
                         break;
@@ -786,7 +1003,7 @@ impl Gen {
                 });
                 if ok && !hits_place {
                     for (px, py) in seen {
-                        self.w.set_liquid(px, py, FULL, b.liquid == PoolKind::Lava);
+                        self.w.set_liquid(px, py, FULL, lava);
                     }
                 }
             }
@@ -795,8 +1012,19 @@ impl Gen {
 
     fn loose_ceilings(&mut self) {
         let n = if self.w.omen == Omen::LooseEarth { 900.0 } else { 330.0 } * SHARE;
-        for _ in 0..n as i32 {
-            let (x, y) = (self.rng.int(self.x0 + 4, self.x1 - 4), self.rng.int(90, H - 30));
+        let mut spots: Vec<(i32, i32, i32)> = vec![];
+        if self.old {
+            spots.push((n as i32, 90, H - 30));
+        } else {
+            for z in self.zones() {
+                let part = (z.bottom - z.top) as f32 / H as f32;
+                let top = if self.band == 0 { z.top.max(90) } else { z.top + 3 };
+                spots.push(((n * part * z.feel.loose) as i32, top, z.bottom.max(top + 1)));
+            }
+        }
+        let rolls = spots.into_iter().flat_map(|(n, a, b)| (0..n).map(move |_| (a, b)));
+        for (a, b) in rolls {
+            let (x, y) = (self.rng.int(self.x0 + 4, self.x1 - 4), self.rng.int(a, b));
             if self.w.solid(x, y) && self.w.get(x, y + 1) == tile::AIR {
                 for dx in -2..=2i32 {
                     for dy in 0..3 - dx.abs() {
@@ -812,9 +1040,14 @@ impl Gen {
     }
 
     fn decorate(&mut self) {
-        for y in 62..H - 5 {
+        let (y0, y1) = if self.old { (62, H - 5) } else { (self.y0.max(20), self.y1) };
+        for y in y0..y1 {
+            let feel = if self.old { Feel::PLAIN } else { self.w.feel(y) };
             for x in self.x0..self.x1 {
-                if self.w.get(x, y) != tile::AIR || y <= self.w.surface_at(x) + 3 {
+                if self.w.get(x, y) != tile::AIR || self.band == 0 && y <= self.w.surface_at(x) + 3 {
+                    continue;
+                }
+                if !self.old && self.trim(x, y, &feel) {
                     continue;
                 }
                 let b = self.w.biome_def_at(x, y);
@@ -822,14 +1055,16 @@ impl Gen {
                 let wet = self.w.liquid(x, y).0 > 0;
                 if self.w.solid(x, y + 1) && under != tile::BRICK && under != tile::STILLSTONE && !wet {
                     let cluster = self.patch.get_noise_2d(x as f32 * 1.7, y as f32 * 1.7) > 0.05;
-                    if !b.floor_ids.is_empty() && self.rng.chance(if cluster { 0.30 } else { 0.06 }) {
+                    if !b.floor_ids.is_empty()
+                        && self.rng.chance(if cluster { 0.30 } else { 0.06 } * feel.grow)
+                    {
                         let t = *self.rng.pick(&b.floor_ids);
                         self.w.put(x, y, t);
                     }
                 } else if self.w.solid(x, y - 1)
                     && !matches!(self.w.get(x, y - 1), tile::BRICK | tile::STILLSTONE | tile::RUBBLE)
                     && !b.ceil_ids.is_empty()
-                    && self.rng.chance(0.14)
+                    && self.rng.chance(0.14 * feel.grow)
                 {
                     let t = *self.rng.pick(&b.ceil_ids);
                     self.w.put(x, y, t);
@@ -852,10 +1087,14 @@ impl Gen {
             let home = (x - self.w.hearth.0).abs() < 14;
             let climate = self.w.climate_at(x);
             let site = |p: &Place| {
-                matches!(p.kind, PlaceKind::Hut | PlaceKind::Warren | PlaceKind::Hold)
+                matches!(p.kind, PlaceKind::Hut | PlaceKind::Warren | PlaceKind::Hold | PlaceKind::Tower)
                     && (p.x - x).abs() < p.r + 2
             };
             if self.w.places.iter().any(site) {
+                continue;
+            }
+            if climate > 3 {
+                self.new_life(x, y, climate, &mut next_tree);
                 continue;
             }
             if climate == 3 {
@@ -877,7 +1116,7 @@ impl Gen {
         }
     }
 
-    fn tree(&mut self, x: i32, base: i32) {
+    pub fn tree(&mut self, x: i32, base: i32) {
         let h = self.rng.int(5, 11);
         grow_tree(&mut self.w, x, base, h);
     }
@@ -961,16 +1200,18 @@ mod tests {
     #[test]
     fn worlds_are_deterministic_varied_and_complete() {
         let a = generate(7);
-        assert_eq!(a.parts().regions, generate(7).parts().regions);
-        assert_ne!(a.parts().regions, generate(8).parts().regions);
+        assert_eq!(a.parts().0.regions, generate(7).parts().0.regions);
+        assert_ne!(a.parts().0.regions, generate(8).parts().0.regions);
         for seed in 1..9 {
-            let w = generate(seed);
+            let mut w = generate(seed);
+            let bands = w.below().div_euclid(H);
+            (0..=bands).for_each(|b| (-1..2).for_each(|r| w.ensure((r, b))));
             assert_eq!(count(&w, tile::SEAL_SHRINE), 5, "seed {seed}");
             assert!(count(&w, tile::CHEST) >= 8);
             assert!(count(&w, tile::CAGE) >= 3, "seed {seed}");
             let (mut air, mut all) = (0, 0);
             for x in -R..R * 2 {
-                for y in 130..H {
+                for y in 130..w.below() {
                     all += 1;
                     air += i32::from(!w.solid(x, y));
                 }
@@ -987,9 +1228,9 @@ mod tests {
     #[test]
     fn the_land_goes_on_and_does_not_depend_on_the_way_there() {
         let (mut a, mut b) = (generate(11), generate(11));
-        (2..9).for_each(|r| a.ensure(r));
-        (2..9).rev().for_each(|r| b.ensure(r));
-        a.ensure(-40);
+        (2..9).for_each(|r| a.ensure((r, 0)));
+        (2..9).rev().for_each(|r| b.ensure((r, 0)));
+        a.ensure((-40, 0));
         for r in 2..9 {
             for y in (0..H).step_by(7) {
                 for x in (r * R..r * R + R).step_by(3) {
@@ -1010,10 +1251,10 @@ mod tests {
     fn far_country_folds_away_and_comes_back_unchanged() {
         let mut w = generate(12);
         w.set(30, 70, tile::BRICK);
-        w.keep_near(&[5000]);
-        assert!(!w.is_hot(0));
+        w.keep_near(&[(5000, 60)]);
+        assert!(!w.is_hot((0, 0)));
         assert_eq!(w.hot_regions().len(), 3);
-        w.keep_near(&[30]);
+        w.keep_near(&[(30, 60)]);
         assert_eq!(w.get(30, 70), tile::BRICK);
         assert!(w.hot_regions().len() <= 4);
     }
@@ -1030,5 +1271,47 @@ mod tests {
         }
         (0..40).for_each(|t| w.step(t));
         assert!(w.active_count() < 4000, "{}", w.active_count());
+    }
+
+    /// Old worlds keep growing the ground they had: v0.1.0 wrote these hashes itself.
+    #[test]
+    fn land_of_old_worlds_is_what_the_first_release_made() {
+        let text = include_str!("../../tests/fixtures/v0.1.0-land.txt");
+        let mut w = World::empty(0);
+        let mut n = 0;
+        for line in text.lines() {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let num = |i: usize| f[i].parse::<i32>().unwrap();
+            if f[0] == "seed" {
+                w = World::empty(f[1].parse().unwrap());
+                w.hearth = (num(2), num(3));
+                w.climate = num(4) as u8;
+                w.omen = *Omen::ALL.iter().find(|o| format!("{o:?}") == f[5]).unwrap();
+                for l in line.split(" | ").skip(1) {
+                    let l: Vec<&str> = l.split(' ').collect();
+                    w.layers.push(Layer {
+                        biome: ron::from_str(l[0]).unwrap(),
+                        top: l[1].parse().unwrap(),
+                        bottom: l[2].parse().unwrap(),
+                    });
+                }
+                assert!(w.old());
+                continue;
+            }
+            let k = (num(1), 0);
+            w.ensure(k);
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            for y in 0..H {
+                for x in k.0 * R..k.0 * R + R {
+                    for b in [w.get(x, y), w.wall(x, y), w.liquid(x, y).0, w.meta(x, y)] {
+                        h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+                    }
+                }
+            }
+            assert_eq!(format!("{h:016x}"), f[2], "seed {} region {}", w.seed, k.0);
+            assert_eq!(w.places.iter().filter(|p| p.x.div_euclid(R) == k.0).count(), num(3) as usize);
+            n += 1;
+        }
+        assert_eq!(n, 42);
     }
 }

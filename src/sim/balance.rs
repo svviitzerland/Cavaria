@@ -38,6 +38,10 @@ fn ready(seed: u64, layer: usize) -> Game {
     g.player.sel = g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == blade)).unwrap_or(0);
     g.player.garb = Some(garb);
     g.best_tier = layer as u8 + 2;
+    let rows = g.world.below().div_euclid(super::world::H);
+    for k in (0..=rows).flat_map(|b| (-1..2).map(move |r| (r, b))) {
+        g.world.ensure(k);
+    }
     // The perks a colony has picked by the time it reaches this seal, and its key.
     let perks = ["hitters", "thick", "menders", "delvers", "lamps"];
     g.ext.renown.perks = perks.iter().take(1 + layer).map(|p| (*p).to_string()).collect();
@@ -98,11 +102,11 @@ fn fight(seed: u64, layer: usize) -> Fight {
         g.fx.clear();
         f.secs += DT;
         f.strokes = g.siege.as_ref().map_or(f.strokes, |s| s.strokes);
-        f.warden = g.mobs.iter().find(|m| m.def().boss).map_or(f.warden, |m| m.hp / m.def().hp);
+        f.warden = g.mobs.iter().find(|m| m.def().boss).map_or(f.warden, |m| m.hp / g.mob_max(m));
         f.low = f.low.min(g.player.hp / g.max_hp());
         if g.opened[layer] {
             f.won = true;
-            assert_eq!(g.ended, layer == 4, "only the last seal ends the story");
+            assert!(!g.ended, "no seal ends the world");
             break;
         }
         if g.siege.is_none() {
@@ -139,7 +143,11 @@ fn balance_of_seals() {
 fn balance_of_ore() {
     // Every mountain must hold several sets of gear of each tier.
     for seed in 0..4 {
-        let g = Game::new(seed);
+        let mut g = Game::new(seed);
+        let rows = g.world.below().div_euclid(super::world::H);
+        for k in (0..=rows).flat_map(|b| (-1..2).map(move |r| (r, b))) {
+            g.world.ensure(k);
+        }
         for (name, t, need) in [
             ("coal", tile::COAL, 60),
             ("copper", tile::COPPER, 120),
@@ -1044,12 +1052,23 @@ impl Bot {
             if far && (me.y as i32 - hy).abs() > 20 {
                 self.home();
             }
+            self.shortcut(x, y);
             self.approach(x, y);
             if !self.reach_and_dig(x, y) {
                 // Something odd; do not try that one forever.
                 skip.push((x, y));
             }
             self.collect(4.0);
+        }
+    }
+    /// From home, straight to the open seal nearest a spot, as the Travel panel offers.
+    fn shortcut(&mut self, x: i32, y: i32) {
+        let off = |a: i32, b: i32| (a - x).abs() + (b - y).abs();
+        let (px, py) = self.g.player.body.tile();
+        let near = self.g.destinations().into_iter().min_by_key(|d| off(d.1, d.2));
+        if let Some((_, a, b)) = near.filter(|d| off(d.1, d.2) + 40 < off(px, py)) {
+            self.g.command(Cmd::Travel(a, b));
+            self.wait(1.0);
         }
     }
     /// Gets close enough to strike a tile.

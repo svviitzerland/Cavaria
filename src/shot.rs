@@ -904,7 +904,6 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "settings" => menu(&mut c, Menu::Settings),
         "help" => menu(&mut c, Menu::Help),
         "new" => menu(&mut c, Menu::NewWorld),
-        "ending" => menu(&mut c, Menu::Ending),
         "worlds" | "full" => menu(&mut c, Menu::Worlds),
         "options" => menu(&mut c, Menu::Settings),
         "multiplayer" | "noservers" => {

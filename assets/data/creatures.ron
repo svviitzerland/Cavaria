@@ -40,4 +40,19 @@
  (name:"rime_mother", label:"The Rime Mother", hp:640.0, dmg:20.0, speed:6.4, w:2.4, h:1.8, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("rime_fang",5,1.0), ("hide",8,1.0), ("trophy",1,1.0)], when:Any, armor:2.0, light:(0.2,0.3,0.45), boss:true),
  (name:"dune_maw", label:"The Dune Maw", hp:760.0, dmg:22.0, speed:9.0, w:2.4, h:3.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("maw_tooth",5,1.0), ("chitin",10,1.0), ("trophy",1,1.0)], when:Any, armor:4.0, boss:true),
  (name:"moth_regent", label:"The Moth Regent", hp:760.0, dmg:20.0, speed:5.5, w:2.6, h:2.4, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("regent_scale",6,1.0), ("silk",10,1.0), ("trophy",1,1.0)], when:Any, light:(0.7,0.5,0.25), boss:true),
+ // the endless mountain
+ (name:"tetherling", label:"Tetherling", hp:30.0, dmg:11.0, speed:2.0, w:0.9, h:0.9, ai:Tether, hear:14.0, biomes:[Weft], weight:7, drops:[("silk",3,1.0)], when:Any),
+ (name:"brinewalker", label:"Brinewalker", hp:58.0, dmg:18.0, speed:1.8, w:1.3, h:0.9, ai:Shell, hear:11.0, biomes:[Salt], weight:7, drops:[("chitin",3,1.0), ("salt",2,0.9)], when:Any),
+ (name:"stumpling", label:"Stumpling", hp:26.0, dmg:9.0, speed:4.0, w:0.9, h:1.0, ai:Lurk, hear:9.0, biomes:[Stonewood], weight:7, drops:[("resin",2,0.9), ("wood",3,1.0)], when:Any),
+ (name:"gnawer", label:"Gnawer", hp:40.0, dmg:8.0, speed:6.0, w:0.9, h:0.6, ai:Thief, hear:16.0, biomes:[Rust, Rootways], weight:3, drops:[("hide",1,0.7), ("coal",2,0.6)], when:Any),
+ (name:"latecomer", label:"Latecomer", hp:60.0, dmg:20.0, speed:7.0, w:0.8, h:1.7, ai:Trail, hear:30.0, biomes:[Hush, Weft, Ossuary], weight:3, drops:[("hushsilk",1,0.7), ("bone",2,0.7)], when:Any),
+ (name:"burrower", label:"Burrower", hp:80.0, dmg:22.0, speed:5.0, w:1.2, h:1.2, ai:Burrow, hear:22.0, biomes:[Rust, Ossuary, Salt], weight:4, drops:[("chitin",2,0.9), ("deepsteel_ore",2,0.5)], when:Any, armor:2.0),
+ (name:"wayfly", label:"Wayfly", hp:6.0, dmg:0.0, speed:3.4, w:0.4, h:0.4, ai:Guide, hear:4.0, biomes:[Rootways, Stonewood, Chime, Glowmoss, Weft, Drowned, Frost, Salt, Rust], weight:1, drops:[("glowdust",2,1.0)], when:Any, light:(0.30,0.55,0.30)),
+ (name:"rustback", label:"Rustback", hp:66.0, dmg:20.0, speed:3.0, w:1.2, h:1.0, ai:Hop, hear:12.0, biomes:[Rust], weight:6, drops:[("deepsteel_ore",1,0.8), ("hide",1,0.6)], when:Any),
+ (name:"old_sleeper", label:"The Old Sleeper", hp:520.0, dmg:26.0, speed:3.4, w:2.8, h:2.4, ai:Giant, hear:13.0, biomes:[], weight:0, drops:[("amber",6,1.0), ("hide",6,1.0), ("quartz",8,1.0)], when:Any, armor:3.0),
+ // the further lands
+ (name:"heathfox", label:"Heath Fox", hp:20.0, dmg:5.0, speed:6.6, w:0.9, h:0.7, ai:Thief, hear:18.0, biomes:[Surface], weight:5, drops:[("hide",1,0.9)], when:Any, climates:[4]),
+ (name:"reedback", label:"Reedback", hp:36.0, dmg:12.0, speed:3.6, w:1.1, h:0.8, ai:Lurk, hear:9.0, biomes:[Surface], weight:7, drops:[("raw_meat",2,0.9), ("hide",1,0.6)], when:Any, climates:[5]),
+ (name:"cragram", label:"Crag Ram", hp:44.0, dmg:14.0, speed:5.4, w:1.1, h:1.0, ai:Boar, hear:10.0, biomes:[Surface], weight:7, drops:[("raw_meat",3,1.0), ("hide",2,0.9)], when:Any, climates:[6]),
+ (name:"ashling", label:"Ashling", hp:34.0, dmg:13.0, speed:4.4, w:0.7, h:0.9, ai:Hop, hear:15.0, biomes:[Surface], weight:7, drops:[("coal",2,0.9), ("emberbloom",1,0.4)], when:Any, climates:[7], light:(0.30,0.12,0.04)),
 ]

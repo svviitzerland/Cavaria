@@ -10,4 +10,8 @@
  (id:Ember, label:"The Emberdeep", stone:"emberrock", hue:(0.50,0.16,0.10), scale:(0,1,5,7,8), root:45, ores:[("deepsteel",1.6),("emberglass",2.2),("coal",2.0)], floor:["emberbloom","bones"], ceil:["spike"], liquid:Lava, pools:0.9),
  (id:Ossuary, label:"The Amber Ossuary", stone:"amberrock", hue:(0.44,0.30,0.12), scale:(0,2,3,7,8), root:47, ores:[("deepsteel",1.6),("emberglass",2.2),("amber",2.4)], floor:["bones","bones","urn"], ceil:["spike","roots"], liquid:Lava, pools:0.3),
  (id:Hush, label:"The Hush", stone:"hushstone", hue:(0.16,0.15,0.20), scale:(0,1,6,7,11), root:40, ores:[("emberglass",1.4),("heartstone",1.6)], floor:["bones"], ceil:["spike"], liquid:Water, pools:0.1),
+ (id:Weft, label:"The Weft", stone:"threadstone", hue:(0.34,0.24,0.42), scale:(0,2,3,7,9), root:51, ores:[("coal",1.4),("copper",1.2),("silver",1.4),("quartz",0.9),("garnet",0.6)], floor:["mushroom","glowcap","bones"], ceil:["threadpod","web","web"], liquid:Water, pools:0.1),
+ (id:Salt, label:"The Salt Halls", stone:"saltstone", hue:(0.52,0.40,0.42), scale:(0,2,5,7,10), root:49, ores:[("silver",1.5),("deepsteel",2.2),("quartz",1.4),("sapphire",0.9)], floor:["saltspire","saltspire","bones"], ceil:["spike"], liquid:Water, pools:0.4),
+ (id:Stonewood, label:"The Stonewood", stone:"barkstone", hue:(0.30,0.28,0.18), scale:(0,2,3,5,7), root:54, ores:[("coal",2.4),("copper",1.6),("amber",0.5),("garnet",0.35)], floor:["stonefern","stonefern","mushroom"], ceil:["roots","roots","spike"], liquid:Water, pools:0.2),
+ (id:Rust, label:"The Rust Fens", stone:"ruststone", hue:(0.48,0.26,0.12), scale:(0,3,5,6,10), root:46, ores:[("deepsteel",2.0),("emberglass",2.2),("coal",1.6)], floor:["reed","reed","bones"], ceil:["roots","spike"], liquid:Water, pools:1.1),
 ]

@@ -2,13 +2,13 @@
 use super::almanac::place_icon;
 use super::hud::item_tip;
 use super::lore;
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, rect};
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, rect};
 use super::theme as th;
 use crate::gfx::renderer::Look;
-use crate::sim::db::{BiomeId, ItemId, Station, biome_def, item_def, tile, tile_def};
+use crate::sim::db::{ItemId, Station, item_def};
 use crate::sim::game::{Cmd, Game};
 use crate::sim::inv::HOTBAR;
-use crate::sim::world::{H, PlaceKind, R};
+use crate::sim::world::PlaceKind;
 use glam::{Vec2, vec2};
 use std::collections::HashSet;
 
@@ -75,11 +75,8 @@ struct MapView {
     center: Vec2,
     zoom: f32,
     drag: Option<Vec2>,
-    /// Runs of equal colour: x, y, length, colour; sorted by row.
-    runs: Vec<(i32, i32, i32, Rgb)>,
-    /// Country and cave names: x, y, text, whether it is a surface country.
-    labels: Vec<(i32, i32, String, bool)>,
-    built: f32,
+    chart: super::chart::Chart,
+    built: bool,
 }
 
 impl Panels {
@@ -87,7 +84,7 @@ impl Panels {
         self.open = Some(s);
         self.scroll = [0.0; 4];
         self.carry = None;
-        self.map.built = -1.0;
+        self.map.built = false;
         self.map.zoom = 0.0;
         self.focus = false;
         self.search.clear();
@@ -178,7 +175,7 @@ impl Panels {
                 }
             }
         }
-        p.text(left + 210.0, y + 26.0, 20.0, &format!("Armour {:.0}", g.player.defence()), INK);
+        p.text(left + 210.0, y + 26.0, 20.0, &format!("Armour {:.0}", g.defence()), INK);
         p.text(left + 210.0, y + 46.0, 20.0, &format!("Health {:.0}", g.max_hp()), INK);
 
         let near = g.at_stores();
@@ -311,82 +308,9 @@ impl Panels {
         let f = rect(30.0, 64.0, p.w - 60.0, p.h - 94.0);
         p.panel(f);
         let m = &mut self.map;
-        if m.built < 0.0 {
-            m.built = 1.0;
-            m.runs.clear();
-            m.labels.clear();
-            // Every region ever visited, folded away or not, in runs of one colour.
-            let runs = &mut m.runs;
-            let layers = g.world.layers.len();
-            // Per region: highest ground seen, and how much of each layer has been seen.
-            let mut seen: Vec<(i32, i32, Vec<u32>)> = vec![];
-            for r in g.world.known_regions() {
-                let mut top = i32::MAX;
-                let mut per = vec![0u32; layers];
-                g.world.survey(r, |x, y, t, wall, (l, lava), sky| {
-                    if !sky {
-                        top = top.min(y);
-                        per[g.world.layer_index(y)] += 1;
-                    }
-                    let c = if l > 30 {
-                        if lava { [240, 120, 40] } else { [58, 116, 168] }
-                    } else if t != tile::AIR {
-                        tile_def(t).color
-                    } else if wall != 0 {
-                        tile_def(wall).color.map(|c| c / 4 + 8)
-                    } else if sky {
-                        [74, 110, 150]
-                    } else {
-                        [22, 17, 14]
-                    };
-                    // Tiles come row by row, so runs are joined as they arrive.
-                    match runs.last_mut() {
-                        Some(r) if r.1 == y && r.0 + r.2 == x && r.3 == c => r.2 += 1,
-                        _ => runs.push((x, y, 1, c)),
-                    }
-                });
-                seen.push((r, top, per));
-            }
-            // Name each country once along the surface, and each cave layer once per stretch.
-            let mid = |r: i32| r * R + R / 2;
-            let mut last: Option<(String, i32, i32, i32)> = None;
-            let flush = |l: &mut Option<(String, i32, i32, i32)>, out: &mut Vec<(i32, i32, String, bool)>| {
-                if let Some((n, a, b, y)) = l.take() {
-                    out.push((i32::midpoint(a, b), y, n, true));
-                }
-            };
-            for (r, top, _) in seen.iter().filter(|s| s.1 < i32::MAX) {
-                let n = format!("The {}", lore::climate_name(g.world.climate_at(mid(*r))));
-                match &mut last {
-                    Some((ln, _, b, y)) if *ln == n && *b + R == mid(*r) => {
-                        *b = mid(*r);
-                        *y = (*y).min(*top);
-                    }
-                    _ => {
-                        flush(&mut last, &mut m.labels);
-                        last = Some((n, mid(*r), mid(*r), *top));
-                    }
-                }
-            }
-            flush(&mut last, &mut m.labels);
-            for (li, l) in g.world.layers.iter().enumerate().skip(1) {
-                let y = i32::midpoint(l.top, l.bottom);
-                let mut prev: Option<(i32, BiomeId)> = None;
-                for (r, _, per) in &seen {
-                    if per.get(li).copied().unwrap_or(0) < 40 {
-                        prev = None;
-                        continue;
-                    }
-                    let b = g.world.biome_at(mid(*r), y);
-                    if prev.is_some_and(|p| p.1 == b && p.0 + 1 == *r) {
-                        prev = Some((*r, b));
-                        continue;
-                    }
-                    prev = Some((*r, b));
-                    m.labels.push((mid(*r), y, biome_def(b).label.clone(), false));
-                }
-            }
-            m.runs.sort_unstable_by_key(|r| (r.1, r.0));
+        if !m.built {
+            m.built = true;
+            m.chart.open(g);
         }
         if m.zoom == 0.0 {
             m.zoom = 4.0;
@@ -406,38 +330,38 @@ impl Panels {
         } else {
             m.drag = None;
         }
-        m.center.y = m.center.y.clamp(0.0, H as f32);
+        // Never further than the land that is known, and a view beyond it.
+        let (known, over) = (m.chart.bounds(), 200.0);
+        m.center = m.center.clamp(known.0 - over, known.1 + over);
         let (z, c) = (m.zoom, f.center());
         let i = f.inset(4.0);
         let tl = m.center - vec2(i.w, i.h) * 0.5 / z;
         let to = |v: Vec2| c + (v - m.center) * z;
         let (y0, y1) = (tl.y.floor() as i32, (tl.y + i.h / z) as i32);
         let (x0, x1) = (tl.x.floor() as i32, (tl.x + i.w / z) as i32 + 1);
-        // Rows are sorted, so only the visible band is walked.
-        let a = m.runs.partition_point(|r| r.1 < y0);
-        let b = m.runs.partition_point(|r| r.1 <= y1);
-        for (x, y, n, col) in &m.runs[a..b] {
-            if x + n < x0 || *x > x1 {
-                continue;
-            }
-            let a = to(vec2(*x as f32, *y as f32));
-            let b = to(vec2(*x as f32 + *n as f32, *y as f32 + 1.0));
+        let more = m.chart.read(g, (x0, x1), (y0, y1));
+        m.chart.runs((x0, x1), (y0, y1), |x, y, n, col| {
+            let a = to(vec2(x as f32, y as f32));
+            let b = to(vec2(x as f32 + n as f32, y as f32 + 1.0));
             let (ax, ay) = (a.x.max(i.x), a.y.max(i.y));
             let (bx, by) = (b.x.min(i.x + i.w), b.y.min(i.y + i.h));
             if bx > ax && by > ay {
-                p.solid(rect(ax, ay, bx - ax, by - ay), *col);
+                p.solid(rect(ax, ay, bx - ax, by - ay), col);
+            }
+        });
+        for l in m.chart.labels() {
+            let a = to(vec2(l.x as f32, l.y as f32 - if l.country { 8.0 } else { 0.0 }));
+            let w = p.width(&l.text, 20.0);
+            if i.inset(24.0).has(a) && a.x - w * 0.5 > i.x && a.x + w * 0.5 < i.x + i.w {
+                let c = if l.country { [255, 236, 190, 200] } else { [214, 204, 230, 150] };
+                p.centered(a.x, a.y - 10.0, 20.0, &l.text, c);
             }
         }
-        for (x, y, t, top) in &m.labels {
-            let a = to(vec2(*x as f32, *y as f32 - if *top { 8.0 } else { 0.0 }));
-            let w = p.width(t, 20.0);
-            if i.inset(24.0).has(a) && a.x - w * 0.5 > i.x && a.x + w * 0.5 < i.x + i.w {
-                let c = if *top { [255, 236, 190, 200] } else { [214, 204, 230, 150] };
-                p.centered(a.x, a.y - 10.0, 20.0, t, c);
-            }
+        if more {
+            p.centered(f.center().x, i.y + 78.0, 20.0, "Unrolling the map", [DIM[0], DIM[1], DIM[2], 255]);
         }
         let mut hovered = None;
-        for q in g.world.places.iter().filter(|q| q.found) {
+        for q in g.world.places.iter().filter(|q| q.found && !q.is_gap()) {
             let a = to(vec2(q.x as f32, q.y as f32));
             if !i.inset(20.0).has(a) {
                 continue;
@@ -478,6 +402,8 @@ impl Panels {
         let (omen, text) = g.world.omen.text();
         p.text(f.x + 20.0, f.y + 12.0, 30.0, &g.world.name, GOLD);
         p.text(f.x + 20.0, f.y + 44.0, 20.0, &format!("{omen}: {text}"), DIM);
+        let record = format!("Deepest so far: {} fathoms", g.stats.max_depth);
+        p.right(f.x + f.w - 20.0, f.y + 44.0, 20.0, &record, INK);
         p.text(f.x + 16.0, f.y + f.h - 30.0, 20.0, "Drag to move. Scroll to zoom. Teal dots are Kin.", DIM);
         // Legend.
         let mut x = f.x + f.w - 16.0;

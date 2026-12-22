@@ -170,6 +170,18 @@ pub struct Ext {
     /// Rooms found in the ground (rooms.rs); worked out again after loading.
     #[serde(skip)]
     pub rooms: super::rooms::Rooms,
+    /// How often each kind of item has been tempered, by its name in items.ron (deep.rs).
+    pub temper: std::collections::BTreeMap<String, u32>,
+    /// Every Waystone set down, wherever it is: the ground around it may be folded away.
+    pub waystones: std::collections::BTreeSet<P>,
+    /// Sleepers' hollows whose sleeper has been beaten.
+    pub giants_down: std::collections::BTreeSet<P>,
+    /// Times everyone was lost, and the last day of peace for the wanderer who came after (anew.rs).
+    pub wipes: u32,
+    pub calm_day: u32,
+    /// Where each player was over the last few seconds, for what follows them (denizens.rs).
+    #[serde(skip)]
+    pub trails: Vec<std::collections::VecDeque<Vec2>>,
 }
 
 /// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.
@@ -296,6 +308,8 @@ impl Game {
         if self.ext.next_raid == 0 {
             self.ext.next_raid = (self.day + 1).max(2);
         }
+        // Worlds that v0.1.0 closed, by the last seal or otherwise, go on.
+        self.ended = false;
         // Nobody is connected to a world that was just loaded.
         self.fold_guests();
         for (id, g) in std::mem::take(&mut self.ext.gear) {
@@ -314,7 +328,9 @@ impl Game {
         }
         // Everyone is one people: the one you steer is a Kin like the rest, rolled here for a new
         // world.
-        if self.ext.me.is_none() {
+        // Not in the quiet after everyone was lost: a wanderer is on the way.
+        let quiet = self.ext.wipes > 0 && self.player.dead > 0.0;
+        if self.ext.me.is_none() && !quiet {
             let i = self.spawn_kin(self.player.body.pos);
             let mut me = self.kin.remove(i);
             me.role = Role::Digger;
@@ -385,7 +401,7 @@ impl Game {
 
     /// When the one you steer falls and someone else still stands, the Lantern passes to the
     /// nearest of them and the fallen lies hurt where they fell, for the others to carry home.
-    /// Only when no one is left does the bearer wake by the Hearth as before.
+    /// With no one left, see anew.rs.
     pub(super) fn pass_on_fall(&mut self) -> bool {
         let at = self.player.body.pos;
         let near = self

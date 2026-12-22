@@ -254,7 +254,7 @@ impl Game {
     /// Rain grows crops and tops up pools; snow blankets the snow country.
     fn rain_falls(&mut self) {
         let k = self.tick as i32;
-        for r in self.world.hot_regions() {
+        for (r, _) in self.world.hot_regions().into_iter().filter(|k| k.1 == 0) {
             for s in 0..10 {
                 let x = r * R + (hash2(k ^ (s * 7919), r) % R as u32) as i32;
                 let top = self.world.surface_at(x);
@@ -615,7 +615,7 @@ impl Game {
         }
         let known = self.world.known_regions();
         let ready = far.iter().copied().find(|r| {
-            known.contains(r)
+            known.contains(&(*r, 0))
                 && self
                     .world
                     .places
@@ -624,11 +624,11 @@ impl Game {
         });
         let at = self.player.body.center();
         self.fx_at(Sfx::Whisper, at);
-        if let Some(r) = ready.or_else(|| far.iter().copied().find(|r| !known.contains(r))) {
-            if !known.contains(&r) {
-                super::worldgen::prepare(&self.world, r);
+        if let Some(r) = ready.or_else(|| far.iter().copied().find(|r| !known.contains(&(*r, 0)))) {
+            if !known.contains(&(r, 0)) {
+                super::worldgen::prepare(&self.world, (r, 0));
             }
-            self.ext.nature.map = Some((r, if known.contains(&r) { 0.0 } else { 1.5 }));
+            self.ext.nature.map = Some((r, if known.contains(&(r, 0)) { 0.0 } else { 1.5 }));
             self.say(at - vec2(0.0, 1.6), "Reading the map...", [230, 210, 170]);
             true
         } else {
@@ -638,7 +638,7 @@ impl Game {
     }
 
     fn read_map_in(&mut self, r: i32) {
-        self.world.ensure(r);
+        self.world.ensure((r, 0));
         let me = self.player.body.center();
         let pick = (0..self.world.places.len()).find(|i| {
             let p = &self.world.places[*i];
@@ -1733,7 +1733,7 @@ mod tests {
         let p = g.world.places.iter().find(|p| p.found && far(p.x)).expect("far away");
         let (px, py) = (p.x, p.y);
         let mut lit = 0;
-        g.world.survey(px.div_euclid(R), |x, y, _, _, _, _| {
+        g.world.survey((px.div_euclid(R), 0), |x, y, _, _, _, _| {
             if (x - px).abs() < 3 && (y - py).abs() < 3 {
                 lit += 1;
             }
@@ -1815,7 +1815,9 @@ mod tests {
                     i.jump = c.y < me.y - 1.6;
                     i.jump_hit = i.jump && g.tick.is_multiple_of(24);
                 }
+                // The hills are none of its business: no fall ends the fight.
                 g.player.hp = g.max_hp();
+                g.player.fall_from = g.player.body.pos.y;
                 g.step(&i);
                 g.fx.clear();
                 secs += DT;
