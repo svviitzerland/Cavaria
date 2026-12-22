@@ -1,17 +1,17 @@
 //! Kin life caught frame by frame: `cavaria shot life:<what> out.png 7 480x300` writes
 //! `out-0.png`, `out-1.png`... What: `scene:<name>` for any row of scenes.ron, `ill:<name>` for
 //! any of ails.ron, `tired`, `builds`, `ask`, `flee`, `beast:<name>`, `death:<where>` (surface, ember, glow, bed,
-//! friend, snow) and `fish:<n>`, a big fish played by someone who reads it. Set `LIFE_ZOOM` for
+//! friend, snow), and `rod`, `mood` and `fish` (life/angle.rs). Set `LIFE_ZOOM` for
 //! another zoom and `LIFE_FRAMES` for the number of frames.
+mod angle;
+
 use super::{Studio, go_climate, series_path, teleport};
 use crate::gfx::renderer::Batch;
 use crate::gfx::scene::Overlay;
 use crate::sim::asks::Want;
 use crate::sim::body::DT;
 use crate::sim::db::{creature, item, tile};
-use crate::sim::fishing::{Fight, Mood, data};
 use crate::sim::game::Game;
-use crate::sim::inv::Stack;
 use crate::sim::kin::{Role, Trait};
 use crate::sim::player::Input;
 use crate::sim::stage::{scene_named, scenes};
@@ -304,57 +304,7 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                 shot(g, s, at + vec2(0.8, -2.2));
             }
         }
-        "fish" => {
-            let seed: u32 = rest.parse().unwrap_or(1);
-            let (x, y) = set(g, s, "surface");
-            for dx in 2..=13 {
-                for dy in 1..6 {
-                    g.world.set(x + dx, y + dy, tile::AIR);
-                    g.world.set_liquid(x + dx, y + dy, 255, false);
-                }
-                g.world.set(x + dx, y + 6, tile::STONE);
-            }
-            let at = vec2(x as f32 + 0.5, y as f32 + 1.0);
-            g.player.teleport(at);
-            g.player.bag.0[0] = Some(Stack { id: item::ROD_SILVER, n: 1 });
-            g.player.sel = 0;
-            g.kin[0].body.pos = at - vec2(1.6, 0.0);
-            let aim = at + vec2(7.0, 0.0);
-            let cast = Input { aim, main: true, main_hit: true, ..Input::default() };
-            let still = Input { aim, ..Input::default() };
-            step(g, s, &still, 5);
-            step(g, s, &cast, 1);
-            step(g, s, &still, 90);
-            let row = seed as usize % data().fish.len().min(4);
-            let d = &data().fish[row];
-            let Some(line) = &mut g.ext.nature.line else { return shot(g, s, at) };
-            let kg = if seed.is_multiple_of(3) { d.giant * 1.2 } else { d.big * 1.3 };
-            line.wait = 0.0;
-            line.fight = Some(Fight::new(row, kg, 7.0, line.bobber, seed));
-            // Played by someone who reads the fish.
-            let mut k = 0;
-            while let Some(f) = g.ext.nature.line.and_then(|l| l.fight) {
-                let mut i = Input { aim, main: f.ten < 0.8, ..Input::default() };
-                match f.mood {
-                    Mood::Run => i.x = -f32::from(f.side),
-                    Mood::Jump => i.main = false,
-                    Mood::Sulk => i.x = if (k / 12) % 2 == 0 { 1.0 } else { -1.0 },
-                    _ => {}
-                }
-                step(g, s, &i, 1);
-                if k % 55 == 20 {
-                    shot(g, s, at + vec2(3.2, -1.3));
-                }
-                k += 1;
-                if k > 60 * 40 {
-                    break;
-                }
-            }
-            for t in [6, 30, 60] {
-                step(g, s, &still, t);
-                shot(g, s, at + vec2(3.2, -1.3));
-            }
-        }
+        "rod" | "mood" | "fish" => angle::series(kind, rest, g, s, &mut shot),
         _ => {}
     }
 }

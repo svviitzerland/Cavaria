@@ -109,6 +109,7 @@ Before building, we looked at what players praise and dislike in colony and fish
 - **Stones keep the gear.** What the dead carried waits at their stone, so a death costs a friend, not a pick.
 - **A fish fight is one small struct with its own seed.** Server and guest play the same fish. The guest feels the line at once and the server sends the fish's changes of mind and a word twice a second. The server gives the catch.
 - **People cross water, nobody stops in it.** Whoever follows, hauls or idles beside an angler stands on dry ground (`path::beside`), and someone left in the water walks out. They swim along only when the one they follow swims.
+- **The rod is drawn, not a picture.** One pixel wide along a curve that turns from the hand towards whatever pulls, the same for players and Kin (`gfx/angling.rs`). A stiff picture of a rod looked like a sword and could not show how hard the fish pulls.
 - **Losing a big fish costs only the fish.** No broken rods, no lost bait beyond the one used.
 - **Ready for seasons.** `Game::feel` alone says how cold or hot it is where someone stands. Scenes and ailments take conditions from data (`when`), clothes have an extra layer (`Wear`), and a line can be cast, fought and landed through a one tile hole in ice.
 - **Creatures react on screen only** (`gfx/beasts.rs`): a start when they notice someone, a sniff, sleep at night.

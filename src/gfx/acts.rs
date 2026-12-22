@@ -5,6 +5,7 @@
 //! every screen shows the same moment. Each pose is keyed: a wind-up, the thing itself and a
 //! follow-through. Everyone keeps their own pace, so a crowd never moves in step. None of it
 //! writes to the game.
+use super::angling::{Rod, cord, rod};
 use super::anim::{Act, Ctx, Face};
 use super::arrive::{Pose, STAND, arc, smooth};
 use super::atlas::Atlas;
@@ -12,6 +13,7 @@ use super::fx::{Effects, Part};
 use super::scene::Rig;
 use crate::sim::ails::{Cause, SHOWS, ails};
 use crate::sim::body::DT;
+use crate::sim::db::item::ROD_WOOD;
 use crate::sim::db::{BiomeId, ItemId};
 use crate::sim::game::{Fx, Game};
 use crate::sim::kin::{Kin, Task};
@@ -79,6 +81,8 @@ pub struct More {
     pub wear: Option<Wear>,
     /// What makes them ill, and how bad it is: worn on the body, so it shows before any word.
     pub ail: Option<(Cause, f32)>,
+    /// How the rod in their hands is bent and where its line goes.
+    pub rod: Rod,
 }
 impl Default for More {
     fn default() -> Self {
@@ -97,6 +101,7 @@ impl Default for More {
             dark: false,
             wear: None,
             ail: None,
+            rod: Rod::default(),
         }
     }
 }
@@ -194,6 +199,8 @@ pub struct Life {
     pub cues: Vec<(Cue, Vec2, u32)>,
     /// The pose of whoever holds the rod on this screen.
     pub angler: Option<(u32, Act)>,
+    /// Seconds since their line went out.
+    cast: f32,
     pub catch: Option<super::angling::Banner>,
     /// What is remembered of each creature in sight (beasts.rs).
     pub beasts: Vec<super::beasts::Beast>,
@@ -1306,7 +1313,9 @@ impl Effects {
     pub(super) fn watch_life(&mut self, g: &Game) {
         self.life.beat = self.life.beat.wrapping_add(1);
         self.watch_beasts(g);
-        self.life.angler = g.ext.me.as_ref().and_then(|m| super::angling::stance(g).map(|a| (m.id, a)));
+        self.life.cast = if g.ext.nature.line.is_some() { self.life.cast + DT } else { 0.0 };
+        let stance = super::angling::stance(g, self.life.cast);
+        self.life.angler = g.ext.me.as_ref().and_then(|m| stance.map(|a| (m.id, a)));
         if self.life.beat.is_multiple_of(30) || self.life.bodies.is_empty() {
             for b in &mut self.life.bodies {
                 b.seen = false;
@@ -1705,20 +1714,10 @@ pub(super) fn hold(r: &mut Rig, at: &Atlas, p: Prop, h: &Hands) {
             }
         }
         Prop::Rod(bend) => {
-            // A curve that bends the harder it is pulled, and a line down to the water.
-            let dir = Vec2::from_angle(h.arm + std::f32::consts::FRAC_PI_2 - 1.15);
-            let mut p = h.hand - dir * 3.0;
-            for i in 0..22 {
-                let k = i as f32 / 22.0;
-                p += Vec2::from_angle(bend * 1.7 * k * k).rotate(dir);
-                r.dot(at.white, p, if i < 5 { [120, 82, 56] } else { [186, 138, 88] });
-            }
             let end = vec2(30.0 - bend * 5.0, 7.0);
-            for i in 0..=24 {
-                let u = i as f32 / 24.0;
-                let sag = (u * std::f32::consts::PI).sin() * 5.0 * (1.0 - bend * 1.6).max(0.0);
-                r.dot(at.white, p.lerp(end, u) + vec2(0.0, sag), [214, 218, 212]);
-            }
+            let line = Rod { bend, to: Some(r.world(end)), out: true };
+            let tip = rod(r, at, h.hand, h.arm + std::f32::consts::FRAC_PI_2 - 1.15, line, (ROD_WOOD, 0.0));
+            cord(r.out, at, tip, r.world(end), 5.0 * (1.0 - bend * 1.6).max(0.0), [214, 218, 212]);
             let dip = if bend > 0.3 { (h.time * 21.0).sin() } else { (h.time * 2.0).sin() * 0.6 };
             r.dot(at.white, end + vec2(0.0, dip), [236, 70, 60]);
             r.dot(at.white, end + vec2(0.0, 1.0 + dip), [240, 236, 225]);

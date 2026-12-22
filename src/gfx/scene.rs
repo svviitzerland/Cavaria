@@ -186,6 +186,11 @@ impl Rig<'_> {
     pub(super) fn world(&self, off: Vec2) -> Vec2 {
         self.feet + Vec2::from_angle(self.tilt).rotate(vec2(off.x * self.dir, off.y * self.squash))
     }
+    /// The rig-space offset of a world pixel: the way back from `world`.
+    pub(super) fn inside(&self, p: Vec2) -> Vec2 {
+        let d = Vec2::from_angle(-self.tilt).rotate(p - self.feet);
+        vec2(d.x * self.dir, d.y / self.squash.max(0.1))
+    }
     pub(super) fn part(&mut self, s: Spr, off: Vec2, rot: f32, tint: [u8; 3]) {
         let p = self.world(off);
         self.out.at(
@@ -1485,14 +1490,21 @@ impl Frame {
             && !k.climbing
         {
             match at.held[id as usize] {
+                _ if hold == Hold::Rod => {
+                    let crank = if life.rod.out && life.rod.bend > 0.3 { time * 17.0 } else { 0.6 };
+                    let tip = super::angling::rod(&mut r, at, hand, tool_dir, life.rod, (id, crank));
+                    if !life.rod.out {
+                        let swing = (time * 2.1).sin() * 0.1 + ph.sin() * m * 0.25 + k.body.vel.x * 0.04;
+                        super::angling::dangle(r.out, at, tip, swing);
+                    }
+                    if steer.is_some() {
+                        self.rod_tip = Some(tip);
+                    }
+                }
                 Some(s) => {
                     let base = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 };
                     let squash = strike.map_or(1.0, |s| s.squash);
                     r.held_squashed(s, hand, tool_dir, base + extra, squash);
-                    if hold == Hold::Rod && steer.is_some() {
-                        let len = base + extra + f32::from(s.h) * 0.5;
-                        self.rod_tip = Some(r.world(hand + Vec2::from_angle(tool_dir) * len));
-                    }
                     if let Some((d0, e0, k)) = strike.and_then(|s| s.smear) {
                         // The arc the head just swept, as a streak of pale pixels.
                         let len = base + f32::from(s.h) * 0.5 - 2.0;

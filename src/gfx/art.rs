@@ -2570,12 +2570,7 @@ pub fn held(id: ItemId) -> Option<Canvas> {
             c.oval(5.0, 4.6, 1.2, 1.4, [255, 244, 206]);
             c
         }
-        Hold::Rod => {
-            let mut c = Canvas::new(8, 30);
-            c.line((4.0, 29.0), (4.0, 1.0), 1.1, t).rect(3, 22, 2, 3, DARKWOOD).rect(2, 23, 1, 2, METAL);
-            c.finish(0.8, true)
-        }
-        Hold::Horn | Hold::Other => return None,
+        Hold::Rod | Hold::Horn | Hold::Other => return None,
     };
     Some(c)
 }
