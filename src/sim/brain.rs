@@ -376,10 +376,14 @@ impl Game {
             far
         };
         let (trees, grass) = (beyond(&b.trees), beyond(&b.grass));
+        // Whoever is somewhere no way leads to from home still has what lies around them.
+        let shut_in: Vec<P> =
+            self.kin.iter().map(super::kin::Kin::tile).filter(|p| !reach.near(*p, 1)).collect();
+        let beside = |p: P| shut_in.iter().any(|k| (k.0 - p.0).abs() + (k.1 - p.1).abs() < 16);
         for v in [&mut b.trees, &mut b.grass, &mut b.ripe, &mut b.ore, &mut b.faces, &mut b.farm_ends] {
-            v.retain(|p| reach.near(*p, 1));
+            v.retain(|p| reach.near(*p, 1) || beside(*p));
         }
-        b.buried.retain(|p| reach.near(*p, 3));
+        b.buried.retain(|p| reach.near(*p, 3) || beside(*p));
         b.soil.retain(|p| reach.near((p.0, p.1 - 1), 1));
         for (v, far) in [(&mut b.trees, trees), (&mut b.grass, grass)] {
             if v.len() < 8 {

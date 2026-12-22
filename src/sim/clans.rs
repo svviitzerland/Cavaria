@@ -597,7 +597,7 @@ impl Game {
         if self.tick.is_multiple_of(30) {
             for i in 0..self.world.places.len() {
                 let p = &self.world.places[i];
-                if p.kind == PlaceKind::Hold && self.world.is_hot(p.x.div_euclid(R)) {
+                if p.kind == PlaceKind::Hold && self.world.is_hot_at(p.x, p.y) {
                     self.ensure_hold(i);
                 }
             }
@@ -736,7 +736,7 @@ impl Game {
             let d = &CLANS[hold.clan as usize];
             for f in &mut hold.folk {
                 let k = &mut f.kin;
-                if !world.is_hot((k.body.pos.x.floor() as i32).div_euclid(R)) {
+                if !world.is_hot_at(k.body.pos.x.floor() as i32, k.body.pos.y as i32) {
                     continue;
                 }
                 k.body.was = k.body.pos;
@@ -781,7 +781,7 @@ impl Game {
         if let Some(m) = &mut clans.market {
             let k = &mut m.trader;
             k.body.was = k.body.pos;
-            if world.is_hot((k.body.pos.x.floor() as i32).div_euclid(R)) {
+            if world.is_hot_at(k.body.pos.x.floor() as i32, k.body.pos.y as i32) {
                 walk(world, k, hx as f32 + 7.5, 2.0);
             }
         }
@@ -797,7 +797,7 @@ impl Game {
             let p = &self.world.places[i];
             if p.kind != PlaceKind::Warren
                 || self.ext.clans.cleared.contains(&(i as u32))
-                || !self.world.is_hot(p.x.div_euclid(R))
+                || !self.world.is_hot_at(p.x, p.y)
             {
                 continue;
             }
@@ -1577,10 +1577,11 @@ mod tests {
         g.command(crate::sim::game::Cmd::Clan(place, ClanCmd::Hand(id)));
         assert_eq!(g.ext.clans.trust[c], before);
         let had = g.player.bag.count(reward);
-        g.player.bag.add(it, n);
+        let own = g.player.bag.count(it);
+        g.player.bag.add(it, n - own.min(n));
         g.command(crate::sim::game::Cmd::Clan(place, ClanCmd::Hand(id)));
         assert!(g.ext.clans.trust[c] > before, "trust {} -> {}", before, g.ext.clans.trust[c]);
-        assert_eq!(g.player.bag.count(it), 0, "handed over");
+        assert_eq!(g.player.bag.count(it), own.saturating_sub(n), "handed over");
         assert!(g.player.bag.count(reward) >= had + 3, "rewarded");
         assert!(g.ext.clans.requests.iter().all(|r| r.id != id));
         assert_eq!(g.ext.clans.done, 1);

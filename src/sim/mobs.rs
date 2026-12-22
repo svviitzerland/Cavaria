@@ -3,6 +3,7 @@ use super::body::{Body, DT, GRAVITY, Move};
 use super::db::{Ai, BiomeId, CreatureDef, Pot, When, creature, db, item_def, tile, tile_def};
 use super::game::{Fx, Game, Sfx, tile_center};
 use super::renown::Boon;
+use super::strata::Trick;
 use super::tales::Tale;
 use super::world::Omen;
 use glam::{Vec2, vec2};
@@ -70,7 +71,7 @@ impl Game {
             id,
             kind,
             body: Body::new(at, d.w, d.h),
-            hp: d.hp,
+            hp: self.world.hp_of(d, at),
             facing: 1,
             hurt: 0.0,
             stun: 0.0,
@@ -88,11 +89,28 @@ impl Game {
     }
 
     pub fn hurt_mob(&mut self, i: usize, dmg: f32, from: Vec2, kb: f32, by_us: bool) {
+        let max = self.mob_max(&self.mobs[i]);
         let m = &mut self.mobs[i];
         if m.hp <= 0.0 {
             return;
         }
         let d = m.def();
+        if d.ai == Ai::Shell && m.phase == 0 && dmg < max * 3.0 {
+            // Shut tight. Only a heavy blow cracks it open.
+            let at = m.body.center();
+            m.anger = 12.0;
+            m.goal = Some(from);
+            m.mind = 5.0;
+            if kb >= 14.0 {
+                m.phase = 2;
+                m.cd = 2.6;
+                m.stun = 0.6;
+                self.fx_at(Sfx::Crumble, at);
+            } else {
+                self.fx.push(Fx::Strike { at, tile: tile::STILLSTONE, flow: 0, mine: true });
+            }
+            return;
+        }
         let dealt = (dmg - d.armor).max(dmg * 0.25).max(1.0);
         m.hp -= dealt;
         m.hurt = 0.18;
@@ -101,13 +119,13 @@ impl Game {
         m.mind = 5.0;
         let c = m.body.center();
         let dir = (c - from).normalize_or_zero();
-        let mass = if d.boss || d.ai == Ai::Listener { 0.12 } else { 1.0 };
+        let mass = if d.boss || matches!(d.ai, Ai::Listener | Ai::Giant) { 0.12 } else { 1.0 };
         if kb > 0.0 {
             m.body.vel = m.body.vel * 0.3 + vec2(dir.x * kb, -kb * 0.45) * mass;
             m.stun = m.stun.max(0.16 * mass);
         }
         // Madam Snuff leaves before she can lose, twice.
-        if d.name == "madam_snuff" && m.hp < d.hp * 0.25 && self.ext.snuff < 2 {
+        if d.name == "madam_snuff" && m.hp < max * 0.25 && self.ext.snuff < 2 {
             m.hp = 0.0;
             m.raider = false;
             self.snuff_falls(c);
@@ -141,6 +159,9 @@ impl Game {
             self.snuff_falls(c);
         }
         self.mob_fallen(i);
+        if d.ai == Ai::Giant {
+            self.sleeper_falls(c);
+        }
         let luck = self.luck();
         let veil = if self.world.omen == Omen::ThinVeil && d.ai == Ai::Hush { 0.3 } else { 0.0 };
         for (it, n, p) in &d.drop_ids {
@@ -148,7 +169,12 @@ impl Game {
             if charm && (self.player.bag.count(*it) > 0 || self.player.charms.contains(&Some(*it))) {
                 self.drop_item(c, super::db::item::AMBER, 4);
             } else if self.rng.chance(p + luck * 0.4 + veil) {
-                self.drop_item(c, *it, *n);
+                let more = if matches!(item_def(*it).kind, super::db::ItemKind::Material) {
+                    self.world.plenty(c.x as i32, c.y as i32)
+                } else {
+                    1.0
+                };
+                self.drop_item(c, *it, (*n as f32 * more).round() as u32);
             }
         }
         self.fx.push(Fx::Burst { at: c, color: [240, 226, 200], n: if d.boss { 90 } else { 16 }, up: 5.0 });
@@ -162,7 +188,8 @@ impl Game {
         }
         let who = self.companion_or_me();
         if d.boss {
-            self.tell(Tale::Warden, &who, &d.label, "", 0);
+            let label = self.mob_label(&self.mobs[i]);
+            self.tell(Tale::Warden, &who, &label, "", 0);
         } else if d.dmg > 0.0 && !self.stats.slain_kinds.contains(&kind) && (d.ai != Ai::Hush || d.hp > 100.0)
         {
             self.stats.slain_kinds.push(kind);
@@ -172,7 +199,7 @@ impl Game {
     }
 
     /// Nearest person a creature could attack, as (position, `is_player`, index).
-    pub(super) fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
+    pub fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
         let mut best = None;
         let mut bd = max;
         // Every player, the first Lantern or a guest, is fair game alike.
@@ -202,12 +229,18 @@ impl Game {
             self.mob_contact(i);
         }
         self.noises = noises;
+        self.trail_tick();
+        self.sleepers_tick();
         let hearth = tile_center(self.world.hearth.0, self.world.hearth.1);
         self.mobs.retain(|m| {
             // Creatures stay while anyone is about, not only the first Lantern.
             let far = people.iter().all(|p| m.body.pos.distance(*p) > 62.0);
             m.hp > 0.0 && (m.raider && m.body.pos.distance(hearth) < 200.0 || !far)
         });
+        if !self.ext.loot.is_empty() {
+            let mobs = &self.mobs;
+            self.ext.loot.retain(|l| mobs.iter().any(|m| m.id == l.0));
+        }
         if self.tick.is_multiple_of(45) {
             self.try_spawn();
         }
@@ -228,8 +261,9 @@ impl Game {
         if m.mind <= 0.0 {
             m.goal = None;
         }
+        let carry = w.feel(c.y as i32).hear;
         for (at, loud) in noises {
-            let r = d.hear * loud;
+            let r = d.hear * loud * carry;
             if c.distance(*at) < r && w.sound_distance(c.x, c.y, at.x, at.y) < r {
                 m.goal = Some(*at);
                 m.mind = m.mind.max(4.0);
@@ -257,7 +291,9 @@ impl Game {
             self.hurt_mob(i, 18.0, c, 0.0, false);
         }
         if trap {
-            self.hurt_mob(i, 12.0, c + vec2(0.0, 1.0), 5.0, true);
+            // Where creatures are tougher, so is what is built against them.
+            let dmg = 12.0 * super::strata::toughness(self.world.level(c.y as i32));
+            self.hurt_mob(i, dmg, c + vec2(0.0, 1.0), 5.0, true);
         }
         if chime {
             self.hurt_mob(i, 11.0, c, 0.0, true);
@@ -274,6 +310,26 @@ impl Game {
         let c = self.mobs[i].body.center();
         if d.ai == Ai::Raider {
             return self.raider_think(i);
+        }
+        if matches!(
+            d.ai,
+            Ai::Tether | Ai::Shell | Ai::Lurk | Ai::Thief | Ai::Trail | Ai::Burrow | Ai::Guide | Ai::Giant
+        ) {
+            let eyes =
+                !(matches!(d.ai, Ai::Guide | Ai::Burrow) || d.ai == Ai::Giant && self.mobs[i].phase == 0);
+            let prey = self
+                .nearest_person(c, 11.0)
+                .filter(|(p, _)| eyes && self.world.sees(c.x, c.y, p.x, p.y))
+                .map(|p| p.0);
+            // A lurker gives nothing away by looking.
+            if let Some(p) = prey
+                && !(d.ai == Ai::Lurk && self.mobs[i].phase == 0)
+            {
+                let m = &mut self.mobs[i];
+                m.goal = Some(p);
+                m.mind = m.mind.max(2.5);
+            }
+            return self.denizen_think(i, prey);
         }
         let calm_boar = d.ai == Ai::Boar && self.mobs[i].anger <= 0.0;
         let ai = match d.ai {
@@ -307,7 +363,6 @@ impl Game {
         let speed = d.speed * slow;
         let mut step = Move { step_up: true, ..Default::default() };
         match ai {
-            Ai::Boar | Ai::Raider => {}
             Ai::Graze => {
                 let scared = m.anger > 0.0;
                 if r < 0.01 {
@@ -429,6 +484,8 @@ impl Game {
                 m.body.vel += (want - m.body.vel) * 0.05;
             }
             Ai::Warden => return self.warden_think(i, to),
+            // Boars walk or graze, and the rest think elsewhere.
+            _ => {}
         }
         m.body.step(w, step);
         if m.body.vel.x.abs() > 0.4 && (goal.is_some() || d.ai != Ai::Graze) {
@@ -436,7 +493,7 @@ impl Game {
         }
         if d.ai == Ai::Caster && goal.is_some() && m.cd <= 0.0 && to.length() < 14.0 && slow > 0.0 {
             m.cd = 2.2;
-            let dmg = d.dmg;
+            let dmg = self.world.dmg_of(d, d.dmg, c);
             self.shots.push(Shot::new(ShotKind::Spit, c, to.normalize_or_zero() * 11.0, dmg, false));
             self.fx_at(Sfx::Growl, c);
         }
@@ -480,11 +537,24 @@ impl Game {
         if super::nature::GIANTS.contains(&self.mobs[i].def().name.as_str()) {
             return self.giant_think(i, to);
         }
+        let max = self.mob_max(&self.mobs[i]);
+        let gate = self.gate_warden_of(&self.mobs[i]);
+        let (quick, moves) = gate.as_ref().map_or((1.0, vec![]), |g| (g.of(|t| t.speed), g.moves()));
+        let helper = gate.as_ref().map(|_| self.local_kind(self.mobs[i].body.pos.y as i32));
+        let harm = self.world.dmg_of(self.mobs[i].def(), self.mobs[i].def().dmg, self.mobs[i].body.pos)
+            * gate.as_ref().map_or(1.0, |g| g.of(|t| t.dmg));
+        let mends = gate.as_ref().is_some_and(|g| g.traits.iter().any(|t| t.mends));
+        let mut quake = false;
         let w = &self.world;
         let m = &mut self.mobs[i];
         let d = m.def();
         let c = m.body.center();
-        let rage = 1.0 + (1.0 - m.hp / d.hp) * 0.7;
+        // Anger is 12 at every blow and runs down: three seconds unhurt and it starts to heal.
+        if mends && m.anger < 9.0 {
+            m.hp = (m.hp + max * 0.02 * DT).min(max);
+        }
+        let speed = d.speed * quick;
+        let rage = 1.0 + (1.0 - m.hp / max) * 0.7;
         if to.x.abs() > 0.5 && m.phase != 2 {
             m.facing = to.x.signum() as i8;
         }
@@ -498,10 +568,10 @@ impl Game {
             0 => {
                 if flies {
                     let want =
-                        (to - vec2(f32::from(m.facing) * 5.0, 4.0)).clamp_length_max(1.0) * d.speed * rage;
+                        (to - vec2(f32::from(m.facing) * 5.0, 4.0)).clamp_length_max(1.0) * speed * rage;
                     m.body.vel += (want - m.body.vel) * 0.05;
                 } else {
-                    m.body.vel.x += (f32::from(m.facing) * d.speed * rage - m.body.vel.x) * 0.08;
+                    m.body.vel.x += (f32::from(m.facing) * speed * rage - m.body.vel.x) * 0.08;
                     m.body.vel.y += GRAVITY * DT;
                     if m.body.ground && (m.body.wall != 0 || to.y < -4.0 && m.t % 1.0 < DT) {
                         m.body.vel.y = -19.0;
@@ -523,13 +593,50 @@ impl Game {
                 if m.cd <= 0.0 {
                     m.phase = 2;
                     let dir = to.normalize_or_zero();
+                    let trick = moves.get(m.t as usize % moves.len().max(1)).copied();
                     match d.name.as_str() {
+                        _ if trick.is_some() => match trick {
+                            Some(Trick::Leap) if flies => {
+                                m.body.vel = dir * 20.0;
+                                m.cd = 0.7;
+                            }
+                            Some(Trick::Leap) => {
+                                m.body.vel = vec2(to.x.clamp(-9.0, 9.0) * 1.3, -20.0);
+                                m.cd = 1.4;
+                            }
+                            Some(Trick::Charge | Trick::Fire) => {
+                                m.body.vel =
+                                    if flies { dir * 22.0 } else { vec2(f32::from(m.facing) * 24.0, -4.0) };
+                                m.cd = 0.8;
+                            }
+                            Some(Trick::Summon) => {
+                                summon = helper.map(|h| (h, 2));
+                                m.cd = 0.4;
+                            }
+                            Some(Trick::Ring) => {
+                                for k in 0..10 {
+                                    let a = k as f32 * std::f32::consts::TAU / 10.0 + m.t;
+                                    shots.push((ShotKind::Note, Vec2::from_angle(a) * 7.5));
+                                }
+                                m.cd = 0.5;
+                            }
+                            Some(Trick::Fan) => {
+                                for k in -2..=2 {
+                                    shots.push((ShotKind::Spit, vec2(dir.x * 12.0, -7.0 + k as f32 * 2.2)));
+                                }
+                                m.cd = 0.4;
+                            }
+                            _ => {
+                                quake = true;
+                                m.cd = 0.6;
+                            }
+                        },
                         "mother_root" | "chimeking" if m.t as i32 % 2 == 0 => {
                             m.body.vel = vec2(to.x.clamp(-9.0, 9.0) * 1.3, -20.0);
                             m.cd = 1.4;
                         }
                         "mother_root" => {
-                            summon = Some(("snapper", 1));
+                            summon = Some((creature("snapper"), 1));
                             m.cd = 0.3;
                         }
                         "chimeking" => {
@@ -541,7 +648,7 @@ impl Game {
                         }
                         "drowned_lord" => {
                             if m.t as i32 % 3 == 0 {
-                                summon = Some(("hushling", 1));
+                                summon = Some((creature("hushling"), 1));
                             }
                             for k in 0..8 {
                                 let a = k as f32 * std::f32::consts::FRAC_PI_4 + m.t;
@@ -571,7 +678,8 @@ impl Game {
                 if !flies {
                     m.body.vel.y += GRAVITY * DT;
                 }
-                if d.name == "cinderstag" && (m.t * 20.0) as i32 % 3 == 0 {
+                let fire = d.name == "cinderstag" && moves.is_empty() || moves.contains(&Trick::Fire);
+                if fire && (m.t * 20.0) as i32 % 3 == 0 {
                     shots.push((ShotKind::Spit, vec2(0.0, -6.0)));
                 }
                 if m.body.landed > 12.0 {
@@ -599,7 +707,7 @@ impl Game {
             }
         }
         m.body.step(w, step);
-        let (dmg, foot) = (d.dmg, m.body.pos);
+        let (dmg, foot) = (harm, m.body.pos);
         let started = m.phase == 2 && !(shots.is_empty() && summon.is_none());
         for (k, v) in shots {
             let mut s = Shot::new(k, c, v, dmg * 0.6, false);
@@ -610,40 +718,45 @@ impl Game {
             && self.mobs.len() < 14
         {
             for _ in 0..n {
-                let k = self.spawn_mob(creature(kind), c, true);
+                let k = self.spawn_mob(kind, c, true);
                 self.mobs[k].body.vel = vec2(to.x.signum() * 6.0, -9.0);
             }
         }
         if started {
             self.fx_at(Sfx::Growl, c);
         }
+        if quake {
+            let (x, y) = (foot.x as i32, foot.y as i32);
+            self.world.shake_loose(x, y - 6, 14);
+            self.world.loosen(x, y - 6, 14);
+            self.fx.push(Fx::Shake(1.0));
+            self.fx_at(Sfx::Crumble, foot);
+        }
         if slam {
-            self.fx.push(Fx::Shake(0.8));
-            self.fx.push(Fx::Ring { at: foot, r: 8.0, color: [1.0, 0.5, 0.35], ping: false });
-            self.fx.push(Fx::Burst { at: foot, color: [170, 150, 140], n: 30, up: 5.0 });
-            self.fx_at(Sfx::Boom, foot);
-            self.noise(foot, 1.2, false);
-            for who in self.persons() {
-                self.as_person(who, |g| {
-                    if g.player.body.pos.distance(foot) < 5.0 && g.player.body.ground {
-                        g.hurt_player(dmg * 0.8, foot, "Flattened by a Warden.");
-                    }
-                });
-            }
+            self.stomp(foot, 5.0, dmg * 0.8, "Flattened by a Warden.");
         }
     }
 
     fn mob_contact(&mut self, i: usize) {
         let m = &self.mobs[i];
         let d = m.def();
-        let calm = matches!(d.ai, Ai::Moth | Ai::Boar) && m.anger <= 0.0;
+        let calm = match d.ai {
+            Ai::Moth | Ai::Boar => m.anger <= 0.0,
+            // Asleep, disguised or deep in the rock they harm nobody, and thieves only take.
+            Ai::Giant | Ai::Lurk => m.phase == 0,
+            Ai::Burrow => m.phase != 1,
+            Ai::Shell => m.phase != 2 || m.cd < 1.6,
+            Ai::Thief => true,
+            _ => false,
+        };
         if d.dmg <= 0.0 || m.hp <= 0.0 || m.stun > 0.0 || calm {
             return;
         }
         let (b, c) = (m.body.clone(), m.body.center());
-        let label = &d.label;
+        let label = &self.mob_label(m);
         let art = if label.starts_with("The ") || label == "Silence" { "" } else { "a " };
-        let (dmg, hush, cause) = (d.dmg, d.ai == Ai::Hush, format!("Killed by {art}{label}."));
+        let dmg = self.world.dmg_of(d, d.dmg, c) * self.gate_warden_of(m).map_or(1.0, |g| g.of(|t| t.dmg));
+        let (hush, cause) = (d.ai == Ai::Hush, format!("Killed by {art}{label}."));
         for who in self.persons() {
             let back = self.as_person(who, |g| {
                 if !b.overlaps(&g.player.body) {
@@ -662,7 +775,7 @@ impl Game {
         }
         for k in 0..self.kin.len() {
             if self.kin[k].downed <= 0.0 && self.kin[k].body.overlaps(&b) {
-                self.hurt_kin(k, d.dmg * 0.7, &format!("Killed by {label}."));
+                self.hurt_kin(k, dmg * 0.7, &format!("Killed by {label}."));
                 if d.ai == Ai::Hush && self.kin[k].muted <= 0.0 && self.rng.chance(0.3) {
                     self.kin[k].muted = 120.0;
                     self.kin[k].think("...");
@@ -790,7 +903,10 @@ impl Game {
         };
         // Kiln Moons crowd the hill and Wickwake empties it.
         let crowd = self.spawn_scale(biome == BiomeId::Surface);
-        let cap = (base * plenty * crowd * (1.0 + self.stir / 120.0)) as usize;
+        let feel = self.world.feel(me.y as i32);
+        // The first days of a wanderer who found an empty colony are quiet ones up on the hill.
+        let peace = if self.calm() && biome == BiomeId::Surface { 0.3 } else { 1.0 };
+        let cap = (base * plenty * crowd * feel.spawn * peace * (1.0 + self.stir / 120.0)) as usize;
         if self.mobs.iter().filter(|m| !m.raider && m.body.pos.distance(me) < 62.0).count() >= cap {
             return;
         }
@@ -801,7 +917,11 @@ impl Game {
             if self.world.solid(x, y) || self.world.solid(x, y - 1) || self.lit_by_people(x, y) {
                 continue;
             }
-            let b = self.world.biome_at(x, y);
+            let mut b = self.world.biome_at(x, y);
+            if y >= self.world.below() && self.rng.chance(0.3) {
+                // Neighbours who have moved in.
+                b = self.world.stratum(self.world.stratum_at(y)).guest;
+            }
             let wet = self.world.liquid(x, y).0 > 50;
             let grounded = self.world.solid(x, y + 1);
             let pool: Vec<(u16, u32)> = db()
@@ -817,7 +937,9 @@ impl Game {
                 })
                 .filter(|(_, d)| match d.ai {
                     Ai::Swim => wet,
-                    Ai::Fly | Ai::Moth | Ai::Ghost | Ai::Hush => true,
+                    Ai::Fly | Ai::Moth | Ai::Ghost | Ai::Hush | Ai::Guide | Ai::Trail => true,
+                    Ai::Tether => (1..14).any(|d| self.world.solid(x, y - d)),
+                    Ai::Burrow => grounded && self.world.solid(x, y + 2),
                     _ => grounded && !wet,
                 })
                 .map(|(i, d)| (i as u16, d.weight))
@@ -830,11 +952,30 @@ impl Game {
             for (k, wt) in pool {
                 roll -= wt as i32;
                 if roll < 0 {
-                    self.spawn_mob(k, vec2(x as f32 + 0.5, y as f32 + 1.0), false);
+                    let mut at = vec2(x as f32 + 0.5, y as f32 + 1.0);
+                    match db().creatures[k as usize].ai {
+                        Ai::Tether => {
+                            let up = (1..14).find(|d| self.world.solid(x, y - d)).unwrap_or(1);
+                            at.y = (y - up + 1) as f32 + db().creatures[k as usize].h + 0.05;
+                        }
+                        Ai::Burrow => at.y += 2.0,
+                        _ => {}
+                    }
+                    self.spawn_mob(k, at, false);
                     return;
                 }
             }
         }
+    }
+
+    /// A creature that belongs at a depth, for Wardens that call for help.
+    fn local_kind(&self, y: i32) -> u16 {
+        let b = self.world.stratum_biome(self.world.stratum_at(y));
+        let fits = |d: &CreatureDef| {
+            d.biomes.contains(&b) && matches!(d.ai, Ai::Walk | Ai::Hop | Ai::Fly | Ai::Hush)
+        };
+        let i = db().creatures.iter().position(fits);
+        i.map_or_else(|| creature("hushling"), |i| i as u16)
     }
 
     /// Spawns attackers just outside the light around a point.

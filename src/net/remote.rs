@@ -187,6 +187,7 @@ pub struct Remote {
     batch: Vec<Pad>,
     /// Sent controls the server has not used yet, with where they were guessed to leave us.
     pending: VecDeque<(u32, Pad, Motion)>,
+    polls: u32,
     /// The server's last word on our motion.
     base: Option<Motion>,
     /// What a correction moved on screen, eased away over a few frames.
@@ -301,6 +302,7 @@ fn connect_with(
         seq: 1,
         batch: vec![],
         pending: VecDeque::new(),
+        polls: 0,
         base: None,
         offset: Vec2::ZERO,
         corrections: 0,
@@ -596,14 +598,19 @@ impl Remote {
             self.last_heard = Instant::now();
             ticks += usize::from(self.take(g, m));
         }
+        // Ground far behind is folded away here too, however long the journey.
+        self.polls = self.polls.wrapping_add(1);
+        if self.polls.is_multiple_of(60) {
+            g.world.keep_copy(g.player.body.tile());
+        }
         ticks
     }
 
     /// Applies one message from the server to `g`. True for a world update.
     pub fn take(&mut self, g: &mut Game, m: Down) -> bool {
         match m {
-            Down::Region { r, bytes } => {
-                if let Err(e) = g.world.put_region_bytes(r, &bytes) {
+            Down::Region { k, bytes } => {
+                if let Err(e) = g.world.put_region_bytes(k, &bytes) {
                     eprintln!("net: {e}");
                 }
             }
@@ -645,6 +652,7 @@ impl Remote {
             seq: 1,
             batch: vec![],
             pending: VecDeque::new(),
+            polls: 0,
             base: None,
             offset: Vec2::ZERO,
             corrections: 0,

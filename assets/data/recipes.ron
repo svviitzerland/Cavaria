@@ -140,4 +140,5 @@
  (out:"firepot", n:4, at:Workbench, needs:[("clay",1), ("coal",2), ("rag",1)]),
  (out:"chowder", n:2, at:Kitchen, needs:[("trout",1), ("mudcat",1), ("deepfish",1)]),
  (out:"trout_roast", n:1, at:Kitchen, needs:[("trout",1)]),
+ (out:"salt_meat", n:2, at:Kitchen, needs:[("raw_meat",2), ("salt",1)]),
 ]

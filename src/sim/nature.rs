@@ -1,6 +1,7 @@
 //! The open world: fishing, weather, great beasts called with lures, sunken crates and old maps,
 //! fire, and the nights that are not like the others.
 use super::body::{Body, DT, GRAVITY, Move};
+use super::clime::Falls;
 use super::db::{Ai, BiomeId, ItemId, ItemKind, Trick, creature, db, item, item_def, tile};
 use super::game::{DAY_SECS, Fx, Game, Sfx, tile_center};
 use super::mobs::{Mob, Shot, ShotKind};
@@ -175,7 +176,7 @@ impl Game {
 
     pub(super) fn weather_tick(&mut self) {
         let me = self.player.body.pos;
-        let climate = self.world.climate_at(me.x as i32);
+        let falls = self.world.falls(me.x as i32);
         let near = self.near_sky();
         if self.ext.nature.seen_day != self.day {
             // Fog comes most mornings after rain, and some mornings anyway.
@@ -210,12 +211,12 @@ impl Game {
             n.wind_to = self.rng.range(-0.6, 0.6) * if sky == 2 { 1.6 } else { 1.0 };
             n.wind_to = n.wind_to.clamp(-1.0, 1.0);
             if sky != was && sky > 0 && near {
-                let (t, b) = match (sky, climate) {
+                let (t, b) = match (sky, falls) {
                     (2, _) => {
                         ("A storm is coming", "Lightning looks for tall trees. The Dimmers will stay home.")
                     }
-                    (_, 1) => ("Snow", "Soft and silent. Even the Kin whisper."),
-                    (_, 3) => ("Sand-haze", "The dunes are on the move."),
+                    (_, Falls::Snow) => ("Snow", "Soft and silent. Even the Kin whisper."),
+                    (_, Falls::Sand) => ("Sand-haze", "The dunes are on the move."),
                     _ => ("Rain", "The barley drinks and the ponds fill."),
                 };
                 self.toast(t, b, [170, 196, 230]);
@@ -254,12 +255,12 @@ impl Game {
     /// Rain grows crops and tops up pools; snow blankets the snow country.
     fn rain_falls(&mut self) {
         let k = self.tick as i32;
-        for r in self.world.hot_regions() {
+        for (r, _) in self.world.hot_regions().into_iter().filter(|k| k.1 == 0) {
             for s in 0..10 {
                 let x = r * R + (hash2(k ^ (s * 7919), r) % R as u32) as i32;
                 let top = self.world.surface_at(x);
-                let climate = self.world.climate_at(x);
-                if climate == 1 {
+                let falls = self.world.falls(x);
+                if falls == Falls::Snow {
                     if s < 2
                         && self.world.get(x, top) == tile::GRASS
                         && self.world.get(x, top - 1) == tile::AIR
@@ -268,7 +269,7 @@ impl Game {
                     }
                     continue;
                 }
-                if climate == 3 {
+                if falls == Falls::Sand {
                     continue;
                 }
                 for y in top - 3..=top + 1 {
@@ -615,7 +616,7 @@ impl Game {
         }
         let known = self.world.known_regions();
         let ready = far.iter().copied().find(|r| {
-            known.contains(r)
+            known.contains(&(*r, 0))
                 && self
                     .world
                     .places
@@ -624,11 +625,11 @@ impl Game {
         });
         let at = self.player.body.center();
         self.fx_at(Sfx::Whisper, at);
-        if let Some(r) = ready.or_else(|| far.iter().copied().find(|r| !known.contains(r))) {
-            if !known.contains(&r) {
-                super::worldgen::prepare(&self.world, r);
+        if let Some(r) = ready.or_else(|| far.iter().copied().find(|r| !known.contains(&(*r, 0)))) {
+            if !known.contains(&(r, 0)) {
+                super::worldgen::prepare(&self.world, (r, 0));
             }
-            self.ext.nature.map = Some((r, if known.contains(&r) { 0.0 } else { 1.5 }));
+            self.ext.nature.map = Some((r, if known.contains(&(r, 0)) { 0.0 } else { 1.5 }));
             self.say(at - vec2(0.0, 1.6), "Reading the map...", [230, 210, 170]);
             true
         } else {
@@ -638,7 +639,7 @@ impl Game {
     }
 
     fn read_map_in(&mut self, r: i32) {
-        self.world.ensure(r);
+        self.world.ensure((r, 0));
         let me = self.player.body.center();
         let pick = (0..self.world.places.len()).find(|i| {
             let p = &self.world.places[*i];
@@ -1733,7 +1734,7 @@ mod tests {
         let p = g.world.places.iter().find(|p| p.found && far(p.x)).expect("far away");
         let (px, py) = (p.x, p.y);
         let mut lit = 0;
-        g.world.survey(px.div_euclid(R), |x, y, _, _, _, _| {
+        g.world.survey((px.div_euclid(R), 0), |x, y, _, _, _, _| {
             if (x - px).abs() < 3 && (y - py).abs() < 3 {
                 lit += 1;
             }
@@ -1815,7 +1816,9 @@ mod tests {
                     i.jump = c.y < me.y - 1.6;
                     i.jump_hit = i.jump && g.tick.is_multiple_of(24);
                 }
+                // The hills are none of its business: no fall ends the fight.
                 g.player.hp = g.max_hp();
+                g.player.fall_from = g.player.body.pos.y;
                 g.step(&i);
                 g.fx.clear();
                 secs += DT;

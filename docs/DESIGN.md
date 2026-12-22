@@ -22,11 +22,25 @@ The Kin, a small folk, sealed the mountain Cavaria in to let it sleep. The keepe
 - **Minutes:** call to see ore, choose a route, watch the Stir, decide whether to go further.
 - **A day (about 10 min):** expedition by day; at dusk the Kin go home, eat at the nearest storeroom and sleep in their own rooms. Every few nights a **Hush Tide** attacks.
 - **A session:** reach a goal or two, earn a level of renown, choose a perk, make room for the newcomer. Make a seal key, hold its shrine, open a layer.
-- **A world:** break the last seal and the mountain wakes.
+- **A world:** open the five seals, then go down through the Below, one stratum after another. Nothing ends a world.
 
 ## Systems
 ### World
-Endless, made region by region from a seed. Surface (one of 3 climates), Rootways, three middle layers drawn from six biomes (Chime Caves, Glowmoss Gardens, Drowned Halls, Frost Hollows, Emberdeep, Amber Ossuary), then the Hush. Layers are separated by unbreakable stillstone with a seal shrine above it. Each world also has an **Omen** that bends a rule, and generated names for itself and its places. Falling sand, flowing water and lava (which make obsidian), loose rubble that noise brings down, plants and crops that grow.
+Endless up, down and sideways, made region by region from a seed. The surface has eight countries: green woods, snow, red woods and dunes from close to home, and heath, fens, high peaks and ash fields further out. Under it lie five layers: Rootways or Stonewood, then one each of Chime Caves, Glowmoss Gardens or the Weft, of Drowned Halls, Frost Hollows or Salt Halls, and of Emberdeep, Amber Ossuary or Rust Fens, then the Hush. A layer's biome changes with distance from home. Layers are 260 to 400 tiles thick, thicker as they go down. They are separated by unbreakable stillstone with a seal shrine above it. Each world also has an **Omen** that bends a rule, and generated names for itself and its places. Falling sand, flowing water and lava (which make obsidian), loose rubble that noise brings down, plants and crops that grow.
+
+### The Below (`assets/data/strata.ron`)
+Under the last seal the ground never ends. It is cut into strata about 210 tiles thick, each worked out from the seed and its number alone:
+- a **biome**, a guest biome whose creatures have moved in, a hue and a name of its own;
+- one or two **twists** out of twelve that change how it plays: dim, brittle, flooded, vents, rich, echoing, webbed, still, heavy, weightless, wild, hollow. No biome or twist comes back within four strata;
+- every fourth stratum ends at a **gate**. Its key is made from what the strata above hold, and its **Warden** has two traits drawn from ten.
+
+Danger rises in a straight line: at stratum n creatures have 1 + 0.10n times the health and 1 + 0.06n times the harm, rock is 1 + 0.08n times as hard, and finds are 1 + 0.125n times as rich. **Tempering** keeps pace: Harkstone, found only here, takes a kind of tool, weapon or garb up by a tenth per step, for ever, at 4 + t Harkstone for the next step from +t. Each opened gate or seal makes everyone a little tougher. The deepest point reached shows in the Colony panel and on the map.
+
+### Far lands
+Home is gentle. Every 800 tiles further out, creatures get 12% more health and 6% more harm, and finds grow by 6%. High up there are peaks that rise past the old sky, and floating stones with cloudstone and Skybloom to build up to.
+
+### Places with something to do
+Fallen houses to climb down through, old works with full carts and a lift to mend, buried bridges with a watch house, vaults that open to a Call or to torches, a giant asleep on its hoard, and watchtowers that put the land on your map.
 
 ### Sound
 A noise has a position and loudness, travels through open space and is muffled by rock. Creatures hear it, rubble falls from it, and it adds to Stir, scaled by depth. High Stir draws attackers and finally the **Listener**: blind, unkillable by normal means, hunting only sound. Stand still and it passes.
@@ -51,7 +65,7 @@ Goals, three shown at a time, each worth some renown. After the written ones com
 The HUD shows the renown bar and the next three goals. The Colony panel (**T**) shows level, perks, goals and rooms.
 
 ### Seals
-Each layer's seal opens with a key made at the Forge from that layer's riches: Root Key, Vein Key, Deep Key, Ember Key, Heart Key. Set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Then the seal breaks across the world. The last one ends the world.
+Each layer's seal opens with a key made at the Forge from that layer's riches: Root Key, Vein Key, Deep Key, Ember Key, Heart Key. Set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Then the seal breaks across the world. The last one opens the Below.
 
 ### The Kin
 They have a name, look, two traits, skills that grow, hunger, rest, spirits, friendships and memories. They dig marks, build plans, farm, cook, fight and follow you. They always show what they are thinking, and the Kin panel says why. Fear, grief and grudges come from remembered events. Nobody stands about: with nothing asked of them they gather what is short near where they are, in the light, and put torches up in the dark.
@@ -73,7 +87,7 @@ The one you steer is a Kin like the rest, and you can steer any of them.
 - **One look.** Everyone is drawn with the Kin rig. The one you steer carries the **Lantern**, a small warm lantern on the pack and a soft halo, so they are easy to find in a crowd.
 - **The Lantern passes.** Tab steers the next person and Shift+Tab the previous one, or click "Take the Lantern" in the Kin panel, or hold Alt and click a Kin. Leading a Kin hands you their tools and pack.
 - **Needs still count.** The one you steer still gets hungry and tired, at half speed.
-- **Death.** If the Lantern-bearer falls, the Lantern goes to the nearest living Kin. With nobody left, the mountain falls silent and the world ends.
+- **Death.** If the Lantern-bearer falls, the Lantern goes to the nearest living Kin. With nobody left there is a quiet moment, then a wanderer finds the fire and takes up the Lantern. Land, homes, Stores, seals and renown stay. The people and what they had learned are gone. Two days of peace follow.
 
 ### Together
 A shared world runs on a dedicated server. Everyone who joins carries a Lantern of their own. The colony, its Stores, rooms, renown, raids and seals are shared, and the server decides them. Only the host chooses perks. See docs/DECISIONS.md and the Cavaria-Server README.

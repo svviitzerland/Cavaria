@@ -1,5 +1,6 @@
 //! The interface: HUD, panels and menus.
 pub mod almanac;
+pub mod chart;
 pub mod clan;
 pub mod colony;
 pub mod craft;
@@ -11,4 +12,5 @@ pub mod menu;
 pub mod pen;
 pub mod screens;
 pub mod servers;
+pub mod temper;
 pub mod theme;

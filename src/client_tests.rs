@@ -166,7 +166,6 @@ fn layout_survives_odd_windows() {
             Menu::Pause,
             Menu::Settings,
             Menu::Help,
-            Menu::Ending,
         ] {
             c.menus = vec![m];
             c.update(DT, &k, win);

@@ -1,7 +1,7 @@
 //! Box-versus-tiles movement shared by the player, creatures, drops and shots.
-use super::db::{tile, tile_def};
-use super::world::World;
-use glam::{Vec2, vec2};
+use super::db::tile_def;
+use super::world::{EDGE, World};
+use glam::{DVec2, Vec2, dvec2, vec2};
 use serde::{Deserialize, Serialize};
 
 pub const GRAVITY: f32 = 42.0;
@@ -25,6 +25,10 @@ pub struct Body {
     /// Position one tick ago, for smooth drawing between ticks.
     #[serde(skip)]
     pub was: Vec2,
+    /// What rounding to an `f32` left out of the last move. Far from home a step is smaller than
+    /// the space between two positions, and without this would be lost. Zero near home.
+    #[serde(skip)]
+    rest: DVec2,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -58,23 +62,29 @@ impl Body {
         let dy = (self.pos.y - self.h - p.y).max(p.y - self.pos.y).max(0.0);
         vec2(dx, dy).length()
     }
-    fn blocked(&self, w: &World, p: Vec2) -> bool {
-        let (x0, x1) =
-            ((p.x - self.w * 0.5 + 0.001).floor() as i32, (p.x + self.w * 0.5 - 0.001).floor() as i32);
-        let (y0, y1) = ((p.y - self.h + 0.001).floor() as i32, (p.y - 0.001).floor() as i32);
+    /// Slack at every edge: a thousandth, or half the space between two positions out here.
+    fn slack(&self) -> f64 {
+        0.001 + f64::from(self.pos.x.abs().max(self.pos.y.abs())) * 3.2e-8
+    }
+    fn blocked(&self, w: &World, p: DVec2) -> bool {
+        let e = self.slack();
+        let (half, h) = (f64::from(self.w) * 0.5, f64::from(self.h));
+        let (x0, x1) = ((p.x - half + e).floor() as i32, (p.x + half - e).floor() as i32);
+        let (y0, y1) = ((p.y - h + e).floor() as i32, (p.y - e).floor() as i32);
         (y0..=y1).any(|y| (x0..=x1).any(|x| w.solid(x, y)))
     }
     pub fn fits(&self, w: &World) -> bool {
-        !self.blocked(w, self.pos)
+        !self.blocked(w, self.pos.as_dvec2())
     }
     /// Is there a platform whose top lies between y0 and y1 under the body?
-    fn platform(&self, w: &World, y0: f32, y1: f32) -> Option<f32> {
-        let ty = (y1 - 0.001).floor();
-        if y0 > ty + 0.01 {
+    fn platform(&self, w: &World, x: f64, y0: f64, y1: f64) -> Option<f64> {
+        let e = self.slack();
+        let ty = (y1 - e).floor();
+        if y0 > ty + 0.01 + e {
             return None;
         }
-        let (x0, x1) =
-            ((self.pos.x - self.w * 0.4).floor() as i32, (self.pos.x + self.w * 0.4).floor() as i32);
+        let half = f64::from(self.w) * 0.4;
+        let (x0, x1) = ((x - half).floor() as i32, (x + half).floor() as i32);
         (x0..=x1).any(|x| tile_def(w.get(x, ty as i32)).platform).then_some(ty)
     }
 
@@ -82,76 +92,85 @@ impl Body {
     pub fn step(&mut self, w: &World, m: Move) {
         self.landed = 0.0;
         let d = self.vel * DT;
+        let mut at = self.pos.as_dvec2() + self.rest;
         if m.no_clip {
-            self.pos += d;
+            self.settle(at + d.as_dvec2());
             self.sense(w);
             return;
         }
+        let e = self.slack();
+        let half = f64::from(self.w) * 0.5;
         let n = (d.abs().max_element() / 0.4).ceil().max(1.0);
-        let s = d / n;
+        let s = (d / n).as_dvec2();
         self.wall = 0;
         let was_ground = self.ground;
         self.ground = false;
         for _ in 0..n as i32 {
             if s.x != 0.0 {
-                let p = self.pos + vec2(s.x, 0.0);
+                let p = at + dvec2(s.x, 0.0);
                 if self.blocked(w, p) {
-                    let up = vec2(p.x, (self.pos.y - 0.01).floor() - 0.001);
-                    let can_step = m.step_up && (was_ground || self.ground) && self.pos.y - up.y < 1.1;
-                    if can_step && !self.blocked(w, up) && !self.blocked(w, vec2(self.pos.x, up.y)) {
-                        self.pos = up;
+                    let up = dvec2(p.x, (at.y - 0.01 - e).floor() - e);
+                    let can_step = m.step_up && (was_ground || self.ground) && at.y - up.y < 1.1;
+                    if can_step && !self.blocked(w, up) && !self.blocked(w, dvec2(at.x, up.y)) {
+                        at = up;
                     } else {
                         self.wall = s.x.signum() as i8;
                         self.vel.x = 0.0;
                         // Sit flush against the wall.
-                        let edge = if s.x > 0.0 {
-                            (p.x + self.w * 0.5).floor() - self.w * 0.5
-                        } else {
-                            (p.x - self.w * 0.5).ceil() + self.w * 0.5
-                        };
-                        let flush = vec2(edge, self.pos.y);
-                        if (edge - self.pos.x).abs() < 0.5 && !self.blocked(w, flush) {
-                            self.pos = flush;
+                        let edge =
+                            if s.x > 0.0 { (p.x + half).floor() - half } else { (p.x - half).ceil() + half };
+                        let flush = dvec2(edge, at.y);
+                        if (edge - at.x).abs() < 0.5 && !self.blocked(w, flush) {
+                            at = flush;
                         }
                     }
                 } else {
-                    self.pos = p;
+                    at = p;
                     // Follow one-tile steps down so slopes feel smooth.
                 }
             }
             if s.y != 0.0 && !self.ground {
-                let p = self.pos + vec2(0.0, s.y);
+                let p = at + dvec2(0.0, s.y);
                 if s.y > 0.0 {
-                    let plat = if m.drop_through { None } else { self.platform(w, self.pos.y, p.y) };
+                    let plat = if m.drop_through { None } else { self.platform(w, at.x, at.y, p.y) };
                     if self.blocked(w, p) || plat.is_some() {
-                        let y = plat.unwrap_or((p.y - 0.001).floor());
-                        self.pos.y = y.max(self.pos.y.min(y));
+                        let y = plat.unwrap_or((p.y - e).floor());
+                        at.y = y.max(at.y.min(y));
                         self.landed = self.vel.y;
                         self.ground = true;
                         self.vel.y = 0.0;
                     } else {
-                        self.pos = p;
+                        at = p;
                     }
                 } else if self.blocked(w, p) {
                     // Corner correction: nudge around an edge instead of bonking.
                     let nudge = [0.15, -0.15, 0.3, -0.3]
                         .into_iter()
-                        .map(|dx| vec2(p.x + dx, p.y))
+                        .map(|dx| dvec2(p.x + dx, p.y))
                         .find(|q| !self.blocked(w, *q));
                     match nudge {
-                        Some(q) if self.vel.y < -4.0 => self.pos = q,
+                        Some(q) if self.vel.y < -4.0 => at = q,
                         _ => self.vel.y = 0.0,
                     }
                 } else {
-                    self.pos = p;
+                    at = p;
                 }
             }
         }
         // Being buried (a wall placed or sand fallen on us) pushes up gently.
-        if self.blocked(w, self.pos) {
-            self.pos.y -= 0.08;
+        if self.blocked(w, at) {
+            at.y -= 0.08;
         }
+        self.settle(at);
         self.sense(w);
+    }
+    /// Takes up a position worked out in full, and never leaves the world.
+    fn settle(&mut self, at: DVec2) {
+        let edge = f64::from(EDGE - 24);
+        let at = at.clamp(DVec2::splat(-edge), DVec2::splat(edge));
+        self.pos = at.as_vec2();
+        self.rest =
+            if self.pos.abs().max_element() > 4096.0 { at - self.pos.as_dvec2() } else { DVec2::ZERO };
     }
 
     fn sense(&mut self, w: &World) {
@@ -169,17 +188,18 @@ impl Body {
     pub fn on_rope(&self, w: &World) -> bool {
         let c = self.center();
         let x = c.x.floor() as i32;
-        [self.pos.y - 0.1, c.y].iter().any(|y| w.get(x, y.floor() as i32) == tile::ROPE)
+        [self.pos.y - 0.1, c.y].iter().any(|y| tile_def(w.get(x, y.floor() as i32)).climb)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::db::tile;
 
     fn floor() -> World {
         let mut w = World::empty(1);
-        w.insert(0, crate::sim::world::Region::empty());
+        w.insert((0, 0), crate::sim::world::Region::empty());
         (0..60).for_each(|x| w.put(x, 20, tile::STONE));
         w
     }

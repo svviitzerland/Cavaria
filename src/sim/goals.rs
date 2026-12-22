@@ -5,6 +5,7 @@ use super::db::{ItemId, Tool, item, item_def};
 use super::game::Game;
 use super::renown::{Goal, Test, level_at};
 use super::rooms::Kind;
+use super::strata::SEALS;
 
 /// Sorts of generated goal, in the order they take turns.
 const SORTS: [&str; 18] = [
@@ -45,8 +46,8 @@ impl Game {
     /// The deepest anyone can get with the seals as they are, in fathoms.
     fn depth_open(&self) -> i32 {
         let open = self.opened.iter().take_while(|o| **o).count();
-        let l = &self.world.layers;
-        l.get(open).or(l.last()).map_or(0, |l| self.world.depth_m(l.bottom as f32 - 12.0))
+        let row = self.world.seal_row(open).unwrap_or_else(|| self.world.below());
+        self.world.depth_m(row as f32 - 12.0)
     }
 
     /// Takes off what is done, and keeps three goals on show.
@@ -207,9 +208,15 @@ impl Game {
                 let clans = if n == 1 { "clan" } else { "clans" };
                 (Test::Holds(n), format!("Meet {n} {clans}"), "Walk far along the hills, east or west.", 3)
             }
-            "seals" if self.seals_broken() < self.opened.len() => {
+            "seals" => {
                 let n = self.seals_broken() + 1;
-                (Test::Seals(n), format!("Break {n} seals"), "Each shrine waits at the foot of a layer.", 6)
+                self.world.seal_row(n - 1)?;
+                let hint = if n > SEALS {
+                    "A gate waits under every fourth layer of the Below."
+                } else {
+                    "Each shrine waits at the foot of a layer."
+                };
+                (Test::Seals(n), format!("Break {n} seals"), hint, 6)
             }
             "giants" => {
                 let n = self.ext.nature.giants + 1;

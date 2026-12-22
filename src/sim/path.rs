@@ -368,7 +368,8 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
         // up. A platform must hold where it goes, on rock or on the one laid before it.
         // In a search that builds, a bridge beats stepping off into the gap.
         let mut bridged = [None; 2];
-        // Whoever lays one stands and works there, so a mere corner to step round will not do.
+        // Only from a spot that holds still: whoever stops at a corner hold to lay one falls off,
+        // climbs back and tries the same again, for ever.
         if let Some(can) = rules.build
             && firm
         {
@@ -467,7 +468,7 @@ mod tests {
     #[test]
     fn climbs_shafts_and_respects_solid_rock() {
         let mut w = World::empty(1);
-        w.insert(0, crate::sim::world::Region::empty());
+        w.insert((0, 0), crate::sim::world::Region::empty());
         for y in 20..40 {
             for x in 5..30 {
                 w.put(x, y, tile::STONE);

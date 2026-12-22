@@ -1,6 +1,7 @@
 //! Client-side juice: particles, rings, floating words, shake and hit-stop.
 use super::renderer::{Batch, Look, MAX_RINGS};
 use crate::sim::body::DT;
+use crate::sim::clime::Falls;
 use crate::sim::db::tile_def;
 use crate::sim::game::{Fx, Sfx};
 use crate::sim::nature::Weather;
@@ -222,7 +223,8 @@ impl Effects {
                             (c, drift, 3.0, 0.0, 0.03)
                         }
                         1 => ([226, 234, 246], drift * vec2(1.0, 0.7), 2.5, 0.0, 0.012),
-                        3 => continue,
+                        3 | 7 => continue,
+                        4 => ([212, 156, 192], drift, 3.0, 0.0, 0.008),
                         _ => ([96, 152, 72], drift, 3.0, 0.0, 0.004),
                     }
                 }
@@ -273,7 +275,7 @@ impl Effects {
         for _ in 0..(sky.rain * 6.0) as usize {
             let x = view.0 + self.rng.int(0, view.2.max(1));
             let y = w.surface_at(x);
-            if y < view.1 || y > view.1 + view.3 || w.climate_at(x) != 0 && w.climate_at(x) != 2 {
+            if y < view.1 || y > view.1 + view.3 || w.falls(x) != Falls::Rain {
                 continue;
             }
             if !w.solid(x, y) || w.solid(x, y - 1) {

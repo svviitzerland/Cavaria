@@ -38,6 +38,10 @@ fn ready(seed: u64, layer: usize) -> Game {
     g.player.sel = g.player.bag.0.iter().position(|s| s.is_some_and(|s| s.id == blade)).unwrap_or(0);
     g.player.garb = Some(garb);
     g.best_tier = layer as u8 + 2;
+    let rows = g.world.below().div_euclid(super::world::H);
+    for k in (0..=rows).flat_map(|b| (-1..2).map(move |r| (r, b))) {
+        g.world.ensure(k);
+    }
     // The perks a colony has picked by the time it reaches this seal, and its key.
     let perks = ["hitters", "thick", "menders", "delvers", "lamps"];
     g.ext.renown.perks = perks.iter().take(1 + layer).map(|p| (*p).to_string()).collect();
@@ -98,11 +102,11 @@ fn fight(seed: u64, layer: usize) -> Fight {
         g.fx.clear();
         f.secs += DT;
         f.strokes = g.siege.as_ref().map_or(f.strokes, |s| s.strokes);
-        f.warden = g.mobs.iter().find(|m| m.def().boss).map_or(f.warden, |m| m.hp / m.def().hp);
+        f.warden = g.mobs.iter().find(|m| m.def().boss).map_or(f.warden, |m| m.hp / g.mob_max(m));
         f.low = f.low.min(g.player.hp / g.max_hp());
         if g.opened[layer] {
             f.won = true;
-            assert_eq!(g.ended, layer == 4, "only the last seal ends the story");
+            assert!(!g.ended, "no seal ends the world");
             break;
         }
         if g.siege.is_none() {
@@ -139,7 +143,11 @@ fn balance_of_seals() {
 fn balance_of_ore() {
     // Every mountain must hold several sets of gear of each tier.
     for seed in 0..4 {
-        let g = Game::new(seed);
+        let mut g = Game::new(seed);
+        let rows = g.world.below().div_euclid(super::world::H);
+        for k in (0..=rows).flat_map(|b| (-1..2).map(move |r| (r, b))) {
+            g.world.ensure(k);
+        }
         for (name, t, need) in [
             ("coal", tile::COAL, 60),
             ("copper", tile::COPPER, 120),
@@ -201,6 +209,25 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
     let mut g = village(seed);
     let (hx, hy) = g.world.hearth;
     for d in 0..days {
+        if std::env::var_os("KIN_TRACE").is_some() {
+            let b = &g.ext.brain;
+            for k in &g.kin {
+                println!(
+                    "  {} {:?} bed {:?} {:?} lost {} \"{}\"",
+                    k.name,
+                    k.body.tile(),
+                    k.bed,
+                    g.doing(k),
+                    k.gear.lost,
+                    k.thought
+                );
+            }
+            println!(
+                "day {d}: idle {idle:.0} of {awake:.0} s, route tiles {}, {} Kin",
+                b.nodes.get(),
+                g.kin.len()
+            );
+        }
         // One marked shaft a day keeps the diggers busy.
         g.command(Cmd::Mark(
             super::game::MarkKind::Dig,
@@ -1047,12 +1074,23 @@ impl Bot {
             if far && (me.y as i32 - hy).abs() > 20 {
                 self.home();
             }
+            self.shortcut(x, y);
             self.approach(x, y);
             if !self.reach_and_dig(x, y) {
                 // Something odd; do not try that one forever.
                 skip.push((x, y));
             }
             self.collect(4.0);
+        }
+    }
+    /// From home, straight to the open seal nearest a spot, as the Travel panel offers.
+    fn shortcut(&mut self, x: i32, y: i32) {
+        let off = |a: i32, b: i32| (a - x).abs() + (b - y).abs();
+        let (px, py) = self.g.player.body.tile();
+        let near = self.g.destinations().into_iter().min_by_key(|d| off(d.1, d.2));
+        if let Some((_, a, b)) = near.filter(|d| off(d.1, d.2) + 40 < off(px, py)) {
+            self.g.command(Cmd::Travel(a, b));
+            self.wait(1.0);
         }
     }
     /// Gets close enough to strike a tile.
@@ -1317,11 +1355,73 @@ fn debug_colony_tasks() {
     let var = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
     let t = std::time::Instant::now();
     let days = var("DAYS", 4);
-    let (g, idle, awake, _, _, _) = colony_watched_days(var("SEED", 1), days as i32);
+    let (mut g, idle, awake, _, _, _) = colony_watched_days(var("SEED", 1), days as i32);
     let per = t.elapsed().as_secs_f32() * 1000.0 / (days as f32 * super::game::DAY_SECS / DT);
     let mut st: Vec<(String, u32)> = g.stores.iter().map(|(i, n)| (item_name(i).to_string(), n)).collect();
     st.sort();
     println!("idle {:.0}%, {per:.4} ms per step; stores {st:?}", idle / awake * 100.0);
+    if std::env::var_os("KIN_TRACE").is_some() {
+        for k in &g.kin {
+            println!("{} {:?} at {:?}: {:?} ({})", k.name, k.role, k.body.tile(), g.doing(k), k.gear.stuck);
+        }
+        let b = &g.ext.brain;
+        println!(
+            "nodes {} thinks {} waits {} stuck {} laid {}",
+            b.nodes.get(),
+            b.thinks,
+            b.waits,
+            b.stuck,
+            b.laid
+        );
+        println!(
+            "places {:?}",
+            g.world.places.iter().map(|p| (p.kind, p.x, p.y, p.found)).collect::<Vec<_>>()
+        );
+        println!("ore {:?} trees {:?}", b.ore, b.trees);
+    }
+    if std::env::var_os("KIN_LOOP").is_some() {
+        let (cx, cy) = g.kin[0].tile();
+        for y in cy - 14..cy + 14 {
+            let l: String = (cx - 22..cx + 22)
+                .map(|x| {
+                    let (t, q) = (g.world.get(x, y), g.world.liquid(x, y).0);
+                    if g.kin.iter().any(|k| k.tile() == (x, y)) {
+                        '@'
+                    } else if t == tile::PLATFORM {
+                        '='
+                    } else if g.world.solid(x, y) {
+                        '#'
+                    } else if q > 0 {
+                        '~'
+                    } else if t == tile::AIR {
+                        if g.world.wall(x, y) != 0 { '.' } else { ' ' }
+                    } else {
+                        '?'
+                    }
+                })
+                .collect();
+            println!("{y:4} {l}");
+        }
+        for t in 0..900 {
+            g.step(&Input::default());
+            if t % 6 == 0 {
+                let k = &g.kin[0];
+                println!(
+                    "{t} {:?} {:?} lost {} food {} sp {} scaf {:?} route {:?} \"{}\" plat {} wood {}",
+                    k.body.pos,
+                    k.task,
+                    k.gear.lost,
+                    k.food,
+                    k.spirits,
+                    k.gear.scaffold,
+                    k.route,
+                    k.thought,
+                    g.stores.get(item::PLATFORM),
+                    g.stores.get(item::WOOD)
+                );
+            }
+        }
+    }
     let b = &g.ext.brain;
     println!(
         "trees {} grass {} ore {} dark {} soil {}",

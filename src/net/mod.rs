@@ -88,7 +88,7 @@ pub enum Refusal {
     NameTaken,
     /// Names are 1 to `NAME_MAX` letters, digits, spaces and `-_'.`.
     BadName,
-    /// The world has ended.
+    /// Never sent any more: no world ends. It keeps its place so the ones after keep theirs.
     Ended,
     Other(String),
 }
@@ -143,7 +143,8 @@ pub enum Down {
     Refused(Refusal),
     /// A region of ground, folded, before you get near it.
     Region {
-        r: i32,
+        /// Column and band.
+        k: (i32, i32),
         bytes: Vec<u8>,
     },
     /// One sending step: what moved and changed (see `wire::Tick`).
@@ -283,12 +284,12 @@ mod tests {
         assert_eq!(f[4], 0);
         let back: Up = decode(&read_frame(&mut &f[..], MAX_UP, false).unwrap()).unwrap();
         assert!(matches!(back, Up::Cmd(Cmd::Rally)));
-        let big = Down::Region { r: 3, bytes: vec![7; 10_000] };
+        let big = Down::Region { k: (3, -1), bytes: vec![7; 10_000] };
         let f = frame(&big);
         assert_eq!(f[4], 1);
         assert!(f.len() < 1000, "repetitive data packs small");
         let back: Down = decode(&read_frame(&mut &f[..], MAX_DOWN, true).unwrap()).unwrap();
-        assert!(matches!(back, Down::Region { r: 3, ref bytes } if bytes.len() == 10_000));
+        assert!(matches!(back, Down::Region { k: (3, -1), ref bytes } if bytes.len() == 10_000));
     }
 
     #[test]
@@ -296,7 +297,7 @@ mod tests {
         let mut f = (MAX_UP as u32 + 10).to_le_bytes().to_vec();
         f.extend([0; 16]);
         assert!(read_frame(&mut &f[..], MAX_UP, false).is_err());
-        let packed = frame(&Down::Region { r: 0, bytes: vec![1; 4000] });
+        let packed = frame(&Down::Region { k: (0, 0), bytes: vec![1; 4000] });
         assert!(read_frame(&mut &packed[..], MAX_UP, false).is_err(), "players may not send packed frames");
         // A packed frame that claims to unpack into gigabytes is refused before unpacking.
         let mut lie = vec![0u8; 4];

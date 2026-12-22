@@ -20,6 +20,7 @@ use winit::keyboard::KeyCode;
 
 mod anim;
 mod arrive;
+mod far;
 mod perf;
 mod settle;
 mod show;
@@ -98,7 +99,7 @@ pub fn to_place(g: &mut Game, s: &mut Studio, kind: PlaceKind, layer: usize) {
 /// the player on its surface. Returns false if none was found.
 pub fn go_climate(g: &mut Game, s: &mut Studio, climate: u8) -> bool {
     let h = g.world.hearth.0;
-    let Some(x) = (0..4000).step_by(10).flat_map(|d| [h + d, h - d]).find(|&x| {
+    let Some(x) = (0..16_000).step_by(10).flat_map(|d| [h + d, h - d]).find(|&x| {
         // Well inside the country, away from its borders.
         [x - 40, x, x + 40].iter().all(|&x| g.world.climate_at(x) == climate)
     }) else {
@@ -528,6 +529,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
         }
         "shaft" | "helpers" | "bridge" => kin_scene(name, g, s),
         n if n.starts_with("built") || n.starts_with("trek") => settle::stage(n, g, s),
+        n if far::stage(n, g, s) => {}
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "seal4", "camp0", "vault1", "shrine1"
             let (kind, layer) = n.split_at(n.len() - 1);
@@ -905,7 +907,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             }
         }
         "craft_hand" | "craft_bench" | "craft_bench_early" | "craft_bench_make" | "craft_furnace"
-        | "craft_furnace_hit" | "craft_kitchen" | "craft_loom" | "craft_far" => {
+        | "craft_furnace_hit" | "craft_temper" | "craft_kitchen" | "craft_loom" | "craft_far" => {
             craft_setup(&mut c, screen);
             // Out of the way, so no tooltip covers the view.
             keys.mouse = win - vec2(4.0, 4.0);
@@ -918,7 +920,6 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
         "settings" => menu(&mut c, Menu::Settings),
         "help" => menu(&mut c, Menu::Help),
         "new" => menu(&mut c, Menu::NewWorld),
-        "ending" => menu(&mut c, Menu::Ending),
         "worlds" | "full" => menu(&mut c, Menu::Worlds),
         "options" => menu(&mut c, Menu::Settings),
         "multiplayer" | "noservers" => {
@@ -953,6 +954,18 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
             c.state.seed = "amber hearth".into();
             menu(&mut c, Menu::NewWorld);
         }
+        // What is told on entering a stratum: from home straight into the scene's ground.
+        "banner" => {
+            let at = c.game.player.body.pos;
+            let (hx, hy) = c.game.world.hearth;
+            c.game.player.teleport(vec2(hx as f32 + 0.5, hy as f32 + 1.0));
+            c.update(DT, &keys, win);
+            c.feed.alerts.clear();
+            c.game.player.teleport(at);
+            for _ in 0..70 {
+                c.update(DT, &keys, win);
+            }
+        }
         "loading" => {
             let name = crate::sim::worldgen::preview(seed).name;
             c.state.load = crate::ui::menu::LoadView { name, t: 1.2, ready: false, k: 0.55 };
@@ -985,9 +998,18 @@ fn craft_setup(c: &mut Client, screen: &str) {
     for id in [item::PLANKS, item::FIBER, item::STONE, item::RESIN, item::COAL] {
         take(g, id);
     }
+    if screen == "craft_temper" {
+        for id in [item::PICK_HEART, item::BLADE_HEART, item::BOW_EMBER] {
+            g.player.bag.add(id, 1);
+        }
+        g.player.garb = Some(item::GARB_HEART);
+        g.stores.add(item::HARKSTONE, 13);
+        g.ext.temper.insert("pick_heart".into(), 3);
+        g.ext.temper.insert("blade_heart".into(), 12);
+    }
     let st = match screen {
         "craft_bench" | "craft_bench_early" | "craft_bench_make" | "craft_far" => Station::Workbench,
-        "craft_furnace" | "craft_furnace_hit" => Station::Forge,
+        "craft_furnace" | "craft_furnace_hit" | "craft_temper" => Station::Forge,
         "craft_kitchen" => Station::Kitchen,
         "craft_loom" => Station::Loom,
         _ => Station::Hand,

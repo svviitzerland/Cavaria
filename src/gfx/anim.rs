@@ -6,7 +6,8 @@ use super::arrive::{Pose, STAND, arc, smooth};
 use super::art::Hold;
 use super::fx::{Effects, Part};
 use crate::sim::body::DT;
-use crate::sim::db::{BiomeId, ItemId, ItemKind, Station, db, item_def};
+use crate::sim::clime;
+use crate::sim::db::{ItemId, ItemKind, Station, db, item_def};
 use crate::sim::game::Game;
 use crate::sim::kin::Task;
 use crate::sim::rng::hash2;
@@ -181,13 +182,8 @@ impl Effects {
         let mood = |p: Vec2| {
             let x = p.x as i32;
             let open = p.y < w.surface_at(x) as f32 + 6.0;
-            let b = w.biome_def_at(x, p.y as i32).id;
-            let c = w.climate_at(x);
-            Mood {
-                cold: b == BiomeId::Frost || open && c == 1,
-                hot: b == BiomeId::Ember || open && c == 3 && day > 0.6,
-                night: open && day < 0.3,
-            }
+            let warmth = g.warmth(p - vec2(0.0, 1.0));
+            Mood { cold: warmth < clime::COLD, hot: warmth > clime::HOT, night: open && day < 0.3 }
         };
         let you = g.player.body.pos;
         if let Some(me) = &g.ext.me

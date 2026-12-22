@@ -9,3 +9,4 @@ Every milestone runs, is playable, passes tests and clippy, and is committed.
 6. **M6 Polish:** menus, settings, hints, map, balance, performance, packaging, docs.
 7. **M7 Homes and renown:** rooms built anywhere, beds as homes, Colony Renown with newcomers and perks, seal keys.
 8. **M8 Together:** the dedicated server, prediction, sessions, arrivals and animation. Released as v0.1.0.
+9. **M9 No end:** ground without a bottom or a ceiling, the Below, tempering, far lands, new biomes, creatures and places. Losing everyone no longer ends a world.

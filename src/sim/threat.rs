@@ -56,12 +56,17 @@ const CLOSE: f32 = 3.0;
 pub const ALARM_FOR: u64 = 600;
 pub const ALARM_R: i32 = 30;
 
-/// Does this creature mean harm right now? Moths and boars only when angered.
+/// Does this creature mean harm right now? Moths and boars only when angered, and nobody wakes a
+/// sleeper, prods a stump that lies in wait or beats on a closed shell.
 pub fn hostile(m: &Mob) -> bool {
     let d = m.def();
-    d.dmg > 0.0
-        && m.hp > 0.0
-        && (!matches!(d.ai, Ai::Moth | Ai::Boar | Ai::Graze | Ai::Swim) || m.anger > 0.0)
+    let calm = match d.ai {
+        Ai::Moth | Ai::Boar | Ai::Graze | Ai::Swim => m.anger <= 0.0,
+        Ai::Giant | Ai::Lurk | Ai::Burrow => m.phase == 0,
+        Ai::Shell => m.phase == 0 && m.goal.is_none(),
+        _ => false,
+    };
+    d.dmg > 0.0 && m.hp > 0.0 && !calm
 }
 
 impl super::kin::Kin {
@@ -77,8 +82,8 @@ impl Game {
     pub fn kin_arm(&self, i: usize) -> (f32, bool) {
         let k = &self.kin[i];
         let value = |it: u16| match item_def(it).kind {
-            ItemKind::Blade { dmg, .. } => Some((dmg, false)),
-            ItemKind::Bow { dmg, .. } => Some((dmg * 0.8, true)),
+            ItemKind::Blade { dmg, .. } => Some((dmg * self.keen(it), false)),
+            ItemKind::Bow { dmg, .. } => Some((dmg * 0.8 * self.keen(it), true)),
             _ => None,
         };
         let own = k.gear.weapon.and_then(value);
@@ -98,12 +103,9 @@ impl Game {
     /// Health Kin `i` has against blows of `dmg`, counting garb: what it takes to bring them down.
     fn kin_ehp(&self, i: usize, dmg: f32) -> f32 {
         let k = &self.kin[i];
-        let garb = match k.gear.garb.map(|g| &item_def(g).kind) {
-            Some(ItemKind::Garb(d)) => *d,
-            _ => 0.0,
-        };
+        let garb = self.garb_of(k.gear.garb);
         let taken = (dmg - garb * 0.6).max(dmg * 0.25) / dmg.max(0.01);
-        k.hp / taken.max(0.01)
+        k.hp * self.grit() / taken.max(0.01)
     }
 
     /// The foes around creature `j`: everything hostile within a few tiles of it.
@@ -126,7 +128,7 @@ impl Game {
         let pack = self.pack(j);
         let n = pack.len().max(1) as f32;
         let armor = pack.iter().map(|m| self.mobs[*m].def().armor).sum::<f32>() / n;
-        let bite = pack.iter().map(|m| self.mobs[*m].def().dmg).sum::<f32>() / n;
+        let bite = pack.iter().map(|m| self.mob_bite(&self.mobs[*m])).sum::<f32>() / n;
         let mut us = Side::default();
         let mut kin = 0;
         for (a, k) in self.kin.iter().enumerate() {
@@ -149,7 +151,7 @@ impl Game {
         for m in pack {
             let (mob, d) = (&self.mobs[m], self.mobs[m].def());
             // Garb is already in our health, so their bites count in full here.
-            them.dps += d.dmg * 0.7 / BITE;
+            them.dps += self.mob_bite(mob) * 0.7 / BITE;
             them.hp += mob.hp;
             boss |= d.boss;
         }
@@ -177,10 +179,10 @@ impl Game {
         };
         let mut them = Side::default();
         for m in self.pack(j) {
-            them.dps += self.mobs[m].def().dmg * 0.7 / BITE;
+            them.dps += self.mob_bite(&self.mobs[m]) * 0.7 / BITE;
             them.hp += self.mobs[m].hp;
         }
-        let bite = self.mobs[j].def().dmg;
+        let bite = self.mob_bite(&self.mobs[j]);
         let mut us = Side::default();
         for i in who {
             us.dps += self.kin_dps(*i, self.mobs[j].def().armor);
@@ -197,7 +199,10 @@ impl Game {
             .iter()
             .flatten()
             .filter_map(|s| match item_def(s.id).kind {
-                ItemKind::Blade { dmg, rate, .. } => Some((dmg - armor).max(dmg * 0.25) * rate),
+                ItemKind::Blade { dmg, rate, .. } => {
+                    let dmg = dmg * self.keen(s.id);
+                    Some((dmg - armor).max(dmg * 0.25) * rate)
+                }
                 _ => None,
             })
             .fold(3.0, f32::max)
@@ -275,7 +280,7 @@ impl Game {
                 let c = m.body.center();
                 let near = c.distance(at);
                 let threat = weak.iter().any(|w| w.distance(c) < 2.5);
-                let pull = m.hp / m.def().hp * 3.0
+                let pull = m.hp / self.mob_max(m) * 3.0
                     - if focus == Some(m.id) { 2.5 } else { 0.0 }
                     - if threat { 4.0 } else { 0.0 };
                 (j, near, near + pull)
@@ -327,7 +332,8 @@ impl Game {
             ..Default::default()
         };
         let r = path::route(&self.world, from, goal, &rules, |p, _| {
-            (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14
+            // Away, but never down: deeper into the dark is further from home, not nearer.
+            (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14 && p.1 <= from.1 + 4
         });
         let k = &mut self.kin[i];
         k.think(if k.has(Trait::Timid) { "No. No no no no." } else { "Too many! Back home!" });

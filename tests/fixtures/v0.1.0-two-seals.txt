@@ -1,0 +1,19 @@
+day 3
+ended false
+kin 2
+opened [true, true, false, false, false]
+layer Rootways 60 196
+layer Glowmoss 196 342
+layer Frost 342 493
+layer Ember 493 632
+layer Hush 632 800
+region -2 080d8c7d7150e89f hot
+region -1 eb9dc0e815fd7143 hot
+region 0 07ca905b78c8bb0e hot
+region 1 c913b81377f58bbb hot
+region 2 d4b6b60d882af7b7 hot
+region 3 67b43a75909c51ea hot
+region 4 dac5409ed300b2bf hot
+region 5 80f01416386d5d20 folded
+region 6 134750aaba26874a folded
+region 7 29794f8d3a0ddcce folded

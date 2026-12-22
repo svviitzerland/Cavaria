@@ -26,7 +26,9 @@ struct Globals {
   ring_c: array<vec4f, 16>, // rgb, ping
 };
 fn hash(p: vec2f) -> f32 {
-  var q = fract(p * vec2f(0.1031, 0.1030));
+  // Wrapped, so the grain is as fine a million tiles from home as at the Hearth.
+  let w = p - floor(p / 4096.0) * 4096.0;
+  var q = fract(w * vec2f(0.1031, 0.1030));
   q += dot(q, q.yx + 33.33);
   return fract((q.x + q.y) * q.x * 1.7 + q.y);
 }

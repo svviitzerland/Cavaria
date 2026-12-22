@@ -1,0 +1,54 @@
+#![enable(implicit_some)]
+// The Below. Every stratum takes a biome and one or two twists, dealt from the seed (strata.rs).
+// There must be as many twists as biomes to deal, in four hands of three, so that neither comes
+// twice within four strata.
+(
+ // What each number does when a stratum has the twist. Left out means no change.
+ // light: how far lights reach. loose: loose ceilings. pools: standing water. ore: veins.
+ // hear: how far sounds carry. spawn: creatures. pull: how heavy you are. webs, vents: per
+ // 1000 open floors. gutter: torches die. grow: plants. hollow: chasms and great caverns.
+ twists: [
+  (id:"dim", line:"Lights reach half as far here.", words:["Dim","Lightless","Dusky","Shaded"], hue:(0.10,0.11,0.20), feel:(light:0.55)),
+  (id:"brittle", line:"The ceilings are loose. Dig and shout with care.", words:["Brittle","Cracked","Crumbling","Loose"], hue:(0.40,0.30,0.22), feel:(loose:5.0)),
+  (id:"flooded", line:"Water fills the low ground.", words:["Flooded","Sunken","Dripping","Brimming"], hue:(0.08,0.34,0.46), feel:(pools:1.5, wet:true)),
+  (id:"vents", line:"Hot vents burst from the floor. They burn, and they throw you high.", words:["Steaming","Boiling","Hissing","Restless"], hue:(0.54,0.24,0.12), feel:(vents:26.0)),
+  (id:"rich", line:"The veins are thick, and creatures guard them.", words:["Gleaming","Laden","Bright","Veined"], hue:(0.52,0.42,0.14), feel:(ore:2.0, spawn:1.4)),
+  (id:"echoing", line:"Every sound carries twice as far. So does your Call.", words:["Echoing","Ringing","Listening","Wakeful"], hue:(0.24,0.30,0.56), feel:(hear:2.0)),
+  (id:"webbed", line:"Thick webs slow you. A blade or a tool clears them.", words:["Webbed","Woven","Veiled","Tangled"], hue:(0.40,0.38,0.46), feel:(webs:150.0)),
+  (id:"still", line:"The air is still. Torches die after a while. Lanterns last.", words:["Still","Airless","Breathless","Stale"], hue:(0.24,0.26,0.24), feel:(gutter:true)),
+  (id:"heavy", line:"You weigh more here. Jumps are short and falls hurt sooner.", words:["Heavy","Leaden","Pressing","Bowed"], hue:(0.30,0.16,0.26), feel:(pull:1.25)),
+  (id:"weightless", line:"You weigh less here. Jump high and fall softly.", words:["Drifting","Floating","Feather","Weightless"], hue:(0.40,0.52,0.62), feel:(pull:0.6)),
+  (id:"wild", line:"Things grow wild here, and most of them can be eaten.", words:["Wild","Rooted","Overgrown","Blooming"], hue:(0.20,0.46,0.18), feel:(grow:3.0)),
+  (id:"hollow", line:"Great hollows open under your feet.", words:["Hollow","Yawning","Vast","Plunging"], hue:(0.18,0.16,0.34), feel:(hollow:4.0)),
+ ],
+ // Second half of a stratum's name.
+ nouns: [
+  (Rootways, ["Roots","Burrows","Tangle","Undergrowth"]),
+  (Chime, ["Shards","Crystals","Facets","Spires"]),
+  (Glowmoss, ["Gardens","Moss","Meadows","Glades"]),
+  (Drowned, ["Halls","Cisterns","Wells","Cellars"]),
+  (Frost, ["Hollows","Ice","Drifts","Frost"]),
+  (Ember, ["Embers","Furnace","Coals","Kilns"]),
+  (Ossuary, ["Bones","Ribs","Barrows","Amber"]),
+  (Hush, ["Quiet","Dark","Hush","Void"]),
+  (Weft, ["Threads","Looms","Cocoons","Curtains"]),
+  (Salt, ["Salt","Pillars","Flats","Pans"]),
+  (Stonewood, ["Wood","Trunks","Grove","Stumps"]),
+  (Rust, ["Fens","Rust","Mire","Ironworks"]),
+ ],
+ // A gate's Warden is one of the old Wardens' shapes with two of these. hp, dmg and speed
+ // multiply; moves are what it can do, taken in turn; calls is what it calls for help.
+ traits: [
+  (word:"Leaping", line:"it leaps", moves:[Leap]),
+  (word:"Charging", line:"it charges", speed:1.2, moves:[Charge]),
+  (word:"Burning", line:"it trails fire", moves:[Fire]),
+  (word:"Many", line:"it calls for help", hp:0.85, moves:[Summon]),
+  (word:"Armoured", line:"it has thick hide", hp:1.35, speed:0.8, moves:[]),
+  (word:"Shouting", line:"it throws sound in a ring", moves:[Ring]),
+  (word:"Spitting", line:"it spits stone", moves:[Fan]),
+  (word:"Shaking", line:"it brings the ceiling down", moves:[Quake]),
+  (word:"Quick", line:"it is quick", hp:0.8, speed:1.45, moves:[]),
+  (word:"Mending", line:"it heals when left alone", hp:0.9, mends:true, moves:[]),
+ ],
+ bodies: ["mother_root", "chimeking", "drowned_lord", "cinderstag", "silence"],
+)

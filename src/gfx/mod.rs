@@ -4,6 +4,7 @@ pub mod arrive;
 pub mod art;
 pub mod atlas;
 pub mod canvas;
+pub mod far_art;
 pub mod flora;
 pub mod fx;
 pub mod light;

@@ -318,8 +318,7 @@ impl Game {
                 let to = (*x, *y);
                 home && (to == self.home_spot() || self.destinations().iter().any(|d| (d.1, d.2) == to))
             }
-            // Ending the world is for whoever owns it, never a remote player.
-            Cmd::Finish(_) => false,
+            Cmd::Temper(id) => item(*id),
             Cmd::Clan(place, what) => {
                 use super::clans::ClanCmd;
                 let ok = match what {
@@ -495,7 +494,7 @@ mod tests {
             Cmd::Unequip(9),
             Cmd::Withdraw(u16::MAX, 1),
             Cmd::Travel(100_000, 10),
-            Cmd::Finish(true),
+            Cmd::Temper(60_000),
             Cmd::Mark(MarkKind::Clear, (i32::MIN, 0), (i32::MAX, 0)),
         ] {
             assert!(!g.allowed(&c), "{c:?}");

@@ -83,9 +83,25 @@ impl Game {
         let open = self.opened.iter().take_while(|o| **o).count();
         let pick = self.best_owned(Tool::Pick);
         let fit = pick.map_or(0, |t| usize::from(t.max(1)) - 1);
-        let n = open.min(fit).min(w.layers.len().saturating_sub(1));
-        let Some(l) = w.layers.get(n) else { return self.world.hearth.1 };
-        if pick.is_none_or(|t| t == 0) { l.top.midpoint(l.bottom) } else { l.bottom - 12 }
+        if fit < w.layers.len() {
+            let Some(l) = w.layers.get(open.min(fit)) else { return w.hearth.1 };
+            return if pick.is_none_or(|t| t == 0) { l.top.midpoint(l.bottom) } else { l.bottom - 12 };
+        }
+        // Down in the Below it is the temper of pick and weapon that says how far: a stratum each.
+        let seal = w.seal_row(open).unwrap_or_else(|| w.below());
+        seal.min(w.stratum_top(self.keenest().cast_signed())) - 12
+    }
+
+    /// How often both the best tempered pick and the best tempered weapon at hand have been through
+    /// the Forge.
+    fn keenest(&self) -> u32 {
+        let held = self.kin.iter().flat_map(|k| [k.gear.tool, k.gear.weapon]).flatten();
+        let all: Vec<ItemId> = self.stores.iter().map(|(it, _)| it).chain(held).collect();
+        let best = |fits: fn(&ItemKind) -> bool| {
+            all.iter().filter(|i| fits(&item_def(**i).kind)).map(|i| self.temper(*i)).max().unwrap_or(0)
+        };
+        let pick = best(|k| k.tool().is_some_and(|t| t.0 == Tool::Pick));
+        pick.min(best(|k| matches!(k, ItemKind::Blade { .. } | ItemKind::Bow { .. })))
     }
 
     /// Everyone away turns for home.
@@ -270,7 +286,7 @@ impl Game {
         for p in spots {
             let away = bases.iter().map(|b| far(*b, p)).min().unwrap_or(0);
             let deep = p.1 > self.world.surface_at(p.0) + 8;
-            if p.1 > floor || away < 44 || !deep || self.scarred(p).is_some() || self.in_warren(p, 10) {
+            if p.1 > floor || away < 44 || !deep || self.scarred(p).is_some() || self.in_lair(p, 10) {
                 continue;
             }
             let place = self.world.places.iter().any(|q| !q.found && far((q.x, q.y), p) < q.r + 14);
@@ -314,8 +330,13 @@ impl Game {
             .filter(|t| t.ore && t.item == Some(it))
             .any(|t| self.best_owned(t.tool).is_some_and(|b| b >= t.tier))
     }
-    fn in_warren(&self, p: P, r: i32) -> bool {
-        self.world.places.iter().any(|q| q.kind == PlaceKind::Warren && far((q.x, q.y), p) < q.r + r)
+    /// A warren, or the hollow of something huge that sleeps.
+    fn in_lair(&self, p: P, r: i32) -> bool {
+        self.world.places.iter().any(|q| {
+            let lair = q.kind == PlaceKind::Warren
+                || q.kind == PlaceKind::Sleeper && !self.ext.giants_down.contains(&(q.x, q.y));
+            lair && far((q.x, q.y), p) < q.r + r
+        })
     }
 
     /// What a member of the party does next. True while they are on it.

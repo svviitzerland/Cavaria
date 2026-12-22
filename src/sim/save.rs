@@ -1,14 +1,14 @@
-//! Versioned, compressed, atomic saves: the game, then its regions, then `Ext` as named fields
-//! (RON), so new colony state never breaks a save.
+//! Versioned, compressed, atomic saves: the game, then the regions of band 0, then `Ext` as named
+//! fields (RON), so new colony state never breaks a save, then all further ground (`Far`).
 use super::colony::Ext;
 use super::game::Game;
-use super::world::Parts;
+use super::world::{Far, Parts};
 use std::io;
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 4] = b"CAVR";
-/// Bumped whenever the saved shape changes. A save of any other version is not read.
-const VERSION: u16 = 1;
+/// What is written now. 1 was v0.1.0: the same without the last part, `Far`.
+const VERSION: u16 = 2;
 /// Shown in place of a world that an earlier build saved.
 pub const OLD: &str = "This world is from an older version and cannot be opened.";
 /// Shown in place of a world whose file is damaged.
@@ -36,9 +36,11 @@ pub fn encode(g: &Game) -> Vec<u8> {
     let mut raw = postcard::to_stdvec(g).expect("game state always serialises");
     let mut ext = g.ext.clone();
     ext.gear = g.kin.iter().map(|k| (k.id, k.gear.clone())).collect();
-    raw.extend(postcard::to_stdvec(&g.world.parts()).expect("regions always serialise"));
+    let (parts, far) = g.world.parts();
+    raw.extend(postcard::to_stdvec(&parts).expect("regions always serialise"));
     let named = ron::to_string(&ext).expect("extras always serialise");
     raw.extend(postcard::to_stdvec(&named).expect("extras always serialise"));
+    raw.extend(postcard::to_stdvec(&far).expect("regions always serialise"));
     let mut out = MAGIC.to_vec();
     out.extend(VERSION.to_le_bytes());
     out.extend(lz4_flex::compress_prepend_size(&raw));
@@ -50,15 +52,17 @@ pub fn decode(b: &[u8]) -> Result<Game, String> {
     if b.len() < 6 || &b[..4] != MAGIC {
         return Err(DAMAGED.into());
     }
-    if u16::from_le_bytes([b[4], b[5]]) != VERSION {
+    let version = u16::from_le_bytes([b[4], b[5]]);
+    if !(1..=VERSION).contains(&version) {
         return Err(OLD.into());
     }
     let raw = lz4_flex::decompress_size_prepended(&b[6..]).map_err(|_| DAMAGED.to_string())?;
     let read = || -> Option<Game> {
         let (mut g, rest): (Game, _) = postcard::take_from_bytes(&raw).ok()?;
         let (parts, rest): (Parts, _) = postcard::take_from_bytes(rest).ok()?;
-        let (named, _): (String, _) = postcard::take_from_bytes(rest).ok()?;
-        g.world.set_parts(parts).ok()?;
+        let (named, rest): (String, _) = postcard::take_from_bytes(rest).ok()?;
+        let far = if version < 2 { Far::default() } else { postcard::from_bytes(rest).ok()? };
+        g.world.set_parts(parts, far).ok()?;
         g.ext = ron::from_str(&named).unwrap_or_else(|e| {
             eprintln!("colony extras unreadable, starting them fresh: {e}");
             Ext::default()
@@ -92,7 +96,7 @@ mod tests {
     fn other_versions_and_damage_are_refused_plainly() {
         let good = encode(&Game::new(3));
         assert!(decode(&good).is_ok());
-        for v in [0u16, 2, 3, VERSION + 1] {
+        for v in [0u16, 3, VERSION + 1] {
             let mut b = good.clone();
             b[4..6].copy_from_slice(&v.to_le_bytes());
             assert_eq!(decode(&b).err().as_deref(), Some(OLD), "version {v}");

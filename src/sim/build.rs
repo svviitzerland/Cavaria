@@ -715,7 +715,7 @@ impl Game {
     /// straight on, whichever the rules allow.
     fn mine_step(&self, at: P, dir: i32, top: i32) -> Option<(P, Vec<P>)> {
         let w = &self.world;
-        let floor = w.layers.iter().find(|l| l.bottom > at.1).map_or(i32::MAX, |l| l.bottom - 14);
+        let floor = w.seal_row(w.seal_under(at.1)).map_or(i32::MAX, |r| r - 14);
         let down = at.1 < (top + MINE_DEEP).min(floor);
         let x = at.0 + dir;
         let ok = |y: i32, high: i32| {

@@ -437,7 +437,8 @@ fn a_guard_does_not_stand_all_day_over_a_beast_behind_rock() {
     g.time = 0.3;
     g.kin[0].role = Role::Guard;
     stand(&mut g, 0, (x + 10, y));
-    // Shut in a hole under the floor, near enough to hear.
+    // Shut in a hole under the floor, near enough to hear. Creatures only stay near a player.
+    g.player.teleport(vec2(x as f32 + 1.5, y as f32 + 1.0));
     g.world.put(x + 11, y + 4, tile::AIR);
     let m = g.spawn_mob(creature("gloamling"), vec2(x as f32 + 11.5, y as f32 + 5.0), false);
     let mut there = 0;
@@ -870,17 +871,25 @@ fn a_colony_outlives_its_last_kin_and_starts_again_with_one() {
     }
     g.ext.renown.done = data().goals.iter().map(|q| q.id.clone()).collect();
     g.scar((0, 0), super::mind::Woe::Beast);
-    let level = g.ext.renown.level;
+    let (level, wipes) = (g.ext.renown.level, g.ext.wipes);
+    // The last fall, the quiet after it, and a wanderer at the fire (anew.rs).
     g.kin.clear();
+    g.player.hp = 0.0;
+    g.player.invuln = 0.0;
+    g.hurt_player(50.0, g.player.body.center(), "A test.");
+    run(&mut g, 6.0);
+    assert_eq!(g.ext.wipes, wipes + 1, "everyone is gone");
+    assert!(g.kin.is_empty() && g.ext.mind.trek.is_none(), "nobody is away");
+    let g2 = super::save::decode(&super::save::encode(&g)).expect("an empty colony saves");
+    assert!(g2.kin.is_empty());
     run(&mut g, 120.0);
-    assert!(g.ext.mind.trek.is_none(), "nobody is away");
+    assert!(g.player.dead <= 0.0, "someone took up the Lantern");
     assert_eq!(g.current_goals().len(), 3);
     assert!(g.current_goals().iter().all(|q| !matches!(q.test, Test::Kin(0))));
     g.command(Cmd::Rally);
     g.command(Cmd::Rally);
-    let g2 = super::save::decode(&super::save::encode(&g)).expect("an empty colony saves");
-    assert!(g2.kin.is_empty());
-    // A wanderer comes.
+    // And then the first Kin to join them.
+    g.kin.clear();
     let (hx, hy) = g.world.hearth;
     let i = g.spawn_kin(vec2(hx as f32 + 0.5, hy as f32 + 1.0));
     g.kin[i].role = Role::Helper;

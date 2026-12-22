@@ -325,6 +325,14 @@ fn creatures(dir: &Path, at: &Atlas) -> String {
             Ai::Caster => "caster",
             Ai::Swim => "swim",
             Ai::Ghost => "ghost",
+            Ai::Tether => "tether",
+            Ai::Shell => "shell",
+            Ai::Lurk => "lurk",
+            Ai::Thief => "cutpurse",
+            Ai::Trail => "trail",
+            Ai::Burrow => "burrow",
+            Ai::Guide => "guide",
+            Ai::Giant => "sleeper",
             _ => "hostile",
         };
         let drops: Vec<String> =
@@ -400,6 +408,10 @@ fn world() -> String {
         let (name, text) = o.text();
         obj(&[("id", s(&format!("{o:?}").to_lowercase())), ("name", s(name)), ("text", s(text))])
     });
+    let twists = db().strata.twists.iter().map(|t| {
+        let word = t.words.first().map_or("", |w| w.as_str());
+        obj(&[("id", s(&t.id)), ("name", s(word)), ("text", s(&t.line))])
+    });
     let clans = CLANS.iter().map(|c| {
         obj(&[
             ("name", s(c.name)),
@@ -420,6 +432,7 @@ fn world() -> String {
         ("biomes", arr(biomes)),
         ("places", arr(places)),
         ("omens", arr(omens)),
+        ("twists", arr(twists)),
         ("clans", arr(clans)),
         ("roles", arr(roles)),
         ("jobs", arr(jobs)),

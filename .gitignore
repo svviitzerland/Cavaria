@@ -11,6 +11,8 @@
 /shots/
 /.data/
 *.cav
+# Worlds saved by released versions, for the tests that open them
+!/tests/fixtures/*.cav
 servers.ron
 settings.ron
 
