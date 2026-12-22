@@ -200,6 +200,8 @@ impl Gpu {
         let comp = module(concat!(
             include_str!("shaders/backdrop.wgsl"),
             "\n",
+            include_str!("shaders/deep.wgsl"),
+            "\n",
             include_str!("shaders/composite.wgsl")
         ));
         let post = module(include_str!("shaders/post.wgsl"));

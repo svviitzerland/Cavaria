@@ -1,5 +1,5 @@
-// Painted backdrops: the sky and its layered country behind the surface, rock behind tunnels,
-// and the weather in front of it all. Positions are art pixels on screen unless named world.
+// Painted backdrops: the sky and its layered country behind the surface, and the weather in front
+// of it all. What lies behind the ground is in deep.wgsl. Positions are art pixels on screen unless named world.
 
 const PI: f32 = 3.14159265;
 
@@ -408,40 +408,6 @@ fn sky(pin: vec2f) -> vec3f {
     }
   }
   return c;
-}
-
-// ---------------- Underground ----------------
-
-// Rock behind the tunnels: bedded strata with joints and grit, in the layer's hue, lit by
-// whatever light reaches the wall, darker the deeper it lies.
-fn rock(p: vec2f, l: vec3f) -> vec3f {
-  let kind = mix(g.cave.x, g.cave.y, g.cave.z);
-  let q = p + g.cam * 0.82;                     // set back a little behind the tiles
-  let world = p + g.cam;
-  let depth = clamp((world.y / 16.0 - g.surface) / 260.0, 0.0, 1.0);
-  // Strata: beds of uneven thickness that swell, pinch and lean gently.
-  let lean = (fract(kind * 0.61) - 0.5) * 0.08;
-  let warp = (vnoise(vec2f(q.x / 150.0, 3.0)) - 0.5) * 30.0 + (vnoise(vec2f(q.x / 37.0, q.y / 60.0)) - 0.5) * 7.0;
-  let y = (q.y + warp + q.x * lean) / (11.0 + 4.0 * fract(kind * 0.37));
-  let yy = y + 0.45 * sin(y * 1.7) ; // beds alternate thick and thin
-  let bed = floor(yy);
-  let f = fract(yy);
-  let rb = hash(vec2f(bed, 11.0));
-  var tone = 0.80 + rb * 0.30;
-  // Rare slanted joints, each only through its own bed.
-  let jw = 60.0 + 90.0 * hash(vec2f(bed, 5.0));
-  let ju = q.x + rb * 97.0 + f * 6.0 * (rb - 0.5);
-  if (fract(ju / jw) * jw < 0.9 && hash(vec2f(floor(ju / jw), bed)) > 0.6) { tone *= 0.72; }
-  if (f < 0.06) { tone *= 0.70; }                         // bedding seam
-  // Grit, pebbles and broad stains.
-  tone *= 0.92 + 0.16 * hash(floor(q / 2.0));
-  tone *= 0.75 + 0.45 * vnoise(q / 80.0 + rb);
-  let warmth = mix(vec3f(1.04, 0.98, 0.94), vec3f(0.94, 0.98, 1.06), hash(vec2f(bed, 2.0)));
-  let base_c = mix(vec3f(0.50, 0.46, 0.43), g.hue.rgb * 1.4, 0.5) * warmth;
-  let amb = mix(0.034, 0.014, depth);
-  var c = base_c * tone * (amb + l * 0.30);
-  let mote = step(0.9986, hash(floor(p + g.cam * 0.3 + vec2f(0.0, -g.time * 3.0)))) * 0.35;
-  return c + g.hue.rgb * mote * 0.5;
 }
 
 // ---------------- Weather in front ----------------

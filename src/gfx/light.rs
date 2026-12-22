@@ -5,6 +5,8 @@ use crate::sim::world::World;
 
 /// Extra tiles around the view so off-screen lamps still reach in.
 pub const MARGIN: i32 = 20;
+/// How far around a cell `Light::rooms` looks.
+const AROUND: i32 = 6;
 
 #[derive(Default)]
 pub struct Light {
@@ -18,6 +20,8 @@ pub struct Light {
     pass: Vec<[f32; 2]>,
     /// 1 where a tile blocks light, kept between frames to save allocating.
     solid: Vec<f32>,
+    /// Clear cells along the row around each cell, kept like `solid`.
+    near: Vec<f32>,
     /// Ground height of each column in view.
     surface: Vec<i32>,
     /// What the GPU gets: light and tile facts per cell.
@@ -108,6 +112,7 @@ impl Light {
                 self.cells[k] = [c[0], c[1], c[2], 0.0];
             }
         }
+        self.rooms();
         for l in lamps {
             // Split between the four nearest cells so moving lights glide.
             let (fx, fy) = (l.x - 0.5 - self.x as f32, l.y - 0.5 - self.y as f32);
@@ -133,6 +138,34 @@ impl Light {
             [f(c[0]), f(c[1]), f(c[2]), half(*s)]
         }));
         (self.map.w, self.map.h) = (self.w as u32, self.h as u32);
+    }
+
+    /// How open the ground around each cell is, into the last lane of `map.tiles`: the share of
+    /// clear cells in a square of `AROUND` each way. A far view opens behind the roomy ones.
+    fn rooms(&mut self) {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let side = (2 * AROUND + 1) as f32;
+        // Sums along each row, then down each column, both kept up as the square slides.
+        let slide = |n: usize, at: &dyn Fn(usize) -> f32, put: &mut dyn FnMut(usize, f32)| {
+            let get = |i: i32| at(i.clamp(0, n as i32 - 1) as usize);
+            let mut sum: f32 = (-AROUND..=AROUND).map(get).sum();
+            for i in 0..n as i32 {
+                put(i as usize, sum);
+                sum += get(i + AROUND + 1) - get(i - AROUND);
+            }
+        };
+        self.near.clear();
+        self.near.resize(w * h, 0.0);
+        for j in 0..h {
+            let (solid, near) = (&self.solid[j * w..(j + 1) * w], &mut self.near[j * w..(j + 1) * w]);
+            slide(w, &|i| 1.0 - solid[i], &mut |i, v| near[i] = v);
+        }
+        for i in 0..w {
+            let (near, tiles) = (&self.near, &mut self.map.tiles);
+            slide(h, &|j| near[j * w + i], &mut |j, v| {
+                tiles[j * w + i][3] = (v / (side * side) * 255.0) as u8;
+            });
+        }
     }
 
     /// Four alternating sweeps carry light around corners. Each sweep visits cells in the same

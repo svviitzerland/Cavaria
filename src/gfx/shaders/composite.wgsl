@@ -2,7 +2,7 @@
 @group(0) @binding(1) var albedo: texture_2d<f32>;
 @group(0) @binding(2) var normal: texture_2d<f32>;
 @group(0) @binding(3) var light: texture_2d<f32>;   // rgb light, a solidity, one texel per tile
-@group(0) @binding(4) var tiles: texture_2d<f32>;   // r liquid level, g lava, b open sky
+@group(0) @binding(4) var tiles: texture_2d<f32>;   // r liquid level, g lava, b open sky, a room around
 @group(0) @binding(5) var samp: sampler;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -32,7 +32,10 @@ fn tile_at(t: vec2i) -> vec4f {
 }
 fn steps(v: f32, n: f32) -> f32 { return floor(v * n) / n; }
 
-fn abyss(p: vec2f, l: vec3f) -> vec3f { return rock(p, l); }
+// How much of the ground around a spot is open, smoothed over the tiles.
+fn room_at(tile: vec2f) -> f32 {
+  return textureSampleLevel(tiles, samp, (tile - g.light_at) / g.light_n, 0.0).a;
+}
 
 @fragment fn fs(@builtin(position) frag: vec4f) -> @location(0) vec4f {
   var p = floor(frag.xy);
@@ -87,7 +90,7 @@ fn abyss(p: vec2f, l: vec3f) -> vec3f { return rock(p, l); }
   var c: vec3f;
   if (a.a < 0.25) {
     if (cell.b > 0.5) { c = sky(p); }
-    else { c = abyss(p, l); }
+    else { c = abyss(p, l, room_at(tile)); }
   } else {
     var lit = l + ring_light;
     if (a.a < 0.75) {
@@ -112,6 +115,7 @@ fn abyss(p: vec2f, l: vec3f) -> vec3f { return rock(p, l); }
       if (fy < top + 1.0 && above.r <= 0.02) { c += l * vec3f(0.30, 0.46, 0.50) + vec3f(0.004, 0.010, 0.014); }
     }
   }
+  if (cell.b > 0.5) { c = fen_mist(c, world, l, a.a); }
   c = weather_over(c, p, world, cell.b, l, a.a);
   return vec4f(c + ring_glow, 1.0);
 }

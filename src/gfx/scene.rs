@@ -314,7 +314,7 @@ impl Frame {
         cam.hue[3] = under;
         let shape = match b.id {
             BiomeId::Surface | BiomeId::Rootways => 0.0,
-            BiomeId::Chime | BiomeId::Frost => 1.0,
+            BiomeId::Chime => 1.0,
             BiomeId::Glowmoss => 2.0,
             BiomeId::Drowned => 3.0,
             BiomeId::Ember => 4.0,
@@ -324,6 +324,7 @@ impl Frame {
             BiomeId::Salt => 8.0,
             BiomeId::Stonewood => 9.0,
             BiomeId::Rust => 10.0,
+            BiomeId::Frost => 11.0,
         };
         if shape != cam.cave[1] && cam.cave[2] >= 1.0 {
             cam.cave = [cam.cave[1], shape, 0.0, 0.0];
