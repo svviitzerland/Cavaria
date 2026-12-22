@@ -250,7 +250,7 @@ fn land_tile(climate: u8, y: i32, depth: i32, soil: i32) -> (TileId, TileId) {
         (6, 0) => tile::GRASS,
         (6, d) if d < 2 => tile::DIRT,
         (6, d) if d < 14 => tile::GRANITE,
-        (7, d) if d < 4 => tile::SAND,
+        (7, d) if d < 4 => tile::ASH,
         (7, d) if d < soil + 6 => tile::OBSIDIAN,
         _ => tile::AIR,
     };
@@ -282,8 +282,8 @@ pub(super) fn height(w: &World, hills: &FastNoiseLite, x: i32) -> i32 {
         return h.clamp(20.0, 110.0) as i32;
     }
     // The high peaks: one great shoulder across the country, broken into crags.
-    let high = (-6..=6).filter(|k| w.climate_at(x + k * 12) == 6).count() as f32 / 13.0;
-    let crag = (hills.get_noise_2d(x as f32 * 2.6, 900.0) * 0.6 + 0.7).clamp(0.2, 1.2);
+    let high = (-6..=6).filter(|k| w.climate_at(x + k * 16) == 6).count() as f32 / 13.0;
+    let crag = (hills.get_noise_2d(x as f32 * 0.32, 900.0) * 0.6 + 0.7).clamp(0.2, 1.2);
     let rise = high * high * (3.0 - 2.0 * high) * 190.0 * crag;
     (h.clamp(20.0, 110.0) - rise).max(-240.0) as i32
 }
@@ -410,7 +410,7 @@ impl Gen {
                         BiomeId::Ossuary if p > 0.40 => tile::SAND,
                         BiomeId::Weft if p > 0.44 => tile::CHIMESTONE,
                         BiomeId::Salt if p > 0.42 => tile::SANDSTONE,
-                        BiomeId::Salt if p < -0.46 => tile::GLASS,
+                        BiomeId::Salt if p < -0.46 => tile::CLAY,
                         BiomeId::Stonewood if p > 0.36 => tile::DIRT,
                         BiomeId::Stonewood if p < -0.46 => tile::GRANITE,
                         BiomeId::Rust if p > 0.38 => tile::CLAY,
@@ -600,7 +600,9 @@ impl Gen {
             return;
         }
         // Coal guaranteed close to home, and one seam of copper a proper dig below it.
-        for (ore, dx, deep) in [(tile::COPPER, -14, 28), (tile::COAL, 12, 13), (tile::COAL, -24, 13)] {
+        // Caves near home are calmer in new worlds, so the way down is quicker: the seam lies deeper.
+        let far = if self.old { 28 } else { 32 };
+        for (ore, dx, deep) in [(tile::COPPER, -14, far), (tile::COAL, 12, 13), (tile::COAL, -24, 13)] {
             let x = self.w.hearth.0 + dx;
             let y = self.w.surface_at(x) + deep + self.rng.int(0, 6);
             self.vein(x, y, ore);
@@ -1182,9 +1184,13 @@ pub fn grow_tree(w: &mut World, x: i32, base: i32, h: i32) {
     }
 }
 pub fn leaf_color(climate: u8) -> [u8; 3] {
-    match climate % 3 {
+    match climate {
         1 => [196, 214, 226],
         2 => [222, 136, 60],
+        4 => [190, 126, 172],
+        5 => [132, 150, 72],
+        6 => [78, 122, 96],
+        7 => [150, 84, 58],
         _ => [92, 154, 76],
     }
 }

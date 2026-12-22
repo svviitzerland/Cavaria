@@ -120,4 +120,5 @@
  (name:"spyglass", label:"Spyglass", hard:-1.0, solid:false, timbre:Metal, needs:Below, color:(220,180,96)),
  (name:"cloudstone", label:"Cloudstone", tool:Pick, hard:1.4, drop:"cloudstone", timbre:Soft, note:5, color:(196,206,226)),
  (name:"skybloom", label:"Skybloom", hard:0.05, solid:false, drop:"skybloom", timbre:Soft, note:7, needs:Below, color:(140,200,255), light:(0.10,0.18,0.28)),
+ (name:"ash", label:"Ash", tool:Shovel, hard:0.35, drop:"ash", timbre:Soft, note:1, color:(92,84,92)),
 ]

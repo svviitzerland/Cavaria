@@ -5,7 +5,7 @@
 (
  // What each number does when a stratum has the twist. Left out means no change.
  // light: how far lights reach. loose: loose ceilings. pools: standing water. ore: veins.
- // hear: how far sounds carry. spawn: creatures. pull: weight of everything. webs, vents: per
+ // hear: how far sounds carry. spawn: creatures. pull: how heavy you are. webs, vents: per
  // 1000 open floors. gutter: torches die. grow: plants. hollow: chasms and great caverns.
  twists: [
   (id:"dim", line:"Lights reach half as far here.", words:["Dim","Lightless","Dusky","Shaded"], hue:(0.10,0.11,0.20), feel:(light:0.55)),
@@ -16,8 +16,8 @@
   (id:"echoing", line:"Every sound carries twice as far. So does your Call.", words:["Echoing","Ringing","Listening","Wakeful"], hue:(0.24,0.30,0.56), feel:(hear:2.0)),
   (id:"webbed", line:"Thick webs slow you. A blade or a tool clears them.", words:["Webbed","Woven","Veiled","Tangled"], hue:(0.40,0.38,0.46), feel:(webs:150.0)),
   (id:"still", line:"The air is still. Torches die after a while. Lanterns last.", words:["Still","Airless","Breathless","Stale"], hue:(0.24,0.26,0.24), feel:(gutter:true)),
-  (id:"heavy", line:"Everything is heavier. Jumps are short and falls hurt sooner.", words:["Heavy","Leaden","Pressing","Bowed"], hue:(0.30,0.16,0.26), feel:(pull:1.25)),
-  (id:"weightless", line:"Everything is lighter. Jump high and fall softly.", words:["Drifting","Floating","Feather","Weightless"], hue:(0.40,0.52,0.62), feel:(pull:0.6)),
+  (id:"heavy", line:"You weigh more here. Jumps are short and falls hurt sooner.", words:["Heavy","Leaden","Pressing","Bowed"], hue:(0.30,0.16,0.26), feel:(pull:1.25)),
+  (id:"weightless", line:"You weigh less here. Jump high and fall softly.", words:["Drifting","Floating","Feather","Weightless"], hue:(0.40,0.52,0.62), feel:(pull:0.6)),
   (id:"wild", line:"Things grow wild here, and most of them can be eaten.", words:["Wild","Rooted","Overgrown","Blooming"], hue:(0.20,0.46,0.18), feel:(grow:3.0)),
   (id:"hollow", line:"Great hollows open under your feet.", words:["Hollow","Yawning","Vast","Plunging"], hue:(0.18,0.16,0.34), feel:(hollow:4.0)),
  ],

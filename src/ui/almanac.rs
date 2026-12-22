@@ -145,6 +145,7 @@ fn habitat(c: &CreatureDef) -> String {
         (Ai::Hush, _) => "Comes with Hush Tides".into(),
         (Ai::Listener, _) => "Comes when the Stir runs high".into(),
         (Ai::Warden, _) => "Guards an old seal".into(),
+        (Ai::Giant, _) => "Asleep in a great hollow".into(),
         _ => "Somewhere deep".into(),
     }
 }
@@ -158,6 +159,14 @@ fn temper(c: &CreatureDef) -> &'static str {
         Ai::Warden => "A great beast. Bring friends and a good blade.",
         Ai::Caster => "Hostile. Casts from a distance.",
         Ai::Swim => "Lives in water.",
+        Ai::Tether => "Hangs from the ceiling and reels you in. Hit it to cut the thread.",
+        Ai::Shell => "Nothing hurts it while it is shut. Strike after it lunges.",
+        Ai::Lurk => "Looks like part of the land until you are close.",
+        Ai::Thief => "Takes from your pack and runs. Catch it to get everything back.",
+        Ai::Trail => "Walks where you walked, a little later. Keep moving.",
+        Ai::Burrow => "Moves through rock and comes up under you. Then it lies winded.",
+        Ai::Guide => "Peaceful. Follow it to something nobody has found.",
+        Ai::Giant => "Asleep until something is loud. Be quiet, or be ready.",
         Ai::Ghost => "Hostile. Passes through walls.",
         _ => "Hostile.",
     }
@@ -180,7 +189,7 @@ impl Panels {
         match self.page {
             0 => self.doc(p, v, &START, &[]),
             1 => self.items(p, g, v),
-            2 => self.creatures(p, v),
+            2 => self.creatures(p, g, v),
             3 => self.places(p, g, v),
             4 => {
                 let live: Vec<(String, Rgb)> = forecast(g).into_iter().map(|(t, c, _)| (t, c)).collect();
@@ -284,7 +293,7 @@ impl Panels {
         p.text(x + 62.0, dv.y + 44.0, 20.0, &format!("{} · you have {have}", CATS[category(id)]), DIM);
         let ic = rect(x, dv.y + 14.0, 48.0, 48.0);
         if p.hover(ic) {
-            item_tip(p, id);
+            item_tip(p, g, id);
         }
         let mut y = p.para(x, dv.y + 76.0, w, &d.desc, INK) + 10.0;
         if let Some((t, _, tier)) = d.kind.tool() {
@@ -317,14 +326,14 @@ impl Panels {
                 p.sprite(p.at.items[u as usize], rect(cx, y, 22.0, 22.0), Look::default());
                 p.text(cx + 26.0, y, 20.0, n, INK);
                 if p.hover(rect(cx, y, tw, 24.0)) {
-                    item_tip(p, u);
+                    item_tip(p, g, u);
                 }
                 cx += tw + 8.0;
             }
         }
     }
 
-    fn creatures(&mut self, p: &mut Pen, v: Rect) {
+    fn creatures(&mut self, p: &mut Pen, g: &Game, v: Rect) {
         let (lv, dv) = self.split(p, v, "Search creatures…");
         let q = self.search.trim().to_lowercase();
         let all: Vec<&CreatureDef> =
@@ -367,7 +376,7 @@ impl Panels {
             let t = format!("{n} {} · {:.0}%", item_def(*id).label, chance * 100.0);
             p.text(x + 30.0, y, 20.0, &t, INK);
             if p.hover(rect(x, y, w, 24.0)) {
-                item_tip(p, *id);
+                item_tip(p, g, *id);
             }
             y += 26.0;
         }

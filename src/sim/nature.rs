@@ -1,6 +1,7 @@
 //! The open world: fishing, weather, great beasts called with lures, sunken crates and old maps,
 //! fire, and the nights that are not like the others.
 use super::body::{Body, DT, GRAVITY, Move};
+use super::clime::Falls;
 use super::db::{Ai, BiomeId, ItemId, ItemKind, Trick, creature, db, item, item_def, tile};
 use super::game::{DAY_SECS, Fx, Game, Sfx, tile_center};
 use super::mobs::{Mob, Shot, ShotKind};
@@ -175,7 +176,7 @@ impl Game {
 
     pub(super) fn weather_tick(&mut self) {
         let me = self.player.body.pos;
-        let climate = self.world.climate_at(me.x as i32);
+        let falls = self.world.falls(me.x as i32);
         let near = self.near_sky();
         if self.ext.nature.seen_day != self.day {
             // Fog comes most mornings after rain, and some mornings anyway.
@@ -210,12 +211,12 @@ impl Game {
             n.wind_to = self.rng.range(-0.6, 0.6) * if sky == 2 { 1.6 } else { 1.0 };
             n.wind_to = n.wind_to.clamp(-1.0, 1.0);
             if sky != was && sky > 0 && near {
-                let (t, b) = match (sky, climate) {
+                let (t, b) = match (sky, falls) {
                     (2, _) => {
                         ("A storm is coming", "Lightning looks for tall trees. The Dimmers will stay home.")
                     }
-                    (_, 1) => ("Snow", "Soft and silent. Even the Kin whisper."),
-                    (_, 3) => ("Sand-haze", "The dunes are on the move."),
+                    (_, Falls::Snow) => ("Snow", "Soft and silent. Even the Kin whisper."),
+                    (_, Falls::Sand) => ("Sand-haze", "The dunes are on the move."),
                     _ => ("Rain", "The barley drinks and the ponds fill."),
                 };
                 self.toast(t, b, [170, 196, 230]);
@@ -258,8 +259,8 @@ impl Game {
             for s in 0..10 {
                 let x = r * R + (hash2(k ^ (s * 7919), r) % R as u32) as i32;
                 let top = self.world.surface_at(x);
-                let climate = self.world.climate_at(x);
-                if climate == 1 {
+                let falls = self.world.falls(x);
+                if falls == Falls::Snow {
                     if s < 2
                         && self.world.get(x, top) == tile::GRASS
                         && self.world.get(x, top - 1) == tile::AIR
@@ -268,7 +269,7 @@ impl Game {
                     }
                     continue;
                 }
-                if climate == 3 {
+                if falls == Falls::Sand {
                     continue;
                 }
                 for y in top - 3..=top + 1 {

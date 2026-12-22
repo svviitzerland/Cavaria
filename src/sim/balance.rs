@@ -209,6 +209,25 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
     let mut g = village(seed);
     let (hx, hy) = g.world.hearth;
     for d in 0..days {
+        if std::env::var_os("KIN_TRACE").is_some() {
+            let b = &g.ext.brain;
+            for k in &g.kin {
+                println!(
+                    "  {} {:?} bed {:?} {:?} lost {} \"{}\"",
+                    k.name,
+                    k.body.tile(),
+                    k.bed,
+                    g.doing(k),
+                    k.gear.lost,
+                    k.thought
+                );
+            }
+            println!(
+                "day {d}: idle {idle:.0} of {awake:.0} s, route tiles {}, {} Kin",
+                b.nodes.get(),
+                g.kin.len()
+            );
+        }
         // One marked shaft a day keeps the diggers busy.
         g.command(Cmd::Mark(
             super::game::MarkKind::Dig,
@@ -1338,6 +1357,25 @@ fn debug_colony_tasks() {
     let mut st: Vec<(String, u32)> = g.stores.iter().map(|(i, n)| (item_name(i).to_string(), n)).collect();
     st.sort();
     println!("idle {:.0}%, {per:.4} ms per step; stores {st:?}", idle / awake * 100.0);
+    if std::env::var_os("KIN_TRACE").is_some() {
+        for k in &g.kin {
+            println!("{} {:?} at {:?}: {:?} ({})", k.name, k.role, k.body.tile(), g.doing(k), k.gear.stuck);
+        }
+        let b = &g.ext.brain;
+        println!(
+            "nodes {} thinks {} waits {} stuck {} laid {}",
+            b.nodes.get(),
+            b.thinks,
+            b.waits,
+            b.stuck,
+            b.laid
+        );
+        println!(
+            "places {:?}",
+            g.world.places.iter().map(|p| (p.kind, p.x, p.y, p.found)).collect::<Vec<_>>()
+        );
+        println!("ore {:?} trees {:?}", b.ore, b.trees);
+    }
     let b = &g.ext.brain;
     println!(
         "trees {} grass {} ore {} dark {} soil {}",

@@ -137,7 +137,7 @@ impl Panels {
             let h = p.slot(cell, it, i == g.player.sel, self.carry == Some(i));
             over_slot |= h;
             if h && let Some((id, _)) = it {
-                item_tip(p, id);
+                item_tip(p, g, id);
             }
             if h && p.p.click {
                 match self.carry.take() {
@@ -160,7 +160,7 @@ impl Panels {
             let h = p.slot(cell, id.map(|i| (i, 1)), false, false);
             if h {
                 match id {
-                    Some(id) => item_tip(p, id),
+                    Some(id) => item_tip(p, g, id),
                     None => p.tip(
                         if i == 0 {
                             "Garb: right-click one in your pack"
@@ -255,7 +255,7 @@ impl Panels {
                 continue;
             }
             if p.slot(r, Some((id, n)), false, false) {
-                item_tip(p, id);
+                item_tip(p, g, id);
                 p.tip(
                     if near { "Click to take a stack. Shift for one." } else { "Out of reach from here." },
                     DIM,

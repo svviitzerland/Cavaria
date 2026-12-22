@@ -949,6 +949,7 @@ impl Client {
         self.hud.0.clear();
         let mut pen = Pen::new(&self.atlas, &mut self.hud, win, s, pointer, self.time);
         pen.typed = self.typed;
+        pen.keen = self.game.tempered();
         let mut cmds = vec![];
         let mut act = None;
         // Panels cover the HUD; the pause menu leaves it visible behind.

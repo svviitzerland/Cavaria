@@ -6,6 +6,7 @@ mod balance;
 pub mod body;
 pub mod brain;
 pub mod clans;
+pub mod clime;
 pub mod colony;
 pub mod db;
 pub mod deep;

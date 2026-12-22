@@ -199,7 +199,7 @@ impl Game {
     }
 
     /// Nearest person a creature could attack, as (position, `is_player`, index).
-    pub(super) fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
+    pub fn nearest_person(&self, at: Vec2, max: f32) -> Option<(Vec2, Option<usize>)> {
         let mut best = None;
         let mut bd = max;
         // Every player, the first Lantern or a guest, is fair game alike.

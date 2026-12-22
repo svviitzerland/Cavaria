@@ -12,4 +12,5 @@ pub mod menu;
 pub mod pen;
 pub mod screens;
 pub mod servers;
+pub mod temper;
 pub mod theme;

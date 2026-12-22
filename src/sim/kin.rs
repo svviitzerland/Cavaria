@@ -1097,6 +1097,7 @@ impl Game {
             (p.0 - goal.0).abs() <= rx && (p.1 - goal.1).abs() <= ry && inside(p) && path::spot(w, p.0, p.1)
         });
         if let Some(r) = r {
+            self.kin[i].gear.lost = 0;
             self.kin[i].think(thought);
             self.kin[i].go(r, task);
             true
@@ -1107,16 +1108,22 @@ impl Game {
                     && (p.1 - goal.1).abs() <= 2
                     && (laid || path::spot(&g.world, p.0, p.1))
             };
-            if self.build_way(i, from, goal, home) || self.dig_out(i, from, goal, self.kin[i].work >= 2.0) {
+            if self.build_way(i, from, goal, home) || self.dig_out(i, from, goal, self.kin[i].gear.lost >= 2)
+            {
                 return true;
             }
-            // Never strand anyone: after a while home calls them back.
+            // Never strand anyone: after a while home calls them back. Counted apart from `work`,
+            // which any chat or stroll at the bottom of a chasm starts again.
             let k = &mut self.kin[i];
             k.think("I cannot find the way home.");
-            k.work += 1.0;
+            k.gear.lost = k.gear.lost.saturating_add(1);
             k.wait = 2.0;
-            if k.work > 5.0 {
-                let h = self.campfire_near(from);
+            if k.gear.lost > 5 {
+                k.gear.lost = 0;
+                // To their own room or the first fire: the nearest fire may be an old camp at the
+                // bottom of the same hole.
+                let bed = self.kin[i].bed.filter(|b| self.is_home(*b));
+                let h = bed.unwrap_or(self.world.hearth);
                 let k = &mut self.kin[i];
                 k.body.pos = vec2(h.0 as f32 + 0.5, h.1 as f32 + 1.0);
                 k.reset_task();

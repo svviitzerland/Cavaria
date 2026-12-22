@@ -1,6 +1,6 @@
 //! The Colony panel (T): renown, perks, goals and rooms. And the seal shrine's panel.
 use super::hud::{goal_progress, renown_span};
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, rect};
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, TEAL, rect};
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
 use crate::sim::db::item_def;
@@ -104,6 +104,8 @@ impl Panels {
         let total = data().goals.len();
         let line = format!("{} of {total} goals reached", r.done.len());
         p.text(lx, f.y + f.h - 34.0, 20.0, &line, DIM);
+        let record = format!("Deepest so far: {} fathoms", g.stats.max_depth.max(0));
+        p.right(lx + lw, f.y + f.h - 34.0, 20.0, &record, TEAL);
 
         // Rooms, best first.
         let rx = lx + lw + 20.0;

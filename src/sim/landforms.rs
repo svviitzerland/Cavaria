@@ -62,7 +62,13 @@ impl Gen {
         let seed = self.w.seed;
         let there = |c: &Form, odds: f32| (c.roll as f32) < odds * self.w.feel(c.y).hollow.sqrt();
         let near = |kind, cell, odds, size: fn(&mut Rng) -> (i32, i32)| -> Vec<Form> {
-            forms(seed, kind, cell, area, size).into_iter().filter(|c| there(c, odds)).collect()
+            // Low in the upper layers, where a long fall is still the end of anyone, and at their
+            // full height from about 900 rows down.
+            let grown = |mut c: Form| {
+                c.h = (c.h as f32 * ((c.y - 100) as f32 / 800.0).clamp(0.3, 1.0)) as i32;
+                c
+            };
+            forms(seed, kind, cell, area, size).into_iter().filter(|c| there(c, odds)).map(grown).collect()
         };
         let chasms = near(1, (420, 420), 34.0, |r| (r.int(8, 15), r.int(70, 180)));
         let caverns = near(2, (460, 330), 30.0, |r| (r.int(42, 78), r.int(20, 34)));

@@ -61,7 +61,10 @@ pub fn category(id: ItemId) -> usize {
 }
 
 pub fn climate_name(c: u8) -> &'static str {
-    ["green woods", "snowfields", "red woods", "dunes"].get(c as usize).copied().unwrap_or("open sky")
+    ["green woods", "snowfields", "red woods", "dunes", "heath", "fens", "high peaks", "ash fields"]
+        .get(c as usize)
+        .copied()
+        .unwrap_or("open sky")
 }
 
 fn station_name(s: Station) -> String {

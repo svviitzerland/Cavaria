@@ -234,4 +234,5 @@
  (name:"salt", label:"Salt", kind:Material, stack:999, desc:"Meat keeps in it."),
  (name:"skybloom", label:"Skybloom", kind:Food(heal:16.0, buff:Swift, secs:90.0, nourish:1.0), stack:999, desc:"Grows on floating stones. Your feet feel light."),
  (name:"salt_meat", label:"Salted Meat", kind:Food(heal:45.0, buff:Stout, secs:240.0, nourish:6.0), stack:999, desc:"Tough, plain and good for a long way down."),
+ (name:"ash", label:"Ash", kind:Block("ash"), stack:999, desc:"The hills out here burned for a long time."),
 ]

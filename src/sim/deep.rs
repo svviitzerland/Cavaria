@@ -1,7 +1,7 @@
 //! What depth and distance change for whoever goes there: how hard creatures are, what the ground
 //! gives, tempered gear, and the old works and vaults that can be used.
 use super::body::DT;
-use super::db::{CreatureDef, ItemId, ItemKind, Tool, creature, item, item_def, tile, tile_def};
+use super::db::{CreatureDef, ItemId, ItemKind, Tool, creature, db, item, item_def, tile, tile_def};
 use super::game::{Fx, Game, Sfx, tile_center};
 use super::mobs::Mob;
 use super::rng::hash2;
@@ -117,6 +117,11 @@ impl Game {
             0 => item_def(id).label.clone(),
             n => format!("{} +{n}", item_def(id).label),
         }
+    }
+    /// Everything tempered so far, and how far.
+    pub fn tempered(&self) -> Vec<(ItemId, u32)> {
+        let id = |n: &String| db().items.iter().position(|d| d.name == *n);
+        self.ext.temper.iter().filter_map(|(n, t)| Some((id(n)? as ItemId, *t))).collect()
     }
     /// Does tempering mean anything to this colony yet?
     pub fn can_temper(&self) -> bool {

@@ -11,6 +11,7 @@ use crate::sim::game::{Game, MarkKind};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::Task;
 use crate::sim::renown::Test;
+use crate::sim::strata::SEALS;
 use glam::{Vec2, vec2};
 
 /// What an alert is about, which decides its colour, icon, place in the queue and how long it stays.
@@ -220,10 +221,11 @@ fn fade(t: f32, life: f32) -> u8 {
     ((t * 5.0).min((life - t) * 2.5).clamp(0.0, 1.0) * 255.0) as u8
 }
 
-pub fn item_tip(p: &mut Pen, id: ItemId) {
+pub fn item_tip(p: &mut Pen, g: &Game, id: ItemId) {
     let d = item_def(id);
-    p.tip(d.label.clone(), GOLD);
-    if let Some((t, power, tier)) = d.kind.tool() {
+    p.tip(g.item_label(id), GOLD);
+    let keen = g.keen(id);
+    if let Some((t, power, tier)) = g.keen_tool(id) {
         let name = ["Hands", "Pick", "Axe", "Shovel"][t as usize];
         p.tip(format!("{name} · power {power:.1} · tier {tier}"), TEAL);
         let [good, slow] = lore::tool_lines(t, tier);
@@ -236,11 +238,13 @@ pub fn item_tip(p: &mut Pen, id: ItemId) {
     match &d.kind {
         ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. } => {}
         ItemKind::Blade { dmg, rate, .. } => {
-            p.tip(format!("{dmg:.0} damage · {rate:.1} swings a second"), TEAL);
+            p.tip(format!("{:.0} damage · {rate:.1} swings a second", dmg * keen), TEAL);
         }
-        ItemKind::Bow { dmg, .. } => p.tip(format!("{dmg:.0} damage · needs arrows"), TEAL),
-        ItemKind::Horn { dmg, .. } => p.tip(format!("{dmg:.0} damage through walls · very loud"), TEAL),
-        ItemKind::Garb(a) => p.tip(format!("Garb · {a:.0} armour · right-click to wear"), TEAL),
+        ItemKind::Bow { dmg, .. } => p.tip(format!("{:.0} damage · needs arrows", dmg * keen), TEAL),
+        ItemKind::Horn { dmg, .. } => {
+            p.tip(format!("{:.0} damage through walls · very loud", dmg * keen), TEAL);
+        }
+        ItemKind::Garb(a) => p.tip(format!("Garb · {:.0} armour · right-click to wear", a * keen), TEAL),
         ItemKind::Charm(c) => {
             p.tip("Charm · right-click to wear", TEAL);
             p.tip(charm_text(*c), GOOD);
@@ -351,11 +355,18 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
             tile::SEAL_SHRINE if g.siege.is_none() => {
                 if g.is_open(g.seal_index(x, y)) {
                     "The seal is open"
+                } else if g.seal_index(x, y) >= SEALS {
+                    "Open the gate"
                 } else {
                     "Set the key"
                 }
             }
             tile::ECHOSTONE if g.world.meta(x, y) == 0 => "Listen",
+            tile::CART if g.world.meta(x, y) == 0 => "Search the cart",
+            tile::LIFT if g.world.meta(x, y) == 0 => "Mend the lift",
+            tile::LIFT => "Ride the lift",
+            tile::SPYGLASS => "Look out over the land",
+            tile::CALLSTONE | tile::LIGHTSTONE if g.world.meta(x, y) == 0 => "Look closer",
             tile::BERRYBUSH if g.world.meta(x, y) == 0 => "Pick berries",
             tile::BARLEY if g.world.meta(x, y) >= 3 => "Harvest",
             _ => return None,
@@ -469,7 +480,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         let it = pl.bag.0[i].map(|s| (s.id, s.n));
         if p.slot(r, it, i == pl.sel, false) {
             if let Some((id, _)) = it {
-                item_tip(p, id);
+                item_tip(p, g, id);
             }
             if p.p.click {
                 picked = Some(i);
@@ -480,7 +491,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     if let Some(k) = v.plan {
         plan_bar(p, g, k, y0 - 64.0);
     } else if let Some(s) = pl.held() {
-        p.centered(p.w * 0.5, y0 - 24.0, 20.0, &item_def(s.id).label, [244, 234, 214, 220]);
+        p.centered(p.w * 0.5, y0 - 24.0, 20.0, &g.item_label(s.id), [244, 234, 214, 220]);
     }
     if let Some(h) = hint(g, v.aim)
         && !v.hints.uses_use()

@@ -25,6 +25,10 @@ fn pal(c: i32) -> Pal {
     case 1: { return Pal(vec3f(0.30, 0.38, 0.55), vec3f(0.40, 0.48, 0.64), vec3f(0.05, 0.12, 0.12), vec3f(0.08, 0.16, 0.15), 0.72); }
     case 2: { return Pal(vec3f(0.34, 0.27, 0.38), vec3f(0.42, 0.24, 0.08), vec3f(0.62, 0.16, 0.05), vec3f(0.82, 0.46, 0.07), 0.32); }
     case 3: { return Pal(vec3f(0.62, 0.36, 0.24), vec3f(0.80, 0.50, 0.24), vec3f(0.16, 0.24, 0.09), vec3f(0.54, 0.26, 0.13), 0.0); }
+    case 4: { return Pal(vec3f(0.36, 0.30, 0.46), vec3f(0.30, 0.17, 0.28), vec3f(0.26, 0.11, 0.24), vec3f(0.44, 0.22, 0.38), 0.12); }
+    case 5: { return Pal(vec3f(0.34, 0.40, 0.38), vec3f(0.24, 0.27, 0.13), vec3f(0.09, 0.14, 0.06), vec3f(0.28, 0.29, 0.10), 0.0); }
+    case 6: { return Pal(vec3f(0.30, 0.34, 0.44), vec3f(0.22, 0.27, 0.28), vec3f(0.03, 0.10, 0.09), vec3f(0.10, 0.20, 0.15), 0.90); }
+    case 7: { return Pal(vec3f(0.20, 0.16, 0.20), vec3f(0.17, 0.13, 0.15), vec3f(0.07, 0.04, 0.05), vec3f(0.32, 0.11, 0.05), 0.0); }
     default: { return Pal(vec3f(0.22, 0.32, 0.44), vec3f(0.12, 0.24, 0.10), vec3f(0.03, 0.12, 0.07), vec3f(0.09, 0.22, 0.07), 0.42); }
   }
 }
@@ -51,7 +55,10 @@ fn air() -> Air {
   // The horizon is pinned to the screen and only leans a little towards the ground, so climbing,
   // falling and jumping never bob the land behind. Big moves reach it slowly through `surface`.
   a.horizon = g.res.y * 0.50 + clamp((a.gy - g.res.y * 0.62) * 0.05, -10.0, 10.0);
-  a.gy = g.res.y * 0.74 + clamp((a.gy - g.res.y * 0.62) * 0.10, -18.0, 18.0);
+  // From high up all of it sinks away, until only sky is left.
+  let up = max(a.gy - g.res.y * 1.6, 0.0);
+  a.horizon += min(up * 0.09, g.res.y * 0.75);
+  a.gy = g.res.y * 0.74 + clamp((a.gy - g.res.y * 0.62) * 0.10, -18.0, 18.0) + min(up * 0.12, g.res.y);
   let day = g.day; let dusk = g.dusk;
   let night_z = vec3f(0.004, 0.006, 0.020); let night_h = vec3f(0.020, 0.030, 0.068);
   let day_z = vec3f(0.060, 0.180, 0.450);   let day_h = vec3f(0.420, 0.600, 0.720);
@@ -63,7 +70,7 @@ fn air() -> Air {
   // Over the dunes the same weather is blowing sand: a warm haze rather than grey cloud.
   let mid_x = g.cam.x + g.res.x * 0.5;
   let ct = smoothstep(g.clim.z - g.clim.w, g.clim.z + g.clim.w, mid_x);
-  let dune = mix(select(0.0, 1.0, g.clim.x > 2.5), select(0.0, 1.0, g.clim.y > 2.5), ct);
+  let dune = mix(select(0.0, 1.0, g.clim.x == 3.0), select(0.0, 1.0, g.clim.y == 3.0), ct);
   a.wet = g.weather.x * (1.0 - dune * 0.8);
   let sand = vec3f(0.80, 0.56, 0.34) * (lum(a.hor) + 0.02) * 1.4;
   a.hor = mix(a.hor, sand, g.weather.x * dune * 0.6);

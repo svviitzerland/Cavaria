@@ -308,9 +308,18 @@ impl Game {
         let edits = std::mem::take(&mut self.world.edits);
         let fresh = std::mem::take(&mut self.world.fresh);
         let places = &self.world.places;
+        // A hut or a ruin is nobody's until found, and the houses of a Hold are always its clan's.
+        // Kin would move into them from hundreds of tiles away.
         let hidden = |p: P| {
-            let mut ruins = places.iter().filter(|q| q.kind == PlaceKind::Ruin && !q.found);
-            ruins.any(|q| q.x.abs_diff(p.0) <= 12 && q.y.abs_diff(p.1) <= 14)
+            places.iter().any(|q| {
+                let (w, h) = match q.kind {
+                    PlaceKind::Ruin if !q.found => (12, 14),
+                    PlaceKind::Hut if !q.found => (8, 10),
+                    PlaceKind::Hold => (44, 24),
+                    _ => return false,
+                };
+                q.x.abs_diff(p.0) <= w && q.y.abs_diff(p.1) <= h && !self.ext.placed.contains(&p)
+            })
         };
         let (stay, mut found_now): (Vec<P>, Vec<P>) =
             std::mem::take(&mut self.ext.rooms.waiting).into_iter().partition(|p| hidden(*p));
