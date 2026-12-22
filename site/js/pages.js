@@ -15,6 +15,7 @@
     "1 to 0, wheel": "Pilih yang kamu pegang",
     "Q": "Call: menyalakan bijih dan tempat tersembunyi",
     "E": "Pakai: api unggun, stasiun, pintu, Kin, kuil segel",
+    "X": "Bilang nanti saja saat Kin meminta sesuatu",
     "H (hold)": "Pulang, atau berangkat dari rumah",
     "B": "Rencanakan galian dan bangunan untuk para Kin",
     "C": "Tas, crafting dan Stores",
@@ -91,7 +92,7 @@
     // else the first word of what it does.
     const WORD = {
       "A D, W S": ["Gerak", "Move"], "Space": ["Lompat", "Jump"], "Left mouse": ["Gali", "Dig"], "Right mouse": ["Pakai", "Use"],
-      "1 to 0, wheel": ["Pilih", "Hold"], "Q": ["Call", "Call"], "E": ["Pakai", "Use"], "H (hold)": ["Pulang", "Home"],
+      "1 to 0, wheel": ["Pilih", "Hold"], "Q": ["Call", "Call"], "E": ["Pakai", "Use"], "X": ["Nanti", "Not now"], "H (hold)": ["Pulang", "Home"],
       "B": ["Rencana", "Plan"], "C / Tab": ["Tas", "Pack"], "K": ["Kin", "Kin"], "L": ["Almanac", "Almanac"],
       "Shift": ["Melesat", "Dash"], "Esc": ["Tutup", "Close"],
     };

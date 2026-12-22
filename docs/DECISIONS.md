@@ -77,6 +77,26 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Short lines.** Bubbles say what they are doing in a few words. The full reason is in the Kin panel.
 - **Each Kin keeps their own pack** (`Ext::packs`). Leading a Kin hands you their tool, weapon, garb and pack; letting go leaves yours with them. When the one you steer falls, the pack goes with the Lantern.
 
+## The life of the Kin
+Before building, we looked at what players praise and dislike in colony and fishing games. Loved: people who act on each other, stories you can retell, a calm wait and then a rush. Disliked: one bad mood that topples a colony, events and lines that repeat, fishing that starts too hard or strains the hand.
+
+- **State in `Ext::life`, never in `Kin`.** Saves of v0.1.0 open as they are (`tests/old_save.rs`, with a world made by that release). Bodies are read from id and traits, so they need no saving.
+- **Nothing piles up.** Pace takes the worst of tired, sad and ill. Grudges fade within about two days. Illness does not lower spirits. This is the answer to the toppling colony.
+- **Illness is a warning, not a dice roll.** Only three of six ailments can kill, only when neglected for well over a day, and the colony is told first. Any care stops it: bed, food or remedy.
+- **Players do not fall ill.** A cough on your own hands is a chore, not a story. Caring for others is the player's part in it.
+- **One scheduler for all small events.** It keeps quiet between scenes, skips what was shown lately and never plays in danger or during needed work. Requests have their own clock so a joke never eats a plea.
+- **Scenes are data.** A scene is a cast, places, beats, words and an end. The client turns beats into poses, so a new scene needs no code.
+- **An asker is held for a moment.** Without it a Kin could pick up a job between wanting something and setting off, and the request vanished.
+- **The soul is drawn in the glow layer.** The world layer has no blending, so anything see-through there would punch holes in the picture.
+- **Stones keep the gear.** What the dead carried waits at their stone, so a death costs a friend, not a pick.
+- **A fish fight is one small struct with its own seed.** Server and guest play the same fish. The guest feels the line at once and the server sends the fish's changes of mind and a word twice a second. The server gives the catch.
+- **Losing a big fish costs only the fish.** No broken rods, no lost bait beyond the one used.
+- **Ready for seasons.** `Game::feel` alone says how cold or hot it is where someone stands. Scenes and ailments take conditions from data (`when`), clothes have an extra layer (`Wear`), and a line can be cast, fought and landed through a one tile hole in ice.
+- **Creatures react on screen only** (`gfx/beasts.rs`): a start when they notice someone, a sniff, sleep at night.
+- **Illnesses are spaced out.** About every third day at most in a colony of five, more often in a large one. Without this a cold land gave one colony ten in twelve days. The ill rest instead of standing about, which also mends them sooner.
+- **Balance tests measure, they do not roll once.** The same colony with one throw of the dice changed is idle for 36 to 43% of the day, and the fourth seal was won 28 times in 48 before any of this. So the close seals are fought 48 times, and a colony over the idle limit is judged by the mean of three histories. The limits are the same as before.
+- **Protocol 2.** New effects, one new command and new shared state.
+
 ## Arrivals and animation
 - **Each arrival has its own moment.** You drop from the sky as an ember with a flip and a hero landing. A guest does the same with a trail in their colour. A newcomer drops in a pod that cracks open. Someone cut from a Silk Cocoon bursts out. Taking the Lantern is a small hop.
 - **The body never moves.** The fall is drawn, not simulated, so it cannot pass through tiles. The sim only holds controls for about 1 s, and running off cuts the stand-up short.
@@ -90,7 +110,7 @@ What the game does and why. Numbers come from the tests and benches named beside
 The server lives in `../Cavaria-Server` and depends on this crate by path.
 
 - **Headless build.** A default-on `client` feature gates the window, renderer, sound and UI. The server builds with `default-features = false`.
-- **One protocol, one place.** `src/net` holds the messages, framing, version and the player's side of a connection, so server and game cannot drift. postcard frames behind a 4-byte length, large server frames lz4-packed, plain TCP on 7777. `PROTOCOL` is 1 and both sides must match exactly. The greeting's protocol is read the way every version writes it (`Hello` first, `protocol` its first field), so a mismatch is told plainly with both versions named.
+- **One protocol, one place.** `src/net` holds the messages, framing, version and the player's side of a connection, so server and game cannot drift. postcard frames behind a 4-byte length, large server frames lz4-packed, plain TCP on 7777. `PROTOCOL` is 2 and both sides must match exactly. The greeting's protocol is read the way every version writes it (`Hello` first, `protocol` its first field), so a mismatch is told plainly with both versions named.
 - **Authoritative server.** The server steps the world at 60 Hz and owns the save. Players send controls and commands. Every command passes `Game::allowed`.
 - **Each player steers a Kin.** A guest gets an idle Kin near home with their own pack. The first player steers the world's own Lantern bearer, so a single-player save can be hosted as it is. Guests live in `Ext` and are folded back into the colony on load.
 - **Guests reuse the player's rules by swapping.** A guest's `Player` is swapped into `Game::player` for their controls and commands, so every check applies to guests through the same code. Creatures, drops, falling trees and helpers treat guests like the first Lantern.
