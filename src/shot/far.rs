@@ -95,6 +95,16 @@ fn hall(biome: &str, g: &mut Game, s: &mut Studio) {
 pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
     let num = |p: &str| name.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
     g.time = 0.3;
+    if let Some(d) = num("border") {
+        // `d` tiles east of the first border in the east, less ten tens: border10 is right on it.
+        let home = g.world.hearth.0;
+        let edge = (home..home + 2000).find(|&x| g.world.climate_at(x) != g.world.climate_at(home));
+        let x = edge.unwrap_or(home) + (d - 10) * 10;
+        stand(g, s, x, g.world.surface_at(x) - 1);
+        g.time = 0.3;
+        s.run(g, 2.0, &look(g, vec2(3.0, 0.0)));
+        return true;
+    }
     if let Some(c) = num("land") {
         go_climate(g, s, c as u8);
         s.run(g, 3.0, &look(g, vec2(3.0, 0.0)));

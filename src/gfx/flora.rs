@@ -1,9 +1,10 @@
 //! Trees: painted bark, roots, branches and leaf clusters per climate, how they sway in the wind,
 //! and how a felled tree topples about its cut.
 use super::atlas::Spr;
+use super::camera::PX;
 use super::canvas::{Canvas, Rgb, mix, ramp};
 use super::renderer::Look;
-use super::scene::{Frame, PX};
+use super::scene::Frame;
 use crate::sim::db::{TileId, tile};
 use crate::sim::game::Game;
 use crate::sim::rng::hash2;

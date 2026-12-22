@@ -1,8 +1,11 @@
 //! Turns the simulation into sprites, light and globals for one frame.
+use super::air::{Now, smooth};
 use super::anim::{self, Blow, Ctx, Face, Fig};
 use super::arrive::{self as arrival, Pose};
 use super::art::{self, Hold};
 use super::atlas::{Atlas, Spr};
+use super::backdrop::{Backdrop, Sight};
+use super::camera::{Camera, PX, level};
 use super::canvas::mix;
 use super::fx::Effects;
 use super::light::{Lamp, Light};
@@ -17,48 +20,6 @@ use crate::sim::world::World;
 use glam::{Vec2, vec2};
 use std::f32::consts::FRAC_PI_2;
 
-pub const PX: f32 = 16.0;
-
-pub struct Camera {
-    pub pos: Vec2,
-    look: Vec2,
-    pub zoom: f32,
-    hue: [f32; 4],
-    hush: f32,
-    /// Backdrop shapes: the one fading out, the one fading in, progress.
-    cave: [f32; 4],
-}
-impl Camera {
-    pub fn new(pos: Vec2) -> Self {
-        Camera {
-            pos,
-            look: Vec2::ZERO,
-            zoom: 3.0,
-            hue: [0.3, 0.3, 0.4, 0.0],
-            hush: 0.0,
-            cave: [0.0, 0.0, 1.0, 0.0],
-        }
-    }
-    /// Follows the player with a little look-ahead towards the cursor.
-    pub fn follow(&mut self, target: Vec2, aim: Vec2, dt: f32) {
-        if target.distance(self.pos) > 40.0 {
-            self.pos = target;
-        }
-        let want = ((aim - target) * 0.16).clamp_length_max(3.2);
-        self.look += (want - self.look) * (1.0 - (-dt * 4.0).exp());
-        self.pos += (target + self.look - self.pos) * (1.0 - (-dt * 9.0).exp());
-    }
-    pub fn view_tiles(&self, win: Vec2) -> Vec2 {
-        win / (self.zoom * PX)
-    }
-    pub fn to_world(&self, screen: Vec2, win: Vec2) -> Vec2 {
-        self.pos + (screen - win * 0.5) / (self.zoom * PX)
-    }
-    pub fn to_screen(&self, world: Vec2, win: Vec2) -> Vec2 {
-        (world - self.pos) * self.zoom * PX + win * 0.5
-    }
-}
-
 #[derive(Default)]
 pub struct Frame {
     pub world: Batch,
@@ -66,13 +27,13 @@ pub struct Frame {
     pub light: Light,
     /// -1..1, leans trees, grass and weather.
     pub wind: f32,
-    /// The backdrop's calm copies of the world: ground height averaged over a wide stretch and
-    /// eased over seconds, and wind and rain eased over tens of seconds, so the sky never jumps
-    /// with the camera or the weather.
-    sky: Option<[f32; 3]>,
-    /// Wind integrated over time: how far the sky has drifted. Using time x wind instead makes
-    /// every change of wind fling the clouds across the screen.
+    /// Wind, rain and thunder eased over many seconds, so that the sky never jumps with the weather.
+    calm: Option<[f32; 3]>,
+    /// Wind integrated over time: how far what hangs in the air has drifted. Using time x wind instead
+    /// makes every change of wind fling it across the screen.
     drift: f32,
+    /// The far country.
+    pub far: Backdrop,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -250,19 +211,20 @@ impl Frame {
         let wx0 = g.ext.nature.weather;
         let ease = |v: &mut f32, to: f32, secs: f32| *v += (to - *v) * (dt / secs).min(1.0);
         ease(&mut self.wind, wx0.wind, 6.0);
-        let cx = player.x as i32;
-        let ground = (-6..=6).map(|i| g.world.surface_at(cx + i * 8) as f32).sum::<f32>() / 13.0;
-        let s = self.sky.get_or_insert([ground, wx0.wind, wx0.rain]);
-        ease(&mut s[0], ground, 4.0);
-        ease(&mut s[1], wx0.wind, 25.0);
-        ease(&mut s[2], wx0.rain, 10.0);
-        self.drift = (self.drift + s[1] * dt.min(0.25)) % 100_000.0;
+        let c = self.calm.get_or_insert([wx0.wind, wx0.rain, 0.0]);
+        ease(&mut c[0], wx0.wind, 25.0);
+        ease(&mut c[1], wx0.rain, 10.0);
+        ease(&mut c[2], f32::from(u8::from(wx0.storm)), 5.0);
+        let calm = *c;
+        self.drift = (self.drift + calm[0] * dt.min(0.25)) % 100_000.0;
         let z = cam.zoom;
-        let res = (win / z).ceil() + 2.0;
-        let shaken = cam.pos * PX + fx.shake() / z.max(1.0) * 1.5;
-        let tl = shaken - win / z * 0.5;
-        let origin = tl.floor();
-        let sub = tl - origin;
+        let view = win / z;
+        let res = view.ceil() + 2.0;
+        // The middle of the picture and its upper left, in art pixels.
+        let mid = cam.exact() * f64::from(PX) + (fx.shake() / z.max(1.0) * 1.5).as_dvec2();
+        let tl = mid - view.as_dvec2() * 0.5;
+        let origin = tl.floor().as_vec2();
+        let sub = (tl - tl.floor()).as_vec2();
         let (x0, y0) = ((origin.x / PX).floor() as i32 - 1, (origin.y / PX).floor() as i32 - 1);
         let (nx, ny) = ((res.x / PX) as i32 + 3, (res.y / PX) as i32 + 3);
 
@@ -302,6 +264,31 @@ impl Frame {
                 }
             }
         }
+
+        let ground = level(&g.world, cam.exact().x, 48);
+        let lands = border(&g.world, cam.pos.x as i32);
+        let (open, deep) = self.light.behind();
+        let sight = Sight {
+            at: mid,
+            seed: g.world.seed,
+            ground: ground * f64::from(PX),
+            lands: [lands.0, lands.1],
+            border: f64::from(lands.2) * f64::from(PX),
+            now: Now {
+                clock: t,
+                night: n,
+                rain: calm[1],
+                storm: calm[2],
+                fog: wx.fog,
+                dune: share(lands, cam.pos.x, 3),
+                bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2]],
+                ..Default::default()
+            },
+            wind: calm[0],
+            open,
+            deep,
+        };
+        self.far.plan(&sight, view, dt);
 
         let c = cam.pos;
         let b = g.world.biome_def_at(c.x as i32, c.y as i32);
@@ -365,17 +352,14 @@ impl Frame {
             hush: cam.hush * ov.drain,
             hurt: (fx.hurt + low).min(1.0),
             fade: dead,
-            climate: f32::from(g.world.climate_at(c.x as i32)),
-            surface: self.sky.map_or(0.0, |s| s[0]),
-            clock: t,
+            surface: ground as f32,
             ring_n: fx.rings.len().min(MAX_RINGS) as f32,
             flash: fx.flash,
+            pad: [0.0; 2],
             cave: cam.cave,
-            weather: self.sky.map_or([wx.rain, wx.wind, wx.fog, 0.0], |s| {
-                [s[2], s[1], wx.fog, f32::from(u8::from(wx.storm))]
-            }),
+            weather: [calm[1], calm[0], wx.fog, calm[2]],
             bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2], self.drift],
-            clim: climate_border(&g.world, c.x as i32),
+            clim: [f32::from(lands.0), f32::from(lands.1), lands.2 as f32 * PX, 18.0 * PX],
             rings,
             ring_c,
         }
@@ -1586,23 +1570,25 @@ fn letter_z(out: &mut Batch, white: Spr, p: Vec2, s: f32, c: [u8; 4]) {
     out.rect(white, p.x, p.y + s - 1.0, s, 1.0, look);
 }
 
-/// Climates either side of the camera and where the border between them lies, so the backdrop
-/// can blend from one country into the next. Countries are far wider than the view.
-fn climate_border(w: &World, x: i32) -> [f32; 4] {
-    let (a, b) = (w.climate_at(x - 72), w.climate_at(x + 72));
-    if a == b {
-        return [f32::from(a), f32::from(b), 1.0e7, 1.0];
+/// The countries west and east of the nearest border, and the first column of the eastern one. Both are the
+/// same when no border is near. Countries are far wider than the view.
+fn border(w: &World, x: i32) -> (u8, u8, i32) {
+    let here = w.climate_at(x);
+    let far = (8..=112).step_by(8).flat_map(|d| [x - d, x + d]).find(|&x| w.climate_at(x) != here);
+    let Some(far) = far else { return (here, here, i32::MAX / 32) };
+    let (mut own, mut other) = (x, far);
+    while (own - other).abs() > 1 {
+        let mid = i32::midpoint(own, other);
+        *(if w.climate_at(mid) == here { &mut own } else { &mut other }) = mid;
     }
-    let (mut lo, mut hi) = (x - 72, x + 72);
-    while hi - lo > 1 {
-        let mid = i32::midpoint(lo, hi);
-        if w.climate_at(mid) == a {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    [f32::from(a), f32::from(b), hi as f32 * PX, 18.0 * PX]
+    let beyond = w.climate_at(other);
+    if other > own { (here, beyond, other) } else { (beyond, here, own) }
+}
+/// How much of the picture belongs to one kind of country.
+fn share((west, east, at): (u8, u8, i32), x: f32, land: u8) -> f32 {
+    let m = smooth(-34.0, 34.0, x - at as f32);
+    let is = |l: u8| f32::from(u8::from(l == land));
+    is(west) * (1.0 - m) + is(east) * m
 }
 
 /// 0 in open daylight, 1 underground or at night.

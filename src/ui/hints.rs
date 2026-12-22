@@ -3,7 +3,7 @@
 //! shown again. The prompts themselves live in assets/data/hints.ron.
 use super::hud::{AlertKind, ease_back, with_a};
 use super::pen::{GOLD, GOOD, INK, Icon, Pen, rect};
-use crate::gfx::scene::Camera;
+use crate::gfx::camera::Camera;
 use crate::sim::db::{
     Ai, ItemId, ItemKind, Station, TileId, Tool, db, find_item, find_tile, item_def, tile, tile_def,
 };

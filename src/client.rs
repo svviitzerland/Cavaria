@@ -2,9 +2,10 @@
 //! Independent of the window, so it can also be driven by tests and the screenshot tool.
 use crate::audio::{Audio, Mood};
 use crate::gfx::atlas::Atlas;
+use crate::gfx::camera::Camera;
 use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
-use crate::gfx::scene::{Camera, Frame, Overlay, RoomShow};
+use crate::gfx::scene::{Frame, Overlay, RoomShow};
 use crate::net::remote::{self, JoinError, Joining, Link, Remote, Session};
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, item_def, tile_def};
@@ -547,7 +548,8 @@ impl Client {
             self.cam.pos = vec2(hx as f32 - 11.0 + drift, hy as f32 - 2.0);
         } else {
             let mid = pos - vec2(0.0, self.game.player.body.h * 0.5);
-            self.cam.follow(mid, if self.playing() { aim } else { mid }, dt);
+            let look = if self.playing() { aim } else { mid };
+            self.cam.follow(&self.game, mid, look, dt);
         }
         self.music(dt);
         self.draw(keys, win, aim, pos, dt, title);
@@ -1027,7 +1029,8 @@ impl Client {
         let aim = self.cam.to_world(mouse, win);
         let ov = self.overlay(aim, title);
         let g = self.frame.build(&mut self.game, &self.atlas, &mut self.cam, &self.fx, &ov, win, pos, dt);
-        gpu.frame(&g, &self.frame.light.map, [&self.frame.world, &self.frame.glow, &self.hud], out);
+        let f = &mut self.frame;
+        gpu.frame(&g, &mut f.far, &f.light.map, [&f.world, &f.glow, &self.hud], out);
         self.ambient();
     }
     fn ambient(&mut self) {

@@ -1,0 +1,249 @@
+//! The air over the far country: the colours of the sky and the light on the land, by the hour and the weather.
+//! The hours are a table, `assets/data/sky.ron`.
+use bytemuck::{Pod, Zeroable};
+use glam::{Vec2, vec2};
+use serde::Deserialize;
+use std::f32::consts::PI;
+use std::sync::LazyLock;
+
+/// The air at one hour, as the table has it. Colours are turned into light when it is read.
+#[derive(Clone, Copy, Deserialize)]
+struct Hour {
+    at: f32,
+    sky: [[f32; 3]; 4],
+    haze: [f32; 3],
+    mist: [f32; 3],
+    thick: f32,
+    even: [f32; 3],
+    beam: [f32; 3],
+    glow: [f32; 3],
+    stars: f32,
+}
+#[derive(Deserialize)]
+struct Table {
+    hours: Vec<Hour>,
+    rain: Hour,
+    sand: Hour,
+}
+static TABLE: LazyLock<Table> = LazyLock::new(|| {
+    let src = include_str!("../../assets/data/sky.ron");
+    let mut t: Table = ron::from_str(src).unwrap_or_else(|e| panic!("sky.ron: {e}"));
+    t.hours.iter_mut().chain([&mut t.rain, &mut t.sand]).for_each(Hour::develop);
+    t
+});
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    std::array::from_fn(|i| lerp(a[i], b[i], t))
+}
+fn lum(c: [f32; 3]) -> f32 {
+    c[0] * 0.26 + c[1] * 0.60 + c[2] * 0.14
+}
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl Hour {
+    /// Turns the colours of the table into light.
+    fn develop(&mut self) {
+        for c in self.sky.iter_mut().chain([&mut self.haze, &mut self.mist]) {
+            *c = c.map(|v| (v / 255.0).powf(2.2));
+        }
+    }
+    fn mix(&self, b: &Hour, t: f32) -> Hour {
+        Hour {
+            at: lerp(self.at, b.at, t),
+            sky: std::array::from_fn(|i| mix(self.sky[i], b.sky[i], t)),
+            haze: mix(self.haze, b.haze, t),
+            mist: mix(self.mist, b.mist, t),
+            thick: lerp(self.thick, b.thick, t),
+            even: mix(self.even, b.even, t),
+            beam: mix(self.beam, b.beam, t),
+            glow: mix(self.glow, b.glow, t),
+            stars: lerp(self.stars, b.stars, t),
+        }
+    }
+    /// The same air with `k` times the light in it.
+    fn dimmed(&self, k: f32) -> Hour {
+        let f = |c: [f32; 3]| c.map(|v| v * k);
+        Hour {
+            sky: self.sky.map(f),
+            haze: f(self.haze),
+            mist: f(self.mist),
+            even: f(self.even),
+            beam: f(self.beam),
+            glow: f(self.glow),
+            ..*self
+        }
+    }
+    /// The air at an hour of the table, from 0 to 2.
+    fn of(at: f32) -> Hour {
+        let h = &TABLE.hours;
+        let i = h.iter().rposition(|k| k.at <= at).unwrap_or(0);
+        let (a, b) = (&h[i], &h[(i + 1) % h.len()]);
+        let end = if b.at > a.at { b.at } else { b.at + 2.0 };
+        a.mix(b, ((at - a.at) / (end - a.at)).clamp(0.0, 1.0))
+    }
+}
+
+/// What the sky depends on.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Now {
+    /// Part of the day, and the part at which night falls.
+    pub clock: f32,
+    pub night: f32,
+    pub rain: f32,
+    pub storm: f32,
+    pub fog: f32,
+    /// How much of the land around is dunes: there the wind brings sand instead of rain.
+    pub dune: f32,
+    /// Lightning: x as a share of the picture, seed, strength.
+    pub bolt: [f32; 3],
+    /// Size of the picture, and the row of the horizon in it.
+    pub view: Vec2,
+    pub horizon: f32,
+}
+
+/// The air of one moment as the shaders want it. The fourth lanes hold single numbers.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug, Default)]
+pub struct Air {
+    pub sky: [[f32; 4]; 4],
+    /// w how much mist there is.
+    pub haze: [f32; 4],
+    /// w how many stars show.
+    pub mist: [f32; 4],
+    /// w where the light comes from: 0 all from the west .. 1 all from the east.
+    pub even: [f32; 4],
+    /// w the row of the horizon.
+    pub beam: [f32; 4],
+    /// w how wet it is.
+    pub glow: [f32; 4],
+    /// Sun and moon: place in the picture, how much of their light comes through, and for the moon its age.
+    pub sun: [f32; 4],
+    pub moon: [f32; 4],
+    pub bolt: [f32; 4],
+    /// The year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
+    pub year: [f32; 4],
+}
+
+/// The sun comes up at this part of the day.
+const DAWN: f32 = 0.955;
+
+/// The hour of the table: 0 to 1 while the sun is up, 1 to 2 while it is not.
+fn hour(clock: f32, night: f32) -> f32 {
+    let set = night + 0.005;
+    let day = set + 1.0 - DAWN;
+    let gone = (clock - DAWN).rem_euclid(1.0);
+    if gone < day { gone / day } else { 1.0 + (gone - day) / (1.0 - day) }
+}
+
+/// A place on the arch that sun and moon take across the picture, `way` of it gone.
+fn arch(way: f32, view: Vec2, horizon: f32, top: f32) -> Vec2 {
+    let low = horizon + 8.0;
+    vec2(view.x * (0.08 + 0.84 * way), low - (way.clamp(0.0, 1.0) * PI).sin() * (low - top))
+}
+
+impl Air {
+    pub fn new(n: &Now, year: [f32; 4]) -> Self {
+        let at = hour(n.clock, n.night);
+        let clear = Hour::of(at);
+        // Rain takes the light of the hour with it. Over the dunes it is sand that flies.
+        let bright = lum(clear.sky[3]) / lum(Hour::of(0.5).sky[3]);
+        // Even a little rain falls from a covered sky.
+        let cover = |v: f32| 1.0 - (1.0 - v).powi(2);
+        let (wet, sand) = (cover(n.rain * (1.0 - n.dune * 0.85)), cover(n.rain * n.dune));
+        let grey = TABLE
+            .rain
+            .mix(&clear.dimmed(1.0 / bright.max(0.02)), 0.12)
+            .dimmed(bright * (1.0 - 0.3 * n.storm));
+        let mut a = clear.mix(&grey, wet).mix(&TABLE.sand.dimmed(bright), sand * 0.7);
+        a.thick = (a.thick + n.fog * 0.5).min(1.25);
+        // Fog has no colour of its own.
+        let pale = lum(a.mist);
+        a.haze = mix(a.haze, mix([pale; 3], a.mist, 0.5), n.fog * 0.6);
+        let flash = n.bolt[2] * n.bolt[2];
+        let lit = |c: [f32; 3], w: f32| [c[0] + 0.30 * flash, c[1] + 0.32 * flash, c[2] + 0.42 * flash, w];
+        let through = (1.0 - wet).powf(1.5) * (1.0 - sand * 0.7) * (1.0 - n.fog * 0.5);
+        // Before sunrise it is still under the east.
+        let sun = arch(if at > 1.5 { at - 2.0 } else { at }, n.view, n.horizon, 34.0);
+        let moon_way = (n.clock - (n.night - 0.04)).rem_euclid(1.0) / (1.04 - n.night);
+        let moon = arch(moon_way, n.view, n.horizon, 44.0);
+        // One of them lights the land. Between the two there is only the light of the sky.
+        let day = !(1.06..=1.94).contains(&at);
+        let lamp = if day { sun } else { moon };
+        let side = smooth(-0.8, 0.8, (lamp.x - n.view.x * 0.5) / (n.view.x * 0.35));
+        let risen = |y: f32| smooth(8.0, -10.0, y - n.horizon) * through;
+        let night = smooth(1.02, 1.12, at) * smooth(1.98, 1.90, at);
+        Air {
+            sky: a.sky.map(|c| lit(c, 0.0)),
+            haze: lit(a.haze, a.thick),
+            mist: lit(a.mist, a.stars * (1.0 - wet) * (1.0 - n.fog * 0.6)),
+            even: lit(a.even, side),
+            beam: [a.beam[0], a.beam[1], a.beam[2], n.horizon],
+            glow: [a.glow[0], a.glow[1], a.glow[2], wet],
+            sun: [sun.x, sun.y, risen(sun.y), 0.0],
+            moon: [moon.x, moon.y, risen(moon.y) * night, 0.0],
+            bolt: [n.bolt[0], n.bolt[1], n.bolt[2], f32::from(u8::from(day))],
+            year,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn now(clock: f32) -> Now {
+        Now { clock, night: 0.68, view: vec2(640.0, 360.0), horizon: 180.0, ..Default::default() }
+    }
+
+    #[test]
+    fn the_table_of_hours_goes_once_round() {
+        let h = &TABLE.hours;
+        assert_eq!(h[0].at, 0.0);
+        assert!(h.windows(2).all(|w| w[0].at < w[1].at) && h[h.len() - 1].at < 2.0);
+        // Sunrise, noon, sunset and the middle of the night.
+        for (clock, at) in [(0.955, 0.0), (0.32, 0.5), (0.6849, 1.0), (0.82, 1.5)] {
+            assert!((hour(clock, 0.68) - at).abs() < 0.01, "{clock}: {}", hour(clock, 0.68));
+        }
+    }
+
+    #[test]
+    fn the_light_never_jumps_in_a_day() {
+        let all = |a: &Air| -> Vec<f32> {
+            let c = [a.haze, a.mist, a.even, a.beam, a.glow].into_iter().chain(a.sky);
+            c.flat_map(|c| [c[0], c[1], c[2]]).collect()
+        };
+        // In steps of a tenth of a second or so.
+        let n = 9000;
+        let mut was = Air::new(&now(0.0), [0.0; 4]);
+        for i in 1..=n {
+            let a = Air::new(&now(i as f32 / n as f32), [0.0; 4]);
+            for (x, y) in all(&was).iter().zip(all(&a)) {
+                assert!((x - y).abs() < 0.012, "at {}: {x} {y}", i as f32 / n as f32);
+            }
+            // The light changes sides only while there is none from sun or moon.
+            if (was.even[3] - a.even[3]).abs() > 0.02 {
+                assert!(lum([a.beam[0], a.beam[1], a.beam[2]]) < 0.01);
+            }
+            // Never two of them at once.
+            assert!(a.sun[2] * a.moon[2] < 0.05, "at {}", i as f32 / n as f32);
+            was = a;
+        }
+    }
+
+    #[test]
+    fn rain_hides_the_sun_and_takes_no_light_the_hour_does_not_have() {
+        for clock in [0.3, 0.64, 0.8] {
+            let dry = Air::new(&now(clock), [0.0; 4]);
+            let wet = Air::new(&Now { rain: 1.0, ..now(clock) }, [0.0; 4]);
+            assert!(wet.sun[2] < 0.02 && wet.moon[2] < 0.02 && wet.mist[3] < 0.02);
+            let l = |a: &Air| lum([a.sky[3][0], a.sky[3][1], a.sky[3][2]]);
+            assert!(l(&wet) < l(&dry) * 1.05 && l(&wet) > l(&dry) * 0.3, "{clock}: {} {}", l(&wet), l(&dry));
+        }
+    }
+}

@@ -1,7 +1,6 @@
-// Behind the tiles underground. Narrow ways have rock close behind them. Where it is roomy the
-// rock gives way to a far view, one for each biome: a haze with two layers of its own shapes in
-// front, each sliding at its own pace. All of it is darker than what moves in front of it.
-// Positions are art pixels.
+// The far views underground, one for each biome: a haze with two layers of its own shapes in front, each
+// gliding at its own pace. All of it is darker than what moves in front of it. Positions are art pixels in
+// the space of the layer.
 
 // What a biome looks like from afar. `air` is the haze, `body` its shapes, `glow` its lights.
 struct View { air: vec3f, body: vec3f, glow: vec3f };
@@ -400,7 +399,7 @@ fn shapes(k: i32, q: vec2f, n: f32) -> vec3f {
 }
 
 // Specks in the air between: sparks rise, spores float, dust and snow come down.
-fn specks(k: i32, p: vec2f) -> f32 {
+fn specks(k: i32, at: vec2f) -> f32 {
   var v = vec2f(3.0, 5.0); var many = 0.10;
   switch k {
     case 2: { v = vec2f(4.0, -6.0); many = 0.30; }
@@ -412,100 +411,13 @@ fn specks(k: i32, p: vec2f) -> f32 {
     case 11: { v = vec2f(-7.0, 13.0); many = 0.42; }
     default: {}
   }
-  let q = p + g.cam * 0.6 - v * g.time;
+  let q = at - v * g.time;
   let cs = 26.0;
   let c = floor(q / cs);
   let r = hash(c + 3.0);
   if (r > many) { return 0.0; }
-  let at = (c + 0.2 + 0.6 * vec2f(hash(c + 5.0), hash(c + 9.0))) * cs + vec2f(sin(g.time * 0.9 + r * 300.0) * 3.0, 0.0);
-  let d = abs(q - at);
+  let mid = (c + 0.2 + 0.6 * vec2f(hash(c + 5.0), hash(c + 9.0))) * cs + vec2f(sin(g.time * 0.9 + r * 300.0) * 3.0, 0.0);
+  let d = abs(q - mid);
   let twinkle = 0.5 + 0.5 * sin(g.time * (0.6 + r * 9.0) + r * 500.0);
   return select(0.0, twinkle, max(d.x, d.y) < 0.8);
-}
-
-fn far_view(k: i32, p: vec2f, l: vec3f) -> vec3f {
-  let v = view_of(k);
-  // The stratum's own hue tints what the biome brings.
-  let air = mix(v.air, g.hue.rgb * 1.3, 0.25);
-  let body = mix(v.body, g.hue.rgb, 0.20);
-  // Mist drifts through it in slow banks.
-  let h = p + g.cam * 0.08;
-  let bank = vnoise(vec2f(h.x / 190.0 + g.time * 0.012, h.y / 74.0)) * 0.65
-           + vnoise(vec2f(h.x / 61.0 - g.time * 0.018, h.y / 27.0 + 9.0)) * 0.35;
-  let haze = air * dstep(0.35 + 1.0 * bank, 9.0, p);
-  var c = haze * 0.070;
-  for (var i = 0; i < 2; i++) {
-    let n = f32(i);
-    let s = shapes(k, p + g.cam * mix(0.20, 0.42, n), n);
-    // Far shapes are half lost in the haze. Near ones are plain and dark.
-    let own = body * mix(0.040, 0.020, n) * (1.0 + s.y * mix(0.35, 0.60, n));
-    c = mix(c, mix(own, haze * 0.046, mix(0.45, 0.10, n)), s.x);
-    c += v.glow * s.z * mix(0.45, 0.80, n);
-  }
-  c += v.glow * specks(k, p) * 0.10;
-  // Lamps light the air in front of it a little.
-  return c * (1.0 + 1.1 * l) + air * l * 0.018;
-}
-
-// Rock close behind a tunnel: bedded strata with joints and grit, lit by whatever light reaches
-// it, darker the deeper it lies.
-fn rock(p: vec2f, l: vec3f) -> vec3f {
-  let kind = mix(g.cave.x, g.cave.y, g.cave.z);
-  let q = p + g.cam * 0.82;                     // set back a little behind the tiles
-  let world = p + g.cam;
-  let depth = clamp((world.y / 16.0 - g.surface) / 260.0, 0.0, 1.0);
-  // Strata: beds of uneven thickness that swell, pinch and lean gently.
-  let lean = (fract(kind * 0.61) - 0.5) * 0.08;
-  let warp = (vnoise(vec2f(q.x / 150.0, 3.0)) - 0.5) * 30.0 + (vnoise(vec2f(q.x / 37.0, q.y / 60.0)) - 0.5) * 7.0;
-  let y = (q.y + warp + q.x * lean) / (11.0 + 4.0 * fract(kind * 0.37));
-  let yy = y + 0.45 * sin(y * 1.7) ; // beds alternate thick and thin
-  let bed = floor(yy);
-  let f = fract(yy);
-  let rb = hash(vec2f(bed, 11.0));
-  var tone = 0.80 + rb * 0.30;
-  // Rare slanted joints, each only through its own bed.
-  let jw = 60.0 + 90.0 * hash(vec2f(bed, 5.0));
-  let ju = q.x + rb * 97.0 + f * 6.0 * (rb - 0.5);
-  if (fract(ju / jw) * jw < 0.9 && hash(vec2f(floor(ju / jw), bed)) > 0.6) { tone *= 0.72; }
-  if (f < 0.06) { tone *= 0.70; }                         // bedding seam
-  // Grit, pebbles and broad stains.
-  tone *= 0.92 + 0.16 * hash(floor(q / 2.0));
-  tone *= 0.75 + 0.45 * vnoise(q / 80.0 + rb);
-  let warmth = mix(vec3f(1.04, 0.98, 0.94), vec3f(0.94, 0.98, 1.06), hash(vec2f(bed, 2.0)));
-  let base_c = mix(vec3f(0.50, 0.46, 0.43), g.hue.rgb * 1.5, 0.72) * warmth;
-  let amb = mix(0.034, 0.014, depth);
-  return base_c * tone * (amb + l * 0.26);
-}
-
-// What lies behind a spot without tile or wall. `room` is how much of the ground around it is
-// open, 0..1.
-fn abyss(p: vec2f, l: vec3f, room: f32) -> vec3f {
-  let w = p + g.cam;
-  let e = room + (vnoise(w / 31.0) - 0.5) * 0.20 + (vnoise(w / 9.0 + 4.0) - 0.5) * 0.07 - 0.66;
-  if (e < 0.0) {
-    // The lip of the opening catches the light behind it.
-    let lip = select(1.0, 1.7, e > -0.012);
-    return rock(p, l) * lip * mix(1.0, 0.72, smoothstep(-0.12, 0.0, e));
-  }
-  let new_k = i32(g.cave.y);
-  var c = far_view(new_k, p, l);
-  if (g.cave.z < 1.0) { c = mix(far_view(i32(g.cave.x), p, l), c, g.cave.z); }
-  return c * mix(0.55, 1.0, smoothstep(0.0, 0.07, e));
-}
-
-// ---------------- Fens ----------------
-
-// Mist that lies on the fens, thickest in the morning and at dusk, low over the ground.
-fn fen_mist(c: vec3f, world: vec2f, l: vec3f, cover: f32) -> vec3f {
-  let ct = smoothstep(g.clim.z - g.clim.w, g.clim.z + g.clim.w, world.x);
-  let fen = mix(select(0.0, 1.0, g.clim.x == 5.0), select(0.0, 1.0, g.clim.y == 5.0), ct);
-  if (fen < 0.01) { return c; }
-  let up = g.surface - world.y / 16.0;
-  let low = smoothstep(-5.0, -1.0, up) * (1.0 - smoothstep(0.0, 9.0, up));
-  let x = world.x / 120.0 + g.bolt.w * 0.02 + g.time * 0.006;
-  let bank = smoothstep(0.30, 0.72, vnoise(vec2f(x, world.y / 40.0)) * 0.65 + vnoise(vec2f(x * 2.7 + 5.0, world.y / 15.0)) * 0.35);
-  let air = select(0.45, 1.0, cover < 0.25);
-  let hour = 0.55 + 0.45 * clamp(1.0 - g.day + g.dusk, 0.0, 1.0);
-  let grey = vec3f(0.56, 0.66, 0.62) * (lum(l) * 0.9 + 0.03);
-  return mix(c, grey, fen * low * air * hour * (0.10 + 0.42 * bank));
 }

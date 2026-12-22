@@ -76,6 +76,14 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Nothing great opens within 120 tiles of home above row 230.**
 - **Heat, weather and looks of a land are asked in one place.** `src/sim/clime.rs` says how warm a spot is and what falls there, so that seasons can come later.
 
+## The land behind
+- **Every layer glides.** A far layer moves by a small share of the camera's way, so it hardly ever moves by whole pixels. Drawn straight into the picture, it either jumps a pixel now and then or shimmers. So each layer is drawn by itself at a whole offset, where it keeps its shape, and the last pass moves it by the rest at window resolution. `every_layer_glides_by_its_own_share` holds this at home and a million tiles out, and `shot glide` writes every frame of a pan and a jump.
+- **The horizon stays.** Height moves the land behind by a few pixels only, and a jump not at all: the picture waits for a jumper to come down again. Climbing to the clouds or into a pit shifts it softly towards a limit. A backdrop that goes up and down with every hop made people dizzy.
+- **Painted once, lit by the hour.** The strips hold colour and form, never light. Sun, moon, haze and mist come from a table of hours and are worked out per pixel, so one painting serves the whole day, rain and storms.
+- **Nothing made by hands.** No roofs, fields or roads in the distance. A house nobody can walk to is a promise the world does not keep.
+- **One country fades into the next.** Near a border both lands are drawn, each on its side of a soft edge that crosses the picture layer by layer. At most two are in memory.
+- **A pit shows the sky, a hole shows earth.** Up to three tiles under the level of the ground the far land can be seen where open air leads to it (`Light::mouths`).
+
 ## Homes, renown and seals
 - **Rooms by flood fill.** From each piece of furniture the open space around it is filled, up to 240 tiles. Closed, with a way in (door, ladder, rope or platform in its edge) and a light, it is a room. Rooms are found again only around changed tiles, every 20 ticks, so a big colony costs little. Rooms are never sent over the network: each side finds them in its own copy of the world.
 - **One Stores, many doors.** The Stores are one shared pool. The first campfire and every Storeroom reach it, and Kin use the nearest. Separate stocks per room would make hauling a chore and break every recipe that reads the Stores.
