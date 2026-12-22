@@ -8,10 +8,12 @@
 //!
 //! Life rolls its own dice. The rest of the world draws from `Game::rng`, and a yawn must never
 //! change which ore a mine holds.
+use super::clime::Falls;
 use super::db::BiomeId;
 use super::game::Game;
 use super::kin::{Kin, Task, Trait};
 use super::rng::hash2;
+use glam::vec2;
 use serde::{Deserialize, Serialize};
 
 /// Ticks between looks at each Kin's body.
@@ -224,10 +226,10 @@ impl Life {
     }
 }
 
-/// How the air feels where someone stands (`Game::feel`). 0 is nothing to speak of, 0.4 is hard
-/// weather, and wet skin adds 0.9.
+/// How the air feels to someone (`Game::comfort`). 0 is nothing to speak of, 0.15 makes people
+/// shiver or wipe their brow, 0.4 is hard weather, and wet skin adds 0.9.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Feel {
+pub struct Comfort {
     pub cold: f32,
     pub hot: f32,
     /// Behind walls and a roof.
@@ -285,28 +287,20 @@ impl Game {
         }
     }
 
-    /// How cold or hot someone feels at `at`. The one place that knows: ailments, scenes and the
-    /// shivering all ask here, so weather and seasons to come only need to change this.
-    pub fn feel(&self, at: super::path::P, wet: bool, garb: bool) -> Feel {
-        let (w, sky) = (&self.world, &self.ext.nature.weather);
+    /// How cold or hot someone feels at `at`: the air there (clime.rs), the room, what they wear
+    /// and whether they are wet. Ailments, scenes and the shivering all ask here.
+    pub fn comfort(&self, at: super::path::P, wet: bool, garb: bool) -> Comfort {
+        let w = &self.world;
         let snug = self.ext.rooms.at(at).is_some();
         let open = !snug && at.1 < w.surface_at(at.0) + 4;
-        let (biome, land) = (w.biome_at(at.0, at.1), w.climate_at(at.0));
-        let mut cold: f32 = if biome == BiomeId::Frost { 0.42 } else { 0.0 };
-        if open {
-            cold = cold.max(match land {
-                1 if self.is_night() => 0.42,
-                1 => 0.2,
-                _ if self.is_night() => 0.12,
-                _ => 0.0,
-            });
-            cold = cold.max(if sky.rain > 0.45 {
-                0.42
-            } else if sky.rain > 0.3 {
-                0.12
-            } else {
-                0.0
-            });
+        let air = self.warmth(vec2(at.0 as f32 + 0.5, at.1 as f32 + 0.5));
+        let mut cold = (-0.25 - air).max(0.0) * 0.77;
+        let rain = self.ext.nature.weather.rain;
+        if open && rain > 0.3 && w.falls(at.0) == Falls::Rain {
+            cold = cold.max(if rain > 0.45 { 0.42 } else { 0.12 });
+        }
+        if snug {
+            cold *= 0.35;
         }
         if garb {
             cold *= 0.75;
@@ -314,14 +308,10 @@ impl Game {
         if wet {
             cold += 0.9;
         }
-        let hot: f32 = if biome == BiomeId::Ember {
-            0.42
-        } else if open && land == 3 && self.daylight() > 0.6 {
-            0.2
-        } else {
-            0.0
-        };
-        Feel { cold, hot, snug }
+        // Only the land or the deep makes anyone sweat. A fire is welcome at any hour.
+        let hot = if open { w.land_warmth(at.0) > 0.3 } else { w.biome_at(at.0, at.1) == BiomeId::Ember };
+        let hot = if hot { (air - 0.3).max(0.0) * 0.84 } else { 0.0 };
+        Comfort { cold, hot, snug }
     }
 
     /// How hard Kin `i` hits and digs beside an ordinary body, tired and ill counted. The Strong
@@ -561,10 +551,10 @@ mod tests {
                 g.step(&Input::default());
                 g.kin.clear();
                 g.next_tide = 99;
-                g.player.teleport(glam::vec2(x as f32 + 0.5, 10.0));
+                g.player.teleport(vec2(x as f32 + 0.5, 10.0));
                 g.keep_world();
                 let y = g.world.surface_at(x);
-                g.player.teleport(glam::vec2(x as f32 + 0.5, y as f32));
+                g.player.teleport(vec2(x as f32 + 0.5, y as f32));
                 let at = g.player.body.pos;
                 for _ in 0..n {
                     g.spawn_kin(at);

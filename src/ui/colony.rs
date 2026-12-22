@@ -1,7 +1,8 @@
 //! The Colony panel (T): renown, perks, goals and rooms. And the seal shrine's panel.
 use super::hud::{goal_progress, renown_span};
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, rect};
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, TEAL, rect};
 use super::screens::Panels;
+use crate::gfx::renderer::Look;
 use crate::sim::db::item_def;
 use crate::sim::game::{Cmd, Game};
 use crate::sim::renown::{data, perk};
@@ -103,6 +104,8 @@ impl Panels {
         let total = data().goals.len();
         let line = format!("{} of {total} goals reached", r.done.len());
         p.text(lx, f.y + f.h - 34.0, 20.0, &line, DIM);
+        let record = format!("Deepest so far: {} fathoms", g.stats.max_depth.max(0));
+        p.right(lx + lw, f.y + f.h - 34.0, 20.0, &record, TEAL);
 
         // Rooms, best first.
         let rx = lx + lw + 20.0;
@@ -184,29 +187,47 @@ impl Panels {
         p.panel(f);
         let name = g.world.places.iter().find(|q| (q.x, q.y) == at).map_or("The shrine", |q| q.name.as_str());
         let y = p.title(f, name);
-        if g.opened.get(idx).copied().unwrap_or(false) {
-            p.para(f.x + 24.0, y, 590.0, "This seal is broken. The layer below is open.", GOOD);
+        if g.is_open(idx) {
+            p.para(f.x + 24.0, y, 590.0, "This seal is broken. What lies below is open.", GOOD);
             return;
         }
-        let Some(key) = KEYS.get(idx) else { return };
-        let label = &item_def(*key).label;
         let have = g.has_key(idx);
-        let want = format!("A seal holds the layer below shut. It takes the {label}.");
-        let mut y = p.para(f.x + 24.0, y, 590.0, &want, INK) + 6.0;
-        let (t, c) = if have {
-            (format!("You have the {label}."), GOOD)
+        let mut y = if let Some(key) = KEYS.get(idx) {
+            let label = &item_def(*key).label;
+            let want = format!("A seal holds the layer below shut. It takes the {label}.");
+            let y = p.para(f.x + 24.0, y, 590.0, &want, INK) + 6.0;
+            let (t, c) = if have {
+                (format!("You have the {label}."), GOOD)
+            } else {
+                (format!("Make the {label} at a Forge. The Colony panel shows what it needs."), BAD)
+            };
+            p.para(f.x + 24.0, y, 590.0, &t, c) + 6.0
         } else {
-            (format!("Make the {label} at a Forge. The Colony panel shows what it needs."), BAD)
+            // A gate of the Below takes what the strata above it are made of.
+            let want = "A gate holds the strata below shut. It takes these, from your pack or the Stores.";
+            let mut y = p.para(f.x + 24.0, y, 590.0, want, INK) + 6.0;
+            for (id, n) in g.seal_price(idx) {
+                let has = g.have(id);
+                p.sprite(p.at.items[id as usize], rect(f.x + 24.0, y - 2.0, 24.0, 24.0), Look::default());
+                let line = format!("{} {}/{n}", item_def(id).label, has.min(n));
+                p.text(f.x + 54.0, y, 20.0, &line, if has >= n { GOOD } else { BAD });
+                y += 24.0;
+            }
+            let w = g.world.gate_warden(idx);
+            p.para(f.x + 24.0, y + 4.0, 590.0, &format!("{} guards it. {}", w.label, w.line()), INK) + 6.0
         };
-        y = p.para(f.x + 24.0, y, 590.0, &t, c) + 6.0;
-        let last = idx + 1 == KEYS.len();
-        let warn = if last {
-            "This is the last seal. When it breaks, the mountain wakes. The Hush will come for the shrine with everything it has. Bring everyone."
+        let warn = if idx + 1 == KEYS.len() {
+            "This is the last of the five seals. The Hush will come for the shrine with everything it has. Bring everyone. Under it lies the Below, and that has no end."
         } else {
-            "When the key turns, the Hush comes for the shrine, then its Warden. Stay close until it breaks. Bring Kin, torches and walls."
+            "When it is set, the Hush comes for the shrine, then its Warden. Stay close until it breaks. Bring Kin, torches and walls."
         };
+        y = y.max(f.y + 150.0);
         p.para(f.x + 24.0, y, 590.0, warn, DIM);
-        if p.primary(rect(f.x + 210.0, f.y + f.h - 62.0, 220.0, 42.0), "Set the key", have) {
+        if p.primary(
+            rect(f.x + 210.0, f.y + f.h - 62.0, 220.0, 42.0),
+            if idx < KEYS.len() { "Set the key" } else { "Offer it" },
+            have,
+        ) {
             out.push(Cmd::Unseal);
             self.open = None;
         }

@@ -1,11 +1,13 @@
 //! What life asks of the screen: a small prompt when a Kin wants something, a word about whom
 //! you could help or bring together, the fight with a big fish, and how someone's body is doing.
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
+use super::say;
+use crate::gfx::acts::Life;
 use crate::gfx::angling::{Banner, strain};
 use crate::gfx::renderer::Look;
 use crate::gfx::scene::Camera;
-use crate::sim::asks::{At, Want};
-use crate::sim::db::item_def;
+use crate::sim::asks::{Ask, At, Want};
+use crate::sim::db::{ItemId, item_def};
 use crate::sim::fishing::{Mood, kilos};
 use crate::sim::game::Game;
 use crate::sim::kin::Kin;
@@ -13,47 +15,88 @@ use crate::sim::life::{Tired, grade};
 use crate::sim::tales::short;
 use glam::{Vec2, vec2};
 
-/// The prompt over whoever asks. It never takes the screen: E and X work while you go on.
-fn ask(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2) {
-    let Some(a) = g.asking_me() else { return };
-    let Some(k) = g.kin.iter().find(|k| k.id == a.by) else { return };
-    let give = g.can_give(a);
-    let (yes, no) = match (a.at, a.want) {
-        (At::Waiting, Want::Settle) => ("Hear them out", true),
-        (At::Waiting, Want::Race) => ("You are on", true),
-        (At::Waiting, _) if give => ("Hand it over", true),
-        (At::Waiting, _) => ("Agree", true),
-        _ if give => ("Hand it over", false),
-        _ => return,
-    };
-    let text = p.wrap(&format!("\"{}\"", a.line), 300.0, 20.0);
-    let waiting = a.at == At::Waiting;
-    let lines = if waiting { text.len() } else { 0 };
-    let keys = 34.0 + p.width(yes, 20.0) + if no { 60.0 + p.width("Not now", 20.0) } else { 0.0 };
-    let wide = text.iter().take(lines).map(|l| p.width(l, 20.0)).fold(keys, f32::max) + 28.0;
-    let tall = 16.0 + lines as f32 * 21.0 + 28.0 + if waiting { 5.0 } else { 0.0 };
-    let at = cam.to_screen(k.body.pos - vec2(0.0, 2.0), win) / p.s;
-    let x = (at.x - wide * 0.5).clamp(12.0, (p.w - wide - 12.0).max(12.0));
-    let y = (at.y - tall - 62.0).clamp(66.0, (p.h - tall - 150.0).max(66.0));
-    let r = rect(x, y, wide, tall);
-    p.fill(r, [24, 18, 14, 226]);
-    p.fill(rect(r.x, r.y, r.w, 2.0), [GOLD[0], GOLD[1], GOLD[2], 255]);
-    let mut ty = r.y + 7.0;
-    for l in text.iter().take(lines) {
-        p.text(r.x + 14.0, ty, 20.0, l, INK);
-        ty += 21.0;
+/// What was asked for that can be carried: the thing, how many you have, how many it takes.
+fn wanted(g: &Game, a: &Ask) -> Vec<(ItemId, u32, u32)> {
+    let have = |it: ItemId| g.player.bag.count(it);
+    match a.want {
+        Want::Item | Want::Food => vec![(a.it, have(a.it), a.n)],
+        // Any one of these helps.
+        Want::Remedy => {
+            let cures = g.ill(a.who.0).map_or(&[][..], |q| &q.def().cures);
+            cures.iter().take(3).map(|i| (*i, have(*i), 1)).collect()
+        }
+        _ => vec![],
     }
-    ty += 3.0;
-    let w = p.keycap(r.x + 14.0, ty, "E", 255);
-    let mut kx = r.x + 14.0 + w + 8.0;
-    kx += p.text(kx, ty + 1.0, 20.0, yes, if give { GOOD } else { GOLD }) + 18.0;
-    if no {
-        let w = p.keycap(kx, ty, "X", 255);
-        p.text(kx + w + 8.0, ty + 1.0, 20.0, "Not now", DIM);
+}
+
+/// The prompt over whoever asks. It never takes the screen: E and X work while you go on. Once
+/// you have agreed to bring something, a small one keeps count.
+fn ask(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, taken: &mut Vec<Rect>) {
+    let me = g.ext.me.as_ref().map(|m| m.id);
+    let Some(a) = g.ext.life.ask.as_ref().filter(|a| Some(a.to) == me && a.at != At::Coming) else { return };
+    let Some(k) = g.kin.iter().find(|k| k.id == a.by) else { return };
+    let near = g.asking_me().is_some();
+    let (waiting, give) = (a.at == At::Waiting, g.can_give(a));
+    let things = wanted(g, a);
+    if waiting && !near || !waiting && things.is_empty() {
+        return;
+    }
+    let yes = match a.want {
+        _ if give => "Hand it over",
+        Want::Settle => "Hear them out",
+        Want::Race => "You are on",
+        _ => "Agree",
+    };
+    let keys = waiting || give && near;
+    let text = if waiting { say::rows(p, &format!("\"{}\"", a.line), 300.0) } else { vec![] };
+    let count = |t: &(ItemId, u32, u32)| format!("{}/{}", t.1, t.2);
+    let icons = things.iter().map(|t| 28.0 + p.width(&count(t), 20.0) + 14.0).sum::<f32>() - 14.0;
+    let foot = 34.0 + p.width(yes, 20.0) + if waiting { 60.0 + p.width("Not now", 20.0) } else { 0.0 };
+    let foot = if keys { foot } else { 0.0 };
+    let wide = text.iter().map(|l| p.width(l, 20.0)).fold(foot.max(icons), f32::max) + 28.0;
+    let tall = 10.0
+        + text.len() as f32 * 21.0
+        + if things.is_empty() { 0.0 } else { 27.0 }
+        + if keys { 29.0 } else { 0.0 }
+        + if waiting { 6.0 } else { 0.0 };
+    let head = cam.to_screen(k.body.pos - vec2(0.0, 1.95), win) / p.s;
+    if head.x < -20.0 || head.x > p.w + 20.0 || head.y < -20.0 || head.y > p.h + 40.0 {
+        return;
+    }
+    let want = say::Want { to: head, size: vec2(wide.ceil(), tall) };
+    let r = say::settle(say::view(p), &[want], taken)[0];
+    let r = rect(r.x.round(), r.y.round(), r.w, r.h);
+    taken.push(r);
+    say::plate(p, r, Some(head), 1.0);
+    p.fill(rect(r.x + 2.0, r.y, r.w - 4.0, 2.0), [GOLD[0], GOLD[1], GOLD[2], 255]);
+    let mut y = r.y + 6.0;
+    for l in &text {
+        p.centered(r.x + r.w * 0.5, y, 20.0, l, [INK[0], INK[1], INK[2], 255]);
+        y += 21.0;
+    }
+    if !things.is_empty() {
+        let mut x = r.x + (r.w - icons) * 0.5;
+        for t in &things {
+            p.sprite(p.at.items[t.0 as usize], rect(x, y + 1.0, 24.0, 24.0), Look::default());
+            x += 28.0;
+            x += p.text(x, y + 3.0, 20.0, &count(t), if t.1 >= t.2 { GOOD } else { [240, 178, 130] }) + 14.0;
+        }
+        y += 27.0;
+    }
+    if keys {
+        y += 2.0;
+        let mut x = r.x + (r.w - foot) * 0.5;
+        x += p.keycap(x, y, "E", 255) + 8.0;
+        x += p.text(x, y + 1.0, 20.0, yes, if give { GOOD } else { GOLD }) + 18.0;
+        if waiting {
+            x += p.keycap(x, y, "X", 255) + 8.0;
+            p.text(x, y + 1.0, 20.0, "Not now", DIM);
+        }
     }
     if waiting {
         let left = (a.until.saturating_sub(g.tick) as f32 / (50.0 * 60.0)).clamp(0.0, 1.0);
-        p.fill(rect(r.x, r.y + r.h - 3.0, r.w * left, 3.0), [GOLD[0], GOLD[1], GOLD[2], 130]);
+        let bar = rect(r.x + 2.0, r.y + r.h - 3.0, (r.w - 4.0) * left, 3.0);
+        p.fill(bar, [GOLD[0], GOLD[1], GOLD[2], 130]);
     }
 }
 
@@ -144,16 +187,16 @@ fn catch(p: &mut Pen, b: &Banner, g: &Game, cam: &Camera, win: Vec2) {
 }
 
 /// Everything of life that lies over the world.
-pub fn overlay(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, landed: Option<&Banner>) {
+pub fn overlay(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, life: &Life, taken: &mut Vec<Rect>) {
     if g.player.dead > 0.0 {
         return;
     }
     fight(p, g, cam, win);
-    if let Some(b) = landed {
+    if let Some(b) = &life.catch {
         catch(p, b, g, cam, win);
     }
     if g.ext.nature.line.is_none_or(|l| l.fight.is_none()) {
-        ask(p, g, cam, win);
+        ask(p, g, cam, win, taken);
     }
 }
 

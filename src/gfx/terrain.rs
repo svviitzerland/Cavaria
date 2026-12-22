@@ -2,10 +2,11 @@
 //! arrangement of tiles gets rounded, outlined, organic borders.
 use super::canvas::{Canvas, Rgb, mix, ramp, tile_cells, tile_noise};
 use crate::sim::db::tile::{
-    AMBER, AMBERROCK, BRICK, BULWARK, CHIMESTONE, CLAY, COAL, COPPERPLATE, DIRT, DROWNSTONE, EMBERGLASS,
-    EMBERROCK, FARMSOIL, FROSTSTONE, GARNET, GLASS, GRANITE, GRASS, HEARTSTONE, HUSHSTONE, ICE, MOSSLOAM,
-    OBSIDIAN, PLANKS, POLISHED, QUARTZ, ROOF, RUBBLE, SAND, SANDBRICK, SANDSTONE, SAPPHIRE, SNOW, STILLSTONE,
-    STONE, WOKENSTONE,
+    AMBER, AMBERROCK, ASH, BARKSTONE, BRICK, BULWARK, CHIMESTONE, CLAY, CLOUDSTONE, COAL, COPPERPLATE, DIRT,
+    DROWNSTONE, EMBERGLASS, EMBERROCK, FARMSOIL, FROSTSTONE, GARNET, GATEBAR, GLASS, GRANITE, GRASS,
+    HARKSTONE, HEARTSTONE, HUSHSTONE, ICE, MOSSLOAM, OBSIDIAN, PLANKS, POLISHED, QUARTZ, ROOF, RUBBLE,
+    RUSTSTONE, SALTSTONE, SAND, SANDBRICK, SANDSTONE, SAPPHIRE, SNOW, STILLSTONE, STONE, THREADSTONE,
+    WOKENSTONE,
 };
 use crate::sim::db::{TileId, tile_def};
 use crate::sim::rng::hash2;
@@ -13,6 +14,8 @@ use crate::sim::rng::hash2;
 pub const SIDE: i32 = 64;
 /// Shapes per sheet: inner, horizontal edge, vertical edge, outer corner, inner corner.
 pub const SHAPES: i32 = 5;
+/// How many countries the surface has.
+pub const LANDS: u8 = 8;
 
 /// Tone (0..4, fractional), height and glow of a material at a texel.
 fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
@@ -293,6 +296,75 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
                 (1.8 + n(16, 9) * 0.5 + hi + i32::from((lx + ly) % 7 == 0) as f32 * 0.3, 1.2, 0, None)
             }
         }
+        ASH => {
+            let bed = ((fy + n(5, 4) * 12.0) / 3.4).sin();
+            if grain > 0.985 {
+                (4.0, 0.4, 90, Some([226, 112, 56]))
+            } else {
+                (1.5 + bed * 0.4 + n(12, 2) * 0.7 + i32::from(grain > 0.9) as f32 * 0.9, bed * 0.3, 0, None)
+            }
+        }
+        THREADSTONE => {
+            // Skeins laid over and under each other.
+            let warp = n(4, 3) * 5.0;
+            let over = ((x + y / 8 * 8) / 8 + y / 8) % 2 == 0;
+            let along = if over { fx + warp } else { fy + warp };
+            let across = if over { y % 8 } else { x % 8 } as f32;
+            let strand = (along * std::f32::consts::TAU / 4.0).sin() * 0.35;
+            let round = 1.0 - ((across - 3.5) / 4.0).powi(2);
+            (0.7 + round * 1.7 + strand + n(16, 4) * 0.4, round * 1.4, 0, None)
+        }
+        SALTSTONE => {
+            // Square crystals grown into one another.
+            let big = hash2(x / 16, y / 16 + 7) & 3;
+            let side = if big == 0 { 16 } else { 8 };
+            let v = (hash2(x / side + 31, y / side) & 255) as f32 / 255.0;
+            let (lx, ly) = (x % side, y % side);
+            let lit = i32::from(lx == 0 || ly == 0) as f32;
+            let dark = i32::from(lx == side - 1 || ly == side - 1) as f32;
+            let step = i32::from(lx == ly && side == 16) as f32 * 0.7;
+            (1.7 + v * 1.0 + lit * 1.1 - dark * 1.1 + step, 0.8 + v * 1.8, 0, None)
+        }
+        BARKSTONE => {
+            // Fissured bark turned to stone, with a knot here and there.
+            let (d1, _, v) = cells(4, 12);
+            let knot = d1 < 0.24 && v > 0.45;
+            let ridge = ((fx * std::f32::consts::TAU / 8.0) + n(6, 5) * 5.0 + n(3, 6) * 4.0).sin();
+            if knot {
+                let ring = (d1 * 70.0).sin();
+                (1.4 + ring * 0.9, 1.0 + ring * 0.4, 0, None)
+            } else if ridge < -0.72 {
+                (0.4, 0.0, 0, None)
+            } else {
+                (1.6 + ridge * 0.9 + (grain - 0.5) * 0.5, 1.0 + ridge * 0.8, 0, None)
+            }
+        }
+        RUSTSTONE => {
+            // Plates that flake, with fresh orange where they have.
+            let (d1, d2, v) = cells(7, 14);
+            let edge = d2 - d1;
+            let flake = n(9, 6) + v * 0.3;
+            if edge < 0.06 {
+                (0.4, 0.0, 0, None)
+            } else if flake > 0.82 {
+                (2.6 + grain * 0.8, 0.8, 0, Some([206, 122, 62]))
+            } else if flake < 0.34 {
+                (1.6 + grain * 0.5, 1.2, 0, Some([98, 74, 78]))
+            } else {
+                (1.5 + v * 0.9 + i32::from(edge < 0.16) as f32 * 0.6, 1.5, 0, None)
+            }
+        }
+        CLOUDSTONE => {
+            let (d1, _, v) = cells(5, 9);
+            let puff = (1.0 - d1 * 1.5).max(0.0);
+            (1.6 + puff * 1.9 + v * 0.3, puff * 2.4, 0, None)
+        }
+        GATEBAR => {
+            let lx = x % 8;
+            let across = (6..10).contains(&(y % 16));
+            let hi = i32::from(lx == 2 || across && y % 16 == 6) as f32 * 1.4;
+            (1.7 + hi - i32::from(lx == 5) as f32 * 0.8, 1.6, 0, None)
+        }
         _ => {
             let (_, _, v) = cells(8, 1);
             (1.6 + v, 1.0, 0, None)
@@ -302,6 +374,9 @@ fn texel(t: TileId, x: i32, y: i32) -> (f32, f32, u8, Option<Rgb>) {
 
 /// Texels of glass that are see-through.
 fn clear(t: TileId, x: i32, y: i32) -> bool {
+    if t == GATEBAR {
+        return !(2..6).contains(&(x % 8)) && !(6..10).contains(&(y % 16));
+    }
     let (lx, ly) = (x % 16, y % 16);
     let glint = (lx + ly == 10 || lx + ly == 12) && lx > 2 && ly > 2 && lx < 10;
     t == GLASS && lx > 0 && ly > 0 && lx < 15 && ly < 15 && !glint
@@ -328,8 +403,10 @@ pub fn sheet(t: TileId) -> Canvas {
     let col = tile_def(t).color;
     let col = if t == GRASS { tile_def(DIRT).color } else { col };
     let tones = ramp(col);
-    let built =
-        matches!(t, PLANKS | BRICK | FARMSOIL | GLASS | ROOF | POLISHED | SANDBRICK | BULWARK | COPPERPLATE);
+    let built = matches!(
+        t,
+        PLANKS | BRICK | FARMSOIL | GLASS | ROOF | POLISHED | SANDBRICK | BULWARK | COPPERPLATE | GATEBAR
+    );
     let mut c = Canvas::new(SIDE * SHAPES, SIDE);
     c.wrap = SIDE;
     for s in 0..SHAPES {
@@ -377,10 +454,10 @@ pub fn sheet(t: TileId) -> Canvas {
 /// Ore nuggets laid over the host rock. Echo rings make them shine.
 pub fn ore(t: TileId, variant: i32) -> Canvas {
     let col = tile_def(t).color;
-    let crystal = matches!(t, QUARTZ | HEARTSTONE | AMBER | EMBERGLASS | GARNET | SAPPHIRE);
+    let crystal = matches!(t, HARKSTONE | QUARTZ | HEARTSTONE | AMBER | EMBERGLASS | GARNET | SAPPHIRE);
     let mut c = Canvas::new(16, 16);
     let glow = match t {
-        EMBERGLASS | HEARTSTONE => 150,
+        EMBERGLASS | HEARTSTONE | HARKSTONE => 150,
         QUARTZ | AMBER => 70,
         GARNET | SAPPHIRE => 40,
         _ => 0,
@@ -418,20 +495,31 @@ pub fn ore(t: TileId, variant: i32) -> Canvas {
     c
 }
 
+/// The colour of what grows on the ground of a country.
+pub fn grass_color(climate: u8) -> Rgb {
+    // The green woods, snow, red woods, dunes, heath, fens, peaks and ash.
+    [
+        [104, 164, 68],
+        [222, 234, 248],
+        [196, 138, 62],
+        [184, 164, 96],
+        [158, 106, 160],
+        [122, 142, 70],
+        [132, 156, 128],
+        [116, 104, 108],
+    ][climate as usize % 8]
+}
+
 /// Grass fringe hanging over the top of a tile. 16 x 12, the tile top is at y = 5.
 pub fn fringe(variant: i32, climate: u8, deep: bool) -> Canvas {
-    let col: Rgb = if deep {
-        [52, 150, 118]
-    } else {
-        [[104, 164, 68], [222, 234, 248], [196, 138, 62], [184, 164, 96]][climate as usize % 4]
-    };
+    let col = if deep { [52, 150, 118] } else { grass_color(climate) };
     let tones = ramp(col);
     let mut c = Canvas::new(16, 12);
     for x in 0..16 {
         let h = hash2(x + variant * 16, 5);
         let up = 1 + (h % 4) as i32 - i32::from(climate == 1);
         // Dry dune grass grows in sparse tufts.
-        if climate == 3 && !deep && h.is_multiple_of(3) {
+        if matches!(climate, 3 | 7) && !deep && h.is_multiple_of(3) {
             continue;
         }
         let down = 2 + (h >> 4 & 3) as i32;

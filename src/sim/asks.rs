@@ -112,6 +112,22 @@ impl Game {
         })
     }
 
+    /// The Kin id of the nearest person playing, within `r`.
+    fn listener_near(&self, at: Vec2, r: f32) -> Option<u32> {
+        self.persons()
+            .into_iter()
+            .filter_map(|w| {
+                let me = match w {
+                    None => self.ext.me.as_ref(),
+                    Some(i) => self.ext.guests[i].me.as_ref(),
+                };
+                Some((me?.id, self.person(w).0.body.pos.distance(at)))
+            })
+            .filter(|p| p.1 < r)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|p| p.0)
+    }
+
     /// Twice a second: someone asks, waits, or has what they asked for.
     pub(super) fn ask_tick(&mut self) {
         if let Some(a) = &self.ext.life.ask
@@ -128,7 +144,16 @@ impl Game {
             return;
         };
         let by = self.kin.iter().position(|k| k.id == a.by && k.downed <= 0.0);
-        let to = self.asked_person(a.to);
+        let mut to = self.asked_person(a.to);
+        // Whoever was asked has left: anybody else close by will do.
+        if to.is_none()
+            && a.at != At::Agreed
+            && let Some(i) = by
+            && let Some(id) = self.listener_near(self.kin[i].body.pos, 36.0)
+        {
+            (a.to, a.at, a.until) = (id, At::Coming, self.tick + 28 * 60);
+            to = self.asked_person(id);
+        }
         let (Some(i), Some((who, pos))) = (by, to) else {
             self.next_ask(1.0);
             return;
@@ -141,8 +166,12 @@ impl Game {
         let keep = match a.at {
             At::Coming => self.come_and_ask(i, &mut a, pos, d),
             At::Waiting => {
+                // They stay put until they have their answer, unless something is after them.
                 let k = &mut self.kin[i];
-                if k.arrived() && k.task == Task::Idle {
+                if k.gear.stance.is_none() && !k.asleep && (d < 7.0 || !k.follow) {
+                    if k.task != Task::Idle {
+                        k.reset_task();
+                    }
                     k.wait = k.wait.max(0.7);
                     k.facing = if pos.x >= k.body.pos.x { 1 } else { -1 };
                 }
@@ -187,9 +216,7 @@ impl Game {
     fn come_and_ask(&mut self, i: usize, a: &mut Ask, pos: Vec2, d: f32) -> bool {
         let late = self.tick + 8 * 60 >= a.until;
         if d < 3.0 || late && d < 24.0 {
-            if !self.kin[i].arrived() {
-                self.kin[i].reset_task();
-            }
+            self.kin[i].reset_task();
             let line = self.ask_line(&def(a.want).say, &a.about);
             self.kin[i].wait = 1.0;
             self.kin[i].think(line.clone());

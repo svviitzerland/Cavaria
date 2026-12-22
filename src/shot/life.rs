@@ -28,15 +28,9 @@ fn snap(g: &mut Game, s: &mut Studio, focus: Vec2, path: &str) {
     let win = vec2(s.size.0 as f32, s.size.1 as f32);
     let mut ui = Batch::default();
     let mut p = Pen::new(&s.atlas, &mut ui, win, 1.0, Pointer::default(), s.fx.time);
-    for w in &s.fx.words {
-        let at = s.cam.to_screen(w.at, win) / p.s;
-        let lines = if w.big { p.wrap(&w.text, 260.0, 20.0) } else { vec![w.text.clone()] };
-        for (i, l) in lines.iter().enumerate() {
-            let y = at.y - (lines.len() - i) as f32 * 20.0;
-            p.centered(at.x, y, 20.0, l, [w.color[0], w.color[1], w.color[2], 255]);
-        }
-    }
-    crate::ui::life::overlay(&mut p, g, &s.cam, win, s.fx.life.catch.as_ref());
+    let mut taken = vec![];
+    crate::ui::life::overlay(&mut p, g, &s.cam, win, &s.fx.life, &mut taken);
+    crate::ui::say::words(&mut p, &s.cam, win, &s.fx.words, &s.fx.life.said, &taken);
     p.finish();
     s.snap(g, &Overlay::default(), &ui, path);
 }

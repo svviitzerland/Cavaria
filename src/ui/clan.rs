@@ -135,7 +135,7 @@ impl ClanView {
                 );
             }
             if hv {
-                item_tip(p, w.id);
+                item_tip(p, g, w.id);
                 if !open {
                     p.tip(format!("They sell this only to those they call {}.", TIERS[w.tier as usize]), BAD);
                 } else if price > tally {
@@ -193,7 +193,7 @@ impl ClanView {
             let txt = if bid > 0 { bid.to_string() } else { txt.to_string() };
             p.right(r.x + r.w - 10.0, r.y + 9.0, 20.0, &txt, col);
             if hv {
-                item_tip(p, id);
+                item_tip(p, g, id);
                 if d.dislikes.contains(&id) {
                     p.tip(format!("The {} will not have it in the Hold.", d.name), BAD);
                 } else if liked {

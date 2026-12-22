@@ -3,7 +3,7 @@
 use cavaria::audio::Audio;
 use cavaria::client::{Client, Keys};
 use cavaria::sim::body::DT;
-use cavaria::sim::game::{Fx, Game};
+use cavaria::sim::game::Game;
 use cavaria::sim::save;
 use cavaria::ui::menu::{Menu, Settings};
 use glam::vec2;
@@ -50,24 +50,6 @@ fn a_world_survives_leaving_and_returning() {
     c.settings.save();
     assert_eq!(Settings::load().music, 0.25);
 
-    // The story ends, then stay a while.
-    k.held.clear();
-    c.menus.clear();
-    c.game.ext.renown.perks = vec!["delvers".into()];
-    c.game.ended = true;
-    c.game.fx.push(Fx::Ending);
-    for _ in 0..60 * 9 {
-        c.update(DT, &k, win);
-    }
-    assert_eq!(c.menus.last(), Some(&Menu::Ending));
-    // Staying must not lose the ending: the pause menu leads back to it.
-    click(&mut c, &mut k, 355.0, 613.0);
-    assert!(c.menus.is_empty());
-    k.hit.push(KeyCode::Escape);
-    c.update(DT, &k, win);
-    k.end_frame();
-    click(&mut c, &mut k, 640.0, (720.0f32 * 0.32).round() + 4.0 * 60.0 + 25.0);
-    assert_eq!(c.menus.last(), Some(&Menu::Ending));
     drop(c);
 
     // A fresh launch makes a new world from the menu.

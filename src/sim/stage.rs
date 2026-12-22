@@ -10,6 +10,7 @@
 //!   bodies and tells every screen with one `Fx::Scene`. Each screen reads the same data file
 //!   for the poses, the words and the things in hand (gfx/acts.rs).
 use super::body::DT;
+use super::clime::Falls;
 use super::db::{Ai, ItemId, find_item, item_def, tile};
 use super::game::{Fx, Game, Sfx};
 use super::kin::{SKILLS, Task, Trait};
@@ -811,16 +812,15 @@ impl Game {
         let near = |r: i32, f: &dyn Fn(i32, i32) -> bool| {
             (y - 2..=y + 2).any(|ty| (x - r..=x + r).any(|tx| f(tx, ty)))
         };
-        let snow = self.world.climate_at(x) == 1;
         match w {
             When::Surface => top,
             When::Under => y > self.world.surface_at(x) + 12,
-            When::Rain => nat.rain > 0.3 && !snow,
+            When::Rain => nat.rain > 0.3 && self.world.falls(x) == Falls::Rain,
             When::Dry => nat.rain < 0.3 || !top,
             When::Windy => nat.wind.abs() > 0.35,
             When::Snowy => near(4, &|a, b| self.world.get(a, b) == tile::SNOW),
             When::Cold | When::OrNightCold => {
-                self.feel((x, y), k.body.wet, false).cold > 0.0 || snow || self.is_night()
+                self.comfort((x, y), k.body.wet, false).cold > 0.05 || self.is_night()
             }
             When::Night => self.is_night(),
             When::Day => !self.is_night() && self.daylight() > 0.7,

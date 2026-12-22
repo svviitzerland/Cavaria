@@ -19,6 +19,7 @@ use crate::sim::life::Tired;
 use crate::sim::rng::hash2;
 use crate::sim::stage::{Beat, Do, prop_item, scenes, words};
 use glam::{Vec2, vec2};
+use std::cell::Cell;
 use std::f32::consts::TAU;
 
 /// Something held or handled that is not the tool at hand.
@@ -166,9 +167,26 @@ struct Body {
     awake: bool,
 }
 
+/// Something somebody says: one line each, on a plate that goes where they go (ui/say.rs).
+pub struct Said {
+    pub who: u32,
+    pub text: String,
+    /// Where they stand, and how high above that their head ends.
+    pub at: Vec2,
+    pub up: f32,
+    pub t: f32,
+    pub life: f32,
+    /// How far others have pushed the plate aside, and when that was: eased as it is drawn.
+    pub off: Cell<(Vec2, f32)>,
+}
+/// How high a head is over the feet, standing and sitting, in tiles.
+const TALL: f32 = 1.95;
+const SITS: f32 = 1.4;
+
 /// Everything of life the screen is showing.
 #[derive(Default)]
 pub struct Life {
+    pub said: Vec<Said>,
     shows: Vec<Show>,
     ones: Vec<One>,
     bodies: Vec<Body>,
@@ -1059,6 +1077,20 @@ impl Life {
         Some(a)
     }
 
+    /// What someone is in the middle of showing.
+    fn doing(&self, id: u32) -> Option<Do> {
+        let part = |s: &Show| {
+            let w = s.cast.iter().position(|c| *c == id)?;
+            let now = |b: &&Beat| b.w == w && s.t >= b.t && s.t < b.t + b.s;
+            scenes()[s.scene].beats.iter().rfind(now).map(|b| b.d)
+        };
+        let one = || self.ones.iter().find(|o| o.id == id).map(|o| o.act);
+        self.shows.iter().find_map(part).or_else(one)
+    }
+    pub fn speaks(&self, id: u32) -> bool {
+        self.said.iter().any(|l| l.who == id)
+    }
+
     pub fn busy(&self, id: u32) -> bool {
         self.shows.iter().any(|s| s.cut.is_none() && s.cast.contains(&id))
             || self.ones.iter().any(|o| o.id == id)
@@ -1092,6 +1124,9 @@ impl Effects {
             Fx::Cut(n) => {
                 for s in self.life.shows.iter_mut().filter(|s| s.n == *n) {
                     s.cut = s.cut.or(Some(s.t));
+                    for l in self.life.said.iter_mut().filter(|l| s.cast.contains(&l.who)) {
+                        l.life = l.life.min(l.t + 0.3);
+                    }
                 }
             }
             Fx::Act { id, act, secs, at } => {
@@ -1190,13 +1225,28 @@ impl Effects {
             _ => {}
         }
     }
-    /// The last thing said here makes room for the next.
-    fn hush(&mut self, at: Vec2) {
-        for w in &mut self.words {
-            if w.big && (w.at.x - at.x).abs() < 1.1 && (w.at.y - at.y).abs() < 1.5 && w.at.y > at.y - 1.6 {
-                w.t = w.t.max(w.life - 0.12);
+    /// `who` says this, in place of whatever they were saying.
+    pub fn speak(&mut self, who: u32, at: Vec2, text: String, life: f32) {
+        let old = self.life.said.iter().find(|l| l.who == who).map(|l| (l.up, l.off.get().0));
+        let (up, off) = old.unwrap_or((TALL, Vec2::ZERO));
+        self.life.said.retain(|l| l.who != who);
+        self.life.said.push(Said { who, text, at, up, t: 0.0, life, off: Cell::new((off, 0.0)) });
+    }
+    /// Everybody's words go along with them.
+    fn said_tick(&mut self) {
+        let mut said = std::mem::take(&mut self.life.said);
+        for l in &mut said {
+            l.t += DT;
+            let low =
+                matches!(self.life.doing(l.who), Some(Do::Sit | Do::Doze | Do::Nap | Do::Slump | Do::Fall));
+            l.up += (if low { SITS } else { TALL } - l.up) * 0.12;
+            match self.fig(l.who) {
+                Some(f) => l.at = f.pos,
+                None => l.life = l.life.min(l.t + 0.25),
             }
         }
+        said.retain(|l| l.t < l.life);
+        self.life.said = said;
     }
     pub(super) fn mote(&mut self, pos: Vec2, vel: Vec2, life: f32, color: [u8; 3], glow: f32, grav: f32) {
         self.parts.push(Part { pos, vel, life, max: life, size: 1.0, color, glow, grav, collide: false });
@@ -1220,14 +1270,9 @@ impl Effects {
                 let Some((pos, face)) = self.fig(id).map(|f| (f.pos, f.facing)) else { continue };
                 if was < b.t && s.t >= b.t {
                     if let Some(t) = words(b, n, s.seed, s.why, s.it, &s.text) {
-                        // A line each, so two people never talk over one another on screen.
-                        let up = 1.9 + b.w as f32 * 0.55;
-                        self.hush(pos - vec2(0.0, up));
-                        // And it is gone when the same person speaks again.
-                        let next = sc.beats[n + 1..].iter().find(|o| o.w == b.w && !o.say.is_empty());
-                        let until = next.map_or(9.0, |o| o.t - b.t);
-                        let life = (b.s + 1.1).clamp(2.2, 3.6).min(until);
-                        self.word(pos - vec2(0.0, up), t, [250, 240, 214], life, true);
+                        // Long enough to read, or to the end of what goes with it.
+                        let read = (1.0 + t.chars().count() as f32 * 0.055).clamp(1.9, 4.0);
+                        self.speak(id, pos, t, read.max(b.s.min(3.0) + 0.6));
                     }
                     self.begins(b.d, id, pos);
                 }
@@ -1253,6 +1298,7 @@ impl Effects {
                 self.life.catch = None;
             }
         }
+        self.said_tick();
         self.rites_tick(w);
     }
 

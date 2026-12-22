@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-idv="1cb3feea">
+<html lang="en" data-idv="3bd758f2">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -81,16 +81,16 @@
 </section>
 <main id="main" class="wrap">
   <nav class="toc" aria-label="On this page" data-i18n-a="aria-label:toc">
-    <a href="#lands" data-i18n="toc.lands">Surface countries</a><a href="#layers" data-i18n="toc.layers">Layers</a><a href="#time" data-i18n="toc.time">Days and weather</a><a href="#omens" data-i18n="toc.omens">Omens</a><a href="#places" data-i18n="toc.places">Places</a><a href="#stir">Stir</a>
+    <a href="#lands" data-i18n="toc.lands">Surface countries</a><a href="#layers" data-i18n="toc.layers">Layers</a><a href="#below">The Below</a><a href="#time" data-i18n="toc.time">Days and weather</a><a href="#omens" data-i18n="toc.omens">Omens</a><a href="#places" data-i18n="toc.places">Places</a><a href="#stir">Stir</a>
   </nav>
   <div class="grid" style="margin-top:20px">
-    <div class="card"><h3 data-i18n="w.f1.h">No edges</h3><p data-i18n="w.f1.p">The world is made in regions 200 tiles wide as you walk. There is no end to the left or right.</p></div>
-    <div class="card"><h3 data-i18n="w.f2.h">800 tiles down</h3><p data-i18n="w.f2.p">Below the surface lie five layers. Each is sealed by unbreakable stone with a shrine above it.</p></div>
+    <div class="card"><h3 data-i18n="w.f1.h">No edges</h3><p data-i18n="w.f1.p">The world is made in regions 200 tiles wide as you walk. There is no end to the left or right. Far lands bring heath, fens, high peaks and ash fields, stronger creatures and better finds.</p></div>
+    <div class="card"><h3 data-i18n="w.f2.h">No bottom</h3><p data-i18n="w.f2.p">Below the surface lie five sealed layers. Under the last one the Below opens, and it never ends.</p></div>
     <div class="card"><h3 data-i18n="w.f3.h">A living world</h3><p data-i18n="w.f3.p">Water and lava flow. Where they meet they make Obsidian. Sand falls. Noise can bring down loose ceilings.</p></div>
   </div>
 
   <h2 id="lands" data-i18n="lands.h">Surface countries</h2>
-  <p class="dim" data-i18n="lands.p">Four countries, each with its own animals, weather and great beast.</p>
+  <p class="dim" data-i18n="lands.p">Home lies in one of these. Walk far enough and you will also cross heath, fens, high peaks and ash fields.</p>
   <div class="gallery four">
 <figure class="shot">
   <picture><source type="image/webp" srcset="img/shots/green-600.webp 600w, img/shots/green.webp 1200w" sizes="(max-width: 700px) 100vw, 400px"><img src="img/shots/green-600.webp" width="600" height="338" alt="The crew fighting the Thunderhog in the green woods" data-i18n-a="alt:alt.green" loading="lazy" decoding="async"></picture>
@@ -111,8 +111,18 @@
   </div>
 
   <h2 id="layers" data-i18n="layers.h">Layers underground</h2>
-  <p class="dim" data-i18n="layers.p">Each world picks one of two biomes for the second, third and fourth layer. Each layer is about 136 to 152 tiles thick.</p>
+  <p class="dim" data-i18n="layers.p">Each world picks the biomes of its layers, and far from home they change. Each layer is about 260 to 400 tiles thick, and deeper ones are thicker.</p>
   <div class="layers" id="layers-list"></div>
+
+  <h2 id="below">The Below</h2>
+  <div class="grid">
+    <div class="card"><h3 data-i18n="below.a.h">One stratum after another</h3><p data-i18n="below.a.p">Under the last seal the ground goes on for ever. Each stratum has its own name, stone, ore and creatures, and one or two rules of its own.</p></div>
+    <div class="card"><h3 data-i18n="below.b.h">Gates</h3><p data-i18n="below.b.p">Every fourth stratum ends at a gate. Make its key from what the strata above hold and beat its Warden. No two Wardens fight alike.</p></div>
+    <div class="card"><h3 data-i18n="below.c.h">Tempering</h3><p data-i18n="below.c.p">Harkstone is found only here. At the Forge it makes a tool, weapon or garb better, step after step, without limit.</p></div>
+    <div class="card"><h3 data-i18n="below.d.h">Nothing ends the world</h3><p data-i18n="below.d.p">Creatures grow stronger with depth, and so can you. If everyone falls, a wanderer finds the fire and takes up the Lantern.</p></div>
+  </div>
+  <p class="dim" data-i18n="below.twists">The rules a stratum may have</p>
+  <div class="grid" id="twists-list"></div>
 
   <h2 id="time" data-i18n="time.h">Days, nights and weather</h2>
   <div class="grid">
@@ -132,7 +142,7 @@
   <h2 id="stir">Stir</h2>
   <div class="card"><p data-i18n="stir.p">Noise underground raises the Stir bar. When it is high, things come looking, and The Listener hunts by ear. Stand still and it passes. Quiet lets it settle.</p></div>
 </main>
-<script src="js/pages.js?v=02255d0f" defer></script>
+<script src="js/pages.js?v=944f2146" defer></script>
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand">

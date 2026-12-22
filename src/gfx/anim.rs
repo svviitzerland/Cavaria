@@ -182,11 +182,11 @@ impl Effects {
         let day = g.daylight();
         let w = &g.world;
         let mood = |p: Vec2| {
-            let (x, y) = (p.x.floor() as i32, p.y as i32);
+            let x = p.x.floor() as i32;
             let open = p.y < w.surface_at(x) as f32 + 6.0;
-            // life: how it feels is known in one place (sim/life.rs).
-            let f = g.feel((x, y), false, false);
-            Mood { cold: f.cold >= 0.2, hot: f.hot > 0.0, night: open && day < 0.3 }
+            // life: how it feels, walls and clothes counted (sim/life.rs).
+            let f = g.comfort((x, (p.y - 0.5).floor() as i32), false, false);
+            Mood { cold: f.cold > 0.15, hot: f.hot > 0.16, night: open && day < 0.3 }
         };
         let you = g.player.body.pos;
         if let Some(me) = &g.ext.me

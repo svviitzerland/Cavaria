@@ -85,10 +85,10 @@ pub struct Client {
     plan: Option<MarkKind>,
     drag: Option<((i32, i32), MarkKind)>,
     tap: (f32, i8),
-    last_layer: Option<usize>,
+    /// The layer or stratum last walked into, strata numbered on from the layers.
+    last_layer: Option<i32>,
     space: f32,
     saved: f32,
-    ending: f32,
     fps: f32,
     /// CPU time of the last frame in milliseconds, set by the window loop.
     pub work_ms: f32,
@@ -211,7 +211,6 @@ impl Client {
             last_layer: None,
             space: 0.2,
             saved: 0.0,
-            ending: 0.0,
             fps: 60.0,
             work_ms: 0.0,
             work: 0.0,
@@ -290,7 +289,6 @@ impl Client {
         self.menus.clear();
         self.plan = None;
         self.last_layer = None;
-        self.ending = 0.0;
         self.saved = 0.0;
         self.apply_settings();
         if self.game.day == 1 && self.game.stats.play_secs < 1.0 {
@@ -552,13 +550,6 @@ impl Client {
             self.cam.follow(mid, if self.playing() { aim } else { mid }, dt);
         }
         self.music(dt);
-        if self.ending > 0.0 {
-            self.ending -= dt;
-            if self.ending <= 0.0 {
-                self.save();
-                self.menus.push(Menu::Ending);
-            }
-        }
         self.draw(keys, win, aim, pos, dt, title);
     }
 
@@ -822,7 +813,7 @@ impl Client {
                     self.audio.click(true);
                 }
                 Fx::Morning => self.save(),
-                Fx::Ending => self.ending = 7.0,
+                Fx::Alone => self.panels.open = None,
                 Fx::Sound(Sfx::Hurt, at) if at.distance(ear) < 1.5 => self.fx.hurt = 0.8,
                 Fx::Ring { at, r, ping: true, .. } => {
                     if r >= 60.0 && self.settings.flashes {
@@ -874,14 +865,19 @@ impl Client {
         let under = ty > g.world.surface_at(tx) + 3;
         let open = if under { d / 22.0 } else { 0.12 };
         self.space += (open - self.space) * 0.04;
-        if let Some(l) = under.then(|| g.world.layer_index(ty))
+        if let Some(l) = under.then(|| g.world.layer_index(ty) as i32 + g.world.level(ty))
             && self.last_layer != Some(l)
         {
-            let b = g.world.biome_def_at(tx, ty);
             if self.last_layer.is_some() || l > 0 || g.day == 1 {
-                let h = b.hue.map(|v| (150.0 + v * 130.0).min(255.0) as u8);
-                let sub = format!("{} fathoms down", g.world.depth_m(c.y).max(1));
-                self.feed.banner = Some((b.label.clone(), sub, h, 0.0));
+                let (name, hue) = g.world.region_name(tx, ty);
+                let h = hue.map(|v| (150.0 + v * 130.0).min(255.0) as u8);
+                let mut sub = format!("{} fathoms down", g.world.depth_m(c.y).max(1));
+                if g.world.level(ty) > 0 {
+                    // What is different here, in the words of its twists.
+                    let s = g.world.stratum(g.world.stratum_at(ty));
+                    sub = format!("Stratum {}. {}", s.index + 1, s.lines().collect::<Vec<_>>().join(" "));
+                }
+                self.feed.banner = Some((name, sub, h, 0.0));
             }
             self.last_layer = Some(l);
         }
@@ -966,6 +962,7 @@ impl Client {
         self.hud.0.clear();
         let mut pen = Pen::new(&self.atlas, &mut self.hud, win, s, pointer, self.time);
         pen.typed = self.typed;
+        pen.keen = self.game.tempered();
         let mut cmds = vec![];
         let mut act = None;
         // Panels cover the HUD; the pause menu leaves it visible behind.
@@ -980,7 +977,7 @@ impl Client {
                 aim,
                 plan: self.plan,
                 words: &self.fx.words,
-                landed: self.fx.life.catch.as_ref(),
+                life: &self.fx.life,
                 fps: self.settings.fps.then_some((self.fps, self.work)),
                 net: self
                     .net

@@ -4,8 +4,46 @@ use super::rng::hash2;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-/// Depth of the world. There is no width.
+/// Height of one region. The mountain has no width, no bottom and no top: regions sit side by
+/// side and one above another. Rows 0 to `H` are band 0, all that v0.1.0 had.
 pub const H: i32 = 800;
+/// How far the ground really goes, in tiles from (0, 0), every way: twice as far an `f32` could
+/// no longer tell one pixel from the next. Walking there takes a day and a half without a rest.
+pub const EDGE: i32 = 1 << 20;
+/// A region by its column and band. Band 0 holds the surface, 1 and on lie under it, -1 and up
+/// are sky.
+pub type Rk = (i32, i32);
+/// The region a tile is in.
+pub fn region_of(x: i32, y: i32) -> Rk {
+    (x.div_euclid(R), y.div_euclid(H))
+}
+/// Is this region part of the world at all?
+pub fn exists((r, b): Rk) -> bool {
+    (-EDGE / R..EDGE / R).contains(&r) && (-EDGE / H..EDGE / H).contains(&b)
+}
+/// How near an edge between bands somebody must be for the next one to be kept ready. It is made
+/// in the background from more than twice as far. A long fall covers 30 tiles a second. Upwards a
+/// view is enough.
+const BAND_KEEP: i32 = 240;
+const SKY_KEEP: i32 = 48;
+/// How far a region is from a spot, in columns and in rows.
+pub fn region_off(k: Rk, (x, y): (i32, i32)) -> (i32, i32) {
+    let (top, bottom) = (k.1 * H, k.1 * H + H);
+    ((k.0 - x.div_euclid(R)).abs(), (top - y).max(y - bottom + 1).max(0))
+}
+/// Ground a player far away needs a copy of, and ground they still keep one of if they had it.
+pub fn wants(k: Rk, at: (i32, i32)) -> bool {
+    let (c, r) = region_off(k, at);
+    c <= 1 && r < BAND_KEEP
+}
+pub fn holds(k: Rk, at: (i32, i32)) -> bool {
+    let (c, r) = region_off(k, at);
+    c <= 3 && r < BAND_KEEP * 2
+}
+/// Folded regions kept whole, nearest to people first. Those further off are made again from the
+/// seed when somebody comes back, and only what differs from that is remembered, so a world stays
+/// small in memory and on disk however far its people have been.
+const VISITED: usize = 64;
 /// Width of one region.
 pub const R: i32 = 200;
 pub const FULL: u8 = 100;
@@ -29,6 +67,28 @@ pub enum PlaceKind {
     Warren,
     /// A village of another clan.
     Hold,
+    /// Several rooms of a fallen house, one over another.
+    Ruin,
+    /// A mine nobody works now: rails, props and a lift that can be mended.
+    Works,
+    /// A buried bridge with a watch house in the middle.
+    Bridge,
+    /// A vault whose bars open when its stones have all heard a Call.
+    CallVault,
+    /// A vault whose bars open when its stones are all lit.
+    LightVault,
+    /// A hollow where something huge sleeps on its hoard.
+    Sleeper,
+    /// A watchtower on the surface. From the top you see far.
+    Tower,
+    /// A floating stone with a house or a nest on it.
+    Loft,
+}
+impl PlaceKind {
+    /// Kept even when the land around it is let go.
+    pub fn lasting(self) -> bool {
+        matches!(self, PlaceKind::Hearth | PlaceKind::Seal | PlaceKind::LastSeal | PlaceKind::Hold)
+    }
 }
 /// A named spot worth finding.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -39,6 +99,19 @@ pub struct Place {
     pub y: i32,
     pub r: i32,
     pub found: bool,
+}
+impl Place {
+    /// An empty spot in the list: out of the world, and found, so nobody looks for it.
+    fn gap() -> Place {
+        Place { name: String::new(), kind: PlaceKind::Bones, x: -(1 << 28), y: -(1 << 28), r: 0, found: true }
+    }
+    pub fn is_gap(&self) -> bool {
+        self.x == -(1 << 28)
+    }
+    /// Squared distance to a spot. Two places can be a million tiles apart.
+    pub fn off(&self, x: i32, y: i32) -> i64 {
+        (i64::from(self.x) - i64::from(x)).pow(2) + (i64::from(self.y) - i64::from(y)).pow(2)
+    }
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Layer {
@@ -70,7 +143,7 @@ impl Omen {
     }
 }
 
-/// One slice of country, `R` tiles wide and as deep as the world goes.
+/// One block of country, `R` tiles wide and `H` high.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Region {
     fg: Vec<u8>,
@@ -106,15 +179,74 @@ impl Region {
     }
 }
 
-/// Everything needed to make any part of a mountain, in any order.
+impl Region {
+    /// What time and people have made of a region, against the same one fresh from the seed: which
+    /// tiles are others now and what they are, and which were seen.
+    fn changes(&self, fresh: &Region) -> Vec<u8> {
+        let n = self.fg.len();
+        let same = |i: usize| {
+            self.fg[i] == fresh.fg[i]
+                && self.bg[i] == fresh.bg[i]
+                && self.meta[i] == fresh.meta[i]
+                && self.liq[i] == fresh.liq[i]
+        };
+        let bits = |f: &dyn Fn(usize) -> bool| -> Vec<u8> {
+            (0..n / 8).map(|b| (0..8).fold(0, |a, i| a << 1 | u8::from(f(b * 8 + i)))).collect()
+        };
+        let mut out = bits(&|i| self.explored[i] > 0);
+        out.extend(bits(&|i| !same(i)));
+        for layer in [&self.fg, &self.bg, &self.meta, &self.liq] {
+            out.extend((0..n).filter(|i| !same(*i)).map(|i| layer[i]));
+        }
+        lz4_flex::compress_prepend_size(&out)
+    }
+    /// Puts the changes back on a region fresh from the seed.
+    fn change(&mut self, changes: &[u8]) -> Option<()> {
+        let raw = lz4_flex::decompress_size_prepended(changes).ok()?;
+        let n = self.fg.len();
+        let bit = |from: usize, i: usize| raw[from + i / 8] >> (7 - i % 8) & 1;
+        if raw.len() < n / 4 {
+            return None;
+        }
+        let at: Vec<usize> = (0..n).filter(|i| bit(n / 8, *i) == 1).collect();
+        if raw.len() != n / 4 + at.len() * 4 {
+            return None;
+        }
+        for i in 0..n {
+            self.explored[i] = bit(0, i);
+        }
+        let mut v = raw[n / 4..].iter();
+        for layer in [&mut self.fg, &mut self.bg, &mut self.meta, &mut self.liq] {
+            at.iter().zip(&mut v).for_each(|(i, b)| layer[*i] = *b);
+        }
+        Some(())
+    }
+}
+
+/// The regions of band 0 as saved since v0.1.0, by column, and the seals broken.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Parts {
     pub regions: Vec<(i32, Vec<u8>)>,
     pub woken: Vec<bool>,
 }
+/// What v0.1.0 had no word for: a part of its own, so older saves simply have none.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Far {
+    /// Regions above and below band 0, by column and band.
+    pub regions: Vec<(i32, i32, Vec<u8>)>,
+    /// What changed in the regions that are not kept whole.
+    pub changes: BTreeMap<Rk, Vec<u8>>,
+}
 
-/// The mountain has no left or right end: regions are made from the seed when somebody comes near,
-/// and folded away, compressed, when everybody has left.
+/// The regions in memory of one column, from band `base` down.
+#[derive(Default)]
+struct Column {
+    base: i32,
+    bands: Vec<Option<Box<Region>>>,
+}
+
+/// The mountain has no left or right end and no bottom: regions are made from the seed when
+/// somebody comes near, and folded away, compressed, when everybody has left.
 pub struct World {
     pub seed: u64,
     pub name: String,
@@ -125,10 +257,18 @@ pub struct World {
     pub hearth: (i32, i32),
     /// Layers whose seal has been broken open.
     pub woken: Vec<bool>,
-    hot: Vec<Option<Box<Region>>>,
-    /// Region index of `hot[0]`.
+    hot: Vec<Column>,
+    /// Column index of `hot[0]`.
     base: i32,
-    cold: BTreeMap<i32, Vec<u8>>,
+    /// Which regions are in `hot`.
+    ready: BTreeSet<Rk>,
+    cold: BTreeMap<Rk, Vec<u8>>,
+    /// Countries of an old world worked out so far, west and east.
+    lands: [std::cell::RefCell<Vec<u8>>; 2],
+    /// Regions no longer kept whole: what sets each apart from what the seed makes of it.
+    changes: BTreeMap<Rk, Vec<u8>>,
+    /// How the strata under the last layer are dealt out (strata.rs).
+    pub(super) deal: super::strata::Deal,
     /// Partially dug tiles.
     pub damage: HashMap<(i32, i32), f32>,
     /// Tiles to look at next step, as (y, x).
@@ -143,7 +283,7 @@ pub struct World {
     /// Chunks whose ground changed, and regions newly in memory, since the rooms were last looked
     /// at (rooms.rs). Ordered, so the rooms come out the same on every machine.
     pub edits: BTreeSet<(i32, i32)>,
-    pub fresh: Vec<i32>,
+    pub fresh: Vec<Rk>,
 }
 
 /// Side of a chunk, the unit in which changed ground is sent over the network.
@@ -211,7 +351,11 @@ impl World {
             woken: vec![false; 5],
             hot: vec![],
             base: 0,
+            ready: BTreeSet::new(),
             cold: BTreeMap::new(),
+            lands: Default::default(),
+            changes: BTreeMap::new(),
+            deal: super::strata::Deal::new(seed),
             damage: HashMap::new(),
             active: HashSet::new(),
             fallen: vec![],
@@ -238,53 +382,100 @@ impl World {
 
     #[inline]
     fn at(&self, x: i32, y: i32) -> Option<(&Region, usize)> {
-        if !(0..H).contains(&y) {
-            return None;
-        }
-        let r = x.div_euclid(R);
-        let g = self.hot.get((r - self.base) as usize)?.as_deref()?;
-        Some((g, (y * R + x - r * R) as usize))
+        let (r, b) = (x.div_euclid(R), y.div_euclid(H));
+        let c = self.hot.get((r - self.base) as usize)?;
+        let g = c.bands.get((b - c.base) as usize)?.as_deref()?;
+        Some((g, ((y - b * H) * R + x - r * R) as usize))
     }
     #[inline]
     fn at_mut(&mut self, x: i32, y: i32) -> Option<(&mut Region, usize)> {
-        if !(0..H).contains(&y) {
-            return None;
-        }
-        let r = x.div_euclid(R);
-        let g = self.hot.get_mut((r - self.base) as usize)?.as_deref_mut()?;
-        Some((g, (y * R + x - r * R) as usize))
+        let (r, b) = (x.div_euclid(R), y.div_euclid(H));
+        let c = self.hot.get_mut((r - self.base) as usize)?;
+        let g = c.bands.get_mut((b - c.base) as usize)?.as_deref_mut()?;
+        Some((g, ((y - b * H) * R + x - r * R) as usize))
     }
-    pub fn is_hot(&self, r: i32) -> bool {
-        self.hot.get((r - self.base) as usize).is_some_and(Option::is_some)
+    /// A whole region in memory.
+    fn whole(&self, k: Rk) -> Option<&Region> {
+        self.at(k.0 * R, k.1 * H).map(|(g, _)| g)
     }
-    /// Regions in memory, west to east.
-    pub fn hot_regions(&self) -> Vec<i32> {
-        (0..self.hot.len() as i32).map(|i| i + self.base).filter(|r| self.is_hot(*r)).collect()
+    pub fn is_hot(&self, k: Rk) -> bool {
+        self.whole(k).is_some()
     }
-    pub fn insert(&mut self, r: i32, g: Region) {
-        if self.hot.is_empty() {
+    /// Is the ground at this tile in memory?
+    pub fn is_hot_at(&self, x: i32, y: i32) -> bool {
+        self.at(x, y).is_some()
+    }
+    /// Regions in memory, west to east and top to bottom.
+    pub fn hot_regions(&self) -> Vec<Rk> {
+        self.ready.iter().copied().collect()
+    }
+    pub fn insert(&mut self, k: Rk, g: Region) {
+        let (r, b) = k;
+        if self.ready.is_empty() {
+            self.hot.clear();
             self.base = r;
         }
-        while r < self.base {
-            self.hot.insert(0, None);
-            self.base -= 1;
+        if r < self.base {
+            let more = (self.base - r) as usize;
+            self.hot.splice(0..0, (0..more).map(|_| Column::default()));
+            self.base = r;
         }
         while r >= self.base + self.hot.len() as i32 {
-            self.hot.push(None);
+            self.hot.push(Column::default());
         }
-        self.hot[(r - self.base) as usize] = Some(Box::new(g));
-        self.fresh.push(r);
+        let c = &mut self.hot[(r - self.base) as usize];
+        if c.bands.is_empty() {
+            c.base = b;
+        }
+        if b < c.base {
+            c.bands.splice(0..0, (b..c.base).map(|_| None));
+            c.base = b;
+        }
+        while b >= c.base + c.bands.len() as i32 {
+            c.bands.push(None);
+        }
+        c.bands[(b - c.base) as usize] = Some(Box::new(g));
+        self.ready.insert(k);
+        self.fresh.push(k);
         // Seals broken while nobody was looking are open here too.
         for i in 0..self.woken.len() {
             if self.woken[i] {
-                self.open_seal(i, r * R, r * R + R);
+                self.open_seal(i, k);
+            }
+        }
+        self.wake_edges(k);
+    }
+    /// Water and sand that came to rest against ground that was not there yet move on.
+    fn wake_edges(&mut self, (r, b): Rk) {
+        let (x0, y0) = (r * R, b * H);
+        let rows = (x0..x0 + R).flat_map(|x| [(x, y0 - 1), (x, y0 + H - 1)]);
+        let sides = (y0..y0 + H).flat_map(|y| [x0 - 1, x0, x0 + R - 1, x0 + R].map(|x| (x, y)));
+        for (x, y) in rows.chain(sides) {
+            let uneasy = self.liquid(x, y).0 > 0 && {
+                let open = |x: i32, y: i32| {
+                    self.at(x, y).is_some() && !self.solid(x, y) && self.liquid(x, y).0 < FULL / 2
+                };
+                open(x, y + 1) || open(x - 1, y) || open(x + 1, y)
+            };
+            let sand = y == y0 - 1
+                && tile_def(self.get(x, y)).loose == Loose::Sand
+                && self.get(x, y + 1) == tile::AIR;
+            if uneasy || sand {
+                self.wake(x, y);
             }
         }
     }
-    fn open_seal(&mut self, layer: usize, x0: i32, x1: i32) {
-        let Some(l) = self.layers.get(layer).copied() else { return };
-        for y in l.bottom - 6..l.bottom + 6 {
-            for x in x0..x1 {
+    /// Remembers that a seal is broken, for ground that is made later.
+    pub fn wake_seal(&mut self, seal: usize) {
+        if self.woken.len() <= seal {
+            self.woken.resize(seal + 1, false);
+        }
+        self.woken[seal] = true;
+    }
+    fn open_seal(&mut self, seal: usize, (r, b): Rk) {
+        let Some(row) = self.seal_row(seal) else { return };
+        for y in (row - 6).max(b * H)..(row + 6).min(b * H + H) {
+            for x in r * R..r * R + R {
                 if self.get(x, y) == tile::STILLSTONE {
                     self.put(x, y, tile::WOKENSTONE);
                     self.put_wall(x, y, tile::STONE);
@@ -293,74 +484,173 @@ impl World {
         }
     }
     /// Makes a region real: from memory, from its folded copy, or from the seed.
-    pub fn ensure(&mut self, r: i32) {
-        if self.is_hot(r) {
+    pub fn ensure(&mut self, k: Rk) {
+        if self.is_hot(k) {
             return;
         }
-        if let Some(g) = self.cold.remove(&r).and_then(|b| Region::unpack(&b)) {
-            self.insert(r, g);
+        if let Some(g) = self.cold.remove(&k).and_then(|b| Region::unpack(&b)) {
+            self.insert(k, g);
             return;
         }
-        let (g, places) = super::worldgen::region(self, r);
-        self.insert(r, g);
-        self.places.extend(places);
+        let (mut g, places) = super::worldgen::region(self, k);
+        if let Some(c) = self.changes.remove(&k) {
+            g.change(&c);
+        }
+        self.insert(k, g);
+        self.add_places(places);
     }
     /// Keeps the country around some points ready, and folds away what is far from all of them.
-    pub fn keep_near(&mut self, points: &[i32]) {
-        let mut keep: Vec<i32> = vec![];
-        for x in points {
-            let r = x.div_euclid(R);
-            keep.extend([r - 1, r, r + 1]);
-            for q in [r - 2, r + 2] {
-                if !self.is_hot(q) && !self.cold.contains_key(&q) {
-                    super::worldgen::prepare(self, q);
+    /// Down and up as well as sideways: the next band is made on another thread long before
+    /// anyone reaches it, and joins once they are near.
+    pub fn keep_near(&mut self, points: &[(i32, i32)]) {
+        let mut keep: BTreeSet<Rk> = BTreeSet::new();
+        // Kept if it is in memory already, so nothing is folded and unfolded at every step.
+        let mut hold: BTreeSet<Rk> = BTreeSet::new();
+        for &(x, y) in points {
+            let (r, b) = region_of(x, y);
+            let (up, down) = (y - b * H, b * H + H - y);
+            let ceiling = if b > 0 { BAND_KEEP } else { SKY_KEEP };
+            for (q, far, near) in [(b, 0, 1), (b - 1, up, ceiling), (b + 1, down, BAND_KEEP)] {
+                for d in -2..=2i32 {
+                    let k = (r + d, q);
+                    if !exists(k) {
+                        continue;
+                    }
+                    if far < near && d.abs() < 2 {
+                        keep.insert(k);
+                    } else if far < near * 2 + 80 && !self.knows(k) {
+                        super::worldgen::prepare(self, k);
+                    }
+                    if far < near * 2 {
+                        hold.insert(k);
+                    }
                 }
             }
         }
-        for r in &keep {
-            self.ensure(*r);
+        for k in &keep {
+            self.ensure(*k);
         }
-        for i in 0..self.hot.len() {
-            let r = self.base + i as i32;
-            if keep.iter().all(|k| (k - r).abs() > 2)
-                && let Some(g) = self.hot[i].take()
-            {
-                self.cold.insert(r, g.pack());
-                let gone = |x: i32| x.div_euclid(R) == r;
-                self.active.retain(|c| !gone(c.1));
-                self.damage.retain(|c, _| !gone(c.0));
+        for k in self.hot_regions() {
+            if !hold.contains(&k) && !keep.contains(&k) {
+                self.fold(k);
+            }
+        }
+        self.let_go(points);
+    }
+    fn fold(&mut self, k: Rk) {
+        let Some(g) = self.take_region(k) else { return };
+        self.cold.insert(k, g.pack());
+        let gone = |x: i32, y: i32| region_of(x, y) == k;
+        self.active.retain(|c| !gone(c.1, c.0));
+        self.damage.retain(|c, _| !gone(c.0, c.1));
+    }
+    /// The same for a copy of a world on a server, which sends the ground around its player and
+    /// sends it again when they come back (see `holds`).
+    pub fn keep_copy(&mut self, at: (i32, i32)) {
+        for k in self.hot_regions() {
+            if !holds(k, at) {
+                self.fold(k);
+            }
+        }
+        self.let_go(&[at]);
+    }
+    /// Lets go of the ground of folded regions once there are too many, the furthest from everyone
+    /// first. Each has to be made again to compare, which happens on another thread.
+    fn let_go(&mut self, points: &[(i32, i32)]) {
+        if self.cold.len() <= VISITED {
+            return;
+        }
+        let away = |k: &Rk| {
+            let here = points.iter().map(|p| region_of(p.0, p.1));
+            here.map(|p| (p.0 - k.0).abs() + (p.1 - k.1).abs() * 4).min().unwrap_or(0)
+        };
+        let mut far: Vec<(i32, Rk)> = self.cold.keys().map(|k| (away(k), *k)).collect();
+        far.sort_unstable();
+        // A few at a time, so the threads are free for ground somebody is walking towards.
+        for (_, k) in far.drain(VISITED..).rev().take(3) {
+            super::worldgen::prepare(self, k);
+            let Some((fresh, _)) = super::worldgen::ready(self, k) else { continue };
+            let Some(g) = self.cold.remove(&k).and_then(|b| Region::unpack(&b)) else { continue };
+            self.changes.insert(k, g.changes(&fresh));
+            // Its places are made again with it. Those found stay on the map, and so do villages
+            // and shrines. Clans know a village by its number in the list, so nothing moves up:
+            // the gap waits for the next place made.
+            for p in &mut self.places {
+                if !p.found && region_of(p.x, p.y) == k && !p.kind.lasting() {
+                    *p = Place::gap();
+                }
             }
         }
     }
-    pub fn take_region(&mut self, r: i32) -> Option<Region> {
-        self.hot.get_mut((r - self.base) as usize)?.take().map(|b| *b)
-    }
-    pub fn parts(&self) -> Parts {
-        let mut regions: Vec<(i32, Vec<u8>)> = self.cold.iter().map(|(r, b)| (*r, b.clone())).collect();
-        for r in self.hot_regions() {
-            if let Some((g, _)) = self.at(r * R, 0) {
-                regions.push((r, g.pack()));
+    fn add_places(&mut self, new: Vec<Place>) {
+        let mut from = 0;
+        for p in new {
+            // Land let go and made again has places that were found the first time.
+            if self.places.iter().any(|q| (q.x, q.y) == (p.x, p.y)) {
+                continue;
+            }
+            if let Some(i) = self.places[from..].iter().position(Place::is_gap) {
+                from += i;
+                self.places[from] = p;
+            } else {
+                from = self.places.len();
+                self.places.push(p);
             }
         }
-        Parts { regions, woken: self.woken.clone() }
     }
-    pub fn set_parts(&mut self, p: Parts) -> Result<(), String> {
+    pub fn take_region(&mut self, (r, b): Rk) -> Option<Region> {
+        let c = self.hot.get_mut((r - self.base) as usize)?;
+        let g = c.bands.get_mut((b - c.base) as usize)?.take().map(|g| *g);
+        // A column holds no more than it must: somebody may be a long way down it.
+        while c.bands.last().is_some_and(Option::is_none) {
+            c.bands.pop();
+        }
+        let empty = c.bands.iter().take_while(|g| g.is_none()).count();
+        c.bands.drain(..empty);
+        c.base += empty as i32;
+        self.ready.remove(&(r, b));
+        g
+    }
+    /// Every region, folded.
+    fn folded(&self) -> BTreeMap<Rk, Vec<u8>> {
+        let mut all = self.cold.clone();
+        for k in self.hot_regions() {
+            all.extend(self.whole(k).map(|g| (k, g.pack())));
+        }
+        all
+    }
+    pub fn parts(&self) -> (Parts, Far) {
+        let mut p = Parts { regions: vec![], woken: self.woken.clone() };
+        let mut far = Far { regions: vec![], changes: self.changes.clone() };
+        for ((r, b), g) in self.folded() {
+            if b == 0 {
+                p.regions.push((r, g));
+            } else {
+                far.regions.push((r, b, g));
+            }
+        }
+        (p, far)
+    }
+    pub fn set_parts(&mut self, p: Parts, far: Far) -> Result<(), String> {
         self.woken = p.woken;
-        self.woken.resize(5, false);
-        for (r, b) in p.regions {
-            if Region::unpack(&b).is_none() {
-                return Err(format!("region {r} is damaged"));
+        if self.woken.len() < 5 {
+            self.woken.resize(5, false);
+        }
+        self.changes = far.changes;
+        for (r, b, g) in p.regions.into_iter().map(|(r, g)| (r, 0, g)).chain(far.regions) {
+            if !exists((r, b)) || Region::unpack(&g).is_none() {
+                return Err(format!("region {r} {b} is damaged"));
             }
-            self.cold.insert(r, b);
+            self.cold.insert((r, b), g);
         }
         Ok(())
     }
     /// Reads folded regions too, for the map: calls `f(x, y, tile, wall, (liquid, lava))` for seen tiles.
-    pub fn survey(&self, r: i32, mut f: impl FnMut(i32, i32, TileId, TileId, (u8, bool), bool)) {
+    pub fn survey(&self, k: Rk, mut f: impl FnMut(i32, i32, TileId, TileId, (u8, bool), bool)) {
         let thawed;
-        let g = match self.at(r * R, 0) {
-            Some((g, _)) => g,
-            None => match self.cold.get(&r).and_then(|b| Region::unpack(b)) {
+        let g = match self.whole(k) {
+            Some(g) => g,
+            None => match self.cold.get(&k).and_then(|b| Region::unpack(b)).or_else(|| self.recall(k)) {
                 Some(g) => {
                     thawed = g;
                     &thawed
@@ -370,21 +660,36 @@ impl World {
         };
         for (i, _) in g.explored.iter().enumerate().filter(|(_, e)| **e > 0) {
             let l = g.liq[i];
-            let (x, y) = (r * R + i as i32 % R, i as i32 / R);
-            let sky = y <= i32::from(g.surface[(x - r * R) as usize]);
+            let (x, y) = (k.0 * R + i as i32 % R, k.1 * H + i as i32 / R);
+            let sky = k.1 < 0 || k.1 == 0 && y <= i32::from(g.surface[(x - k.0 * R) as usize]);
             f(x, y, g.fg[i], g.bg[i], (l & 0x7f, l & LAVA_BIT != 0), sky);
         }
     }
-    /// Every region that exists, in memory or folded away.
-    pub fn known_regions(&self) -> Vec<i32> {
-        let mut v: Vec<i32> = self.cold.keys().copied().chain(self.hot_regions()).collect();
-        v.sort_unstable();
-        v
+    /// Land that was let go, made again to be looked at.
+    fn recall(&self, k: Rk) -> Option<Region> {
+        let c = self.changes.get(&k)?;
+        let (mut g, _) = super::worldgen::region(self, k);
+        g.change(c)?;
+        Some(g)
+    }
+    /// Every region somebody has been near: in memory, folded away or let go.
+    pub fn known_regions(&self) -> Vec<Rk> {
+        let mut v: BTreeSet<Rk> = self.ready.clone();
+        v.extend(self.cold.keys().chain(self.changes.keys()));
+        v.into_iter().collect()
+    }
+    /// Regions folded away whole.
+    pub fn folded_count(&self) -> usize {
+        self.cold.len()
+    }
+    /// Has this region been made?
+    pub fn knows(&self, k: Rk) -> bool {
+        self.is_hot(k) || self.cold.contains_key(&k)
     }
     /// Marks everything loaded as seen (screenshots and tests).
     pub fn reveal_all(&mut self) {
-        for r in self.hot_regions() {
-            if let Some((g, _)) = self.at_mut(r * R, 0) {
+        for (r, b) in self.hot_regions() {
+            if let Some((g, _)) = self.at_mut(r * R, b * H) {
                 g.explored.fill(1);
             }
         }
@@ -392,10 +697,14 @@ impl World {
     /// Every loaded tile of a kind.
     pub fn find_all(&self, t: TileId) -> Vec<(i32, i32)> {
         let mut v = vec![];
-        for r in self.hot_regions() {
-            if let Some((g, _)) = self.at(r * R, 0) {
-                let hits = g.fg.iter().enumerate().filter(|(_, f)| **f == t);
-                v.extend(hits.map(|(i, _)| (r * R + i as i32 % R, i as i32 / R)));
+        for (r, b) in self.hot_regions() {
+            if let Some(g) = self.whole((r, b)) {
+                // Most rows have none, and asking a whole row at once is many times faster.
+                for (y, row) in g.fg.chunks_exact(R as usize).enumerate().filter(|(_, row)| row.contains(&t))
+                {
+                    let hits = row.iter().enumerate().filter(|(_, f)| **f == t);
+                    v.extend(hits.map(|(x, _)| (r * R + x as i32, b * H + y as i32)));
+                }
             }
         }
         v
@@ -415,7 +724,7 @@ impl World {
 
     #[inline]
     pub fn inside(_x: i32, y: i32) -> bool {
-        (0..H).contains(&y)
+        (-EDGE..EDGE).contains(&y)
     }
     #[inline]
     pub fn get(&self, x: i32, y: i32) -> TileId {
@@ -447,7 +756,7 @@ impl World {
         }
     }
     #[inline]
-    fn touch(&mut self, x: i32, y: i32) {
+    pub(super) fn touch(&mut self, x: i32, y: i32) {
         if let Some(d) = &mut self.dirty {
             d.insert((x.div_euclid(CHUNK), y.div_euclid(CHUNK)));
         }
@@ -502,15 +811,27 @@ impl World {
             }
         }
     }
+    /// Was this mountain made by v0.1.0? It keeps the thinner layers and the caves it had: only
+    /// what lies under the old bottom is new.
+    pub fn old(&self) -> bool {
+        self.layers.last().is_none_or(|l| l.bottom <= H)
+    }
+    /// Which 240-wide stretch of a layer a spot is in, counted from home.
+    fn stretch(&self, x: i32, y: i32) -> i32 {
+        let dx = x - self.hearth.0 + ((y as f32 * 0.07).sin() * 9.0) as i32;
+        (dx + 120).div_euclid(240)
+    }
     pub fn biome_at(&self, x: i32, y: i32) -> BiomeId {
-        if y < self.surface_at(x) + 12 {
+        if y < 140 && y < self.surface_at(x) + 12 {
             return BiomeId::Surface;
+        }
+        if y >= self.below() {
+            return self.stratum_biome(self.stratum_at(y));
         }
         let i = self.layer_index(y);
         let Some(l) = self.layers.get(i) else { return BiomeId::Hush };
-        // Home keeps its own biome; further out it trades places with its sister, always on one side first.
-        let dx = x - self.hearth.0 + ((y as f32 * 0.07).sin() * 9.0) as i32;
-        let cell = (dx + 120).div_euclid(240);
+        // Home keeps its own biome; further out it trades places with its sisters, always on one side first.
+        let cell = self.stretch(x, y);
         let h = hash2(self.seed as i32 ^ (cell * 7919), i as i32 + 5);
         let side = if hash2(self.seed as i32, i as i32 + 5) & 1 == 0 { 1 } else { -1 };
         let other = match cell {
@@ -518,32 +839,91 @@ impl World {
             c if c == side => true,
             _ => h & 1 == 0,
         };
-        if other { l.biome.sister() } else { l.biome }
+        if !other {
+            l.biome
+        } else if self.old() {
+            l.biome.sister()
+        } else {
+            let s = l.biome.sisters();
+            s[(h >> 8) as usize % s.len()]
+        }
     }
-    /// Surface country: 0 green wood, 1 snow, 2 red wood, 3 dunes. Home keeps the world's own.
+    /// Surface country: 0 green wood, 1 snow, 2 red wood, 3 dunes, 4 heath, 5 fen, 6 high peaks,
+    /// 7 ash. Home keeps the world's own.
     pub fn climate_at(&self, x: i32) -> u8 {
         let dx = x - self.hearth.0;
         if dx.abs() <= 205 {
             return self.climate;
         }
-        // Neighbouring countries always differ: each is one to three steps on from the last.
         let n = (dx.abs() - 205) / 230;
-        (0..=n).fold(self.climate, |c, k| {
-            (c + 1 + (hash2(k * dx.signum() + 900, self.seed as i32) % 3) as u8) % 4
-        })
+        if self.old() { self.old_climate(n, dx.signum()) } else { self.land(n, dx.signum()) }
+    }
+    /// The `n`th country out from home on one side. All eight come by in every eight, and none
+    /// is like the ones beside it.
+    fn land(&self, n: i32, side: i32) -> u8 {
+        let salt = self.seed as i32 ^ (side * 5101);
+        // The four gentle countries and the four harder ones, each in an order of this world's.
+        let order = |hard: bool, i: i32| {
+            let mut v = [0u8, 1, 2, 3];
+            for i in (1..4usize).rev() {
+                v.swap(i, hash2(salt, i as i32 + if hard { 40 } else { 30 }) as usize % (i + 1));
+            }
+            v[i.rem_euclid(4) as usize] + if hard { 4 } else { 0 }
+        };
+        // Two gentle ones beside home, then one of each in turn.
+        match n {
+            0 | 1 => {
+                let first = order(false, 0);
+                let own = u8::from(first == self.climate);
+                order(false, n + i32::from(own))
+            }
+            _ => order(n % 2 == 0, i32::midpoint(n, i32::from(n % 2 == 1) * 3)),
+        }
+    }
+    /// The countries of v0.1.0: each is one to three steps on from the last, so the way there has
+    /// to be walked once. It is remembered.
+    fn old_climate(&self, n: i32, side: i32) -> u8 {
+        let mut memo = self.lands[usize::from(side > 0)].borrow_mut();
+        while memo.len() <= n as usize {
+            let c = memo.last().copied().unwrap_or(self.climate);
+            let k = memo.len() as i32;
+            memo.push((c + 1 + (hash2(k * side + 900, self.seed as i32) % 3) as u8) % 4);
+        }
+        memo[n as usize]
+    }
+    /// How far out a column is, in steps of 800 tiles past the gentle country around home.
+    /// Creatures and what they guard grow with it, as they do with depth.
+    pub fn far(&self, x: i32) -> i32 {
+        ((x - self.hearth.0).abs() - 1000).max(0) / 800 + i32::from((x - self.hearth.0).abs() > 1000)
     }
     pub fn biome_def_at(&self, x: i32, y: i32) -> &'static BiomeDef {
         biome_def(self.biome_at(x, y))
     }
+    /// First and last rows of every layer or stratum that lies in a band, top to bottom.
+    pub fn zone_rows(&self, band: i32) -> Vec<(i32, i32)> {
+        let (y0, y1) = (band * H, band * H + H);
+        let mut v: Vec<(i32, i32)> = self.layers.iter().map(|l| (l.top, l.bottom)).collect();
+        v.retain(|l| l.0 < y1 && l.1 > y0);
+        if y1 > self.below() {
+            let ks = self.stratum_at(y0.max(self.below()))..=self.stratum_at(y1 - 1);
+            v.extend(ks.map(|k| (self.stratum_top(k), self.stratum_top(k + 1))));
+        }
+        v
+    }
+    /// The surface of a column, if that ground is in memory.
+    pub fn surface_known(&self, x: i32) -> Option<i32> {
+        self.at(x, 0).map(|(g, i)| i32::from(g.surface[i]))
+    }
+    /// Which of the five layers a row is in. Everything below them counts as the last.
     pub fn layer_index(&self, y: i32) -> usize {
-        self.layers.iter().position(|l| y < l.bottom).unwrap_or(self.layers.len() - 1)
+        self.layers.iter().position(|l| y < l.bottom).unwrap_or(self.layers.len().max(1) - 1)
     }
     pub fn surface_at(&self, x: i32) -> i32 {
         self.at(x, 0).map_or(60, |(g, i)| i32::from(g.surface[i]))
     }
-    /// 0 at the surface, 1 at the bottom of the world.
+    /// 0 at the surface, 1 where the Below begins and all the way down.
     pub fn depth01(&self, y: f32) -> f32 {
-        ((y - 60.0) / (H as f32 - 60.0)).clamp(0.0, 1.0)
+        ((y - 60.0) / (self.below() as f32 - 60.0)).clamp(0.0, 1.0)
     }
     /// Metres below the Hearth, for display and records.
     pub fn depth_m(&self, y: f32) -> i32 {
@@ -623,6 +1003,19 @@ impl World {
             }
         }
         n
+    }
+
+    /// Cracks bits of natural ceiling into loose rubble around a spot.
+    pub fn shake_loose(&mut self, x: i32, y: i32, r: i32) {
+        for ty in y - r..=y + r {
+            for tx in x - r..=x + r {
+                let d = tile_def(self.get(tx, ty));
+                let rock = d.solid && d.hard > 0.0 && !d.ore && !super::manners::made(self.get(tx, ty));
+                if rock && !self.solid(tx, ty + 1) && hash2(tx / 2, ty).is_multiple_of(4) {
+                    self.set(tx, ty, tile::RUBBLE);
+                }
+            }
+        }
     }
 
     /// One step of liquids, falling ground and support checks. Call at 20 Hz.
@@ -739,14 +1132,15 @@ impl World {
     // ---- sharing over the network ---------------------------------------------------------------
 
     /// A region in memory, folded for sending.
-    pub fn region_bytes(&self, r: i32) -> Option<Vec<u8>> {
-        self.at(r * R, 0).map(|(g, _)| g.pack())
+    pub fn region_bytes(&self, k: Rk) -> Option<Vec<u8>> {
+        self.whole(k).map(Region::pack)
     }
     /// Puts a region received from elsewhere in place of whatever was there.
-    pub fn put_region_bytes(&mut self, r: i32, b: &[u8]) -> Result<(), String> {
-        let g = Region::unpack(b).ok_or_else(|| format!("region {r} is damaged"))?;
-        self.cold.remove(&r);
-        self.insert(r, g);
+    pub fn put_region_bytes(&mut self, k: Rk, b: &[u8]) -> Result<(), String> {
+        let g = Region::unpack(b).filter(|_| exists(k)).ok_or_else(|| format!("region {k:?} is damaged"))?;
+        self.cold.remove(&k);
+        self.changes.remove(&k);
+        self.insert(k, g);
         Ok(())
     }
     /// The ground of one chunk, if its region is in memory.
@@ -793,7 +1187,7 @@ mod tests {
 
     fn boxed() -> World {
         let mut w = World::empty(1);
-        w.insert(0, Region::empty());
+        w.insert((0, 0), Region::empty());
         for x in 10..=20 {
             w.put(x, 30, tile::STONE);
         }

@@ -57,6 +57,9 @@ impl Light {
         self.surface.clear();
         self.surface.extend((0..self.w).map(|i| w.surface_at(self.x + i)));
         for j in 0..self.h {
+            // Some strata swallow light: every lamp there reaches less far.
+            let far = w.feel(self.y + j).light;
+            let air = if far == 1.0 { air } else { pass(0.895f32.powf(1.0 / far)) };
             for i in 0..self.w {
                 let (x, y) = (self.x + i, self.y + j);
                 let k = (j * self.w + i) as usize;
@@ -87,8 +90,11 @@ impl Light {
                     } else {
                         1.0
                     };
-                    let spent = f == tile::ECHOSTONE && w.meta(x, y) != 0;
-                    let m = if spent { 0.15 } else { m };
+                    let m = match f {
+                        tile::ECHOSTONE if w.meta(x, y) != 0 => 0.15,
+                        tile::CALLSTONE if w.meta(x, y) != 0 => 7.0,
+                        _ => m,
+                    };
                     for q in 0..3 {
                         c[q] = c[q].max(d.light[q] * m);
                     }

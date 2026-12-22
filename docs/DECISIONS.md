@@ -17,7 +17,7 @@ What the game does and why. Numbers come from the tests and benches named beside
 | 11 | Balance is checked by bots in the test suite | Difficulty spikes show up as failing tests |
 | 12 | Kin may discover places on their own | Makes the colony a source of wonder, and shows on the map |
 | 13 | Smallest window is 1180 x 700 | Panels need the room; smaller text would be unreadable |
-| 14 | The world is endless, in 200 x 800 regions generated per region from the seed | No walls; regions are deterministic and order-independent, so travel never changes what is found |
+| 14 | The world is endless in every direction, in 200 x 800 regions generated per region from the seed | No walls; regions are deterministic and order-independent, so travel never changes what is found |
 | 15 | Far regions fold into compressed memory, not files | Saves stay one atomic file; a region is about 20 KB folded |
 | 16 | Tool classes with a hand fallback | Different materials need different tools; nothing is impossible except stone by hand |
 | 17 | Trees fall as one body and drop all their wood on landing | Vanishing trees read as a bug |
@@ -49,6 +49,23 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Scarcity:** a tree gives two logs in three. Metal ore never lies within 24 tiles of the grass. The home copper seam is 28+ deep. Torches cost resin or coal. Fresh food loses a sixth each dawn.
 - **Raids:** Dimmers are thieves. When a raid ends, Kin they knocked down near home get back up, so an undefended colony loses Stores, not everyone.
 - **Seals:** `balance_of_seals` holds each shrine with a plain bot and the right gear; it must win at least 4 of 8 on every layer.
+
+## Depth and distance
+- **Bands, not taller regions.** The world is a grid of regions, (column, band), each 200 x 800. Band 0 is exactly the 800 rows of v0.1.0, so its saves need no change. Bands below are the deep, bands above are the sky. A tile lookup is two divisions and two indexes: route searches cost the same per tile as before (about 0.45 us with `bench_kin_thinking`).
+- **The limit is 1,048,576 tiles from the origin, each way.** There, 32-bit positions are still exact to a sixteenth of a tile, which is one art pixel. The world stops at that edge in all four directions. The wire format reaches twice as far. `far_places_are_as_solid_as_home` checks ground, movement and saves out there.
+- **Memory is bounded.** Only ground near people is whole. The last 64 regions visited are kept packed, and older ones are kept as the changes made to them, on top of what the seed makes again. A region nobody changed costs nothing.
+- **Old worlds stay old.** A world whose last layer ends within 800 rows was made by v0.1.0. It keeps its layers and generator there, and new ground starts under its last seal. `tests/first_release.rs` opens real v0.1.0 saves.
+- **Thicker layers in new worlds,** 260 to 400 tiles each against 136 to 152 before, because reaching the bottom was too quick. Caves close to home are calmer and the home copper seam is four tiles deeper, so the first hour is unchanged. Chasms and caverns are low in the upper layers and reach full size about 900 rows down: with full ones the progress bot died of falls in the second layer.
+- **A line, not a curve.** Creatures, rock and finds in the Below grow by the same step every stratum. A power law outruns any gear in the end, or needs numbers nobody can read. With a line, one temper a stratum keeps a fight at 1.8 blows and 9 to 18 bites from stratum 1 to 5,000. `depth_tests` checks it.
+- **Tempering belongs to a kind of item, colony-wide** (`Ext::temper`, by item name). Items in packs, Stores, Kin hands and drops have no data of their own, and a level per item would change the saved layout and every message. So it follows the item everywhere for free.
+- **Dealt, not rolled.** Biomes and twists are dealt from a shuffled pack in hands of three, so neither comes back within four strata.
+- **Nothing ends a world.** `Game.ended` stays in the save layout and is always cleared. The last seal is a big moment and then a way down.
+- **A wipe costs people, not the world.** After 14 s (`anew::LULL`, so a farewell can play) a wanderer takes the Lantern with flint tools and food. Two calm days and later raids make a second wipe right after unlikely.
+- **Lost Kin go home, not to the nearest fire.** A Kin that fails to find a way home six times is brought to its own bed or the first campfire. The nearest fire was sometimes an old camp at the bottom of the same hole. The count is kept apart from `work`, which any chat resets.
+- **Kin do not claim beds in huts nobody has found, nor in a Hold.** They walked 400 tiles to sleep there. With both fixes the colony is idle 21% of the day, against 27% in v0.1.0.
+- **Kin flee home sideways or up, never down, and lay platforms only from a spot where they can stop.** Both faults were in v0.1.0 too. Fleeing Kin ran 50 rows down a cave mouth. Builders stopped at a corner, fell, climbed back and tried again until they starved.
+- **Nothing great opens within 120 tiles of home above row 230.**
+- **Heat, weather and looks of a land are asked in one place.** `src/sim/clime.rs` says how warm a spot is and what falls there, so that seasons can come later.
 
 ## Homes, renown and seals
 - **Rooms by flood fill.** From each piece of furniture the open space around it is filled, up to 240 tiles. Closed, with a way in (door, ladder, rope or platform in its edge) and a light, it is a room. Rooms are found again only around changed tiles, every 20 ticks, so a big colony costs little. Rooms are never sent over the network: each side finds them in its own copy of the world.

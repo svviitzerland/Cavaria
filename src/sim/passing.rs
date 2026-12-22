@@ -7,6 +7,7 @@
 //! drawn on each screen from one `Fx::Passing` (gfx/passing.rs). It never holds anyone up: the
 //! colony goes on around it, and friends close by stop of their own accord.
 use super::body::DT;
+use super::clime::Falls;
 use super::db::{BiomeId, ItemId, TileId, item, item_def, tile, tile_def};
 use super::game::{Fx, Game, Sfx, tile_center};
 use super::kin::{Kin, Role, Trait};
@@ -145,7 +146,7 @@ impl Game {
             BiomeId::Ember => tile::EMBERBLOOM,
             _ if top && green && n == 0 => tile::SAPLING,
             // No flowers in the snow: one young tree, and grass that holds out around it.
-            _ if top && w.climate_at(x) == 1 => [tile::SAPLING, tile::TALLGRASS][n.min(1) as usize],
+            _ if top && w.falls(x) == Falls::Snow => [tile::SAPLING, tile::TALLGRASS][n.min(1) as usize],
             _ if top => [tile::FLOWER, tile::FLOWER, tile::TALLGRASS][n as usize % 3],
             _ => [tile::GLOWCAP, tile::MUSHROOM][n as usize % 2],
         };
@@ -406,6 +407,45 @@ mod tests {
         assert_eq!(has(&g), 1);
         let o = g.ext.life.own(b).expect("known");
         assert_eq!((o.grief.len(), o.habit.as_str()), (1, "sweep"));
+    }
+
+    /// When the last of them falls, each has a farewell and a stone, and all of it is over while
+    /// the fire burns alone, before the view darkens and a wanderer comes.
+    #[test]
+    fn the_last_of_them_has_a_farewell_too() {
+        let mut g = Game::new(14);
+        for _ in 0..120 {
+            g.step(&Input::default());
+        }
+        let all = g.kin.len() + 1;
+        for k in &mut g.kin {
+            k.downed = 90.0;
+            k.hp = 0.0;
+        }
+        let at = g.player.body.pos;
+        g.player.invuln = 0.0;
+        g.hurt_player(9999.0, at, "Argued with a boulder.");
+        let (mut seen, mut left) = (0, None);
+        for _ in 0..60 * 30 {
+            g.fx.clear();
+            g.step(&Input::default());
+            seen += g.fx.iter().filter(|f| matches!(f, Fx::Passing { .. })).count();
+            if g.ext.me.is_none() && seen > 0 && g.ext.life.passing.is_empty() && left.is_none() {
+                left = Some(g.player.dead);
+            }
+            if g.ext.wipes > 0 && g.ext.me.is_some() {
+                break;
+            }
+        }
+        assert_eq!(seen, all, "one farewell each");
+        let left = left.expect("they were over before anyone came");
+        println!("{left:.1} s between the last farewell and the wanderer");
+        assert!(left > 3.0, "{left}");
+        let life = &g.ext.life;
+        assert_eq!(life.stones.len(), all);
+        assert!(life.stones.iter().any(|s| s.cause == "Argued with a boulder."), "{:?}", life.stones);
+        assert!(life.stones.iter().all(|s| s.things.is_empty()), "what was theirs is in the Stores");
+        assert!(g.ext.me.is_some() && g.kin.is_empty(), "and somebody came");
     }
 
     #[test]

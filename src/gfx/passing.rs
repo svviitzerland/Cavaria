@@ -9,6 +9,7 @@ use super::fx::Effects;
 use super::renderer::Look;
 use super::scene::{Frame, PX};
 use crate::sim::body::DT;
+use crate::sim::clime::Falls;
 use crate::sim::db::{BiomeId, ItemId, TileId, tile_def};
 use crate::sim::game::Game;
 use crate::sim::kin::{Kin, Role, Trait};
@@ -219,7 +220,7 @@ impl Effects {
             r.t += DT;
             if r.land.is_empty() {
                 let (x, y) = (r.at.x.floor() as i32, (r.at.y - 0.5).floor() as i32);
-                r.color = light_of(if w.climate_at(x) == 1 && y <= w.surface_at(x) + 3 {
+                r.color = light_of(if w.falls(x) == Falls::Snow && y <= w.surface_at(x) + 3 {
                     BiomeId::Frost
                 } else {
                     w.biome_at(x, y)

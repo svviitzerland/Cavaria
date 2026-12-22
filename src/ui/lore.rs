@@ -61,7 +61,10 @@ pub fn category(id: ItemId) -> usize {
 }
 
 pub fn climate_name(c: u8) -> &'static str {
-    ["green woods", "snowfields", "red woods", "dunes"].get(c as usize).copied().unwrap_or("open sky")
+    ["green woods", "snowfields", "red woods", "dunes", "heath", "fens", "high peaks", "ash fields"]
+        .get(c as usize)
+        .copied()
+        .unwrap_or("open sky")
 }
 
 fn station_name(s: Station) -> String {
@@ -247,7 +250,9 @@ pub fn place_text(k: PlaceKind) -> (&'static str, &'static str) {
             "Seal shrine",
             "An old shrine on a seal of stillstone. Set the layer's key in it and hold it against the Hush. Then the seal breaks and the layer below opens.",
         ),
-        PlaceKind::LastSeal => ("Last seal", "The deepest shrine. Break this seal and the mountain wakes."),
+        PlaceKind::LastSeal => {
+            ("Last seal", "The shrine at the foot of the Hush. Break this seal and the Below opens.")
+        }
         PlaceKind::Camp => ("Camp", "Someone camped here once. Look for a chest."),
         PlaceKind::Vault => ("Vault", "A sealed room with good things inside, often guarded."),
         PlaceKind::Shrine => ("Shrine", "A quiet place. Rest here."),
@@ -258,10 +263,41 @@ pub fn place_text(k: PlaceKind) -> (&'static str, &'static str) {
         PlaceKind::Hut => ("Hut", "An empty house on the surface. Free shelter, sometimes supplies."),
         PlaceKind::Warren => ("Dimmer Warren", "Where the Dimmers live. Empty one and fewer raiders come."),
         PlaceKind::Hold => ("Hold", "A village of another clan. Trade with them, and they may help."),
+        PlaceKind::Ruin => (
+            "Ruin",
+            "Three floors of a fallen house, with ladders between. There is a chest at the top and one at the bottom.",
+        ),
+        PlaceKind::Works => (
+            "Old works",
+            "A mine nobody works now. Its carts are full, and the lift can be mended with rope, planks and copper.",
+        ),
+        PlaceKind::Bridge => (
+            "Buried bridge",
+            "A stone bridge over a great hollow. The watch house in the middle is a safe place to rest.",
+        ),
+        PlaceKind::CallVault => (
+            "Listening vault",
+            "Barred. Three stones around it listen. Call near each one and the bars open.",
+        ),
+        PlaceKind::LightVault => (
+            "Blind vault",
+            "Barred. Three stones around it are dark. Set a torch beside each one and the bars open.",
+        ),
+        PlaceKind::Sleeper => (
+            "Sleeper's hollow",
+            "Something huge sleeps on its hoard. It wakes at noise. Tread and dig softly, or be ready.",
+        ),
+        PlaceKind::Tower => {
+            ("Watchtower", "Climb it and use the spyglass. The land around goes on your map.")
+        }
+        PlaceKind::Loft => (
+            "Floating stone",
+            "High over the hills. Build up to it. Skybloom and cloudstone are found nowhere else.",
+        ),
     }
 }
 
-pub const PLACE_KINDS: [PlaceKind; 13] = [
+pub const PLACE_KINDS: [PlaceKind; 21] = [
     PlaceKind::Hearth,
     PlaceKind::Seal,
     PlaceKind::LastSeal,
@@ -275,6 +311,14 @@ pub const PLACE_KINDS: [PlaceKind; 13] = [
     PlaceKind::Gallery,
     PlaceKind::Garden,
     PlaceKind::Bones,
+    PlaceKind::Ruin,
+    PlaceKind::Works,
+    PlaceKind::Bridge,
+    PlaceKind::CallVault,
+    PlaceKind::LightVault,
+    PlaceKind::Sleeper,
+    PlaceKind::Tower,
+    PlaceKind::Loft,
 ];
 
 /// Colour of a place's map icon.
@@ -287,6 +331,9 @@ pub fn place_color(k: PlaceKind) -> [u8; 3] {
         PlaceKind::Hut => [214, 180, 140],
         PlaceKind::Lake => [110, 170, 240],
         PlaceKind::Vault | PlaceKind::Camp => [230, 200, 120],
+        PlaceKind::Sleeper => [255, 150, 110],
+        PlaceKind::Tower | PlaceKind::Loft => [176, 214, 255],
+        PlaceKind::Works | PlaceKind::Ruin | PlaceKind::Bridge => [206, 176, 150],
         _ => [128, 226, 212],
     }
 }

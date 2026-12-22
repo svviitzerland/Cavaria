@@ -48,6 +48,8 @@ pub struct Atlas {
     pub cracks: [Spr; 4],
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
+    /// The same creatures shut, asleep or in disguise, for those that do that.
+    pub rests: Vec<Option<[Spr; 4]>>,
     pub parts: HashMap<&'static str, Spr>,
     /// Tools and weapons as held in hand, by item; empty where the icon is used instead.
     pub held: Vec<Option<Spr>>,
@@ -77,6 +79,7 @@ impl Atlas {
             cracks: Default::default(),
             items: vec![],
             mobs: vec![],
+            rests: vec![],
             parts: HashMap::new(),
             held: vec![],
             beam: Spr::default(),
@@ -117,10 +120,9 @@ impl Atlas {
             }
             a.objects.push(v);
         }
-        // Sets 0..=2 are the green, snow and autumn countries, 3 glowmoss underground, 4 dunes.
-        for set in 0..5u8 {
-            let climate = if set == 4 { 3 } else { set };
-            let f = std::array::from_fn(|v| a.add(&terrain::fringe(v as i32, climate, set == 3)));
+        // One for each country, and a last one for the glowing moss underground.
+        for set in 0..=terrain::LANDS {
+            let f = std::array::from_fn(|v| a.add(&terrain::fringe(v as i32, set, set == terrain::LANDS)));
             a.fringe.push(f);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
@@ -149,6 +151,9 @@ impl Atlas {
         for d in &db().creatures {
             let f = std::array::from_fn(|f| a.add(&art::mob(&d.name, f as i32)));
             a.mobs.push(f);
+            let r = super::far_art::rests(&d.name)
+                .then(|| std::array::from_fn(|f| a.add(&art::mob(&d.name, f as i32 + 4))));
+            a.rests.push(r);
         }
         for p in art::PARTS {
             let s = a.add(&art::part(p));

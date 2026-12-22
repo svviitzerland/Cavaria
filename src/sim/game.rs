@@ -11,7 +11,7 @@ use super::renown::{Boon, Boons};
 use super::rng::Rng;
 use super::siege::{Shatter, Siege};
 use super::tales::{Tale, Tone};
-use super::world::{H, Omen, PlaceKind, R, World};
+use super::world::{H, Omen, PlaceKind, R, Rk, World};
 use super::worldgen;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -122,7 +122,8 @@ pub enum Fx {
     Sound(Sfx, Vec2),
     Open(Panel),
     Morning,
-    Ending,
+    /// Nobody of the colony is left. A wanderer comes in a while (anew.rs).
+    Alone,
     /// Someone appears: see arrive.rs. `top` is the feet height the fall starts from, `fall`
     /// its seconds, `wait` the delay before it begins, `tag` a name to pop up on landing.
     Arrive {
@@ -228,7 +229,8 @@ pub enum Cmd {
     /// Take one of the perks on offer (the host only).
     Perk(usize),
     Travel(i32, i32),
-    Finish(bool),
+    /// Temper this kind of item once more at the Forge.
+    Temper(ItemId),
     /// Kin id, job index, priority 0..=3.
     SetJob(u32, usize, u8),
     /// Hand the held item to a Kin.
@@ -273,6 +275,7 @@ pub struct Game {
     pub chronicle: Vec<(u32, String, Tone)>,
     pub best_tier: u8,
     pub next_id: u32,
+    /// Unused since nothing ends a world. It stays because saves have it.
     pub ended: bool,
     /// Colony state saved after the rest as named fields (save.rs); new state goes here.
     #[serde(skip)]
@@ -382,7 +385,7 @@ impl Game {
         self.noises.push((at, loud));
         let layer = self.world.layer_index(at.y as i32);
         if people && at.y > self.world.surface_at(at.x as i32) as f32 + 14.0 {
-            let deep = [0.28, 0.5, 0.75, 0.95, 1.15][layer];
+            let deep = [0.28, 0.5, 0.75, 0.95, 1.15][layer.min(4)];
             let star = if self.world.omen == Omen::Starfall { 1.25 } else { 1.0 };
             self.stir = (self.stir + loud * deep * star * 0.75).min(100.0);
             self.quiet_t = 0.0;
@@ -490,7 +493,10 @@ impl Game {
                     if d.ore && self.rng.chance(0.12 + luck * 0.4) {
                         n += 1;
                     }
-                    self.drop_item(drop_at, i, n);
+                    let rich = if d.ore { self.world.plenty(x, y) } else { 1.0 };
+                    let n = n as f32 * rich;
+                    let more = u32::from(rich > 1.0 && self.rng.chance(n.fract()));
+                    self.drop_item(drop_at, i, n as u32 + more);
                 }
             }
         }
@@ -508,7 +514,9 @@ impl Game {
         let l = self.world.layer_index(at.y as i32).min(4);
         let ores =
             [item::COPPER_ORE, item::SILVER_ORE, item::DEEPSTEEL_ORE, item::EMBERGLASS, item::HEARTSTONE];
-        let mult = if tier > 0 { 2 } else { 1 };
+        let plenty = self.world.plenty(at.x as i32, at.y as i32);
+        let below = self.world.level(at.y as i32) > 0;
+        let mult = if tier > 0 { 2.0 } else { 1.0 } * plenty;
         let rolls = if tier > 0 { 3 } else { 1 + i32::from(self.rng.chance(self.luck())) };
         for _ in 0..rolls {
             let pool: [(ItemId, i32); 9] = [
@@ -523,8 +531,12 @@ impl Game {
                 (item::RESIN, 1),
             ];
             let (i, n) = *self.rng.pick(&pool);
-            let n = self.rng.int(n, n * 2 + 1) * mult;
+            let n = self.rng.int(n, n * 2 + 1) as f32 * mult;
             self.drop_item(at, i, n as u32);
+        }
+        if below && tier > 0 {
+            let n = self.rng.int(2, 5) as f32 * plenty;
+            self.drop_item(at, item::HARKSTONE, n as u32);
         }
     }
 
@@ -737,7 +749,7 @@ impl Game {
                 self.bring_followers();
                 self.arrive_fx();
             }
-            Cmd::Finish(_) => self.ended = true,
+            Cmd::Temper(id) => self.do_temper(id),
             Cmd::SetJob(id, job, p) => {
                 if let Some(k) = self.kin.iter_mut().find(|k| k.id == id)
                     && job < k.gear.jobs.len()
@@ -857,12 +869,27 @@ impl Game {
 
     /// Keeps the land around everyone in memory and folds away the rest.
     pub fn keep_world(&mut self) {
-        let mut at = vec![self.player.body.pos.x as i32, self.world.hearth.0];
-        at.extend(self.kin.iter().map(|k| k.body.pos.x as i32));
-        at.extend(self.ext.guests.iter().map(|g| g.player.body.pos.x as i32));
+        let spot = |b: &super::body::Body| b.tile();
+        let mut at = vec![spot(&self.player.body), self.world.hearth];
+        at.extend(self.kin.iter().map(|k| spot(&k.body)));
+        at.extend(self.ext.guests.iter().map(|g| spot(&g.player.body)));
         at.sort_unstable();
-        at.dedup_by(|a, b| a.div_euclid(R) == b.div_euclid(R));
+        at.dedup();
+        // Before anything is folded away, note the Waystones in it: people travel to them from afar.
+        let stones = self.world.find_all(tile::WAYSTONE);
+        let w = &self.world;
+        self.ext.waystones.retain(|p| !w.is_hot_at(p.0, p.1) || w.get(p.0, p.1) == tile::WAYSTONE);
+        self.ext.waystones.extend(stones);
+        let before = self.world.hot_regions();
         self.world.keep_near(&at);
+        // Turrets of an outpost wake with the ground they stand on.
+        if self.world.hot_regions().iter().any(|k| !before.contains(k)) {
+            for p in self.world.find_all(tile::TURRET) {
+                if !self.ext.turrets.iter().any(|t| t.0 == p) {
+                    self.ext.turrets.push((p, 0.0));
+                }
+            }
+        }
     }
 
     fn settle(&mut self) {
@@ -980,9 +1007,16 @@ impl Game {
         self.drops.retain(|d| d.age < 600.0);
     }
 
-    fn random_tick(&mut self, r: i32) {
-        let (x, y) = (r * R + self.rng.int(0, R), self.rng.int(1, H - 1));
+    fn random_tick(&mut self, k: Rk) {
+        let (x, y) = (k.0 * R + self.rng.int(0, R), k.1 * H + self.rng.int(1, H - 1));
         match self.world.get(x, y) {
+            // Where the air stands still a flame dies after a few minutes.
+            tile::TORCH if self.world.feel(y).gutter => {
+                if self.rng.chance(0.15) {
+                    self.world.set(x, y, tile::AIR);
+                    self.drop_item(tile_center(x, y), item::TORCH, 1);
+                }
+            }
             tile::BARLEY => {
                 let m = self.world.meta(x, y);
                 let odds = if self.boons.of(Boon::Crops) > 0.0 { 1.0 } else { 0.75 };

@@ -13,26 +13,28 @@ use glam::{Vec2, vec2};
 
 /// Bark widths step down by one pixel per stage from the root to the crown.
 pub const TAPER: usize = 6;
+/// Countries with trees of their own.
+const LANDS: usize = super::terrain::LANDS as usize;
 
 #[derive(Default)]
 pub struct FloraArt {
     /// Climate, taper stage, variant. 16 x 16, trunk centred.
-    pub bark: [[[Spr; 2]; TAPER]; 4],
+    pub bark: [[[Spr; 2]; TAPER]; LANDS],
     /// Root flare drawn over the lowest trunk tile. 32 x 8.
     /// By climate, variant, and which sides have level ground to spread on (bit 0 west, bit 1 east).
-    pub roots: [[[Spr; 4]; 2]; 4],
+    pub roots: [[[Spr; 4]; 2]; LANDS],
     /// A limb growing right from the trunk; flipped for the left. 16 x 12.
-    pub branch: [[Spr; 2]; 4],
+    pub branch: [[Spr; 2]; LANDS],
     /// Leaf clusters: 0..4 inside the crown, 4..8 along its top. 30 x 30.
-    pub leaves: [[Spr; 8]; 4],
+    pub leaves: [[Spr; 8]; LANDS],
     /// 18 x 12, bottom on the tile floor.
-    pub stump: [Spr; 4],
+    pub stump: [Spr; LANDS],
 }
 
 impl FloraArt {
     pub fn build(add: &mut dyn FnMut(&Canvas) -> Spr) -> Self {
         let mut f = FloraArt::default();
-        for c in 0..4u8 {
+        for c in 0..LANDS as u8 {
             let ci = c as usize;
             for s in 0..TAPER {
                 for v in 0..2 {
@@ -59,6 +61,10 @@ fn bark_color(climate: u8) -> Rgb {
         1 => [92, 70, 62],
         2 => [124, 84, 58],
         3 => [146, 114, 78],
+        4 => [128, 104, 108],
+        5 => [96, 88, 66],
+        6 => [92, 82, 84],
+        7 => [62, 54, 62],
         _ => [112, 80, 56],
     }
 }
@@ -171,6 +177,11 @@ fn leaf_tones(climate: u8) -> [Rgb; 4] {
         1 => [[30, 62, 62], [46, 88, 78], [70, 116, 94], [96, 140, 108]],
         2 => [[150, 50, 40], [208, 104, 46], [236, 160, 64], [250, 212, 120]],
         3 => [[86, 98, 56], [120, 136, 76], [156, 166, 96], [196, 198, 130]],
+        // Heather, willow, dark pine, and what the ash has left.
+        4 => [[104, 60, 104], [146, 88, 138], [190, 126, 172], [230, 178, 204]],
+        5 => [[58, 78, 46], [90, 112, 56], [132, 150, 72], [182, 188, 104]],
+        6 => [[34, 66, 62], [50, 92, 78], [78, 122, 96], [124, 160, 120]],
+        7 => [[62, 44, 48], [96, 62, 56], [150, 84, 58], [214, 126, 70]],
         _ => [[44, 92, 58], [72, 132, 66], [116, 170, 78], [170, 206, 104]],
     }
 }
@@ -338,7 +349,7 @@ impl Frame {
 
     /// Trunks, roots, branches and stumps, drawn in the object pass. Leaves come later in `crowns`.
     pub(super) fn tree_part(&mut self, w: &World, fl: &FloraArt, x: i32, y: i32, t: TileId, time: f32) {
-        let climate = w.climate_at(x).min(3) as usize;
+        let climate = (w.climate_at(x) as usize).min(LANDS - 1);
         let floor = (y + 1) as f32 * PX;
         let cx = x as f32 * PX + 8.0;
         if t == tile::STUMP {
@@ -397,7 +408,7 @@ impl Frame {
                 if w.get(x, y) != tile::LEAVES {
                     continue;
                 }
-                let climate = w.climate_at(x).min(3) as usize;
+                let climate = (w.climate_at(x) as usize).min(LANDS - 1);
                 let (dx, rot) = match tree_of_leaf(w, x, y) {
                     Some((tx, base, h)) => {
                         let s = self.sway(tx, h, time);
@@ -431,7 +442,7 @@ impl Frame {
     }
 
     fn felled(&mut self, g: &Game, fl: &FloraArt, t: &Falling, time: f32) {
-        let climate = (t.climate as usize).min(3);
+        let climate = (t.climate as usize).min(LANDS - 1);
         let (x, base) = (t.at.x.floor() as i32, t.at.y.floor() as i32);
         // Before it goes, the trunk creaks and shivers on what is left of its hinge.
         let pre = (1.0 - t.ang / 0.14).clamp(0.0, 1.0);

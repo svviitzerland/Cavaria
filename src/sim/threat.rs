@@ -62,8 +62,8 @@ impl Game {
     pub fn kin_arm(&self, i: usize) -> (f32, bool) {
         let k = &self.kin[i];
         let value = |it: u16| match item_def(it).kind {
-            ItemKind::Blade { dmg, .. } => Some((dmg, false)),
-            ItemKind::Bow { dmg, .. } => Some((dmg * 0.8, true)),
+            ItemKind::Blade { dmg, .. } => Some((dmg * self.keen(it), false)),
+            ItemKind::Bow { dmg, .. } => Some((dmg * 0.8 * self.keen(it), true)),
             _ => None,
         };
         let own = k.gear.weapon.and_then(value);
@@ -83,12 +83,9 @@ impl Game {
     /// Health Kin `i` has against blows of `dmg`, counting garb: what it takes to bring them down.
     fn kin_ehp(&self, i: usize, dmg: f32) -> f32 {
         let k = &self.kin[i];
-        let garb = match k.gear.garb.map(|g| &item_def(g).kind) {
-            Some(ItemKind::Garb(d)) => *d,
-            _ => 0.0,
-        };
+        let garb = self.garb_of(k.gear.garb);
         let taken = (dmg - garb * 0.6).max(dmg * 0.25) / dmg.max(0.01);
-        k.hp / taken.max(0.01)
+        k.hp * self.grit() / taken.max(0.01)
     }
 
     /// The foes around creature `j`: everything hostile within a few tiles of it.
@@ -106,7 +103,7 @@ impl Game {
         let pack = self.pack(j);
         let n = pack.len().max(1) as f32;
         let armor = pack.iter().map(|m| self.mobs[*m].def().armor).sum::<f32>() / n;
-        let bite = pack.iter().map(|m| self.mobs[*m].def().dmg).sum::<f32>() / n;
+        let bite = pack.iter().map(|m| self.mob_bite(&self.mobs[*m])).sum::<f32>() / n;
         let mut us = Side::default();
         let mut kin = 0;
         for (a, k) in self.kin.iter().enumerate() {
@@ -127,7 +124,7 @@ impl Game {
         for m in pack {
             let (mob, d) = (&self.mobs[m], self.mobs[m].def());
             // Garb is already in our health, so their bites count in full here.
-            them.dps += d.dmg * 0.7 / BITE;
+            them.dps += self.mob_bite(mob) * 0.7 / BITE;
             them.hp += mob.hp;
             boss |= d.boss;
         }
@@ -142,7 +139,10 @@ impl Game {
             .iter()
             .flatten()
             .filter_map(|s| match item_def(s.id).kind {
-                ItemKind::Blade { dmg, rate, .. } => Some((dmg - armor).max(dmg * 0.25) * rate),
+                ItemKind::Blade { dmg, rate, .. } => {
+                    let dmg = dmg * self.keen(s.id);
+                    Some((dmg - armor).max(dmg * 0.25) * rate)
+                }
                 _ => None,
             })
             .fold(3.0, f32::max)
@@ -225,7 +225,8 @@ impl Game {
             ..Default::default()
         };
         let r = path::route(&self.world, from, goal, &rules, |p, _| {
-            (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14
+            // Away, but never down: deeper into the dark is further from home, not nearer.
+            (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14 && p.1 <= from.1 + 4
         });
         let k = &mut self.kin[i];
         k.think(if k.has(Trait::Timid) { "No. No no no no." } else { "Too many! Back home!" });

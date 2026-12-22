@@ -7,11 +7,12 @@ use super::canvas::mix;
 use super::fx::Effects;
 use super::light::{Lamp, Light};
 use super::renderer::{Batch, Globals, Look, MAX_RINGS};
+use crate::sim::anew;
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, BiomeId, ItemId, ItemKind, TileId, item_def, tile, tile_def};
 use crate::sim::game::Game;
 use crate::sim::kin::{Kin, Mark, Role, Task};
-use crate::sim::mobs::ShotKind;
+use crate::sim::mobs::{Mob, ShotKind};
 use crate::sim::rng::hash2;
 use crate::sim::world::World;
 use glam::{Vec2, vec2};
@@ -284,6 +285,7 @@ impl Frame {
         let (nx, ny) = ((res.x / PX) as i32 + 3, (res.y / PX) as i32 + 3);
 
         self.tiles(&g.world, at, x0, y0, nx, ny, fx.time);
+        self.steam(g, at, (x0, y0, nx, ny), fx.time);
         self.falling(g, &at.flora, fx.time);
         self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
         self.things(g, at, fx, player, ov);
@@ -321,10 +323,11 @@ impl Frame {
 
         let c = cam.pos;
         let b = g.world.biome_def_at(c.x as i32, c.y as i32);
+        let hue = g.world.region_name(c.x as i32, c.y as i32).1;
         let under = ((c.y - g.world.surface_at(c.x as i32) as f32) / 20.0).clamp(0.0, 1.0);
         let k = 1.0 - (-dt * 1.5).exp();
         for i in 0..3 {
-            cam.hue[i] += (b.hue[i] - cam.hue[i]) * k;
+            cam.hue[i] += (hue[i] - cam.hue[i]) * k;
         }
         cam.hue[3] = under;
         let shape = match b.id {
@@ -335,12 +338,16 @@ impl Frame {
             BiomeId::Ember => 4.0,
             BiomeId::Ossuary => 5.0,
             BiomeId::Hush => 6.0,
+            BiomeId::Weft => 7.0,
+            BiomeId::Salt => 8.0,
+            BiomeId::Stonewood => 9.0,
+            BiomeId::Rust => 10.0,
         };
         if shape != cam.cave[1] && cam.cave[2] >= 1.0 {
             cam.cave = [cam.cave[1], shape, 0.0, 0.0];
         }
         cam.cave[2] = (cam.cave[2] + dt * 0.8).min(1.0);
-        let hushed = if b.id == BiomeId::Hush && !g.ended { 0.8 } else { 0.0 };
+        let hushed = if b.id == BiomeId::Hush { 0.8 } else { 0.0 };
         let near = g
             .mobs
             .iter()
@@ -359,6 +366,9 @@ impl Frame {
             ring_c[i] = [r.color[0], r.color[1], r.color[2], f32::from(u8::from(r.ping))];
         }
         let dead = if g.player.dead > 0.0 { ((4.0 - g.player.dead) / 3.0).clamp(0.0, 0.85) } else { 0.0 };
+        // life: in the quiet after the last fall the view opens again, for the farewell.
+        let lull = if g.ext.me.is_none() { g.player.dead - anew::LULL } else { -1.0 };
+        let dead = dead.max((lull / 0.9 + 1.0).clamp(0.0, 1.0) * 0.85);
         let low = (1.0 - g.player.hp / (g.max_hp() * 0.35)).clamp(0.0, 1.0) * 0.35;
         Globals {
             cam: origin.into(),
@@ -509,16 +519,12 @@ impl Frame {
                 }
                 if t == tile::GRASS && !w.solid(x, y - 1) {
                     let deep = y > w.surface_at(x) + 14;
-                    let set = match w.climate_at(x) {
-                        _ if deep => 3,
-                        3 => 4,
-                        c => c as usize % 3,
-                    };
-                    let s = at.fringe[set][(hash2(x, 3) % 4) as usize];
+                    let set = if deep { super::terrain::LANDS } else { w.climate_at(x) };
+                    let s = at.fringe[usize::from(set)][(hash2(x, 3) % 4) as usize];
                     self.world.rect(s, px, py - 5.0, 16.0, 12.0, Look::default());
                 }
                 if let Some(dm) = w.damage.get(&(x, y)) {
-                    let k = ((dm / d.hard.max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
+                    let k = ((dm / w.hard(x, y, t).max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
                     self.world.rect(at.cracks[k], px, py, PX, PX, Look::default());
                 }
             }
@@ -586,6 +592,8 @@ impl Frame {
             tile::TORCH | tile::HEARTH | tile::CAMPFIRE => beat % 4,
             tile::BARLEY => m.min(3),
             tile::BERRYBUSH | tile::ECHOSTONE => (h % 4) + if m > 0 { 4 } else { 0 },
+            // Broken or mended, full or empty, still or awake.
+            tile::CART | tile::LIFT | tile::CALLSTONE | tile::LIGHTSTONE => m.min(1),
             _ => h % set.len(),
         };
         let s = if t == tile::LEAVES {
@@ -595,17 +603,20 @@ impl Frame {
         };
         let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
         let sway = match t {
-            tile::TALLGRASS | tile::FLOWER | tile::BARLEY => {
+            tile::TALLGRASS | tile::FLOWER | tile::BARLEY | tile::REED | tile::SKYBLOOM => {
                 (time * (1.6 + self.wind.abs() * 2.0) + x as f32 * 0.7).sin()
                     * (0.07 + self.wind.abs() * 0.08)
                     + self.wind * 0.3
             }
-            tile::ROOTS | tile::CHIME | tile::CAGE | tile::BANNER => (time * 1.1 + x as f32).sin() * 0.04,
+            tile::ROOTS | tile::CHIME | tile::CAGE | tile::BANNER | tile::THREADPOD => {
+                (time * 1.1 + x as f32).sin() * 0.04
+            }
             _ => 0.0,
         };
-        let hangs = matches!(t, tile::BANNER | tile::ROOTS | tile::SPIKE | tile::CHIME);
+        let hangs = matches!(t, tile::BANNER | tile::ROOTS | tile::SPIKE | tile::CHIME | tile::THREADPOD);
         let cy = match t {
             tile::LEAVES => floor - 8.0,
+            tile::WEB => floor - 8.0,
             _ if hangs => y as f32 * PX + f32::from(s.h) * 0.5,
             _ => floor - f32::from(s.h) * 0.5,
         };
@@ -619,6 +630,10 @@ impl Frame {
             }
         }
         self.world.at(s, vec2(cx, cy), look);
+        if matches!(t, tile::CALLSTONE | tile::LIGHTSTONE) && m > 0 {
+            let c = tile_def(t).color;
+            self.halo(at.soft, vec2(cx, cy), 60.0 + (time * 3.0).sin() * 4.0, [c[0], c[1], c[2], 70]);
+        }
         let l = tile_def(t).light;
         if l != [0.0; 3] && l[0].max(l[2]) > 0.3 {
             let c = l.map(|v| (v * 255.0).min(255.0) as u8);
@@ -908,7 +923,16 @@ impl Frame {
             let d = m.def();
             let rate = if d.boss { 5.0 } else { 7.0 };
             let f = ((m.t * rate) as usize) % 4;
-            let s = at.mobs[m.kind as usize][f];
+            // Under the rock it shows only as dust.
+            let c = m.body.center();
+            if d.ai == Ai::Burrow && m.phase == 0 && g.world.opaque(c.x.floor() as i32, c.y.floor() as i32) {
+                continue;
+            }
+            if d.ai == Ai::Tether {
+                self.threads(g, at, m, ov.between, time);
+            }
+            let still = at.rests[m.kind as usize].filter(|_| m.phase == 0);
+            let s = still.unwrap_or(at.mobs[m.kind as usize])[f];
             let feet = m.body.shown(ov.between) * PX;
             let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };
             let look = Look {
@@ -931,7 +955,7 @@ impl Frame {
                 let c = d.light.map(|v| (v * 255.0).min(255.0) as u8);
                 self.halo(at.soft, p, 40.0 + d.w * 20.0, [c[0], c[1], c[2], 60]);
             }
-            let max = d.hp;
+            let max = g.mob_max(m);
             if m.hp < max && !d.boss {
                 let w = (d.w * 14.0).max(12.0);
                 let y = p.y - f32::from(s.h) * 0.5 - 4.0;
@@ -993,6 +1017,56 @@ impl Frame {
                     self.halo(at.soft, c, 22.0, [col[0], col[1], col[2], 120]);
                 }
                 ShotKind::Chatter => self.halo(at.soft, c, 26.0, [255, 210, 120, 130]),
+            }
+        }
+    }
+
+    /// Steam over every vent that is blowing, up as far as it lifts and burns.
+    fn steam(&mut self, g: &Game, at: &Atlas, (x0, y0, nx, ny): (i32, i32, i32, i32), time: f32) {
+        let w = &g.world;
+        for y in y0..y0 + ny + 5 {
+            for x in x0..x0 + nx {
+                if w.get(x, y) != tile::VENT || !w.blowing(x, y, g.tick) {
+                    continue;
+                }
+                let high = (1..=5).take_while(|d| !w.solid(x, y - d)).count() as f32 * PX;
+                for k in 0..14 {
+                    let seed = hash2(x * 31 + k, y);
+                    let up = (time * 2.2 + (seed % 100) as f32 * 0.01).fract();
+                    let sway = ((seed >> 8) % 100) as f32 * 0.01 - 0.5;
+                    let size = (2.0 + up * 6.0).round();
+                    let p = vec2(
+                        x as f32 * PX + 8.0 + sway * (4.0 + up * 14.0),
+                        (y + 1) as f32 * PX - 6.0 - up * high,
+                    );
+                    let a = ((1.0 - up) * 150.0) as u8;
+                    let look = Look { color: [240, 226, 218, a], glow: 0.18, ..Default::default() };
+                    self.world.rect(at.white, (p.x - size * 0.5).round(), p.y.round(), size, size, look);
+                }
+            }
+        }
+    }
+
+    /// The thread a Tetherling hangs by, and the one it has thrown.
+    fn threads(&mut self, g: &Game, at: &Atlas, m: &Mob, between: f32, time: f32) {
+        let feet = m.body.shown(between);
+        let c = feet - vec2(0.0, m.body.h * 0.5);
+        let x = c.x.floor() as i32;
+        let head = (feet.y - m.body.h).floor() as i32;
+        let look = Look::tint([206, 190, 222]);
+        if let Some(up) = (0..9).find(|d| g.world.solid(x, head - d)) {
+            let top = (head - up + 1) as f32 * PX;
+            let h = (c.y * PX - top).max(0.0);
+            self.world.rect(at.white, (c.x * PX).round(), top, 1.0, h, look);
+        }
+        let caught = g.nearest_person(c, 11.0).filter(|_| m.phase == 1);
+        if let Some((p, _)) = caught {
+            let (a, b) = (c * PX, p * PX);
+            let n = (a.distance(b) / 1.5) as i32;
+            for k in 0..=n {
+                let u = k as f32 / n.max(1) as f32;
+                let q = a.lerp(b, u) + vec2((u * 14.0 + time * 30.0).sin() * 1.2 * (1.0 - u), 0.0);
+                self.world.rect(at.white, q.x.round(), q.y.round(), 1.0, 1.0, look);
             }
         }
     }

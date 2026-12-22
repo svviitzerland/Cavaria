@@ -457,7 +457,7 @@ impl Panels {
             let s = rect(x + i as f32 * 50.0, y, 44.0, 44.0);
             if p.slot(s, it.map(|i| (i, 1)), false, false) {
                 if let Some(id) = it {
-                    item_tip(p, *id);
+                    item_tip(p, g, *id);
                     p.tip("Click to take it back.", GOOD);
                     if p.p.click {
                         out.push(Cmd::TakeGear(k.id, i as u8));

@@ -5,6 +5,7 @@ use super::hud::item_tip;
 use super::lore::{CATS, category, sources};
 use super::pen::{BAD, DIM, FAINT, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::screens::{Panels, Screen};
+use super::temper;
 use super::theme as th;
 use crate::gfx::renderer::Look;
 use crate::sim::db::{ItemId, ItemKind, Station, TileId, db, item, item_def, tile, tile_def};
@@ -386,7 +387,7 @@ impl Panels {
             );
         }
         if h {
-            item_tip(p, rec.out);
+            item_tip(p, g, rec.out);
             if ok {
                 p.tip("Click to make. Shift: five.", GOOD);
             }
@@ -577,7 +578,8 @@ impl Panels {
         // The grid of recipes, laid on the surface.
         let teasers = self.teasers(g, s);
         let tease_h = if teasers.is_empty() { 0.0 } else { 74.0 };
-        let grid = rect(left.x, left.y + 56.0, left.w, left.h - 56.0 - tease_h);
+        let temper_h = if s == Station::Forge && g.can_temper() { temper::TALL } else { 0.0 };
+        let grid = rect(left.x, left.y + 56.0, left.w, left.h - 56.0 - tease_h - temper_h);
         let tile_w = 70.0;
         let gap = 8.0;
         let cols = ((grid.w - 10.0 + gap) / (tile_w + gap)).floor().max(1.0) as usize;
@@ -596,6 +598,10 @@ impl Panels {
                 continue;
             }
             self.recipe_tile(p, g, c, r, near, &st);
+        }
+        if temper_h > 0.0 {
+            let y = left.y + left.h - tease_h - temper_h + 8.0;
+            temper::strip(p, g, rect(left.x, y, left.w - 10.0, temper_h - 8.0), near, out);
         }
         if !teasers.is_empty() {
             self.tease(
@@ -702,7 +708,7 @@ impl Panels {
         if h {
             self.fresh.remove(&r);
             if known {
-                item_tip(p, rec.out);
+                item_tip(p, g, rec.out);
             } else {
                 p.tip("Not found yet", GOLD);
                 let find: Vec<&str> = rec.needs.iter().map(|(i, _)| item_def(*i).label.as_str()).collect();
@@ -796,7 +802,7 @@ impl Panels {
             sparks(p, ic.center(), t * 10.0, 1.0 - pop, st.accent, 14);
         }
         if p.hover(ic) && known {
-            item_tip(p, rec.out);
+            item_tip(p, g, rec.out);
         }
         let name = if known { item_def(rec.out).label.clone() } else { "???".into() };
         let name = if rec.n > 1 && known { format!("{name} ×{}", rec.n) } else { name };

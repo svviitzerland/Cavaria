@@ -11,6 +11,7 @@ use crate::sim::game::{Game, MarkKind};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::Task;
 use crate::sim::renown::Test;
+use crate::sim::strata::SEALS;
 use glam::{Vec2, vec2};
 
 /// What an alert is about, which decides its colour, icon, place in the queue and how long it stays.
@@ -220,10 +221,11 @@ fn fade(t: f32, life: f32) -> u8 {
     ((t * 5.0).min((life - t) * 2.5).clamp(0.0, 1.0) * 255.0) as u8
 }
 
-pub fn item_tip(p: &mut Pen, id: ItemId) {
+pub fn item_tip(p: &mut Pen, g: &Game, id: ItemId) {
     let d = item_def(id);
-    p.tip(d.label.clone(), GOLD);
-    if let Some((t, power, tier)) = d.kind.tool() {
+    p.tip(g.item_label(id), GOLD);
+    let keen = g.keen(id);
+    if let Some((t, power, tier)) = g.keen_tool(id) {
         let name = ["Hands", "Pick", "Axe", "Shovel"][t as usize];
         p.tip(format!("{name} · power {power:.1} · tier {tier}"), TEAL);
         let [good, slow] = lore::tool_lines(t, tier);
@@ -236,11 +238,13 @@ pub fn item_tip(p: &mut Pen, id: ItemId) {
     match &d.kind {
         ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. } => {}
         ItemKind::Blade { dmg, rate, .. } => {
-            p.tip(format!("{dmg:.0} damage · {rate:.1} swings a second"), TEAL);
+            p.tip(format!("{:.0} damage · {rate:.1} swings a second", dmg * keen), TEAL);
         }
-        ItemKind::Bow { dmg, .. } => p.tip(format!("{dmg:.0} damage · needs arrows"), TEAL),
-        ItemKind::Horn { dmg, .. } => p.tip(format!("{dmg:.0} damage through walls · very loud"), TEAL),
-        ItemKind::Garb(a) => p.tip(format!("Garb · {a:.0} armour · right-click to wear"), TEAL),
+        ItemKind::Bow { dmg, .. } => p.tip(format!("{:.0} damage · needs arrows", dmg * keen), TEAL),
+        ItemKind::Horn { dmg, .. } => {
+            p.tip(format!("{:.0} damage through walls · very loud", dmg * keen), TEAL);
+        }
+        ItemKind::Garb(a) => p.tip(format!("Garb · {:.0} armour · right-click to wear", a * keen), TEAL),
         ItemKind::Charm(c) => {
             p.tip("Charm · right-click to wear", TEAL);
             p.tip(charm_text(*c), GOOD);
@@ -353,14 +357,21 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
             tile::CAGE => "Cut them free",
             tile::WAYSTONE => "Return home",
             tile::SEAL_SHRINE if g.siege.is_none() => {
-                if g.opened[g.seal_index(x, y)] {
+                if g.is_open(g.seal_index(x, y)) {
                     "The seal is open"
+                } else if g.seal_index(x, y) >= SEALS {
+                    "Open the gate"
                 } else {
                     "Set the key"
                 }
             }
             tile::GRAVE => "Read the stone",
             tile::ECHOSTONE if g.world.meta(x, y) == 0 => "Listen",
+            tile::CART if g.world.meta(x, y) == 0 => "Search the cart",
+            tile::LIFT if g.world.meta(x, y) == 0 => "Mend the lift",
+            tile::LIFT => "Ride the lift",
+            tile::SPYGLASS => "Look out over the land",
+            tile::CALLSTONE | tile::LIGHTSTONE if g.world.meta(x, y) == 0 => "Look closer",
             tile::BERRYBUSH if g.world.meta(x, y) == 0 => "Pick berries",
             tile::BARLEY if g.world.meta(x, y) >= 3 => "Harvest",
             _ => return None,
@@ -399,8 +410,8 @@ pub struct HudView<'a> {
     pub aim: Vec2,
     pub plan: Option<MarkKind>,
     pub words: &'a [crate::gfx::fx::Word],
-    /// A fish just landed (gfx/angling.rs).
-    pub landed: Option<&'a crate::gfx::angling::Banner>,
+    /// What people say, and the fish just landed (gfx/acts.rs).
+    pub life: &'a crate::gfx::acts::Life,
     /// Frames a second and CPU milliseconds a frame, when the readout is on.
     pub fps: Option<(f32, f32)>,
     /// Playing together: the round trip in milliseconds, and whether the link is being redone.
@@ -411,19 +422,11 @@ pub struct HudView<'a> {
 pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     let g = v.g;
     let pl = &g.player;
-    // Floating words live in the world but are drawn crisply.
-    for w in v.words {
-        let at = v.cam.to_screen(w.at, v.win) / p.s;
-        let a = fade(w.t, w.life);
-        let lines = if w.big { p.wrap(&w.text, 260.0, 20.0) } else { vec![w.text.clone()] };
-        for (i, l) in lines.iter().enumerate() {
-            let y = at.y - (lines.len() - i) as f32 * 20.0;
-            p.centered(at.x, y, 20.0, l, [w.color[0], w.color[1], w.color[2], a]);
-        }
-    }
-    kin_tags(p, v);
+    let mut taken = kin_tags(p, v);
     room_tags(p, v);
-    super::life::overlay(p, g, v.cam, v.win, v.landed);
+    // life: what lies over the world, and what is said, clear of the tags.
+    super::life::overlay(p, g, v.cam, v.win, v.life, &mut taken);
+    super::say::words(p, v.cam, v.win, v.words, &v.life.said, &taken);
     if v.plan.is_none() && pl.dead <= 0.0 && !p.over {
         dig_ring(p, v);
     }
@@ -477,7 +480,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         let it = pl.bag.0[i].map(|s| (s.id, s.n));
         if p.slot(r, it, i == pl.sel, false) {
             if let Some((id, _)) = it {
-                item_tip(p, id);
+                item_tip(p, g, id);
             }
             if p.p.click {
                 picked = Some(i);
@@ -488,7 +491,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     if let Some(k) = v.plan {
         plan_bar(p, g, k, y0 - 64.0);
     } else if let Some(s) = pl.held() {
-        p.centered(p.w * 0.5, y0 - 24.0, 20.0, &item_def(s.id).label, [244, 234, 214, 220]);
+        p.centered(p.w * 0.5, y0 - 24.0, 20.0, &g.item_label(s.id), [244, 234, 214, 220]);
     }
     if let Some(h) = hint(g, v.aim)
         && !v.hints.uses_use()
@@ -517,15 +520,16 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         p.centered(p.w * 0.5, p.h * 0.24, 40.0, a, [c[0], c[1], c[2], al]);
         p.centered(p.w * 0.5, p.h * 0.24 + 46.0, 20.0, b, [244, 234, 214, al]);
     }
-    if pl.dead > 0.0 {
-        p.centered(p.w * 0.5, p.h * 0.40, 40.0, "Everything goes dark...", [232, 130, 120, 255]);
-        p.centered(
-            p.w * 0.5,
-            p.h * 0.40 + 48.0,
-            20.0,
-            "You will wake at home. What you dropped waits where you fell.",
-            [244, 234, 214, 255],
-        );
+    // life: nothing is written over the farewell of the last of them.
+    let farewell = v.g.ext.me.is_none() && pl.dead > crate::sim::anew::LULL - 8.0;
+    if pl.dead > 0.0 && !farewell {
+        let (title, body) = if v.g.ext.me.is_none() {
+            ("Nobody is left", "The fire still burns. Someone on the road will see it.")
+        } else {
+            ("Everything goes dark...", "You will wake at home. What you dropped waits where you fell.")
+        };
+        p.centered(p.w * 0.5, p.h * 0.40, 40.0, title, [232, 130, 120, 255]);
+        p.centered(p.w * 0.5, p.h * 0.40 + 48.0, 20.0, body, [244, 234, 214, 255]);
     }
     let mut y = p.h - 30.0;
     if let Some((f, ms)) = v.fps {
@@ -600,7 +604,7 @@ fn right_column(p: &mut Pen, g: &Game) {
     if under {
         let row = rail(p, y, Icon::Down, &format!("{depth} fm"), [176, 190, 214, 255], INK);
         if p.hover(row) {
-            p.tip(g.world.biome_def_at(px, py).label.clone(), GOLD);
+            p.tip(g.world.region_name(px, py).0, GOLD);
             p.tip(format!("{depth} fathoms below the grass"), INK);
         }
         y += 26.0;
@@ -879,7 +883,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     let g = v.g;
     let held = g.player.held();
     let tool = match held {
-        Some(s) => match item_def(s.id).kind.tool() {
+        Some(s) => match g.keen_tool(s.id) {
             Some(t) => Some(t),
             None => return,
         },
@@ -894,7 +898,8 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     let c = v.cam.to_screen(vec2(x as f32 + 0.5, y as f32 + 0.5), v.win) / p.s;
     let size = v.cam.zoom * crate::gfx::scene::PX / p.s;
     let (power, ok) = d.power(tool);
-    let done = g.world.damage.get(&(x, y)).copied().unwrap_or(0.0) / d.hard;
+    let hard = g.world.hard(x, y, t);
+    let done = g.world.damage.get(&(x, y)).copied().unwrap_or(0.0) / hard;
     let rad = size * 0.5 + 5.0;
     if ok && done > 0.0 {
         let n = 20;
@@ -909,7 +914,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     let (txt, col) = if ok {
         // Only what the block is and how long it takes. Which tool suits it is for the
         // player to find out.
-        let secs = d.hard / (power * g.dig_speed()).max(0.01);
+        let secs = hard / (power * g.dig_speed()).max(0.01);
         (format!("{} · {secs:.1}s", d.label), [244, 234, 214])
     } else {
         (format!("{} · too hard", d.label), BAD)
@@ -939,10 +944,9 @@ fn siege(p: &mut Pen, v: &HudView) {
         }
     }
     for m in g.mobs.iter().filter(|m| m.def().boss) {
-        let d = m.def();
         let w = 360.0;
-        p.bar(rect((p.w - w) * 0.5, y, w, 14.0), m.hp / d.hp, [206, 70, 90]);
-        p.centered(p.w * 0.5, y + 14.0, 20.0, &d.label, [244, 200, 190, 255]);
+        p.bar(rect((p.w - w) * 0.5, y, w, 14.0), m.hp / g.mob_max(m), [206, 70, 90]);
+        p.centered(p.w * 0.5, y + 14.0, 20.0, &g.mob_label(m), [244, 200, 190, 255]);
         y += 38.0;
     }
     if g.mobs.iter().any(|m| m.def().ai == Ai::Listener) {
@@ -998,9 +1002,10 @@ fn alerts(p: &mut Pen, f: &Feed, top: f32) {
 }
 
 /// Names and thoughts over Kin near the pointer, and markers for anyone in trouble.
-fn kin_tags(p: &mut Pen, v: &HudView) {
+fn kin_tags(p: &mut Pen, v: &HudView) -> Vec<Rect> {
     // Tags already placed, so neighbours stack instead of overlapping.
     let mut taken: Vec<Rect> = vec![];
+    let asks = v.g.asking_me().map(|a| a.by);
     for k in &v.g.kin {
         let at = v.cam.to_screen(k.body.pos, v.win) / p.s;
         let on = at.x > 20.0 && at.x < p.w - 20.0 && at.y > 20.0 && at.y < p.h - 20.0;
@@ -1024,6 +1029,10 @@ fn kin_tags(p: &mut Pen, v: &HudView) {
             continue;
         }
         let near = v.aim.distance(k.body.center()) < 1.6;
+        // life: whoever speaks or asks has a plate there already.
+        if v.life.speaks(k.id) || asks == Some(k.id) {
+            continue;
+        }
         let (what, tag) = v.g.doing(k);
         if near {
             p.centered(at.x, at.y - 106.0, 20.0, &k.name, [255, 208, 120, 255]);
@@ -1050,6 +1059,7 @@ fn kin_tags(p: &mut Pen, v: &HudView) {
             }
         }
     }
+    taken
 }
 
 fn plan_bar(p: &mut Pen, g: &Game, k: MarkKind, y: f32) {

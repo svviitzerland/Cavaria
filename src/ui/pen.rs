@@ -216,6 +216,8 @@ pub struct Pen<'a> {
     pub clicked: Option<bool>,
     /// When text was last typed: the caret holds still while typing.
     pub typed: f32,
+    /// What the colony has tempered, and how far, for the marks on slots.
+    pub keen: Vec<(ItemId, u32)>,
 }
 
 impl<'a> Pen<'a> {
@@ -233,6 +235,7 @@ impl<'a> Pen<'a> {
             over: false,
             clicked: None,
             typed: -9.0,
+            keen: vec![],
         }
     }
     pub fn scale_for(win: Vec2) -> f32 {
@@ -522,6 +525,9 @@ impl<'a> Pen<'a> {
             if n > 1 {
                 let t = if n > 9999 { format!("{}k", n / 1000) } else { n.to_string() };
                 self.right(r.x + r.w - 3.0, r.y + r.h - 20.0, 20.0, &t, INK);
+            }
+            if let Some((_, t)) = self.keen.iter().find(|k| k.0 == id) {
+                self.text(r.x + 3.0, r.y - 3.0, 20.0, &format!("+{t}"), TEAL);
             }
         }
         h

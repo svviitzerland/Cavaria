@@ -351,15 +351,13 @@ impl Game {
     pub fn hurt_kin(&mut self, i: usize, dmg: f32, cause: &str) {
         let guard = 1.0 - self.boons.of(Boon::Tough);
         let k = &self.kin[i];
-        let gear = match k.gear.garb.map(|g| &item_def(g).kind) {
-            Some(ItemKind::Garb(d)) => *d,
-            _ => 0.0,
-        };
+        let gear = self.garb_of(k.gear.garb);
+        let grit = self.grit();
         let k = &mut self.kin[i];
         if k.downed > 0.0 {
             return;
         }
-        let d = (dmg - gear * 0.6).max(dmg * 0.25) * guard;
+        let d = (dmg - gear * 0.6).max(dmg * 0.25) * guard / grit;
         k.hp -= d;
         k.hurt = 0.25;
         k.asleep = false;
@@ -599,7 +597,7 @@ impl Game {
             .iter()
             .enumerate()
             .filter(|(_, m)| super::threat::hostile(m))
-            .map(|(j, m)| (j, m.body.center().distance(at), m.hp / m.def().hp))
+            .map(|(j, m)| (j, m.body.center().distance(at), m.hp / self.mob_max(m)))
             .filter(|(_, d, _)| *d < range)
             // The nearest, but one already hurt first: together they bring it down sooner.
             .min_by(|a, b| (a.1 + a.2 * 3.0).total_cmp(&(b.1 + b.2 * 3.0)))
@@ -1090,6 +1088,7 @@ impl Game {
             (p.0 - goal.0).abs() <= rx && (p.1 - goal.1).abs() <= ry && inside(p) && path::spot(w, p.0, p.1)
         });
         if let Some(r) = r {
+            self.kin[i].gear.lost = 0;
             self.kin[i].think(thought);
             self.kin[i].go(r, task);
             true
@@ -1100,16 +1099,22 @@ impl Game {
                     && (p.1 - goal.1).abs() <= 2
                     && (laid || path::spot(&g.world, p.0, p.1))
             };
-            if self.build_way(i, from, goal, home) || self.dig_out(i, from, goal, self.kin[i].work >= 2.0) {
+            if self.build_way(i, from, goal, home) || self.dig_out(i, from, goal, self.kin[i].gear.lost >= 2)
+            {
                 return true;
             }
-            // Never strand anyone: after a while home calls them back.
+            // Never strand anyone: after a while home calls them back. Counted apart from `work`,
+            // which any chat or stroll at the bottom of a chasm starts again.
             let k = &mut self.kin[i];
             k.think("I cannot find the way home.");
-            k.work += 1.0;
+            k.gear.lost = k.gear.lost.saturating_add(1);
             k.wait = 2.0;
-            if k.work > 5.0 {
-                let h = self.campfire_near(from);
+            if k.gear.lost > 5 {
+                k.gear.lost = 0;
+                // To their own room or the first fire: the nearest fire may be an old camp at the
+                // bottom of the same hole.
+                let bed = self.kin[i].bed.filter(|b| self.is_home(*b));
+                let h = bed.unwrap_or(self.world.hearth);
                 let k = &mut self.kin[i];
                 k.body.pos = vec2(h.0 as f32 + 0.5, h.1 as f32 + 1.0);
                 k.reset_task();
@@ -1451,14 +1456,14 @@ impl Game {
 
     /// The tool a Kin would use on a material: their own if it fits, else the best one in the Stores.
     pub fn kin_tool(&self, i: usize, want: Tool) -> Option<(Tool, f32, u8)> {
-        let own = self.kin[i].gear.tool.and_then(|t| item_def(t).kind.tool());
+        let own = self.kin[i].gear.tool.and_then(|t| self.keen_tool(t));
         if own.is_some_and(|t| t.0 == want) || want == Tool::Hand {
             return own;
         }
         let shared = self
             .stores
             .iter()
-            .filter_map(|(it, _)| item_def(it).kind.tool())
+            .filter_map(|(it, _)| self.keen_tool(it))
             .filter(|t| t.0 == want)
             .max_by(|a, b| a.1.total_cmp(&b.1));
         shared.or(own)
@@ -1754,9 +1759,10 @@ impl Game {
                 let power = p0 / 2.6 * (1.0 + k.skills[0] * 0.06) * strong * zeal * (1.0 + delving);
                 let loud = if k.has(Trait::Booming) { 0.45 } else { 0.15 };
                 let c = tile_center(p.0, p.1);
+                let hard = self.world.hard(p.0, p.1, t);
                 let dmg = self.world.damage.entry(p).or_insert(0.0);
                 *dmg += power;
-                let broke = *dmg >= d.hard;
+                let broke = *dmg >= hard;
                 self.noise(at, loud, true);
                 if !broke {
                     self.fx.push(Fx::Strike { at: c, tile: t, flow: 0, mine: false });
