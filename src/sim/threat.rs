@@ -292,7 +292,7 @@ impl Game {
         let w = &self.world;
         let rules = path::Rules { max: 2500, spent: Some(&self.ext.brain.nodes), ..Default::default() };
         let r = path::route(w, from, at, &rules, |p, _| {
-            (p.0 - at.0).abs() <= 3 && (p.1 - at.1).abs() <= 2 && path::stands(w, p.0, p.1, true)
+            (p.0 - at.0).abs() <= 3 && (p.1 - at.1).abs() <= 2 && path::beside(w, p, at)
         });
         let Some((r, _)) = r else { return false };
         let k = &mut self.kin[i];

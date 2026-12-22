@@ -698,7 +698,7 @@ impl Game {
             let max = (d as usize * 120).clamp(2500, 12_000);
             let w = &self.world;
             let route = self.way(p, me, max, |q| {
-                (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::stands(w, q.0, q.1, true)
+                (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::beside(w, q, me)
             });
             if let Some(r) = route {
                 let k = &mut self.kin[i];
@@ -709,10 +709,12 @@ impl Game {
             }
             // No way on foot: lay platforms up the shaft, or dig a way through, as they would
             // to get home.
+            let swim = !path::dry(w, me.0, me.1);
             let near = move |g: &Game, q: P, laid: bool| {
                 (q.0 - me.0).abs() <= 2
                     && (q.1 - me.1).abs() <= 2
                     && (laid || path::footing(&g.world, q.0, q.1))
+                    && (swim || path::dry(&g.world, q.0, q.1))
             };
             let stuck = self.kin[i].gear.lost >= 4;
             if self.build_way(i, p, me, near) || self.dig_out(i, p, me, stuck) {
@@ -827,9 +829,39 @@ impl Game {
         if !self.kin[i].follow {
             return false;
         }
-        if !self.help_player(i, from) {
-            self.kin[i].wait = 0.4;
+        if !self.help_player(i, from) && !self.wade_out(i, from) {
+            let k = &mut self.kin[i];
+            k.wait = k.wait.max(0.4);
         }
+        true
+    }
+
+    /// Nobody waits about in water: out of it and up the bank, unless whoever they follow swims
+    /// as well.
+    fn wade_out(&mut self, i: usize, from: P) -> bool {
+        let w = &self.world;
+        if path::dry(w, from.0, from.1) {
+            return false;
+        }
+        let k = &self.kin[i];
+        let lead = self
+            .leader_of(k.id)
+            .filter(|_| k.follow)
+            .map(|p| (p.x.floor() as i32, (p.y - 0.1).floor() as i32));
+        if lead.is_some_and(|p| !path::dry(w, p.0, p.1)) {
+            return false;
+        }
+        let to = lead.unwrap_or((from.0, from.1 - 4));
+        let r = self.way(from, to, 1500, |p| path::spot(w, p.0, p.1)).or_else(|| {
+            self.way(from, to, 1500, |p| path::dry(w, p.0, p.1) && path::stands(w, p.0, p.1, true))
+        });
+        let k = &mut self.kin[i];
+        let Some(r) = r else {
+            k.wait = 1.5;
+            return false;
+        };
+        k.think("Brr. Out of here.");
+        k.go(r, Task::Walk);
         true
     }
 
@@ -942,7 +974,7 @@ impl Game {
         let w = &self.world;
         let inside = post.0 - side;
         let r = self.way(from, post, 4000, |p| {
-            (p.0 - inside).abs() <= 1 && (p.1 - post.1).abs() <= 1 && path::stands(w, p.0, p.1, true)
+            (p.0 - inside).abs() <= 1 && (p.1 - post.1).abs() <= 1 && path::beside(w, p, post)
         });
         let Some(r) = r else { return false };
         let k = &mut self.kin[i];
@@ -987,6 +1019,9 @@ impl Game {
     /// Nothing asked of them: put things away, tidy, fill the larder, go along with the Lantern
     /// bearer, useful work nearby, a rest now and then, a chat or a stroll.
     fn free_time(&mut self, i: usize, from: P) -> bool {
+        if self.wade_out(i, from) {
+            return true;
+        }
         if self.kin[i].carried() > 0 && self.walk_home(i, from, Task::Deposit, "Putting things away.") {
             return true;
         }

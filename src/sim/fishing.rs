@@ -710,12 +710,18 @@ impl Game {
         near.sort_by(|a, b| {
             self.kin[*a].body.pos.distance(at).total_cmp(&self.kin[*b].body.pos.distance(at))
         });
+        let mut taken = vec![me];
         for (n, i) in near.into_iter().take(2).enumerate() {
             let w = &self.world;
-            let r = self.way(self.kin[i].tile(), me, 2500, |p| {
-                (p.0 - me.0).abs() <= 1 + n as i32 && p.1 == me.1 && super::path::spot(w, p.0, p.1)
+            let from = self.kin[i].tile();
+            let r = self.way(from, me, 2500, |p| {
+                (p.0 - me.0).abs() <= 1 + n as i32
+                    && p.1 == me.1
+                    && !taken.contains(&p)
+                    && super::path::spot(w, p.0, p.1)
             });
             if let Some(r) = r {
+                taken.push(r.last().copied().unwrap_or(from));
                 let say = ["Hold on! I am coming!", "Do not let go! I will hold YOU!"][n % 2];
                 self.kin[i].go(r, Task::Walk);
                 self.kin[i].think(say);
@@ -1183,6 +1189,118 @@ mod tests {
         }
         assert!(matches!(end, Some(Turned::Left | Turned::Slipped)), "{end:?}");
         assert!(f.t < PATIENCE + 1.0);
+    }
+
+    /// A bank with a pond in front of it, on a clear morning, and the player at its edge.
+    fn at_the_pond(seed: u64) -> (Game, i32, i32) {
+        use crate::sim::db::tile;
+        use crate::sim::world::FULL;
+        let mut g = Game::new(seed);
+        (g.day, g.time, g.next_tide) = (4, 0.3, 99);
+        g.ext.nature.weather.rain = 0.0;
+        g.ext.life.next_ask = u64::MAX;
+        let x0 = g.world.hearth.0 + 12;
+        let top = g.world.surface_at(x0);
+        for x in x0 - 14..=x0 + 16 {
+            for y in top - 12..top + 9 {
+                let pond = (x0..x0 + 12).contains(&x) && y < top + 5;
+                g.world.set(x, y, if y < top || pond { tile::AIR } else { tile::STONE });
+                g.world.set_liquid(x, y, if pond && y >= top { FULL } else { 0 }, false);
+            }
+        }
+        g.player.teleport(vec2(x0 as f32 - 0.5, top as f32));
+        g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_SILVER, n: 1 });
+        g.player.sel = 0;
+        while g.kin.len() < 5 {
+            g.spawn_kin(vec2(x0 as f32 - 6.0, top as f32));
+        }
+        for (i, k) in g.kin.iter_mut().enumerate() {
+            k.body.pos = vec2(x0 as f32 - 3.5 - i as f32 * 1.5, top as f32);
+            (k.food, k.rest, k.follow) = (90.0, 95.0, i % 2 == 0);
+            k.reset_task();
+        }
+        (g, x0, top)
+    }
+    /// Counts how long each of them has stood about in water, and fails when it is a second.
+    fn nobody_wades(g: &Game, wet: &mut [u32], when: &str) {
+        for (k, n) in g.kin.iter().zip(wet) {
+            let (x, y) = k.tile();
+            let idle = matches!(k.task, Task::Idle | Task::Rest | Task::Chat(_)) && k.arrived();
+            *n = if idle && !super::super::path::dry(&g.world, x, y) { *n + 1 } else { 0 };
+            assert!(*n < 60, "{when}: {} stands in water, {:?}, \"{}\"", k.name, k.task, k.thought);
+        }
+    }
+
+    /// Whoever keeps an angler company, comes to haul or has nothing to do stays on the bank.
+    #[test]
+    fn nobody_waits_in_the_water_beside_an_angler() {
+        for seed in [7u64, 11, 21] {
+            let (mut g, x0, top) = at_the_pond(seed);
+            let mut wet = vec![0; g.kin.len()];
+            let aim = vec2(x0 as f32 + 6.0, top as f32);
+            g.step(&Input { aim, main: true, main_hit: true, ..Input::default() });
+            for n in 0..60 * 60 {
+                // Something big takes it after a while, and again once that is over.
+                if n % 1200 == 400
+                    && let Some(line) = &mut g.ext.nature.line
+                {
+                    line.fight = Some(Fight::new(1, data().fish[1].big * 1.4, 7.0, line.bobber, 5 + n));
+                    g.call_haulers();
+                }
+                let f = g.ext.nature.line.and_then(|l| l.fight);
+                let cast = g.ext.nature.line.is_none() && n % 60 == 0;
+                let reel = f.is_some_and(|f| f.ten < 0.7 && f.mood != Mood::Jump);
+                g.step(&Input { aim, main: reel || cast, main_hit: cast, ..Input::default() });
+                g.fx.clear();
+                nobody_wades(&g, &mut wet, &format!("seed {seed}, {} s", n / 60));
+            }
+        }
+    }
+
+    /// Those who follow swim when their leader swims, and come out of the water after them.
+    #[test]
+    fn a_follower_swims_along_and_comes_out_again() {
+        let (mut g, x0, top) = at_the_pond(7);
+        g.kin.truncate(1);
+        g.kin[0].follow = true;
+        g.player.bag.0[0] = None;
+        let swims = |g: &Game| {
+            let (x, y) = g.kin[0].tile();
+            !super::super::path::dry(&g.world, x, y)
+        };
+        // Out in the middle of the pond, held there.
+        let mut along = 0;
+        for _ in 0..60 * 15 {
+            g.player.teleport(vec2(x0 as f32 + 8.5, top as f32 + 1.5));
+            g.step(&Input::default());
+            along += u32::from(swims(&g));
+        }
+        assert!(along > 60 * 5, "stayed on the bank while their leader swam: {along} ticks in the water");
+        // Back on the bank.
+        g.player.teleport(vec2(x0 as f32 - 0.5, top as f32));
+        let mut wet = vec![0; 1];
+        for n in 0..60 * 20 {
+            g.step(&Input::default());
+            nobody_wades(&g, &mut wet, &format!("{} s after coming out", n / 60));
+        }
+        assert!(!swims(&g), "{:?} \"{}\"", g.kin[0].task, g.kin[0].thought);
+        assert!((g.kin[0].body.pos.x - g.player.body.pos.x).abs() < 5.0, "came out, but not to their leader");
+    }
+
+    /// Someone who ends up in the water with nothing to do walks out of it.
+    #[test]
+    fn whoever_is_left_in_the_water_walks_out() {
+        let (mut g, x0, top) = at_the_pond(11);
+        let mut wet = vec![0; g.kin.len()];
+        for (i, k) in g.kin.iter_mut().enumerate() {
+            k.body.pos = vec2(x0 as f32 + 2.5 + i as f32 * 2.0, top as f32 + 4.0);
+            k.follow = i == 0;
+            k.reset_task();
+        }
+        for n in 0..60 * 20 {
+            g.step(&Input::default());
+            nobody_wades(&g, &mut wet, &format!("{} s", n / 60));
+        }
     }
 
     /// A hole one tile wide in a lid of ice: cast in, wait, hook, fight and land.
