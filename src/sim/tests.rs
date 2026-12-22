@@ -34,6 +34,21 @@ fn simulation_is_deterministic_and_saves_round_trip() {
     assert!(save::decode(b"nonsense").is_err());
 }
 
+/// Coming back to a world is not a fall from the top of the sky, on the ground or in the air.
+#[test]
+fn opening_a_world_hurts_nobody() {
+    let mut g = Game::new(7);
+    run(&mut g, 2.0, &Input::default());
+    for up in [0.0, 6.0] {
+        g.player.teleport(g.player.body.pos - vec2(0.0, up));
+        let mut back = save::decode(&save::encode(&g)).unwrap();
+        let hp = back.player.hp;
+        run(&mut back, 2.0, &Input::default());
+        assert!(back.player.body.ground, "landed");
+        assert!(back.player.hp >= hp, "{} of {hp} left, {up} tiles up", back.player.hp);
+    }
+}
+
 #[test]
 fn digging_down_works_and_builds_flow() {
     let mut g = Game::new(5);

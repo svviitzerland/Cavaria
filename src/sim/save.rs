@@ -70,6 +70,8 @@ pub fn decode(b: &[u8]) -> Result<Game, String> {
         Some(g)
     };
     let mut g = read().ok_or_else(|| DAMAGED.to_string())?;
+    // How far the player had fallen is not in the file: they fall from where they are.
+    g.player.fall_from = g.player.body.pos.y;
     g.refresh();
     g.ext_fit();
     g.keep_world();

@@ -38,6 +38,7 @@ What the game does and why. Numbers come from the tests and benches named beside
 ## Saves
 - **One file per world.** `CAVR`, a version, then lz4 of: the `Game` (postcard), its regions (`Parts`), and `Ext` as named fields (RON). Written to a temporary file and renamed, so a crash never damages a save. Autosave every morning and on opening the pause menu.
 - **Version 1.** `Game`, `Player`, `Kin` and `World` keep their postcard layout. New saved state goes in `Ext` (`src/sim/colony.rs`) with `#[serde(default)]`, so adding a field never breaks a save. If `Ext` cannot be read the colony extras start fresh rather than losing the world.
+- **A fall starts where a save is opened.** How far somebody had fallen is not in the file. It read as a fall from the top of the world, 250 harm on the first landing, so opening a world could kill the Lantern on its first tick, and on a server the host.
 - **A save from another version is left alone.** It shows in the world list as "This world is from an older version and cannot be opened." (or as damaged), cannot be opened, and is never overwritten: a new world goes to a free slot. Deleting it is the player's choice. `tests/old_world.rs` checks this through the real menu.
 
 ## Balance
