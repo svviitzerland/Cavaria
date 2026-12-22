@@ -202,7 +202,7 @@ mod tests {
     fn no_line_leaves_the_view_or_lies_on_another() {
         let mut r = Rng::new(9);
         let view = rect(8.0, 36.0, 1264.0, 592.0);
-        let (mut side, mut up) = (0, 0);
+        let (mut side, mut up, mut pairs) = (0, 0, 0);
         for _ in 0..3000 {
             let n = r.int(1, 6);
             let near = vec2(r.range(-20.0, 1300.0), r.range(20.0, 700.0));
@@ -213,18 +213,27 @@ mod tests {
                 })
                 .collect();
             let taken = [rect(near.x - 60.0, near.y - 90.0, 120.0, 40.0)];
-            let got = settle(view, &want, &taken[..usize::from(r.chance(0.4))]);
+            let taken = &taken[..usize::from(r.chance(0.4))];
+            let got = settle(view, &want, taken);
+            // Two with a step between them, clear of the edges: there is room for both.
+            let room = |w: &Want| w.to.x > view.x + 250.0 && w.to.x < view.x + view.w - 250.0;
+            let both = n == 2
+                && taken.is_empty()
+                && want.iter().all(room)
+                && (want[0].to.x - want[1].to.x).abs() > 27.0;
             for (i, a) in got.iter().enumerate() {
                 assert!(a.x >= view.x - 0.1 && a.x + a.w <= view.x + view.w + 0.1, "{a:?}");
                 assert!(a.y >= view.y - 0.1 && a.y + a.h <= view.y + view.h + 0.1, "{a:?}");
                 assert!(got[..i].iter().all(|b| !touch(a, b)), "{want:?} {got:?}");
                 let low = a.y + a.h + FOOT + 0.5 >= want[i].to.y.min(view.y + view.h);
+                assert!(low || !both, "{want:?} {got:?}");
+                pairs += u32::from(both);
                 side += u32::from(low);
                 up += u32::from(!low);
             }
         }
         println!("{side} lines right over their head, {up} above somebody else's");
-        assert!(side > up * 2);
+        assert!(pairs > 200 && side > up, "{pairs}");
         // Two people face to face speak side by side.
         let two = [180.0, 160.0].map(|w| vec2(w, 25.0));
         let want =
