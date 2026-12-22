@@ -832,26 +832,30 @@ fn audit_kin_make_their_own_axe() {
 
 #[test]
 fn audit_dark_tunnels_near_home_get_torches() {
-    let mut g = Game::new(3);
-    let (hx, hy) = g.world.hearth;
-    // A tunnel under home, well away from any light.
-    let (x, y) = (hx + 25, hy + 12);
-    for tx in x - 12..x {
-        for ty in y - 1..=y {
-            g.world.set(tx, ty, tile::AIR);
+    for seed in 2..=5 {
+        let mut g = Game::new(seed);
+        let (hx, hy) = g.world.hearth;
+        // A tunnel under home, well away from any light.
+        let (x, y) = (hx + 25, hy + 12);
+        for tx in x - 12..x {
+            for ty in y - 1..=y {
+                g.world.set(tx, ty, tile::AIR);
+            }
+            g.world.set(tx, y + 1, tile::STONE);
         }
-        g.world.set(tx, y + 1, tile::STONE);
+        for ty in hy - 3..=y {
+            g.world.set(x, ty, tile::AIR);
+            g.world.set(x + 1, ty, tile::STONE);
+        }
+        g.stores.add(item::TORCH, 6);
+        // Fed, so that nobody is off looking for berries: this is about the dark.
+        g.stores.add(item::BREAD, 60);
+        g.time = 0.1;
+        run(&mut g, 120.0, &Input::default());
+        let lit = (x - 12..=x).any(|tx| (y - 1..=y).any(|ty| g.world.get(tx, ty) == tile::TORCH));
+        assert!(lit, "seed {seed}: the tunnel is still dark; dark spots {:?}", g.ext.brain.dark);
+        assert!(g.lit(x - 6, y));
     }
-    for ty in hy - 3..=y {
-        g.world.set(x, ty, tile::AIR);
-        g.world.set(x + 1, ty, tile::STONE);
-    }
-    g.stores.add(item::TORCH, 6);
-    g.time = 0.1;
-    run(&mut g, 120.0, &Input::default());
-    let lit = (x - 12..=x).any(|tx| (y - 1..=y).any(|ty| g.world.get(tx, ty) == tile::TORCH));
-    assert!(lit, "the tunnel is still dark; dark spots {:?}", g.ext.brain.dark);
-    assert!(g.lit(x - 6, y));
 }
 
 #[test]
@@ -1838,4 +1842,61 @@ fn creatures_hunt_and_hurt_a_guest() {
     assert!(g.mobs.iter().any(|m| m.id == id), "the creature stayed though the first Lantern is far");
     assert!(g.ext.guests[gi].player.hp < hp, "the creature never reached the guest");
     assert!(hurt_seen, "the guest's hurt was not marked as theirs");
+}
+
+#[test]
+fn nobody_flees_home_down_a_hole() {
+    let mut g = Game::new(5);
+    alone(&mut g, &[0]);
+    let (hx, hy) = g.world.hearth;
+    let (x, y) = (hx + 40, hy + 40);
+    for ty in y - 6..y + 30 {
+        for tx in x - 30..x + 30 {
+            g.world.set(tx, ty, tile::STONE);
+        }
+    }
+    // A closed cave with one way on: down a shaft, and along a passage far below.
+    for tx in x - 4..x + 5 {
+        g.world.set(tx, y, tile::AIR);
+        g.world.set(tx, y - 1, tile::AIR);
+    }
+    for ty in y..y + 20 {
+        g.world.set(x - 4, ty, tile::AIR);
+    }
+    for tx in x - 25..x - 3 {
+        g.world.set(tx, y + 19, tile::AIR);
+        g.world.set(tx, y + 18, tile::AIR);
+    }
+    stand(&mut g, 0, x, y);
+    g.spawn_mob(super::db::creature("clapperwing"), vec2(x as f32 + 3.5, (y + 1) as f32), false);
+    g.flee(0, 0);
+    let end = g.kin[0].route.last().copied();
+    assert!(end.is_none_or(|p| p.1 <= y + 4), "fled into the deep: {end:?}");
+}
+
+#[test]
+fn platforms_are_laid_from_a_spot_that_holds() {
+    let mut g = Game::new(6);
+    let (hx, hy) = g.world.hearth;
+    let (x, y) = (hx + 30, hy - 40);
+    // A pit under an overhang, with next to no wall behind it. The way up passes corners that hold a step
+    // but not a stop, and a platform laid from there was never laid at all.
+    let pit = ["     ###", "      ##", "#    .##", "##   ###", "#### .##", "########"];
+    for (dy, row) in pit.iter().enumerate() {
+        for (dx, c) in row.chars().enumerate() {
+            let at = (x + dx as i32, y + dy as i32);
+            g.world.set(at.0, at.1, if c == '#' { tile::STONE } else { tile::AIR });
+            g.world.put_wall(at.0, at.1, if c == '.' { tile::STONE } else { 0 });
+        }
+    }
+    let ok = |_: (i32, i32)| true;
+    let rules = super::path::Rules { max: 4000, build: Some(&ok), ..Default::default() };
+    let to = (x + 5, y - 1);
+    let found = super::path::route(&g.world, (x + 4, y + 4), to, &rules, |p, _| p == to);
+    let (route, lay) = found.expect("a way out");
+    let p = route[lay.first().expect("needs a platform").0 - 1];
+    assert!(
+        super::path::rests(&g.world, p.0, p.1, true),
+        "lays from {p:?}, where nobody can stop: {route:?}"
+    );
 }

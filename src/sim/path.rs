@@ -309,8 +309,10 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
         // up. A platform must hold where it goes, on rock or on the one laid before it.
         // In a search that builds, a bridge beats stepping off into the gap.
         let mut bridged = [None; 2];
+        // Only from a spot that holds still: whoever stops at a corner hold to lay one falls off,
+        // climbs back and tries the same again, for ever.
         if let Some(can) = rules.build
-            && held
+            && firm
         {
             for (dx, dy) in [(1, 0), (-1, 0), (0, -1)] {
                 let q = (p.0 + dx, p.1 + dy);

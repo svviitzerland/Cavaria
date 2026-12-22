@@ -225,7 +225,8 @@ impl Game {
             ..Default::default()
         };
         let r = path::route(&self.world, from, goal, &rules, |p, _| {
-            (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14
+            // Away, but never down: deeper into the dark is further from home, not nearer.
+            (p.0 - goal.0).abs() + (p.1 - goal.1).abs() < 3 || (p.0 - from.0).abs() > 14 && p.1 <= from.1 + 4
         });
         let k = &mut self.kin[i];
         k.think(if k.has(Trait::Timid) { "No. No no no no." } else { "Too many! Back home!" });

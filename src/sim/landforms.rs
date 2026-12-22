@@ -50,7 +50,10 @@ fn forms(
 impl Gen {
     /// Far enough from any seal and from the surface to be cut open?
     fn free(&self, x: i32, y: i32, seals: &[(usize, i32)]) -> bool {
+        // Home stands on whole ground: nothing great opens right under the first fire.
+        let home = (x - self.w.hearth.0).abs() < 120 && y < 230;
         self.mine(x, y)
+            && !home
             && seals.iter().all(|s| (s.1 - y).abs() > 20)
             && (self.band != 0 || y > self.w.surface_at(x) + 22)
     }
@@ -441,7 +444,9 @@ impl Gen {
         let y = self.w.surface_at(x);
         let high = 24.min(y - 14);
         for dx in -5..=5 {
-            (y..y + 5).for_each(|yy| self.lay(x + dx, yy, tile::BRICK));
+            // On a slope the footing goes down to the ground, however far that is.
+            let foot = (y + 5..y + 40).find(|yy| self.w.solid(x + dx, *yy)).unwrap_or(y + 5);
+            (y..foot).for_each(|yy| self.lay(x + dx, yy, tile::BRICK));
             (y - 6..y).for_each(|yy| self.w.put(x + dx, yy, tile::AIR));
             self.w.set_surface(x + dx, y);
         }

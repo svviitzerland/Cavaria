@@ -88,7 +88,7 @@ pub struct Twist {
     pub id: String,
     /// What it does, in one plain line.
     pub line: String,
-    words: Vec<String>,
+    pub words: Vec<String>,
     hue: [f32; 3],
     pub feel: Feel,
 }
