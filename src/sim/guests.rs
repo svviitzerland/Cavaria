@@ -271,7 +271,7 @@ impl Game {
         let peer = self.ext.guests[i].peer;
         let follow = if let Cmd::Follow(id) = c { Some(id) } else { None };
         // Perks are the host's to choose, not a guest's.
-        let host_only = matches!(c, Cmd::Perk(_));
+        let host_only = matches!(c, Cmd::Perk(_) | Cmd::Habit(..));
         self.as_person(Some(i), |g| {
             if g.allowed(&c) && !host_only {
                 g.command(c);
@@ -334,7 +334,7 @@ impl Game {
             | Cmd::SetJob(id, ..)
             | Cmd::Give(id)
             | Cmd::TakeGear(id, _) => self.kin.iter().any(|k| k.id == *id) && self.seat(*id).is_none(),
-            Cmd::Rally | Cmd::Deposit => true,
+            Cmd::Rally | Cmd::Deposit | Cmd::Habit(..) => true,
             // Any colony Kin who stands and nobody steers; a Kin another person steers is not in
             // `kin` while they play, so it cannot be taken from them.
             Cmd::Take(id) => {

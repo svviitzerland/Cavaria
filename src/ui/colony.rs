@@ -1,12 +1,14 @@
 //! The Colony panel (T): renown, perks, goals and rooms. And the seal shrine's panel.
 use super::hud::{goal_progress, renown_span};
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, rect};
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, rect};
 use super::screens::Panels;
 use crate::sim::db::item_def;
 use crate::sim::game::{Cmd, Game};
-use crate::sim::renown::{data, perk};
+use crate::sim::mind::Habit;
+use crate::sim::renown::{Perk, data, perk};
 use crate::sim::rooms::Kind;
 use crate::sim::siege::KEYS;
+use crate::sim::trek::Stage;
 
 impl Panels {
     pub(super) fn colony(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
@@ -28,8 +30,13 @@ impl Panels {
         let mut y = f.y + 68.0;
         let free = g.free_bed().is_some();
         let cap = g.kin_cap();
+        let people = if cap < data().kin_most {
+            format!("Kin {} of {cap}. Each level makes room for one more.", g.kin.len())
+        } else {
+            format!("Kin {} of {cap}. No colony holds more. Levels bring gifts now.", g.kin.len())
+        };
         let lines = [
-            (format!("Kin {} of {cap}. Each level makes room for one more.", g.kin.len()), g.kin.len() < cap),
+            (people, g.kin.len() < cap || cap == data().kin_most),
             (
                 if free {
                     "A bed is free in a room, ready for whoever comes next.".to_string()
@@ -48,50 +55,45 @@ impl Panels {
         }
         y += 8.0;
 
-        // A perk to choose, or the perks taken.
-        if r.offer.is_empty() {
-            p.text(lx, y, 20.0, "Perks", GOLD);
-            y += 24.0;
-            if r.perks.is_empty() {
-                y = p.para(lx, y, lw, "Reach a new level of renown to choose the first.", DIM);
-            }
-            for id in &r.perks {
-                let Some(k) = perk(id) else { continue };
-                let row = rect(lx, y, lw, 22.0);
-                p.text(lx, y, 20.0, &k.label, INK);
-                if p.hover(row) {
-                    p.tip(k.label.clone(), GOLD);
-                    p.tip(k.text.clone(), INK);
-                }
-                y += 22.0;
-            }
-        } else {
+        // A perk to choose, when one is owed.
+        if !r.offer.is_empty() {
             let mine = g.may_choose_perk();
-            p.text(lx, y, 20.0, if mine { "Choose a perk" } else { "The host chooses a perk" }, GOLD);
+            let more = if r.owed > 1 { format!(", {} to go", r.owed) } else { String::new() };
+            let ask = if mine { "Choose a perk" } else { "The host chooses a perk" };
+            p.text(lx, y, 20.0, &format!("{ask}{more}"), GOLD);
             y += 26.0;
             let cw = (lw - 16.0) / 3.0;
             for (i, id) in r.offer.iter().enumerate() {
                 let Some(k) = perk(id) else { continue };
-                let c = rect(lx + i as f32 * (cw + 8.0), y, cw, 150.0);
+                let c = rect(lx + i as f32 * (cw + 8.0), y, cw, 176.0);
                 p.card(c);
-                p.text(c.x + 10.0, c.y + 8.0, 20.0, &k.label, GOLD);
-                p.para(c.x + 10.0, c.y + 34.0, c.w - 20.0, &k.text, INK);
+                p.text(c.x + 10.0, c.y + 8.0, 20.0, &p.clip(&k.label, c.w - 20.0), GOLD);
+                let rank = r.rank(id);
+                if rank > 0 {
+                    p.text(c.x + 10.0, c.y + 28.0, 20.0, &format!("Rank {rank} to {}", rank + 1), GOOD);
+                }
+                let ty = c.y + if rank > 0 { 48.0 } else { 34.0 };
+                p.para(c.x + 10.0, ty, c.w - 20.0, &k.text, INK);
+                if p.hover(c) {
+                    p.tip(k.label.clone(), GOLD);
+                    p.tip(k.text.clone(), INK);
+                    p.tip(gain(k, rank), GOOD);
+                }
                 if mine && p.primary(rect(c.x + 10.0, c.y + c.h - 40.0, c.w - 20.0, 32.0), "Choose", true) {
                     out.push(Cmd::Perk(i));
                 }
             }
-            y += 160.0;
+            y += 186.0;
         }
-        y += 10.0;
 
         // The next goals.
         p.text(lx, y, 20.0, "Goals", GOLD);
         y += 24.0;
         for q in g.current_goals() {
-            if y > f.y + f.h - 48.0 {
+            if y > f.y + f.h - 72.0 {
                 break;
             }
-            p.text(lx, y, 20.0, &q.text, INK);
+            p.text(lx, y, 20.0, &p.clip(&q.text, lw - 40.0), INK);
             p.right(lx + lw, y, 20.0, &format!("+{}", q.points), GOLD);
             y += 20.0;
             if let Some((label, _)) = goal_progress(g, &q.test) {
@@ -100,22 +102,71 @@ impl Panels {
             }
             y = p.para(lx + 14.0, y, lw - 14.0, &q.hint, DIM) + 6.0;
         }
-        let total = data().goals.len();
-        let line = format!("{} of {total} goals reached", r.done.len());
+        let more: u32 = r.chains.iter().map(|c| c.1).sum();
+        let line = format!("{} goals reached. There are always more.", r.done.len() as u32 + more);
         p.text(lx, f.y + f.h - 34.0, 20.0, &line, DIM);
 
-        // Rooms, best first.
+        // The right half: rooms, perks taken, or what the Kin are planning.
         let rx = lx + lw + 20.0;
-        p.text(rx, f.y + 14.0, 30.0, "Rooms", GOLD);
-        let rooms = &g.ext.rooms.list;
-        let homes = format!("{} homes · {} beds in rooms", g.homes(), g.beds());
-        p.right(f.x + f.w - 22.0, f.y + 22.0, 20.0, &homes, DIM);
+        for (i, name) in ["Rooms", "Perks", "Plans"].into_iter().enumerate() {
+            let c = rect(rx + i as f32 * 128.0, f.y + 16.0, 120.0, 32.0);
+            if p.chip(c, name, usize::from(self.colony_tab) == i) {
+                self.colony_tab = i as u8;
+                self.scroll[1] = 0.0;
+            }
+        }
         let v = rect(rx, f.y + 68.0, lw, f.h - 84.0);
+        match self.colony_tab {
+            1 => self.perks(p, g, v),
+            2 => plans(p, g, v, out),
+            _ => {
+                let homes = format!("{} homes · {} beds", g.homes(), g.beds());
+                p.right(f.x + f.w - 22.0, f.y + 22.0, 20.0, &homes, DIM);
+                self.rooms(p, g, v);
+            }
+        }
+    }
+
+    /// Every perk taken, with its rank and what it adds up to.
+    fn perks(&mut self, p: &mut Pen, g: &Game, v: Rect) {
+        const ROW: f32 = 66.0;
+        let r = &g.ext.renown;
+        if r.perks.is_empty() {
+            p.para(v.x, v.y, v.w, "Reach a new level of renown to choose the first.", DIM);
+            return;
+        }
+        let mut list: Vec<_> = r.perks.iter().filter_map(|id| perk(id)).map(|k| (r.rank(&k.id), k)).collect();
+        list.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+        let mut sc = self.scroll[1];
+        p.scroll(v, list.len() as f32 * ROW, &mut sc);
+        self.scroll[1] = sc;
+        for (i, (rank, k)) in list.into_iter().enumerate() {
+            let y = v.y + i as f32 * ROW - sc;
+            if y < v.y - 1.0 || y + ROW > v.y + v.h + 1.0 {
+                continue;
+            }
+            let row = rect(v.x, y, v.w - 12.0, ROW - 4.0);
+            let (hov, _) = p.row(row, false);
+            p.text(row.x + 14.0, row.y + 2.0, 20.0, &k.label, GOLD);
+            p.right(row.x + row.w - 10.0, row.y + 2.0, 20.0, &format!("Rank {rank}"), GOLD);
+            p.text(row.x + 14.0, row.y + 21.0, 20.0, &p.clip(&k.text, row.w - 28.0), INK);
+            let full = k.at(rank) / k.most * 100.0;
+            p.text(row.x + 14.0, row.y + 40.0, 20.0, &format!("{full:.0}% of the most it can be"), GOOD);
+            if hov {
+                p.tip(k.label.clone(), GOLD);
+                p.tip(k.text.clone(), INK);
+                p.tip(gain(k, rank), GOOD);
+            }
+        }
+    }
+
+    fn rooms(&mut self, p: &mut Pen, g: &Game, v: Rect) {
+        let rooms = &g.ext.rooms.list;
         if rooms.is_empty() {
             p.para(
-                rx,
+                v.x,
                 v.y,
-                lw,
+                v.w,
                 "No rooms yet. A room is a space closed in by walls, floor and roof, with a door or a ladder as the way in and a light inside. Its furniture says what it is: a bed makes a Bedroom, a Workbench a Workshop, a Store Chest a Storeroom. Press B to see them.",
                 DIM,
             );
@@ -215,4 +266,103 @@ impl Panels {
 
 fn count(n: u32, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+}
+
+/// What one more rank of a perk is worth.
+fn gain(k: &Perk, rank: u32) -> String {
+    let part = |n: u32| (k.at(n) / k.most * 100.0).round();
+    if rank == 0 {
+        format!("Can be taken again. The first rank gives {}% of the most it can be.", part(1))
+    } else {
+        format!("{}% of the most it can be now, {}% with one more rank.", part(rank), part(rank + 1))
+    }
+}
+
+/// What the Kin are planning on their own, what they remember, and the switches for it.
+fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
+    let m = &g.ext.mind;
+    let mine = g.may_choose_perk();
+    let mut y = v.y;
+    let habits = [
+        ("Kin build rooms and dig for stone", Habit::Build, !m.no_build),
+        ("Kin go on expeditions", Habit::Trek, !m.no_trek),
+    ];
+    for (label, h, on) in habits {
+        let mut now = on;
+        if mine {
+            if p.toggle(rect(v.x, y + 6.0, v.w, 24.0), label, &mut now) {
+                out.push(Cmd::Habit(h, now));
+            }
+        } else {
+            p.text(v.x, y + 6.0, 20.0, label, INK);
+            p.right(v.x + v.w, y + 6.0, 20.0, if on { "On" } else { "Off" }, DIM);
+        }
+        y += 34.0;
+    }
+    if !mine {
+        p.text(v.x, y, 20.0, "Only the host can change these.", DIM);
+        y += 22.0;
+    }
+    y += 6.0;
+    let (hx, hy) = g.world.hearth;
+    // Where something is from the first campfire, in plain words.
+    let side = |x: i32| if x < hx { "west" } else { "east" };
+    let place = |q: (i32, i32)| {
+        let down = q.1 - hy;
+        let deep = if down > 14 { format!(", {down} down") } else { String::new() };
+        format!("{} tiles {}{deep}", (q.0 - hx).abs(), side(q.0))
+    };
+    let head = |p: &mut Pen, y: &mut f32, t: &str| {
+        p.text(v.x, *y, 20.0, t, GOLD);
+        *y += 22.0;
+    };
+    head(p, &mut y, "Now");
+    let mut now: Vec<String> = vec![];
+    if let Some(s) = &m.site {
+        let what = s.kind.label();
+        now.push(format!("Building a {what}, {}. {} blocks to go.", place(s.at), g.ext.brain.site_left));
+    }
+    if let Some(d) = &m.mine {
+        now.push(format!("Digging for stone, coal and ore, {}.", place(d.at)));
+    }
+    if let Some(t) = &m.trek {
+        let n = count(t.who.len() as u32, "Kin").replace("Kins", "Kin");
+        now.push(match t.stage {
+            Stage::Pack => format!("{n} packing for an expedition."),
+            Stage::Out => format!("{n} on an expedition, heading {}.", place(t.goal)),
+            Stage::Look => format!("{n} looking around, {}.", place(t.goal)),
+            Stage::Back => format!("{n} coming home. {}", t.why),
+        });
+    }
+    if now.is_empty() {
+        now.push("Nothing of their own right now.".into());
+    }
+    for t in now {
+        y = p.para(v.x + 14.0, y, v.w - 14.0, &t, INK) + 2.0;
+    }
+    y += 6.0;
+    head(p, &mut y, "So far");
+    let t = format!(
+        "{} built, {} dug, {} back. Furthest from home: {} tiles.",
+        count(m.built, "room"),
+        count(m.mines, "mine"),
+        count(m.treks, "expedition"),
+        m.far
+    );
+    y = p.para(v.x + 14.0, y, v.w - 14.0, &t, INK) + 8.0;
+    head(p, &mut y, "What they remember");
+    let bad = m.scars.iter().rev().map(|s| (format!("Keep away: {}, {}.", s.woe.text(), place(s.at)), BAD));
+    let good = m.finds.iter().rev().map(|f| (format!("{} {}.", item_def(f.item).label, place(f.at)), GOOD));
+    // The newest of both, as many as fit.
+    let (bad, good): (Vec<_>, Vec<_>) = (bad.take(6).collect(), good.take(12).collect());
+    if bad.is_empty() && good.is_empty() {
+        p.para(v.x + 14.0, y, v.w - 14.0, "Nothing yet. They learn as they go.", DIM);
+    }
+    for (t, c) in bad.into_iter().chain(good) {
+        if y > v.y + v.h - 22.0 {
+            break;
+        }
+        p.text(v.x + 14.0, y, 20.0, &p.clip(&t, v.w - 20.0), c);
+        y += 20.0;
+    }
 }

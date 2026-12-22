@@ -10,11 +10,11 @@ use super::db::{TileId, find_tile, tile, tile_def};
 use super::game::Game;
 use super::path::P;
 use super::world::{R, World};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Bedroom,
     Kitchen,
@@ -124,6 +124,12 @@ pub struct Room {
     pub stars: u8,
 }
 impl Room {
+    /// Is this one of the blocks around the room?
+    pub fn shell(&self, p: P) -> bool {
+        (self.min.0 - 1..=self.max.0 + 1).contains(&p.0)
+            && (self.min.1 - 1..=self.max.1 + 1).contains(&p.1)
+            && self.tiles.iter().any(|t| (t.0 - p.0).abs() <= 1 && (t.1 - p.1).abs() <= 1)
+    }
     pub fn area(&self) -> usize {
         self.tiles.len()
     }
@@ -353,6 +359,9 @@ impl Game {
             if !anchor(self.world.get(p.0, p.1)) || found.iter().any(|r| r.has(p)) {
                 continue;
             }
+            if self.in_hold(p) {
+                continue;
+            }
             match detect(&self.world, p) {
                 Ok(r) => found.push(r),
                 Err(why) => loose.push((p, why)),
@@ -364,6 +373,16 @@ impl Game {
         if rooms.list.len() != before || !gone.is_empty() || first {
             rooms.reindex();
         }
+    }
+
+    /// Is this spot in another clan's Hold? Their houses are theirs: no Kin of ours sleeps there,
+    /// and they count for nothing here.
+    pub fn in_hold(&self, p: P) -> bool {
+        self.world.places.iter().any(|h| {
+            h.kind == super::world::PlaceKind::Hold
+                && (h.x - p.0).abs() <= h.r + 10
+                && (h.y - p.1).abs() <= h.r + 10
+        })
     }
 
     /// The best bonus of any room of this kind: what a Hall does for everyone.

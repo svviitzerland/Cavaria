@@ -842,9 +842,11 @@ pub fn draw(
             p.text(f.x + 30.0, f.y + 200.0, 20.0, "What the Kin became known for:", GOLD);
             for (i, id) in r.perks.iter().enumerate() {
                 let Some(k) = crate::sim::renown::perk(id) else { continue };
-                let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-                let (x, y) = (f.x + 30.0 + col * 370.0, f.y + 232.0 + row * 34.0);
-                p.text(x, y, 20.0, &k.label, INK);
+                let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+                let (x, y) = (f.x + 30.0 + col * 250.0, f.y + 232.0 + row * 30.0);
+                let rank = r.rank(id);
+                let t = if rank > 1 { format!("{}, rank {rank}", k.label) } else { k.label.clone() };
+                p.text(x, y, 20.0, &p.clip(&t, 244.0), INK);
             }
             if r.perks.is_empty() {
                 p.text(f.x + 30.0, f.y + 232.0, 20.0, "Nothing yet. They did it the hard way.", DIM);

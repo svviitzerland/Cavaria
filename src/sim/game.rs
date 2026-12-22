@@ -201,6 +201,8 @@ pub enum Cmd {
     Clan(u32, super::clans::ClanCmd),
     /// Pass the Lantern: steer this Kin; whoever held it goes back to the colony.
     Take(u32),
+    /// Let the Kin do something of their own accord, or not (the host only).
+    Habit(super::mind::Habit, bool),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -681,6 +683,7 @@ impl Game {
                 if let Some(k) = self.kin.iter_mut().find(|k| k.id == id) {
                     if k.follow || n < 3 {
                         k.follow = !k.follow;
+                        k.gear.left = !k.follow;
                         k.gear.lost = 0;
                         k.reset_task();
                     } else {
@@ -706,6 +709,7 @@ impl Game {
                     self.ext.orders += 1;
                 }
             }
+            Cmd::Habit(h, on) => self.habit(h, on),
             Cmd::Give(id) => self.give(id),
             Cmd::TakeGear(id, slot) => self.take_gear(id, slot),
             Cmd::Take(id) => {
@@ -994,27 +998,31 @@ impl Game {
         }
         for i in 0..self.world.places.len() {
             let pl = &self.world.places[i];
-            if pl.found || vec2(pl.x as f32, pl.y as f32).distance(p) > pl.r as f32 * 0.55 + 2.0 {
-                continue;
+            if !pl.found && vec2(pl.x as f32, pl.y as f32).distance(p) <= pl.r as f32 * 0.55 + 2.0 {
+                let who = self.companion_or_me();
+                self.come_upon(i, p, &who);
             }
-            self.world.places[i].found = true;
-            let (name, kind) = (self.world.places[i].name.clone(), self.world.places[i].kind);
-            let who = self.companion_or_me();
-            self.fx.push(Fx::Ring { at: p, r: 16.0, color: [0.6, 0.95, 0.9], ping: true });
-            if kind == PlaceKind::Hold {
-                self.meet_hold(i);
-            } else if kind == PlaceKind::Warren {
-                let (x, y) = (self.world.places[i].x, self.world.places[i].y);
-                self.wake_camp(x, y);
-                self.toast(name, "Discovered", [255, 150, 110]);
-            } else if kind == PlaceKind::Hut {
-                self.toast(name, "Nobody has lived here for a long time.", [210, 190, 150]);
-            } else if kind == PlaceKind::Vault || kind == PlaceKind::Camp {
-                self.chronicle.push((self.day, format!("{who} came upon {name}."), Tone::Wonder));
-                self.toast(name, "Discovered", [150, 230, 220]);
-            } else {
-                self.tell(Tale::Place, &who, "", &name, 0);
-            }
+        }
+    }
+
+    /// Someone comes upon place `i` for the first time.
+    pub(super) fn come_upon(&mut self, i: usize, p: Vec2, who: &str) {
+        self.world.places[i].found = true;
+        let (name, kind) = (self.world.places[i].name.clone(), self.world.places[i].kind);
+        self.fx.push(Fx::Ring { at: p, r: 16.0, color: [0.6, 0.95, 0.9], ping: true });
+        if kind == PlaceKind::Hold {
+            self.meet_hold(i);
+        } else if kind == PlaceKind::Warren {
+            let (x, y) = (self.world.places[i].x, self.world.places[i].y);
+            self.wake_camp(x, y);
+            self.toast(name, "Discovered", [255, 150, 110]);
+        } else if kind == PlaceKind::Hut {
+            self.toast(name, "Nobody has lived here for a long time.", [210, 190, 150]);
+        } else if kind == PlaceKind::Vault || kind == PlaceKind::Camp {
+            self.chronicle.push((self.day, format!("{who} came upon {name}."), Tone::Wonder));
+            self.toast(name, "Discovered", [150, 230, 220]);
+        } else {
+            self.tell(Tale::Place, who, "", &name, 0);
         }
     }
 

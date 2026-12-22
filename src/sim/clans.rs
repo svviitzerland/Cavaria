@@ -1349,6 +1349,9 @@ impl Game {
         match self.ext.clans.tier(c) {
             0 | 1 => Err("They only work for friends."),
             2 => Ok((if CLANS[c].temper == Temper::Merry { 30 } else { 45 }, Some(HIRE_DAYS))),
+            _ if self.kin.len() >= super::renown::data().kin_most => {
+                Err("The colony is as big as it can be.")
+            }
             _ if self.kin.len() >= self.kin_cap() => Err("No room in the colony: earn more renown first."),
             _ => Ok((0, None)),
         }

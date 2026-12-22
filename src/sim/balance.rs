@@ -162,7 +162,7 @@ fn balance_of_ore() {
 
 /// A new world with the basic village an idle player would lay out: a workbench, a kitchen,
 /// three beds and a row of planters with a handful of seed.
-fn village(seed: u64) -> Game {
+pub(super) fn village(seed: u64) -> Game {
     let mut g = Game::new(seed);
     let (hx, hy) = g.world.hearth;
     for (dx, t) in
@@ -240,10 +240,9 @@ fn colony_watched_days(seed: u64, days: i32) -> Watched {
                 {
                     resting += DT;
                 }
-                if matches!(
-                    k.task,
-                    super::kin::Task::Idle | super::kin::Task::Walk | super::kin::Task::Chat(_)
-                ) {
+                // A guard's round, an expedition or a hand to someone is a walk with a purpose. Every
+                // pause along it, a guard's too, is idling.
+                if super::census::idle(k) {
                     idle += DT;
                     if !k.gear.stuck.is_empty() {
                         *why.entry(k.gear.stuck.clone()).or_insert(0) += 1;
@@ -276,7 +275,7 @@ fn balance_of_colony() {
         let free = (idle + resting) / awake;
         assert!(resting / awake < 0.12, "seed {seed}: resting {:.0}% of the day", resting / awake * 100.0);
         assert!(free < 0.65, "seed {seed}: Kin free {:.0}% of the day", free * 100.0);
-        assert!(idle / awake < 0.42, "seed {seed}: Kin idle {:.0}% of the day", idle / awake * 100.0);
+        assert!(idle / awake < 0.22, "seed {seed}: Kin idle {:.0}% of the day", idle / awake * 100.0);
         idle_sum += idle / awake;
         assert!(g.food_days() > 0.0, "seed {seed}: the larder ran dry");
         let died = g.chronicle.iter().filter(|c| c.1.contains(" died.")).count();
@@ -312,10 +311,10 @@ fn balance_of_colony() {
         assert!(g.kin.len() >= 2, "seed {seed}: the colony collapsed");
         assert!(g.chronicle.len() > 10, "seed {seed}: nothing happens");
     }
-    // Before homes these four averaged 35% idle (30, 39, 36 and 36). Nobody stands about now.
+    // Version 0.1.0 averaged 27% here and as much as 37%. Eight seeds average under 10% now.
     let mean = idle_sum / 4.0;
     println!("mean idle {:.0}%", mean * 100.0);
-    assert!(mean < 0.30, "Kin idle {:.0}% of the day on average", mean * 100.0);
+    assert!(mean < 0.15, "Kin idle {:.0}% of the day on average", mean * 100.0);
 }
 
 /// Uses whatever is held on a tile until it changes. Returns the seconds it took.
@@ -866,11 +865,15 @@ impl Bot {
             self.tick(Input { x: s as f32, ..Default::default() });
         }
     }
-    /// Does this tile carry a station, a bed or a plant?
+    /// Does this tile carry a station, a bed or a plant? The wide ones stand on three.
     fn holds_up(&self, x: i32, y: i32) -> bool {
-        let above = self.g.world.get(x, y - 1);
-        let d = tile_def(above);
-        above == tile::HEARTH || above != tile::AIR && d.needs == super::db::Needs::Below && !d.frail
+        (-1..=1).any(|side| {
+            let above = self.g.world.get(x + side, y - 1);
+            let d = tile_def(above);
+            (side == 0 || d.wide)
+                && (above == tile::HEARTH
+                    || above != tile::AIR && d.needs == super::db::Needs::Below && !d.frail)
+        })
     }
     /// Gets out of a corner the bot cannot reason its way out of.
     fn lift(&mut self, x: i32, y: i32) {

@@ -42,8 +42,16 @@ const KIN_SPEED: f32 = 4.6;
 /// Allies within this many tiles count; foes within this of the one faced.
 const ALLY_R: f32 = 8.0;
 const PACK_R: f32 = 7.0;
+/// How long before someone who ran dares go back for a friend, in ticks.
+pub const BREATH: u64 = 480;
+/// Fallen this close together fell to the same thing.
+const LOST_R: f32 = 24.0;
+/// How much stronger rescuers must be than what stands over the fallen.
+const RESCUE: f32 = 0.8;
 /// Seconds a judgement holds before it is made again.
 const RETHINK: u64 = 20;
+/// Near enough to matter even through rock.
+const CLOSE: f32 = 3.0;
 /// How long a call for help stands, in ticks, and how far it carries.
 pub const ALARM_FOR: u64 = 600;
 pub const ALARM_R: i32 = 30;
@@ -54,6 +62,13 @@ pub fn hostile(m: &Mob) -> bool {
     d.dmg > 0.0
         && m.hp > 0.0
         && (!matches!(d.ai, Ai::Moth | Ai::Boar | Ai::Graze | Ai::Swim) || m.anger > 0.0)
+}
+
+impl super::kin::Kin {
+    /// Has run for their life in the last `ticks`, and will not turn round yet.
+    pub(super) fn shaken(&self, now: u64, ticks: u64) -> bool {
+        self.gear.fled > 0 && now < self.gear.fled + ticks
+    }
 }
 
 impl Game {
@@ -69,7 +84,7 @@ impl Game {
         let own = k.gear.weapon.and_then(value);
         let shared = || self.stores.iter().filter_map(|(it, _)| value(it)).max_by(|a, b| a.0.total_cmp(&b.0));
         let (arm, bow) = own.or_else(shared).unwrap_or((4.0 + f32::from(self.best_tier) * 2.0, false));
-        let strong = if k.has(Trait::Strong) { 1.35 } else { 1.0 };
+        let strong = k.might();
         ((arm + k.skills[4] * 1.2) * strong * (1.0 + self.boons.of(Boon::Might)), bow)
     }
 
@@ -95,7 +110,12 @@ impl Game {
     fn pack(&self, j: usize) -> Vec<usize> {
         let at = self.mobs[j].body.center();
         (0..self.mobs.len())
-            .filter(|m| hostile(&self.mobs[*m]) && self.mobs[*m].body.center().distance(at) < PACK_R)
+            .filter(|m| {
+                let c = self.mobs[*m].body.center();
+                hostile(&self.mobs[*m])
+                    && c.distance(at) < PACK_R
+                    && (c.distance(at) < CLOSE || self.world.sees(at.x, at.y, c.x, c.y))
+            })
             .collect()
     }
 
@@ -110,7 +130,9 @@ impl Game {
         let mut us = Side::default();
         let mut kin = 0;
         for (a, k) in self.kin.iter().enumerate() {
-            let stands = a == i || k.downed <= 0.0 && !k.asleep && !k.has(Trait::Timid);
+            // Whoever is already running is no help: when enough turn, everyone does.
+            let runs = k.gear.stance.is_some_and(|s| s.0 == Stance::Flee && self.tick < s.1 + RETHINK * 2);
+            let stands = a == i || k.downed <= 0.0 && !k.asleep && !runs && !k.has(Trait::Timid);
             if stands && k.body.center().distance(at) < ALLY_R {
                 us.dps += self.kin_dps(a, armor);
                 us.hp += self.kin_ehp(a, bite);
@@ -132,6 +154,39 @@ impl Game {
             boss |= d.boss;
         }
         (us, them, kin, players.len(), boss)
+    }
+
+    /// Would these Kin together get someone out of what still prowls around `t`? One after another
+    /// into the same jaws helps nobody. A friend is worth more of a risk than a quarrel is.
+    pub(super) fn can_rescue(&self, who: &[usize], t: P) -> bool {
+        let at = super::game::tile_center(t.0, t.1);
+        // Out in the wild with more than one down, whatever did it may still be about: as many go
+        // as lie there, or nobody.
+        let lost = self.kin.iter().filter(|k| k.downed > 0.0 && k.body.center().distance(at) < LOST_R);
+        let home = self.base_near(t);
+        if (home.0 - t.0).abs() + (home.1 - t.1).abs() > 24 && who.len() < lost.count() {
+            return false;
+        }
+        let Some(j) = (0..self.mobs.len()).find(|j| {
+            let c = self.mobs[*j].body.center();
+            hostile(&self.mobs[*j])
+                && c.distance(at) < PACK_R
+                && (c.distance(at) < CLOSE || self.world.sees(at.x, at.y, c.x, c.y))
+        }) else {
+            return true;
+        };
+        let mut them = Side::default();
+        for m in self.pack(j) {
+            them.dps += self.mobs[m].def().dmg * 0.7 / BITE;
+            them.hp += self.mobs[m].hp;
+        }
+        let bite = self.mobs[j].def().dmg;
+        let mut us = Side::default();
+        for i in who {
+            us.dps += self.kin_dps(*i, self.mobs[j].def().armor);
+            us.hp += self.kin_ehp(*i, bite);
+        }
+        us.strength() >= RESCUE * them.strength()
     }
 
     /// The best a player could do with what is in the pack, per second.
@@ -175,6 +230,10 @@ impl Game {
         if k.hp < k.max_hp() * 0.3 && !k.has(Trait::Brave) {
             need *= 2.0;
         }
+        // Nobody starves in a hole for fear of what sits on the way out.
+        if k.food < 12.0 {
+            need *= 0.35;
+        }
         if us.strength() >= need * them.strength() {
             return Stance::Fight;
         }
@@ -189,6 +248,40 @@ impl Game {
             return Stance::Fight;
         }
         Stance::Flee
+    }
+
+    /// Whom Kin `i` turns on: the nearest, but sooner one that is hurt, one somebody is already
+    /// striking, or one at the throat of someone who can hardly stand.
+    pub(super) fn pick_foe(&self, i: usize, at: Vec2, range: f32) -> Option<(usize, f32)> {
+        let focus = self.ext.brain.focus.filter(|f| self.tick < f.1 + 180).map(|f| f.0);
+        let weak: Vec<Vec2> = self
+            .kin
+            .iter()
+            .enumerate()
+            .filter(|(j, k)| *j != i && k.hp < k.max_hp() * 0.35)
+            .map(|(_, k)| k.body.center())
+            .filter(|c| c.distance(at) < range)
+            .collect();
+        self.mobs
+            .iter()
+            .enumerate()
+            // What is behind rock is no concern of theirs until it is close.
+            .filter(|(_, m)| {
+                let c = m.body.center();
+                let d = c.distance(at);
+                hostile(m) && d < range && (d < CLOSE || self.world.sees(at.x, at.y, c.x, c.y))
+            })
+            .map(|(j, m)| {
+                let c = m.body.center();
+                let near = c.distance(at);
+                let threat = weak.iter().any(|w| w.distance(c) < 2.5);
+                let pull = m.hp / m.def().hp * 3.0
+                    - if focus == Some(m.id) { 2.5 } else { 0.0 }
+                    - if threat { 4.0 } else { 0.0 };
+                (j, near, near + pull)
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(j, d, _)| (j, d))
     }
 
     /// The judgement for Kin `i` against creature `j`, made again only every so often.
@@ -209,6 +302,15 @@ impl Game {
     pub(super) fn flee(&mut self, i: usize, j: usize) {
         let foe = self.mobs[j].body.tile();
         self.ext.brain.alarm = Some((foe, self.tick));
+        self.kin[i].gear.fled = self.tick.max(1);
+        // Out in the deep, what we ran from is worth remembering, and the party goes home.
+        let at = self.kin[i].tile();
+        if at.1 > self.world.surface_at(at.0) + 10 {
+            self.scar(foe, super::mind::Woe::Beast);
+        }
+        if self.on_trek(self.kin[i].id) {
+            self.trek_home("Too much for us. Home, together.");
+        }
         let k = &self.kin[i];
         if k.task == Task::Walk && !k.arrived() && k.gear.aid == super::brain::Aid::None {
             return;
@@ -285,7 +387,14 @@ impl Game {
         let able =
             k.role == Role::Guard || k.has(Trait::Brave) || k.hp > k.max_hp() * 0.6 && !k.has(Trait::Timid);
         let coming = self.kin.iter().filter(|k| k.gear.aid == super::brain::Aid::Defend).count();
-        if self.tick > when + ALARM_FOR || !near || !able || coming >= 3 || k.follow {
+        // Whoever just ran from the same thing does not run back into it.
+        if self.tick > when + ALARM_FOR
+            || !near
+            || !able
+            || k.shaken(self.tick, ALARM_FOR * 4)
+            || coming >= 3
+            || k.follow
+        {
             return false;
         }
         let w = &self.world;

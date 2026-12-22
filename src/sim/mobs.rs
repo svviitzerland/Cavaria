@@ -467,6 +467,7 @@ impl Game {
             for dx in -1..=1 {
                 if self.world.get(x + dx, y + dy) == tile::TORCH {
                     self.world.set(x + dx, y + dy, tile::AIR);
+                    self.note_repair(x + dx, y + dy, tile::TORCH);
                     self.drop_item(tile_center(x + dx, y + dy), super::db::item::TORCH, 1);
                     self.fx_at(Sfx::Whisper, c);
                 }

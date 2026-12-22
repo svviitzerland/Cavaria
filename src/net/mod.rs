@@ -23,7 +23,7 @@ pub use wire::{Pad, Patch, Tick};
 /// This game's version, as servers and players tell each other.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped whenever a message changes shape. Both sides must agree exactly.
-pub const PROTOCOL: u16 = 1;
+pub const PROTOCOL: u16 = 2;
 /// The customary port for a Cavaria server.
 pub const PORT: u16 = 7777;
 /// Largest frame a player may send.

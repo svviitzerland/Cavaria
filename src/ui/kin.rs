@@ -394,6 +394,14 @@ impl Panels {
             let s = p.clip(&format!("Held up: {}", k.gear.stuck), dw);
             p.text(x, y, 20.0, &s, BAD);
             y += 22.0;
+        } else if !k.gear.why.is_empty() && seat.is_none() {
+            // Nobody asked for this: they say why.
+            let s = format!("Because {}", k.gear.why);
+            p.text(x, y, 20.0, &p.clip(&s, dw), TEAL);
+            if p.hover(rect(x, y, dw, 20.0)) {
+                p.tip(s, INK);
+            }
+            y += 22.0;
         }
         if seat.is_none() {
             let th_ = p.clip(&format!("\"{}\"", k.thought), dw);

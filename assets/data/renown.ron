@@ -2,10 +2,14 @@
 // Colony Renown: goals bring renown, and each level of renown brings a newcomer (when a bed is
 // free in a real room), room for one more Kin, and a perk to choose. src/sim/renown.rs reads it.
 (
-    // Total renown at which each level is reached.
+    // Total renown at which each level is reached. After the last one the steps go on growing by
+    // one a level, for ever.
     levels: [4, 9, 15, 22, 30, 39, 49, 60, 72, 85, 99, 115, 132, 150],
     // Kin the colony can hold at level 0; each level adds one.
     kin_base: 4,
+    // The most Kin a colony holds. Set by how long thinking takes (docs/DECISIONS.md). Past it a
+    // level brings gifts instead of room.
+    kin_most: 40,
     // Shown three at a time, in order, skipping finished ones. `after` waits for that many broken
     // seals. `id` never changes: saves remember goals by it.
     goals: [
@@ -66,19 +70,29 @@
         (id:"giant", text:"Call up something enormous", hint:"Lures bring the great beasts of each country. See the Almanac, key L.", test:Giants(1), points:2),
         (id:"ally", text:"Become someone's ally", hint:"Answer a Hold's requests until they trust you.", test:Allies(1), points:2, after:1),
     ],
-    // Offered three at a time when a level is reached. Each can be taken once.
+    // Offered three at a time when a level is reached. Taking one again raises its rank. `amount`
+    // is the first rank. Later ranks add less and less, and never reach `most`.
     perks: [
-        (id:"delvers", label:"Delvers", text:"You and the Kin dig 25% faster.", boon:Dig, amount:0.25),
-        (id:"hitters", label:"Hard Hitters", text:"Blows land 25% harder, yours and theirs.", boon:Might, amount:0.25),
-        (id:"thick", label:"Thick Skins", text:"Everyone takes 20% less harm. You get 20 more health.", boon:Tough, amount:0.2),
-        (id:"menders", label:"Menders", text:"Health comes back 60% faster.", boon:Mend, amount:0.6),
-        (id:"green", label:"Green Hands", text:"Crops grow faster, and every harvest gives one more.", boon:Crops, amount:1.0),
-        (id:"lamps", label:"Lamplighters", text:"Brighter light, and your Call reaches 40% further.", boon:Light, amount:0.4),
-        (id:"lucky", label:"Lucky Finds", text:"More ore from every vein, and more in chests.", boon:Luck, amount:0.3),
-        (id:"stride", label:"Long Strides", text:"The Kin walk 15% faster, and you jump a little higher.", boon:Stride, amount:0.15),
-        (id:"thrift", label:"Thrifty Builders", text:"A quarter of the blocks you and the Kin put down cost nothing.", boon:Thrift, amount:0.25),
-        (id:"hush", label:"Soft Steps", text:"The deep stirs 30% less at your noise.", boon:Calm, amount:0.3),
-        (id:"cooks", label:"Good Cooks", text:"The Kin eat 20% less and their spirits stay higher.", boon:Appetite, amount:0.2),
-        (id:"makers", label:"Quick Makers", text:"Kin make things at stations 30% faster.", boon:Craft, amount:0.3),
+        (id:"delvers", label:"Delvers", text:"You and the Kin dig 25% faster.", boon:Dig, amount:0.25, most:1.0),
+        (id:"hitters", label:"Hard Hitters", text:"Blows land 25% harder, yours and theirs.", boon:Might, amount:0.25, most:1.0),
+        (id:"thick", label:"Thick Skins", text:"Everyone takes 20% less harm. You get 20 more health.", boon:Tough, amount:0.2, most:0.5),
+        (id:"menders", label:"Menders", text:"Health comes back 60% faster.", boon:Mend, amount:0.6, most:2.4),
+        (id:"green", label:"Green Hands", text:"Crops grow faster, and every harvest gives one more.", boon:Crops, amount:1.0, most:3.0),
+        (id:"lamps", label:"Lamplighters", text:"Brighter light, and your Call reaches 40% further.", boon:Light, amount:0.4, most:1.0),
+        (id:"lucky", label:"Lucky Finds", text:"More ore from every vein, and more in chests.", boon:Luck, amount:0.3, most:1.2),
+        (id:"stride", label:"Long Strides", text:"The Kin walk 15% faster, and you jump a little higher.", boon:Stride, amount:0.15, most:0.4),
+        (id:"thrift", label:"Thrifty Builders", text:"A quarter of the blocks you and the Kin put down cost nothing.", boon:Thrift, amount:0.25, most:0.6),
+        (id:"hush", label:"Soft Steps", text:"The deep stirs 30% less at your noise.", boon:Calm, amount:0.3, most:0.7),
+        (id:"cooks", label:"Good Cooks", text:"The Kin eat 20% less and their spirits stay higher.", boon:Appetite, amount:0.2, most:0.6),
+        (id:"makers", label:"Quick Makers", text:"Kin make things at stations 30% faster.", boon:Craft, amount:0.3, most:1.5),
+        (id:"rise", label:"Hard to Keep Down", text:"A Kin who falls may get up alone once nothing is near.", boon:Rise, amount:0.3, most:1.0),
+        (id:"teach", label:"Good Teachers", text:"Everyone learns faster, and more so beside someone skilled.", boon:Teach, amount:0.5, most:3.0),
+        (id:"pockets", label:"Deep Pockets", text:"The Kin carry 30% more before they go to put it away.", boon:Carry, amount:0.3, most:1.5),
+        (id:"maps", label:"Old Maps", text:"Some mornings a map turns up and shows a place nobody has been to.", boon:Maps, amount:0.3, most:0.9),
+        (id:"seedlings", label:"Seed Droppers", text:"A felled tree may leave a sapling where it stood.", boon:Regrow, amount:0.35, most:0.9),
+        (id:"embers", label:"Hot Embers", text:"The first campfire burns enemies harder and from further away.", boon:Fire, amount:0.5, most:2.0),
+        (id:"welcome", label:"Warm Welcome", text:"Newcomers arrive more skilled, with bread for the Stores.", boon:Welcome, amount:0.5, most:2.0),
+        (id:"pathfinders", label:"Pathfinders", text:"Expeditions stay out longer, and in time more Kin go along.", boon:Trek, amount:0.4, most:2.5),
+        (id:"savers", label:"Scrap Savers", text:"Some of what the Kin use to make things is left over.", boon:Scrap, amount:0.15, most:0.6),
     ],
 )

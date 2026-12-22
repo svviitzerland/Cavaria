@@ -1,0 +1,219 @@
+//! A census of how the Kin spend their days, for tuning. Run by hand:
+//! `SEEDS=1,2,3,4 DAYS=12 cargo test --release census -- --ignored --nocapture`
+use super::balance::village;
+use super::body::DT;
+use super::db::item_def;
+use super::game::{Cmd, DAY_SECS, Game, MarkKind};
+use super::kin::{Role, Task};
+use super::player::Input;
+use std::collections::BTreeMap;
+
+/// The land around a spot in letters, to see what the Kin have made of it.
+pub fn map(g: &Game, cx: i32, cy: i32, rx: i32, ry: i32) -> String {
+    use super::db::{tile, tile_def};
+    let mut out = String::new();
+    for y in cy - ry..=cy + ry {
+        out.extend(format!("{y:4} ").chars());
+        for x in cx - rx..=cx + rx {
+            let t = g.world.get(x, y);
+            let (l, lava) = g.world.liquid(x, y);
+            let c = if g.kin.iter().any(|k| k.tile() == (x, y)) {
+                'K'
+            } else if let Some(m) = g.marks.get(&(x, y)) {
+                if m.mark == super::kin::Mark::Dig { 'x' } else { '+' }
+            } else {
+                match t {
+                    tile::AIR if l > 30 => {
+                        if lava {
+                            '!'
+                        } else {
+                            '~'
+                        }
+                    }
+                    tile::AIR if g.world.wall(x, y) != 0 => ',',
+                    tile::AIR => ' ',
+                    tile::DIRT | tile::GRASS => ':',
+                    tile::STONE => '#',
+                    tile::CLAY => '%',
+                    tile::PLANKS => '=',
+                    tile::BRICK => 'H',
+                    tile::DOOR | tile::DOOR_OPEN => 'D',
+                    tile::BED => 'B',
+                    tile::TORCH => 'i',
+                    tile::TRUNK => 'T',
+                    tile::LEAVES => '^',
+                    tile::PLATFORM => '-',
+                    tile::LADDER | tile::ROPE => 'L',
+                    tile::WORKBENCH => 'W',
+                    tile::FORGE => 'F',
+                    tile::KITCHEN => 'C',
+                    tile::STORECHEST | tile::BARREL => 'S',
+                    tile::HEARTH | tile::CAMPFIRE => 'A',
+                    tile::FARMSOIL => 'f',
+                    _ if tile_def(t).ore => 'o',
+                    _ if tile_def(t).solid => '@',
+                    _ => '.',
+                }
+            };
+            out.push(c);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Doing nothing useful: standing, strolling or chatting. A walk with a purpose (rounds, an
+/// expedition, a hand to someone) is not idling, but every pause along it is.
+pub fn idle(k: &super::kin::Kin) -> bool {
+    match k.task {
+        Task::Idle | Task::Chat(_) => true,
+        Task::Walk => k.gear.aid.none(),
+        _ => false,
+    }
+}
+
+/// What a waking moment went on.
+fn bucket(g: &Game, k: &super::kin::Kin) -> &'static str {
+    let there = k.arrived();
+    match k.task {
+        Task::Idle if k.role == Role::Guard => "guard-stand",
+        Task::Walk if k.role == Role::Guard && k.gear.aid == super::brain::Aid::None => "guard-walk",
+        Task::Idle if g.on_trek(k.id) => "trek-wait",
+        Task::Idle => "idle-stand",
+        Task::Walk if k.gear.aid == super::brain::Aid::Patrol => "patrol",
+        Task::Walk if k.gear.aid == super::brain::Aid::Trek => "trek-walk",
+        Task::Walk if k.gear.aid == super::brain::Aid::Haul => "haul",
+        Task::Walk if k.gear.aid == super::brain::Aid::Tend => "tend",
+        Task::Walk if k.gear.aid == super::brain::Aid::None => "idle-stroll",
+        Task::Walk => "aid-walk",
+        Task::Chat(_) => "chat",
+        Task::Rest if g.tide.is_some() || g.ext.raid.is_some() => "shelter",
+        Task::Rest if g.time < g.night_start() - 0.06 => "rest-day",
+        Task::Rest => "rest-night",
+        Task::Eat | Task::Sleep => "needs",
+        Task::Help(_) => "rescue",
+        _ if there => "work-hands",
+        _ => "work-walk",
+    }
+}
+
+#[test]
+#[ignore = "a manual tool for tuning"]
+fn census() {
+    let var = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
+    let seeds: Vec<u64> = var("SEEDS", "1,2,3,4").split(',').filter_map(|s| s.parse().ok()).collect();
+    let days: i32 = var("DAYS", "12").parse().unwrap_or(12);
+    let mut total = 0.0;
+    for &seed in &seeds {
+        let mut g = village(seed);
+        let (hx, hy) = g.world.hearth;
+        let mut by: BTreeMap<&'static str, f64> = BTreeMap::new();
+        let mut idle_by_hour = [0.0f64; 10];
+        let mut why: BTreeMap<String, u32> = BTreeMap::new();
+        let (mut awake, mut old_idle) = (0.0f64, 0.0f64);
+        let roles = |g: &Game| g.kin.iter().filter(|k| k.role == Role::Guard).count();
+        let g0 = roles(&g);
+        for d in 0..days {
+            g.command(Cmd::Mark(MarkKind::Dig, (hx + 18, hy + 1 + d * 2), (hx + 20, hy + 3 + d * 2)));
+            for _ in 0..(DAY_SECS / DT) as usize {
+                g.step(&Input::default());
+                g.fx.clear();
+                for k in g.kin.iter().filter(|k| !k.asleep && k.downed <= 0.0) {
+                    awake += 1.0;
+                    let b = bucket(&g, k);
+                    *by.entry(b).or_insert(0.0) += 1.0;
+                    if idle(k) {
+                        old_idle += 1.0;
+                        idle_by_hour[((g.time * 10.0) as usize).min(9)] += 1.0;
+                        if b.starts_with("idle") {
+                            *why.entry(format!("{} | {}", k.gear.stuck, k.thought)).or_insert(0) += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if std::env::var_os("MAP").is_some() {
+            let r = |k: &str, d: i32| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
+            println!("{}", map(&g, hx + r("MX", 0), hy + r("MY", 8), r("MW", 70), r("MH", 22)));
+            for r in &g.ext.rooms.list {
+                println!("   {:?} {:?}..{:?} stars {}", r.kind, r.min, r.max, r.stars);
+            }
+        }
+        let died: Vec<String> = g
+            .chronicle
+            .iter()
+            .filter(|c| c.1.contains(" died."))
+            .map(|c| format!("d{} {}", c.0, c.1))
+            .collect();
+        let mut v: Vec<_> = by.into_iter().collect();
+        v.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let split: Vec<String> = v.iter().map(|(k, n)| format!("{k} {:.1}", n / awake * 100.0)).collect();
+        total += old_idle / awake;
+        println!("seed {seed}: idle {:.1}%  | {}", old_idle / awake * 100.0, split.join(", "));
+        let hours: Vec<String> = idle_by_hour.iter().map(|h| format!("{:.1}", h / awake * 100.0)).collect();
+        println!("   idle by tenth of day: {}", hours.join(" "));
+        println!(
+            "   kin {} (guards {g0}->{}), died {} {died:?}; renown {} ({} pts), rooms {}, homes {}, beds {}, felled {}, food {:.1}, tier {}, explored {}, max depth {}, built {}, mines {}, treks {}, far {}",
+            g.kin.len(),
+            roles(&g),
+            died.len(),
+            g.ext.renown.level,
+            g.ext.renown.points,
+            g.ext.rooms.list.len(),
+            g.homes(),
+            g.beds(),
+            g.ext.felled,
+            g.food_days(),
+            g.best_tier,
+            g.world.places.iter().filter(|p| p.found).count(),
+            g.stats.max_depth,
+            g.ext.mind.built,
+            g.ext.mind.mines,
+            g.ext.mind.treks,
+            g.ext.mind.far
+        );
+        for c in
+            g.chronicle.iter().filter(|c| std::env::var_os("TELL").is_some() || c.1.contains(" came home."))
+        {
+            println!("   d{} {}", c.0, c.1);
+        }
+        let mut st: Vec<(String, u32)> =
+            g.stores.iter().map(|(i, n)| (item_def(i).label.clone(), n)).collect();
+        st.sort();
+        println!("   stores {}", st.iter().map(|(a, b)| format!("{a} {b}")).collect::<Vec<_>>().join(", "));
+        let mut w: Vec<_> = why.into_iter().collect();
+        w.sort_by_key(|x| std::cmp::Reverse(x.1));
+        for (t, n) in w.into_iter().take(8) {
+            println!("     {:.1}%  {t}", f64::from(n) / awake * 100.0);
+        }
+    }
+    println!("mean idle {:.1}%", total / seeds.len() as f64 * 100.0);
+}
+
+/// Writes a save made by this build after three days, for the test that old saves play on.
+#[test]
+#[ignore = "makes a fixture"]
+fn make_save() {
+    let mut g = village(7);
+    let (hx, hy) = g.world.hearth;
+    g.command(Cmd::Mark(MarkKind::Dig, (hx + 18, hy + 1), (hx + 20, hy + 5)));
+    for _ in 0..(DAY_SECS * 3.0 / DT) as usize {
+        g.step(&Input::default());
+        g.fx.clear();
+    }
+    let b = super::save::encode(&g);
+    println!("{} bytes, day {}, {} Kin", b.len(), g.day, g.kin.len());
+    std::fs::write(std::env::var("OUT").expect("OUT"), b).expect("written");
+}
+
+/// Why no ground was good enough to build on, over a few seeds.
+#[test]
+#[ignore = "a manual tool for tuning"]
+fn sites() {
+    for seed in 1..=8 {
+        let mut g = village(seed);
+        g.reach_now();
+        let (n, best) = g.survey_sites();
+        println!("seed {seed} climate {}: {n:?} best {best:?}", g.world.climate);
+    }
+}
