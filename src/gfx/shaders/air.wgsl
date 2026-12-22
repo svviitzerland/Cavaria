@@ -9,7 +9,6 @@ struct Air {
   sun: vec4f,  // place in the picture, how much of it comes through
   moon: vec4f,
   bolt: vec4f, // lightning: x as a share of the picture, seed, strength, w 1 while the sun lights the land
-  year: vec4f, // fresh green, turned leaves, bare boughs, snow
 };
 struct Lay {
   whole: vec2f, // where the layer stands in its own space, in whole art pixels
@@ -17,6 +16,8 @@ struct Lay {
   kind: f32, slot: f32, haze: f32, foot: f32,
   edge: f32, soft: f32, side: f32, shown: f32, // a border between two countries in the picture
   pair: f32, a: f32, b: f32, c: f32, // pair: it lies beside the next one, not before it
+  year: vec4f, // fresh green, turned leaves, bare boughs, snow
+  tone: vec4f, // a tone over its colours, w how much of it
 };
 struct Far {
   air: Air,

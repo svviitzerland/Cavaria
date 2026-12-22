@@ -21,4 +21,18 @@
  rain: (at:0.0, sky:((84,96,112),(112,125,139),(143,155,164),(168,178,182)), haze:(148,160,168), mist:(170,179,184), thick:0.9, even:(0.50,0.55,0.60), beam:(0.10,0.10,0.10), glow:(0.0,0.0,0.0), stars:0.0),
  // Sand in the air over the dunes.
  sand: (at:0.0, sky:((150,132,110),(186,156,116),(208,170,118),(222,182,124)), haze:(214,176,122), mist:(220,182,126), thick:0.7, even:(0.50,0.42,0.30), beam:(0.24,0.18,0.12), glow:(0.0,0.0,0.0), stars:0.0),
+ // No two evenings are alike. Every morning and every evening mixes two of these. They say how
+ // much red, green and blue is left of the sky overhead, of the sky at the horizon, and of the light of the low sun.
+ moods: [
+  // As in the table above.
+  (high:(1.0,1.0,1.0), low:(1.0,1.0,1.0), beam:(1.0,1.0,1.0)),
+  // Gold.
+  (high:(1.04,1.02,0.86), low:(1.10,1.08,0.58), beam:(1.08,1.02,0.66)),
+  // Rose.
+  (high:(1.08,0.86,1.00), low:(1.12,0.76,0.98), beam:(1.08,0.82,0.92)),
+  // Violet.
+  (high:(0.92,0.80,1.20), low:(0.92,0.70,1.32), beam:(1.00,0.80,1.12)),
+  // Clear and cool.
+  (high:(0.78,1.00,1.10), low:(0.86,1.10,1.18), beam:(1.00,1.00,0.92)),
+ ],
 )

@@ -81,7 +81,10 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **The horizon stays.** Height moves the land behind by a few pixels only, and a jump not at all: the picture waits for a jumper to come down again. Climbing to the clouds or into a pit shifts it softly towards a limit. A backdrop that goes up and down with every hop made people dizzy.
 - **Painted once, lit by the hour.** The strips hold colour and form, never light. Sun, moon, haze and mist come from a table of hours and are worked out per pixel, so one painting serves the whole day, rain and storms.
 - **Nothing made by hands.** No roofs, fields or roads in the distance. A house nobody can walk to is a promise the world does not keep.
-- **One country fades into the next.** Near a border both lands are drawn, each on its side of a soft edge that crosses the picture layer by layer. At most two are in memory.
+- **No two worlds have the same one.** Seed, land and stretch say what lies behind (`Place`), so a new world has another view from home, and so has every stretch of 230 tiles (`World::stretch_at`). A guest sees what the host sees: `a_guest_looks_at_the_same_land_as_the_host`.
+- **It fits the ground.** Snow lies behind snow and sand behind sand. A country without a painting of its own takes the woods, turned, bared, snowed in or toned to match (`fit`).
+- **One country fades into the next.** Near a border both lands are drawn, each on its side of a soft edge that crosses the picture layer by layer. Two are on the graphics card. The next one on the way is painted ahead and waits packed, with the last few that were seen.
+- **Every evening has its own colours,** mixed from gold, rose, violet and clear by seed and day (`moods` in `sky.ron`). Noon and night stay the same, so nothing jumps.
 - **A pit shows the sky, a hole shows earth.** Up to three tiles under the level of the ground the far land can be seen where open air leads to it (`Light::mouths`).
 
 ## Homes, renown and seals

@@ -10,6 +10,17 @@ pub const H: usize = 256;
 /// Strips of one country, from the farthest (0) to the nearest (4).
 pub const LAYERS: usize = 5;
 
+/// Which piece of far land. The same numbers always give the same picture, on every machine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Place {
+    /// The seed of the world.
+    pub seed: u64,
+    /// 0 green woods, 1 snowfields, 2 red woods, 3 dunes, 4 heath, 5 fens, 6 high peaks, 7 ash fields.
+    pub land: u8,
+    /// Which stretch of the endless land, counted along x. Every stretch has a view of its own.
+    pub stretch: i32,
+}
+
 pub struct Strip {
     /// Own colour (sRGB, in plain even daylight) and cover of each art pixel, row by row from the top.
     pub color: Vec<[u8; 4]>,
@@ -1120,14 +1131,14 @@ const CLOSE: Vale = Vale {
     seed: 85,
 };
 
-pub fn stand(_land: usize, layer: usize) -> Stand {
+pub fn stand(_place: Place, layer: usize) -> Stand {
     Stand {
         pace: [0.03, 0.06, 0.12, 0.22, 0.38][layer],
         foot: [6.0, 26.0, 60.0, 112.0, 205.0][layer],
         haze: [0.58, 0.42, 0.26, 0.14, 0.06][layer],
     }
 }
-pub fn paint(_land: usize, layer: usize) -> Strip {
+pub fn paint(_place: Place, layer: usize) -> Strip {
     match layer {
         0 => far_range(),
         1 => high_woods(),
@@ -1137,6 +1148,6 @@ pub fn paint(_land: usize, layer: usize) -> Strip {
     }
     .strip()
 }
-pub fn clouds(_layer: usize) -> Strip {
+pub fn clouds(_seed: u64, _layer: usize) -> Strip {
     Canvas::new().strip()
 }

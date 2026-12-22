@@ -1,10 +1,10 @@
 //! Turns the simulation into sprites, light and globals for one frame.
-use super::air::{Now, smooth};
+use super::air::Now;
 use super::anim::{self, Blow, Ctx, Face, Fig};
 use super::arrive::{self as arrival, Pose};
 use super::art::{self, Hold};
 use super::atlas::{Atlas, Spr};
-use super::backdrop::{Backdrop, Sight};
+use super::backdrop::{Backdrop, Sight, around};
 use super::camera::{Camera, PX, level};
 use super::canvas::mix;
 use super::fx::Effects;
@@ -266,21 +266,23 @@ impl Frame {
         }
 
         let ground = level(&g.world, cam.exact().x, 48);
-        let lands = border(&g.world, cam.pos.x as i32);
+        let land = around(&g.world, cam.pos.x as i32);
         let (open, deep) = self.light.behind();
         let sight = Sight {
             at: mid,
-            seed: g.world.seed,
             ground: ground * f64::from(PX),
-            lands: [lands.0, lands.1],
-            border: f64::from(lands.2) * f64::from(PX),
+            lands: land.lands,
+            border: f64::from(land.border) * f64::from(PX),
+            beyond: land.beyond,
             now: Now {
                 clock: t,
                 night: n,
                 rain: calm[1],
                 storm: calm[2],
                 fog: wx.fog,
-                dune: share(lands, cam.pos.x, 3),
+                dune: land.share(cam.pos.x, 3),
+                seed: g.world.seed,
+                day: g.day,
                 bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2]],
                 ..Default::default()
             },
@@ -359,7 +361,12 @@ impl Frame {
             cave: cam.cave,
             weather: [calm[1], calm[0], wx.fog, calm[2]],
             bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2], self.drift],
-            clim: [f32::from(lands.0), f32::from(lands.1), lands.2 as f32 * PX, 18.0 * PX],
+            clim: [
+                f32::from(land.lands[0].land),
+                f32::from(land.lands[1].land),
+                land.border as f32 * PX,
+                18.0 * PX,
+            ],
             rings,
             ring_c,
         }
@@ -1568,27 +1575,6 @@ fn letter_z(out: &mut Batch, white: Spr, p: Vec2, s: f32, c: [u8; 4]) {
         out.rect(white, p.x + s - 1.0 - i as f32, p.y + i as f32, 1.0, 1.0, look);
     }
     out.rect(white, p.x, p.y + s - 1.0, s, 1.0, look);
-}
-
-/// The countries west and east of the nearest border, and the first column of the eastern one. Both are the
-/// same when no border is near. Countries are far wider than the view.
-fn border(w: &World, x: i32) -> (u8, u8, i32) {
-    let here = w.climate_at(x);
-    let far = (8..=112).step_by(8).flat_map(|d| [x - d, x + d]).find(|&x| w.climate_at(x) != here);
-    let Some(far) = far else { return (here, here, i32::MAX / 32) };
-    let (mut own, mut other) = (x, far);
-    while (own - other).abs() > 1 {
-        let mid = i32::midpoint(own, other);
-        *(if w.climate_at(mid) == here { &mut own } else { &mut other }) = mid;
-    }
-    let beyond = w.climate_at(other);
-    if other > own { (here, beyond, other) } else { (beyond, here, own) }
-}
-/// How much of the picture belongs to one kind of country.
-fn share((west, east, at): (u8, u8, i32), x: f32, land: u8) -> f32 {
-    let m = smooth(-34.0, 34.0, x - at as f32);
-    let is = |l: u8| f32::from(u8::from(l == land));
-    is(west) * (1.0 - m) + is(east) * m
 }
 
 /// 0 in open daylight, 1 underground or at night.

@@ -107,13 +107,15 @@ fn cloud(l: Lay, q: vec2f) -> vec4f {
 // ---------------- Land ----------------
 
 // What the year does to leaf and grass (`leaf` how much of it there is) and to ground where snow lies (`lie`
-// how readily).
-fn year(own: vec3f, leaf: f32, lie: f32) -> vec3f {
-  let y = far.air.year; let l = lum(own);
+// how readily, 0 never). Between them comes the tone of the country.
+fn year(own: vec3f, y: vec4f, tone: vec4f, leaf: f32, lie: f32) -> vec3f {
+  let l = lum(own);
   var c = mix(own, own * vec3f(1.15, 1.25, 0.75), y.x * leaf);
   c = mix(c, vec3f(2.60, 1.15, 0.30) * l, y.y * leaf);
   c = mix(c, vec3f(1.25, 1.02, 0.86) * l, y.z * leaf);
-  return mix(c, vec3f(0.80, 0.86, 0.93), smoothstep(0.0, 0.16, lie + y.w * 1.16 - 1.0));
+  c = mix(c, tone.rgb * (0.30 + 1.4 * lum(c)), tone.w);
+  let snow = smoothstep(0.0, 0.16, lie + y.w * 1.16 - 1.0) * smoothstep(0.0, 0.10, lie);
+  return mix(c, vec3f(0.56, 0.64, 0.78), snow);
 }
 // How much of this country there is at a place, near the border to the next one.
 fn share(l: Lay, x: f32) -> f32 {
@@ -130,7 +132,7 @@ fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   if (k <= 0.0) { return vec4f(0.0); }
   let f = textureLoad(form, at, i32(l.slot), 0);
   let glow = glow_at(p) * 0.8;
-  var v = year(c.rgb, f.a, f.b) * shine(mix(f.r, f.g, far.air.even.w));
+  var v = year(c.rgb, l.year, l.tone, f.a, f.b) * shine(mix(f.r, f.g, far.air.even.w));
   // Air between, then mist that lies thick at the feet of each layer. Under them there is nothing else.
   v = mix(v, far.air.haze.rgb + glow, l.haze);
   let up = f32(size.y - 1 - row);
