@@ -22,9 +22,12 @@ The sim talks outwards only through a queue of `Fx` events; the client talks inw
 ## Frame
 1. CPU flood-fill light (RGB, tile resolution, view plus margin).
 2. G-buffer at art resolution: albedo, normal + ore mask, emissive.
-3. Composite: parallax background, light sampled bicubically, normals lit from the light gradient, contact shadow, water, echo rings.
-4. Bloom chain, then upscale with sub-pixel camera, grade, Hush desaturation.
-5. UI at native resolution.
+3. Near picture at art resolution: light sampled bicubically, normals lit from the light gradient, contact shadow, water, weather, echo rings. It goes into two targets, its own light and how much of what lies behind comes through.
+4. Far layers at art resolution, each into a picture of its own at a whole pixel offset: the land behind, clouds, the sky, the far views below the ground (`gfx/backdrop.rs` plans, `gfx/layers.rs` draws).
+5. Bloom chain, then everything is put together at window resolution, each picture with the rest of its own offset. Grade, Hush desaturation.
+6. UI at native resolution.
+
+The land behind is painted by code (`gfx/vista.rs`): five strips of 2048 pixels for each country and three of clouds, on a thread of its own, in well under a second each. `assets/data/sky.ron` holds the light of every hour.
 
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.

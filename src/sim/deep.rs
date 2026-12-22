@@ -304,7 +304,7 @@ impl Game {
 
     /// Someone sleeps in the hollow you are near, unless they were beaten before.
     pub(super) fn sleepers_tick(&mut self) {
-        if !self.tick.is_multiple_of(60) {
+        if !self.tick.is_multiple_of(20) {
             return;
         }
         let kind = creature("old_sleeper");
@@ -315,22 +315,19 @@ impl Game {
         };
         let spots: Vec<(i32, i32)> =
             self.world.places.iter().filter(|p| near(p)).map(|p| (p.x, p.y)).collect();
-        for (x, y) in spots {
-            let here = vec2(x as f32 + 0.5, y as f32 + 1.0);
-            let gone = self.ext.giants_down.contains(&(x, y));
-            let there = self.mobs.iter().any(|m| m.kind == kind && m.body.pos.distance(here) < 60.0);
-            if !gone && !there {
-                self.spawn_mob(kind, here, false);
+        self.ext.dens.retain(|id, _| self.mobs.iter().any(|m| m.id == *id));
+        for den in spots {
+            // Each hollow has its own: the one next door is no neighbour's stand-in.
+            if self.ext.giants_down.contains(&den) || self.ext.dens.values().any(|d| *d == den) {
+                continue;
             }
+            let i = self.spawn_mob(kind, vec2(den.0 as f32 + 0.5, den.1 as f32 + 1.0), false);
+            self.ext.dens.insert(self.mobs[i].id, den);
         }
     }
     /// A sleeper that has fallen stays down.
-    pub(super) fn sleeper_falls(&mut self, at: Vec2) {
-        let near = |p: &&Place| p.kind == PlaceKind::Sleeper;
-        let nearest = self.world.places.iter().filter(near).min_by_key(|p| p.off(at.x as i32, at.y as i32));
-        if let Some(p) = nearest {
-            self.ext.giants_down.insert((p.x, p.y));
-        }
+    pub(super) fn sleeper_falls(&mut self, id: u32) {
+        self.ext.giants_down.extend(self.ext.dens.remove(&id));
     }
 
     /// Steam, where a hot vent stands under whoever is steered. It throws them high and burns.

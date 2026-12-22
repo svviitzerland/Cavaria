@@ -5,6 +5,11 @@ use crate::sim::world::World;
 
 /// Extra tiles around the view so off-screen lamps still reach in.
 pub const MARGIN: i32 = 20;
+/// What lies behind a cell without a tile, in the third lane of `map.tiles`: the sky, or not known yet.
+const SKY: u8 = 255;
+const MOUTH: u8 = 1;
+/// How far around a cell `Light::rooms` looks.
+const AROUND: i32 = 6;
 
 #[derive(Default)]
 pub struct Light {
@@ -18,6 +23,8 @@ pub struct Light {
     pass: Vec<[f32; 2]>,
     /// 1 where a tile blocks light, kept between frames to save allocating.
     solid: Vec<f32>,
+    /// Clear cells along the row around each cell, kept like `solid`.
+    near: Vec<f32>,
     /// Ground height of each column in view.
     surface: Vec<i32>,
     /// What the GPU gets: light and tile facts per cell.
@@ -76,8 +83,14 @@ impl Light {
                 self.solid[k] = f32::from(u8::from(d.opaque));
                 let surface = self.surface[i as usize];
                 let open = y <= surface + 3 && w.wall(x, y) == 0;
-                self.map.tiles[k] =
-                    [(f32::from(liq) * 2.55) as u8, u8::from(lava) * 255, u8::from(open) * 255, 0];
+                let behind = if !open {
+                    0
+                } else if y <= surface {
+                    SKY
+                } else {
+                    MOUTH
+                };
+                self.map.tiles[k] = [(f32::from(liq) * 2.55) as u8, u8::from(lava) * 255, behind, 0];
                 let mut c = [0.0f32; 3];
                 if open && !d.opaque && y <= surface + 1 {
                     c = sky;
@@ -108,6 +121,8 @@ impl Light {
                 self.cells[k] = [c[0], c[1], c[2], 0.0];
             }
         }
+        self.mouths();
+        self.rooms();
         for l in lamps {
             // Split between the four nearest cells so moving lights glide.
             let (fx, fy) = (l.x - 0.5 - self.x as f32, l.y - 0.5 - self.y as f32);
@@ -133,6 +148,62 @@ impl Light {
             [f(c[0]), f(c[1]), f(c[2]), half(*s)]
         }));
         (self.map.w, self.map.h) = (self.w as u32, self.h as u32);
+    }
+
+    /// Settles what lies behind the first few tiles below the level of the ground: the sky where a pit or the
+    /// mouth of a cave opens to it, but earth in a hole that is closed all round.
+    fn mouths(&mut self) {
+        let w = self.w as usize;
+        let (solid, tiles) = (&self.solid, &mut self.map.tiles);
+        let airy = |tiles: &[[u8; 4]], k: usize| tiles[k][2] == SKY && solid[k] == 0.0;
+        for k in w..tiles.len() {
+            // From above and from the left, then from the right once the row is done.
+            if tiles[k][2] == MOUTH && solid[k] == 0.0 && (airy(tiles, k - w) || airy(tiles, k - 1)) {
+                tiles[k][2] = SKY;
+            }
+            if k % w == w - 1 {
+                for k in (k - w + 1..k).rev() {
+                    if tiles[k][2] == MOUTH && solid[k] == 0.0 && airy(tiles, k + 1) {
+                        tiles[k][2] = SKY;
+                    }
+                }
+            }
+        }
+        // The worn corners of a tile show what lies behind the air beside it.
+        for k in w..tiles.len() - w {
+            if tiles[k][2] == MOUTH {
+                let beside = [k - w, k - 1, k + 1, k + w].iter().any(|&n| airy(tiles, n));
+                tiles[k][2] = if beside && solid[k] > 0.0 { SKY } else { 0 };
+            }
+        }
+    }
+
+    /// How open the ground around each cell is, into the last lane of `map.tiles`: the share of
+    /// clear cells in a square of `AROUND` each way. A far view opens behind the roomy ones.
+    fn rooms(&mut self) {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let side = (2 * AROUND + 1) as f32;
+        // Sums along each row, then down each column, both kept up as the square slides.
+        let slide = |n: usize, at: &dyn Fn(usize) -> f32, put: &mut dyn FnMut(usize, f32)| {
+            let get = |i: i32| at(i.clamp(0, n as i32 - 1) as usize);
+            let mut sum: f32 = (-AROUND..=AROUND).map(get).sum();
+            for i in 0..n as i32 {
+                put(i as usize, sum);
+                sum += get(i + AROUND + 1) - get(i - AROUND);
+            }
+        };
+        self.near.clear();
+        self.near.resize(w * h, 0.0);
+        for j in 0..h {
+            let (solid, near) = (&self.solid[j * w..(j + 1) * w], &mut self.near[j * w..(j + 1) * w]);
+            slide(w, &|i| 1.0 - solid[i], &mut |i, v| near[i] = v);
+        }
+        for i in 0..w {
+            let (near, tiles) = (&self.near, &mut self.map.tiles);
+            slide(h, &|j| near[j * w + i], &mut |j, v| {
+                tiles[j * w + i][3] = (v / (side * side) * 255.0) as u8;
+            });
+        }
     }
 
     /// Four alternating sweeps carry light around corners. Each sweep visits cells in the same
@@ -179,6 +250,21 @@ impl Light {
         }
     }
 
+    /// Whether the open sky, and whether a far view below the ground, can be seen anywhere in the picture.
+    pub fn behind(&self) -> (bool, bool) {
+        let m = MARGIN as usize - 1;
+        let (w, h) = (self.w as usize, self.h as usize);
+        let rows = self.map.tiles.chunks(w.max(1)).take(h.saturating_sub(m)).skip(m);
+        let mut seen = rows.flat_map(|r| &r[m.min(w)..w.saturating_sub(m).max(m.min(w))]);
+        let (mut sky, mut deep) = (false, false);
+        // A far view needs room around it, as `behind` in rock.wgsl has it.
+        while let Some(t) = seen.next().filter(|_| !(sky && deep)) {
+            sky |= t[2] == SKY;
+            deep |= t[2] != SKY && t[3] > 125;
+        }
+        (sky, deep)
+    }
+
     /// Brightness of a tile after the last compute, used to mark the map as seen.
     pub fn seen(&self, x: i32, y: i32) -> f32 {
         let (i, j) = (x - self.x, y - self.y);
@@ -187,5 +273,40 @@ impl Light {
         }
         let c = self.cells[(j * self.w + i) as usize];
         c[0].max(c[1]).max(c[2])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A small map drawn by hand: `.` open sky, `m` air a little below the level of the ground, `#` ground
+    /// just as deep, `x` ground deeper down.
+    fn behind(rows: &[&str]) -> Vec<String> {
+        let (w, h) = (rows[0].len() as i32, rows.len() as i32);
+        let cells = || rows.iter().flat_map(|r| r.chars());
+        let mut l = Light { w, h, ..Default::default() };
+        l.solid = cells().map(|c| if matches!(c, '#' | 'x') { 1.0 } else { 0.0 }).collect();
+        l.map.tiles = cells()
+            .map(|c| match c {
+                '.' => [0, 0, SKY, 0],
+                'm' | '#' => [0, 0, MOUTH, 0],
+                _ => [0; 4],
+            })
+            .collect();
+        l.mouths();
+        let sky = |t: &[u8; 4]| if t[2] == SKY { 'o' } else { '-' };
+        l.map.tiles.chunks(w as usize).map(|r| r.iter().map(sky).collect()).collect()
+    }
+
+    #[test]
+    fn a_pit_shows_the_sky_and_a_closed_hole_shows_earth() {
+        // A pit with a hollow under its brim on both sides, and a hole nobody has opened.
+        let seen = behind(&["............", "###m########", "#mmmmm###m##", "############", "xxxxxxxxxxxx"]);
+        // The turf has the sky above it, and the walls of the pit beside them.
+        assert_eq!(seen[1], "oooooooooooo");
+        assert_eq!(seen[2], "ooooooo-----");
+        assert_eq!(seen[3], "-ooooo------");
+        assert_eq!(seen[4], "------------");
     }
 }

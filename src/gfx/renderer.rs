@@ -1,5 +1,7 @@
 //! GPU side: pipelines, targets and the frame graph. Works with or without a window.
 use super::atlas::{Atlas, SIZE, Spr};
+use super::backdrop::Backdrop;
+use super::layers::Layers;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
 use wgpu::{
@@ -10,7 +12,8 @@ use wgpu::{
     RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerDescriptor, ShaderModule,
     ShaderModuleDescriptor, ShaderSource, StoreOp, TexelCopyBufferInfo, TexelCopyBufferLayout, Texture,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
-    VertexAttribute, VertexBufferLayout, VertexState, VertexStepMode, vertex_attr_array,
+    TextureViewDimension, VertexAttribute, VertexBufferLayout, VertexState, VertexStepMode,
+    vertex_attr_array,
 };
 
 pub const MAX_RINGS: usize = 16;
@@ -32,11 +35,10 @@ pub struct Globals {
     pub hush: f32,
     pub hurt: f32,
     pub fade: f32,
-    pub climate: f32,
     pub surface: f32,
-    pub clock: f32,
     pub ring_n: f32,
     pub flash: f32,
+    pub pad: [f32; 2],
     pub cave: [f32; 4],
     /// Rain 0..1, wind -1..1, fog 0..1, storm 0 or 1.
     pub weather: [f32; 4],
@@ -110,6 +112,8 @@ struct Targets {
     albedo: TextureView,
     normal: TextureView,
     hdr: TextureView,
+    /// How much of what lies far behind comes through the near picture.
+    thru: TextureView,
     bloom: Vec<TextureView>,
     composite_bg: BindGroup,
     down_bg: Vec<BindGroup>,
@@ -129,6 +133,7 @@ pub struct Gpu {
     bright: RenderPipeline,
     down: RenderPipeline,
     last: RenderPipeline,
+    layers: Layers,
     samp: Sampler,
     light: (Texture, (u32, u32)),
     tiles: Texture,
@@ -147,14 +152,23 @@ pub struct LightMap {
 
 const QUAD_ATTR: [VertexAttribute; 4] =
     vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Float32x4];
-const HDR: TextureFormat = TextureFormat::Rgba16Float;
+pub(super) const HDR: TextureFormat = TextureFormat::Rgba16Float;
 const ALBEDO: TextureFormat = TextureFormat::Rgba8UnormSrgb;
-const NORMAL: TextureFormat = TextureFormat::Rgba8Unorm;
+pub(super) const NORMAL: TextureFormat = TextureFormat::Rgba8Unorm;
 
 fn tex(d: &Device, w: u32, h: u32, format: TextureFormat, usage: TextureUsages) -> Texture {
+    tex_array(d, (w, h, 1), format, usage)
+}
+/// A texture of `n` pictures behind each other.
+pub(super) fn tex_array(
+    d: &Device,
+    (w, h, n): (u32, u32, u32),
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> Texture {
     d.create_texture(&TextureDescriptor {
         label: None,
-        size: Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+        size: Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: n },
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
@@ -167,6 +181,24 @@ fn tex(d: &Device, w: u32, h: u32, format: TextureFormat, usage: TextureUsages) 
 fn view(t: &Texture) -> TextureView {
     t.create_view(&TextureViewDescriptor::default())
 }
+pub(super) fn array_view(t: &Texture) -> TextureView {
+    t.create_view(&TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..Default::default()
+    })
+}
+/// Fills one picture of a texture array of four bytes a pixel.
+pub(super) fn upload_layer(q: &Queue, t: &Texture, layer: u32, data: &[u8]) {
+    let (w, h) = (t.width(), t.height());
+    let mut to = t.as_image_copy();
+    to.origin.z = layer;
+    q.write_texture(
+        to,
+        data,
+        TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None },
+        Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+}
 fn upload(q: &Queue, t: &Texture, w: u32, h: u32, bpp: u32, data: &[u8]) {
     q.write_texture(
         t.as_image_copy(),
@@ -175,7 +207,7 @@ fn upload(q: &Queue, t: &Texture, w: u32, h: u32, bpp: u32, data: &[u8]) {
         Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
 }
-fn group(d: &Device, p: &RenderPipeline, res: &[BindingResource], slots: &[u32]) -> BindGroup {
+pub(super) fn group(d: &Device, p: &RenderPipeline, res: &[BindingResource], slots: &[u32]) -> BindGroup {
     let entries: Vec<BindGroupEntry> =
         res.iter().zip(slots).map(|(r, s)| BindGroupEntry { binding: *s, resource: r.clone() }).collect();
     d.create_bind_group(&BindGroupDescriptor {
@@ -185,24 +217,32 @@ fn group(d: &Device, p: &RenderPipeline, res: &[BindingResource], slots: &[u32])
     })
 }
 
+/// The shader modules: sprites, the near picture, the far layers, and what comes last.
+fn shaders() -> [String; 4] {
+    macro_rules! files {
+        ($($name:literal),+) => {
+            concat!(include_str!("shaders/common.wgsl"), $("\n", include_str!(concat!("shaders/", $name))),+).into()
+        };
+    }
+    [
+        files!("sprite.wgsl"),
+        files!("composite.wgsl", "rock.wgsl", "weather.wgsl"),
+        files!("air.wgsl", "far.wgsl", "deep.wgsl"),
+        files!("air.wgsl", "post.wgsl"),
+    ]
+}
+
 impl Gpu {
     pub fn new(adapter: &Adapter, format: TextureFormat, atlas: &Atlas) -> Self {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&DeviceDescriptor::default())).expect("GPU device");
-        let common = include_str!("shaders/common.wgsl");
-        let module = |src: &str| {
+        let module = |source: String| {
             device.create_shader_module(ShaderModuleDescriptor {
                 label: None,
-                source: ShaderSource::Wgsl(format!("{common}\n{src}").into()),
+                source: ShaderSource::Wgsl(source.into()),
             })
         };
-        let sprite = module(include_str!("shaders/sprite.wgsl"));
-        let comp = module(concat!(
-            include_str!("shaders/backdrop.wgsl"),
-            "\n",
-            include_str!("shaders/composite.wgsl")
-        ));
-        let post = module(include_str!("shaders/post.wgsl"));
+        let [sprite, comp, far, post] = shaders().map(module);
         let quads = [Some(VertexBufferLayout {
             array_stride: size_of::<Quad>() as u64,
             step_mode: VertexStepMode::Instance,
@@ -215,7 +255,12 @@ impl Gpu {
                     targets: &[(TextureFormat, Option<BlendState>)]| {
             let targets: Vec<_> = targets
                 .iter()
-                .map(|(f, b)| Some(ColorTargetState { format: *f, blend: *b, write_mask: ColorWrites::ALL }))
+                .map(|(f, b)| {
+                    // Light that is added lets as much through as before.
+                    let write_mask =
+                        if fs == "fs_add" && b.is_none() { ColorWrites::empty() } else { ColorWrites::ALL };
+                    Some(ColorTargetState { format: *f, blend: *b, write_mask })
+                })
                 .collect();
             device.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(fs),
@@ -252,10 +297,12 @@ impl Gpu {
             operation: BlendOperation::Add,
         };
         let gbuf = pipe(&sprite, "vs_world", "fs_gbuf", true, &[(ALBEDO, None), (NORMAL, None)]);
-        let add =
-            pipe(&sprite, "vs_world", "fs_add", true, &[(HDR, Some(BlendState { color: one, alpha: one }))]);
+        let glow = Some(BlendState { color: one, alpha: one });
+        let add = pipe(&sprite, "vs_world", "fs_add", true, &[(HDR, glow), (HDR, None)]);
         let ui = pipe(&sprite, "vs_ui", "fs_ui", true, &[(format, Some(BlendState::ALPHA_BLENDING))]);
-        let composite = pipe(&comp, "vs", "fs", false, &[(HDR, None)]);
+        let composite = pipe(&comp, "vs", "fs", false, &[(HDR, None), (HDR, None)]);
+        let far_open = pipe(&far, "vs", "fs_open", false, &[(HDR, None)]);
+        let far_deep = pipe(&far, "vs", "fs_deep", false, &[(HDR, None)]);
         let bright = pipe(&post, "vs", "fs_bright", false, &[(HDR, None)]);
         let down = pipe(&post, "vs", "fs_down", false, &[(HDR, None)]);
         let last = pipe(&post, "vs", "fs_final", false, &[(format, None)]);
@@ -266,6 +313,7 @@ impl Gpu {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let layers = Layers::new(&device, &globals, far_open, far_deep);
         let (s, rows) = (SIZE as u32, atlas.rows() as u32);
         let bind = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
         let at = tex(&device, s, rows, ALBEDO, bind);
@@ -308,6 +356,7 @@ impl Gpu {
             bright,
             down,
             last,
+            layers,
             samp,
             light,
             tiles,
@@ -331,6 +380,7 @@ impl Gpu {
         let albedo = view(&tex(d, w, h, ALBEDO, rt));
         let normal = view(&tex(d, w, h, NORMAL, rt));
         let hdr = view(&tex(d, w, h, HDR, rt));
+        let thru = view(&tex(d, w, h, HDR, rt));
         let bloom: Vec<_> = (1..=4).map(|i| view(&tex(d, w >> i, h >> i, HDR, rt))).collect();
         let lv = view(&self.light.0);
         let tv = view(&self.tiles);
@@ -348,10 +398,15 @@ impl Gpu {
             ],
             &[0, 1, 2, 3, 4, 5],
         );
+        let far = [t(&thru), self.layers.sheet.as_entire_binding(), t(self.layers.all())];
         let down_bg = (0..4)
             .map(|i| {
-                let (p, src) = if i == 0 { (&self.bright, &hdr) } else { (&self.down, &bloom[i - 1]) };
-                group(d, p, &[BindingResource::Sampler(&self.samp), t(src)], &[1, 2])
+                let samp = BindingResource::Sampler(&self.samp);
+                if i > 0 {
+                    return group(d, &self.down, &[samp, t(&bloom[i - 1])], &[1, 2]);
+                }
+                let near = [self.globals.as_entire_binding(), samp, t(&hdr)];
+                group(d, &self.bright, &[&near[..], &far[..]].concat(), &[0, 1, 2, 7, 8, 9])
             })
             .collect();
         let final_bg = group(
@@ -365,14 +420,24 @@ impl Gpu {
                 t(&bloom[1]),
                 t(&bloom[2]),
                 t(&bloom[3]),
+                far[0].clone(),
+                far[1].clone(),
+                far[2].clone(),
             ],
-            &[0, 1, 2, 3, 4, 5, 6],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
         );
-        Targets { res: (w, h), albedo, normal, hdr, bloom, composite_bg, down_bg, final_bg }
+        Targets { res: (w, h), albedo, normal, hdr, thru, bloom, composite_bg, down_bg, final_bg }
     }
 
     /// Draws one frame. `world` and `glow` are in world pixels, `ui` in output pixels.
-    pub fn frame(&mut self, g: &Globals, map: &LightMap, batches: [&Batch; 3], out: &TextureView) {
+    pub fn frame(
+        &mut self,
+        g: &Globals,
+        far: &mut Backdrop,
+        map: &LightMap,
+        batches: [&Batch; 3],
+        out: &TextureView,
+    ) {
         let bind = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
         if self.light.1 != (map.w, map.h) {
             self.light = (tex(&self.device, map.w, map.h, HDR, bind), (map.w, map.h));
@@ -380,7 +445,8 @@ impl Gpu {
             self.targets = None;
         }
         let res = (g.res[0] as u32, g.res[1] as u32);
-        if self.targets.as_ref().is_none_or(|t| t.res != res) {
+        let moved = self.layers.load(&self.device, &self.queue, &self.globals, far, res);
+        if moved || self.targets.as_ref().is_none_or(|t| t.res != res) {
             self.targets = Some(self.make_targets(res.0, res.1));
         }
         upload(&self.queue, &self.light.0, map.w, map.h, 8, bytemuck::cast_slice(&map.light));
@@ -437,10 +503,13 @@ impl Gpu {
             p.draw(0..3, 0..1);
         };
         pass(&mut enc, &[(&t.albedo, true), (&t.normal, true)], &|p| sprites(p, &self.gbuf, 0));
-        pass(&mut enc, &[(&t.hdr, true)], &|p| {
+        pass(&mut enc, &[(&t.hdr, true), (&t.thru, true)], &|p| {
             full(p, &self.composite, &t.composite_bg);
             sprites(p, &self.add, 1);
         });
+        for i in 0..far.uses.len() {
+            pass(&mut enc, &[(self.layers.picture(i), true)], &|p| self.layers.draw(p, far, i));
+        }
         for i in 0..4 {
             let pipe = if i == 0 { &self.bright } else { &self.down };
             pass(&mut enc, &[(&t.bloom[i], true)], &|p| full(p, pipe, &t.down_bg[i]));
@@ -485,5 +554,30 @@ impl Gpu {
         let data = buf.slice(..).get_mapped_range().expect("mapped");
         let bytes: Vec<u8> = data.to_vec();
         bytes.chunks(row as usize).flat_map(|r| r[..(w * 4) as usize].to_vec()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gfx::backdrop::Sheet;
+    use wgpu::naga::{front::wgsl, valid};
+
+    /// Reads every shader as the driver would, and holds the structs they share against the Rust side.
+    #[test]
+    fn the_shaders_are_sound() {
+        for (i, src) in shaders().iter().enumerate() {
+            let m = wgsl::parse_str(src).unwrap_or_else(|e| panic!("{i}: {}", e.emit_to_string(src)));
+            let mut v = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::all());
+            v.validate(&m).unwrap_or_else(|e| panic!("{i}: {}", e.emit_to_string(src)));
+            for (_, g) in
+                m.global_variables.iter().filter(|(_, g)| g.space == wgpu::naga::AddressSpace::Uniform)
+            {
+                let size = m.types[g.ty].inner.size(m.to_ctx()) as usize;
+                let want =
+                    if g.name.as_deref() == Some("far") { size_of::<Sheet>() } else { size_of::<Globals>() };
+                assert_eq!(size, want, "{i}: {:?}", g.name);
+            }
+        }
     }
 }

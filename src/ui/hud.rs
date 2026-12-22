@@ -2,8 +2,8 @@
 use super::kin::{tag_pill, tag_style};
 use super::lore;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, rect};
+use crate::gfx::camera::{Camera, PX};
 use crate::gfx::renderer::Look;
-use crate::gfx::scene::Camera;
 use crate::sim::db::{
     Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item, item_def, tile, tile_def,
 };
@@ -894,7 +894,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
         return;
     }
     let c = v.cam.to_screen(vec2(x as f32 + 0.5, y as f32 + 0.5), v.win) / p.s;
-    let size = v.cam.zoom * crate::gfx::scene::PX / p.s;
+    let size = v.cam.zoom * PX / p.s;
     let (power, ok) = d.power(tool);
     let hard = g.world.hard(x, y, t);
     let done = g.world.damage.get(&(x, y)).copied().unwrap_or(0.0) / hard;
