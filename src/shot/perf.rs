@@ -149,6 +149,7 @@ pub fn run() {
 /// The sound thread: plays twenty seconds of what the busy colony asks for through the mixer
 /// and reports its share of one core, with a checksum of the samples.
 fn mixer(base: &[u8]) {
+    use crate::audio::score::{PAGES, Score};
     use crate::audio::{Sound, Synth, Voice, Wave};
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
@@ -210,6 +211,16 @@ fn mixer(base: &[u8]) {
         "mixer, 48 voices: {:.2}% of a core, checksum {sum:016x}",
         t.elapsed().as_secs_f32() / 5.0 * 100.0
     );
+    // The score, which in the game is worked out on a thread of its own.
+    for (i, (name, _)) in PAGES.iter().enumerate() {
+        let mut score = Score::new(48000.0);
+        score.play(i);
+        let t = Instant::now();
+        for _ in 0..1200 {
+            score.render(&mut out);
+        }
+        println!("score, {name}: {:.2}% of a core", t.elapsed().as_secs_f32() / 20.0 * 100.0);
+    }
 }
 
 /// Times the CPU side of 600 frames: the client update (world steps, interface) and the frame

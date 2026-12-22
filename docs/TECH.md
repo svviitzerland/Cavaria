@@ -7,14 +7,14 @@
 | macroquad 0.4 | Simple, fast builds | OpenGL on macOS, no multi-target rendering, hard to render without a window |
 | **wgpu 31 + winit 0.30 (chosen)** | Native Metal/Vulkan/DX12, full control of lighting, *renders to PNG without a window* so the game can be tested automatically | More code to own |
 
-Audio goes through our own mixer on cpal 0.18: recorded clips (IMA ADPCM WAVs built into the binary, decoded at startup by `src/audio/adpcm.rs`), ambience loops, and synth voices for magic, chimes and the sparse score.
+Audio goes through our own mixer on cpal 0.18: recorded clips (IMA ADPCM WAVs built into the binary, decoded at startup by `src/audio/adpcm.rs`), ambience loops, and synth voices for magic and chimes. The score is played by a band of our own, some seconds ahead on its own thread (`src/audio/score.rs`), and reaches the mixer through a lock-free ring.
 
 ## Structure
 - `sim/`: the whole game, no graphics or audio. Fixed 60 Hz, deterministic, unit tested. Plain vectors of structs, no ECS: entity counts are in the hundreds.
 - `gfx/`: renderer, procedural atlas, lighting, scene drawing, particles.
-- `audio/`: recorded clips, ambience, synth voices, reverb and the sparse score.
+- `audio/`: recorded clips, ambience, synth voices, reverb, and the score with the director that decides which piece plays when.
 - `ui/`: immediate-mode widgets, HUD, panels.
-- `app.rs`: window, input, screens. `shot.rs`: headless scenarios that write PNGs.
+- `app.rs`: window, input, screens. `shot.rs`: headless scenarios that write PNGs, and WAVs of what a player hears.
 - `assets/data/*.ron`: tiles, items, recipes, creatures, traits, goals, events, biomes. Embedded in the binary and validated by tests.
 
 The sim talks outwards only through a queue of `Fx` events; the client talks inwards only through an `Input` struct and `Command`s.

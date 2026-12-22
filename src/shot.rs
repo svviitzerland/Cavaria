@@ -21,6 +21,7 @@ use winit::keyboard::KeyCode;
 mod anim;
 mod arrive;
 mod far;
+mod listen;
 mod perf;
 mod show;
 
@@ -1484,6 +1485,12 @@ pub fn main(args: &[String]) {
         return;
     }
     let name = args.first().map_or("noon", |s| s.as_str());
+    if let Some(scene) = name.strip_prefix("listen:") {
+        let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{scene}.wav"));
+        let n = |i: usize| args.get(i).and_then(|s| s.parse::<f32>().ok());
+        listen::run(scene, &out, n(2).map_or(7, |v| v as u64), n(3).unwrap_or(60.0));
+        return;
+    }
     let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{name}.png"));
     let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
     let size = args

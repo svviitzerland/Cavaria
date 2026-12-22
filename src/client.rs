@@ -7,11 +7,15 @@ use crate::gfx::renderer::{Batch, Gpu};
 use crate::gfx::scene::{Camera, Frame, Overlay, RoomShow};
 use crate::net::remote::{self, JoinError, Joining, Link, Remote, Session};
 use crate::sim::body::DT;
+use crate::sim::clime::Falls;
 use crate::sim::db::{Ai, item_def, tile_def};
 use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
 use crate::sim::inv::HOTBAR;
+use crate::sim::mobs::Mob;
 use crate::sim::player::{Input, REACH};
 use crate::sim::save;
+use crate::sim::tales::Tone;
+use crate::sim::threat::hostile;
 use crate::ui::hints::Hints;
 use crate::ui::hud::{Feed, HudView, hud};
 use crate::ui::menu::{self, Act, Field, Menu, MenuState, Nav, SLOTS, Settings, SlotInfo, random_u64};
@@ -276,7 +280,7 @@ impl Client {
     }
     /// Starts playing a game in a save slot.
     pub fn enter(&mut self, g: Game, slot: Option<usize>) {
-        self.audio.stop_music();
+        self.audio.travel();
         self.prev = g.player.body.pos;
         self.cam = Camera::new(g.player.body.center());
         self.game = g;
@@ -778,6 +782,10 @@ impl Client {
                     if title.starts_with("Renown") || title.starts_with("Goal") {
                         self.audio.fanfare();
                     }
+                    // Someone is lost: a while without music.
+                    if color == Tone::Loss.color() {
+                        self.audio.hush();
+                    }
                     self.feed.toast(title, body, color);
                 }
                 Fx::Got { id, n } => {
@@ -835,7 +843,10 @@ impl Client {
     }
 
     fn music(&mut self, dt: f32) {
-        if self.menus.last().is_some_and(|m| *m != Menu::Title) || self.panels.open.is_some() {
+        let title = self.menus.first() == Some(&Menu::Title);
+        // Alone, the world stands still under menus and panels, and its sounds stay as they are.
+        if !title && !self.playing() && self.net.is_none() {
+            self.audio.wait(dt);
             return;
         }
         let g = &self.game;
@@ -878,7 +889,18 @@ impl Client {
             }
         }
         let (hx, hy) = g.world.hearth;
+        let foe = |m: &Mob| {
+            let at = m.body.center();
+            hostile(m) && at.distance(c) < 9.0 && g.world.sees(c.x, c.y, at.x, at.y)
+        };
         let mood = Mood {
+            title,
+            layer: g.world.layer_index(ty),
+            snow: g.world.falls(tx) == Falls::Snow,
+            foe: !title && g.mobs.iter().any(foe),
+            still: g.ext.raid.is_some() || g.siege.is_some() || g.player.dead > 0.0,
+            time: g.time,
+            dusk: g.night_start(),
             weather: g.ext.nature.weather,
             depth: c.y - g.world.surface_at(tx) as f32,
             water: (wet as f32 / 14.0).min(1.0),

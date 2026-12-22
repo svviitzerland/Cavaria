@@ -126,6 +126,15 @@ The server lives in `../Cavaria-Server` and depends on this crate by path.
 - **One way to join a server.** Join a Server: address first, then an optional name and the player's name. "Save to my server list" is on by default.
 - **Version on the title,** from the build, so bug reports and joining a friend name the build.
 
+## Music
+- **There is music now, also while digging.** Before, there was none out there, only a few notes made by chance at the Hearth. The owner wants comfortable music while playing, most of all at night. So the pieces are written, and `mix_is_balanced` no longer asks for silence while digging. What it kept, music that never covers the sounds of the game, is now held by `the_score_stays_under_the_world`: every piece near -28 LUFS and at least 6 dB under digging.
+- **Long silences.** Between two pieces there are mostly two to five minutes of wind, birds and crickets, and about one minute on the title screen and before a night. That keeps a piece something to look forward to. None plays twice in a row.
+- **The night comes first.** A night lasts under three minutes, so a day piece only begins when it will be over before the evening, and a quiet night gets its piece within seconds of dark, unless one from the evening is still playing. With pieces of two to three minutes about 40% of the time has music.
+- **Small dangers do not end a piece.** Underground something hostile is in sight all the time. Music that ended each time would only be heard in bits. So it steps back to a third and returns after six quiet seconds. A tide, a raid, a siege or a great hunter ends it.
+- **Every player hears their own.** The director lives in the client with its own dice, seeded by the clock. Nothing of it is simulated, saved or sent.
+- **It counts for itself.** The length of a piece is known from its notes, so the director needs no word from the sound thread and can be tested over 60 days in a blink.
+- **Worked out ahead.** Good instruments cost more than a sound thread may spend. The worker begins to be heard once a second and a half of sound is ready, so a piece may come a moment late, which nobody notices after minutes of silence. A fade happens on the sound thread, so it is heard at once.
+
 ## Performance
 Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a storm and a flooded pit). The bench prints checksums of the world and the sound, so a faster build is shown to play and sound the same.
 

@@ -1,5 +1,9 @@
-//! The mixer: a small software synthesiser plus playback of recorded clips and ambience loops.
+//! The mixer: a small software synthesiser plus playback of recorded clips and ambience loops, with
+//! the score under them.
+use super::Msg;
 use super::bank::{AMB, Bank, G, bank};
+use super::director::Cue;
+use super::score::Score;
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -166,6 +170,11 @@ const MAX_VOICES: usize = 320;
 pub const MAX_SHOTS: usize = 40;
 pub const MAX_PER_GROUP: usize = 4;
 const LINES: [usize; 4] = [1687, 2053, 2477, 2903];
+/// Level of the score with its slider all the way up. With the usual settings a piece is heard as loud
+/// as the band plays it, near -28 LUFS: about as loud as the birds, and well under digging and steps.
+const SCORE: f32 = 2.8;
+/// The share left of it when it steps back.
+const BACK: f32 = 0.3;
 
 pub struct Synth {
     rate: f32,
@@ -184,6 +193,11 @@ pub struct Synth {
     bank: &'static Bank,
     shots: Vec<LiveShot>,
     loops: Vec<Loop>,
+    pub score: Score,
+    /// Level of the score: what it follows the slider with, and how far it has stepped back.
+    score_now: f32,
+    back: bool,
+    back_now: f32,
 }
 
 impl Synth {
@@ -208,6 +222,28 @@ impl Synth {
                 .iter()
                 .map(|g| Loop { clip: bank().first(*g), pos: 0.0, gain: 0.0, want: 0.0 })
                 .collect(),
+            score: Score::new(rate),
+            score_now: 0.0,
+            back: false,
+            back_now: 1.0,
+        }
+    }
+    /// For the device: the score is worked out on a thread of its own.
+    pub fn live(rate: f32) -> Self {
+        Synth { score: Score::live(rate), ..Self::new(rate) }
+    }
+    /// Does what the game asks for.
+    pub fn obey(&mut self, m: Msg) {
+        match m {
+            Msg::Play(Sound::Tone(v)) => self.play(v),
+            Msg::Play(Sound::Shot(s)) => self.shot(s),
+            Msg::Space(s) => self.space = s,
+            Msg::Volumes([m, s, u]) => (self.master, self.sfx, self.music) = (m, s, u),
+            Msg::Stop(b) => self.stop(b),
+            Msg::Ambience(a) => self.ambience(a),
+            Msg::Score(Cue::Play(p)) => self.score.play(p),
+            Msg::Score(Cue::Fade(secs)) => self.score.fade(secs),
+            Msg::Back(b) => self.back = b,
         }
     }
     /// Starts a recorded clip. Older takes of the same sound make way, so rapid hits never pile up.
@@ -298,8 +334,15 @@ impl Synth {
     /// Fills interleaved stereo samples.
     pub fn render(&mut self, out: &mut [f32]) {
         let dt = 1.0 / self.rate;
+        // The score comes first, with its own room; everything else is laid over it.
+        out.fill(0.0);
+        self.score.render(out);
         for frame in out.as_chunks_mut::<2>().0 {
-            let (mut l, mut r, mut send) = (0.0f32, 0.0f32, 0.0f32);
+            let back = if self.back { BACK } else { 1.0 };
+            self.back_now += (back - self.back_now) * dt * if self.back { 0.9 } else { 0.3 };
+            self.score_now += (self.music * SCORE - self.score_now) * dt * 12.0;
+            let score = self.score_now * self.back_now;
+            let (mut l, mut r, mut send) = (frame[0] * score, frame[1] * score, 0.0f32);
             for a in &mut self.live {
                 a.t += dt;
                 if a.t < 0.0 {
