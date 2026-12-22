@@ -119,7 +119,8 @@ pub struct Audio {
     pub log: Option<Vec<Sound>>,
     rng: Rng,
     pub ear: Vec2,
-    root: f32,
+    /// The five notes that chimes are made of, as half tones above a root, which counts from middle C at 60.
+    root: i32,
     scale: [i32; 5],
     bar_t: f32,
     beat_t: f32,
@@ -133,8 +134,9 @@ pub struct Audio {
     phrase_cd: f32,
 }
 
-pub fn pitch(semi: i32) -> f32 {
-    110.0 * 2f32.powf(semi as f32 / 12.0)
+/// Hertz of a key, counted in half tones with middle C at 60.
+pub fn pitch(key: i32) -> f32 {
+    440.0 * ((key - 69) as f32 / 12.0).exp2()
 }
 
 fn open(rx: Receiver<Msg>) -> Option<cpal::Stream> {
@@ -256,7 +258,7 @@ impl Audio {
             log,
             rng: Rng::new(5),
             ear: Vec2::ZERO,
-            root: 0.0,
+            root: 57,
             scale: [0, 3, 5, 7, 10],
             bar_t: 0.0,
             beat_t: 0.0,
@@ -767,15 +769,15 @@ impl Audio {
             });
         }
     }
-    /// Degree of the current layer's pentatonic scale, as semitones above A2.
+    /// Key of a degree of the current layer's five notes.
     fn deg(&self, d: i32) -> i32 {
-        self.root as i32 + self.scale[d.rem_euclid(5) as usize] + 12 * d.div_euclid(5)
+        self.root + self.scale[d.rem_euclid(5) as usize] + 12 * d.div_euclid(5)
     }
 
     /// Ambience follows the place and the weather; the score stays almost silent.
     pub fn tick(&mut self, dt: f32, mood: &Mood) {
         self.scale = mood.biome.scale;
-        self.root = mood.biome.root as f32;
+        self.root = mood.biome.root;
         self.send(Msg::Space(mood.space));
         self.amb = ambience(mood);
         self.send(Msg::Ambience(self.amb));

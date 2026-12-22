@@ -1,5 +1,5 @@
 #![enable(implicit_some)]
-// hue: cave ambience. scale: semitones used for dig notes and score. ores: (tile, veins per 1000 tiles)
+// hue: cave ambience. root, scale: key (60 is middle C) and notes of the Call and other chimes. ores: (tile, veins per 1000 tiles)
 [
  (id:Surface, label:"The Greenwood", stone:"stone", hue:(0.36,0.46,0.62), scale:(0,2,4,7,9), root:57, ores:[("coal",1.4),("copper",0.4)], floor:["tallgrass"], ceil:[], liquid:Water, pools:0.0),
  (id:Rootways, label:"The Rootways", stone:"stone", hue:(0.30,0.22,0.20), scale:(0,2,4,7,9), root:55, ores:[("coal",2.4),("copper",1.6),("quartz",0.5),("garnet",0.35)], floor:["mushroom","tallgrass","bones"], ceil:["roots","spike"], liquid:Water, pools:0.25),
