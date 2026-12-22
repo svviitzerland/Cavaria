@@ -6,7 +6,7 @@ use super::arrive::{Pose, STAND, arc, smooth};
 use super::art::Hold;
 use super::fx::{Effects, Part};
 use crate::sim::body::DT;
-use crate::sim::db::{BiomeId, ItemId, ItemKind, Station, db, item_def};
+use crate::sim::db::{ItemId, ItemKind, Station, db, item_def};
 use crate::sim::game::Game;
 use crate::sim::kin::Task;
 use crate::sim::rng::hash2;
@@ -62,6 +62,8 @@ impl Fidget {
 pub struct Fig {
     pub id: u32,
     pub pos: Vec2,
+    /// Which way they look, 1 or -1.
+    pub facing: f32,
     seen: bool,
     swing: f32,
     /// Seconds since the last blow, between the last two, and how many so far.
@@ -100,6 +102,7 @@ impl Fig {
         Fig {
             id,
             pos: s.pos,
+            facing: 1.0,
             seen: true,
             swing: s.swing,
             blow: NEVER,
@@ -179,15 +182,11 @@ impl Effects {
         let day = g.daylight();
         let w = &g.world;
         let mood = |p: Vec2| {
-            let x = p.x as i32;
+            let (x, y) = (p.x.floor() as i32, p.y as i32);
             let open = p.y < w.surface_at(x) as f32 + 6.0;
-            let b = w.biome_def_at(x, p.y as i32).id;
-            let c = w.climate_at(x);
-            Mood {
-                cold: b == BiomeId::Frost || open && c == 1,
-                hot: b == BiomeId::Ember || open && c == 3 && day > 0.6,
-                night: open && day < 0.3,
-            }
+            // life: how it feels is known in one place (sim/life.rs).
+            let f = g.feel((x, y), false, false);
+            Mood { cold: f.cold >= 0.2, hot: f.hot > 0.0, night: open && day < 0.3 }
         };
         let you = g.player.body.pos;
         if let Some(me) = &g.ext.me
@@ -263,6 +262,14 @@ impl Effects {
         }
         self.raid = raid;
         self.figs.retain(|f| f.seen);
+        // life: scenes, signs of illness and tiredness, and whoever has fallen.
+        for k in g.kin.iter().chain(&g.ext.me) {
+            if let Some(f) = self.figs.iter_mut().find(|f| f.id == k.id) {
+                f.facing = f32::from(k.facing);
+            }
+        }
+        self.watch_life(g);
+        self.watch_fall(g);
     }
 
     fn observe(&mut self, w: &World, id: u32, s: &Seen) {
@@ -631,6 +638,12 @@ pub enum Face {
     Shut,
     /// Mouth wide: a yawn or a cheer.
     Wide,
+    /// life: eyes big and round, brows down, brows up, squeezed shut, and happy arcs.
+    Big,
+    Cross,
+    Sad,
+    Pain,
+    Grin,
 }
 
 /// What the rig needs to know about someone to pose them.
@@ -678,6 +691,8 @@ pub struct Act {
     pub face_to: Option<i8>,
     /// A blow drawn from the clock rather than the simulation: hammer taps at a bench, a hoe.
     pub tap: Option<(Hold, Blow)>,
+    /// life: what a scene, an illness or a long day adds (gfx/acts.rs).
+    pub more: super::acts::More,
 }
 
 /// Up over `a` seconds, held, down over `a` seconds before `len`.

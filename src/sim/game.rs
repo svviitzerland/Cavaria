@@ -135,6 +135,45 @@ pub enum Fx {
         color: [u8; 3],
         tag: String,
     },
+    /// A scene begins (stage.rs): its number, its row in scenes.ron, who is in it by Kin id,
+    /// where person 0 stands and which way it faces. The rest is worked out on each screen.
+    Scene {
+        n: u32,
+        scene: u16,
+        cast: Vec<u32>,
+        at: Vec2,
+        dir: i8,
+        seed: u32,
+        why: u8,
+        it: ItemId,
+        text: String,
+    },
+    /// A scene is broken off.
+    Cut(u32),
+    /// One person does one thing for a moment.
+    Act {
+        id: u32,
+        act: super::stage::Do,
+        secs: f32,
+        at: Vec2,
+    },
+    /// Someone has died: see passing.rs. `visit` is where the soul stops on its way.
+    Passing {
+        who: Box<Kin>,
+        garb: Option<ItemId>,
+        seed: u32,
+        quiet: bool,
+        visit: Option<Vec2>,
+        grow: Vec<((i32, i32), TileId)>,
+    },
+    /// A fish is ashore: how heavy, 0 small, 1 big or 2 a giant, and whether it is a record.
+    Caught {
+        at: Vec2,
+        it: ItemId,
+        kg: f32,
+        size: u8,
+        best: bool,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -201,6 +240,8 @@ pub enum Cmd {
     Clan(u32, super::clans::ClanCmd),
     /// Pass the Lantern: steer this Kin; whoever held it goes back to the colony.
     Take(u32),
+    /// Yes or no to the Kin who asks something of you (asks.rs).
+    Answer(bool),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -708,6 +749,7 @@ impl Game {
             }
             Cmd::Give(id) => self.give(id),
             Cmd::TakeGear(id, slot) => self.take_gear(id, slot),
+            Cmd::Answer(yes) => self.answer(yes),
             Cmd::Take(id) => {
                 self.take_lantern(id);
                 if self.ext.me.as_ref().is_some_and(|m| m.id == id) {
@@ -779,6 +821,7 @@ impl Game {
         self.ext.owned.clear();
         self.as_person(None, |g| g.player_tick(input));
         self.kin_tick();
+        self.life_tick();
         self.arrivals_tick();
         self.mobs_tick();
         self.shots_tick();

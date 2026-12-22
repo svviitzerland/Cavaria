@@ -1,0 +1,379 @@
+// Small scenes the Kin play out in a quiet moment. Read by src/sim/stage.rs, drawn by
+// src/gfx/acts.rs. Adding one here is enough: no code.
+//   kind:  Antic, Kind (being kind), Row, Peace (making up), Grief, After (once a fright is over),
+//          Nap, Shore (a Kin fishing). The scheduler mixes the kinds. Direct ones are only played when something
+//          asks for them by name.
+//   cast:  how many people. Person 0 starts it.
+//   when:  all of these must hold. Trait(..) is about person 0, Other(..) about person 1.
+//   w:     how likely beside the others. rest: days before it can come again.
+//   beats: w who, t starts at, s seconds, d what they do, say one of these, go walk to this spot
+//          (tiles from where person 0 stood, towards person 1), run if in a hurry, prop an item
+//          in hand, back to look away.
+//   end:   what comes of it, each with a chance.
+[
+// ---- antics, alone ------------------------------------------------------------------------------
+ (name:"hat_chase", kind:Antic, cast:1, when:[Surface, Windy, Day], w:3.0, beats:[
+   (w:0,t:0.0,s:0.7,d:Startle,say:["My hat!","Not again!"]),
+   (w:0,t:0.7,s:1.3,d:Reach,go:2.6,run:true,prop:"hat"),
+   (w:0,t:2.0,s:0.5,d:Stumble),
+   (w:0,t:2.5,s:1.4,d:Reach,go:5.0,run:true,prop:"hat",say:["Come back, you coward!","Stay. Stay. Good hat. NO!"]),
+   (w:0,t:3.9,s:0.8,d:Hop,prop:"hat"),
+   (w:0,t:4.7,s:1.5,d:Cheer,say:["Got you!","Ha! Hat."])],
+  end:[(1.0,Spirits(0,4))]),
+ (name:"mushroom_head", kind:Antic, cast:1, when:[Near("mushroom"), Dry], w:2.0, beats:[
+   (w:0,t:0.0,s:1.0,d:Kneel,say:["You would make a fine hat."]),
+   (w:0,t:1.0,s:4.0,d:Balance,go:2.5,prop:"mushroom",say:["Look. No hands.","A steady head. My mother always said."]),
+   (w:0,t:5.0,s:0.7,d:Wobble,prop:"mushroom"),
+   (w:0,t:5.7,s:1.3,d:Shrug,say:["It was the wind.","Nobody saw that."])],
+  end:[(1.0,Spirits(0,4))]),
+ (name:"echo", kind:Antic, cast:1, when:[Under], w:2.5, beats:[
+   (w:0,t:0.0,s:1.0,d:Shout,say:["HELLO!","Anybody there?"]),
+   (w:0,t:1.0,s:0.9,d:Listen),
+   (w:0,t:1.9,s:0.8,d:Startle,say:["Who said that?!","It KNOWS my voice."]),
+   (w:0,t:2.7,s:1.6,d:Tiptoe,go:-2.0,back:true),
+   (w:0,t:4.3,s:1.4,d:Shrug,say:["Polite, whoever it was.","Good talk."])],
+  end:[(1.0,Spirits(0,3))]),
+ (name:"stone_tower", kind:Antic, cast:1, when:[Dry], w:2.5, beats:[
+   (w:0,t:0.0,s:1.2,d:Kneel,say:["One stone.","Steady now."]),
+   (w:0,t:1.2,s:4.2,d:Stack,prop:"stone"),
+   (w:0,t:5.4,s:1.0,d:Stare,prop:"stone",say:["Nobody breathe.","One more. One more."]),
+   (w:0,t:6.4,s:0.7,d:Startle,prop:"stone"),
+   (w:0,t:7.1,s:1.6,d:Slump,say:["Five. Five is a lot.","It was perfect for a moment."])],
+  end:[(0.7,Spirits(0,3)),(0.3,Skill(0,1))]),
+ (name:"juggler", kind:Antic, cast:1, when:[Happy, Dry], w:2.0, beats:[
+   (w:0,t:0.0,s:3.8,d:Juggle,prop:"berry",say:["Watch this. Is anyone watching this?","Three! THREE!"]),
+   (w:0,t:3.8,s:0.7,d:Startle),
+   (w:0,t:4.5,s:1.2,d:Eat,prop:"berry",say:["And that is why it is called supper."])],
+  end:[(1.0,Food(0,3)),(1.0,Spirits(0,3))]),
+ (name:"sword_mime", kind:Antic, cast:1, when:[Dry], w:1.6, beats:[
+   (w:0,t:0.0,s:1.0,d:Salute,say:["Have at you, beast!","So. We meet again."]),
+   (w:0,t:1.0,s:1.6,d:Fists,go:1.6,prop:"club"),
+   (w:0,t:2.6,s:1.2,d:Spin,prop:"club"),
+   (w:0,t:3.8,s:1.8,d:Fall,say:["Argh! It got me. It was very big."]),
+   (w:0,t:5.6,s:1.4,d:Bow,say:["Thank you. Thank you."])],
+  end:[(1.0,Spirits(0,3)),(0.4,Skill(0,4))]),
+ (name:"flower_loves", kind:Antic, cast:1, when:[Near("flower"), Day], w:2.0, beats:[
+   (w:0,t:0.0,s:1.2,d:Kneel),
+   (w:0,t:1.2,s:3.6,d:Read,prop:"flower",say:["Stew tonight. No stew. Stew tonight. No stew...","Rain. No rain. Rain. No rain."]),
+   (w:0,t:4.8,s:1.6,d:Cheer,say:["Stew!","I knew it!"])],
+  end:[(1.0,Spirits(0,4))]),
+ (name:"rock_friend", kind:Antic, cast:1, when:[], w:1.4, beats:[
+   (w:0,t:0.0,s:1.8,d:Kneel,say:["You have a kind face. For a rock."]),
+   (w:0,t:1.8,s:1.6,d:Listen,say:["Mm. Mm-hm. No! She said that?"]),
+   (w:0,t:3.4,s:1.6,d:Laugh),
+   (w:0,t:5.0,s:1.2,d:Wave,say:["Same time tomorrow, Gerald."])],
+  end:[(1.0,Spirits(0,3))]),
+ (name:"puddle", kind:Antic, cast:1, when:[Surface, Rain], w:3.0, beats:[
+   (w:0,t:0.0,s:0.8,d:Look),
+   (w:0,t:0.8,s:0.8,d:Tiptoe,go:0.8),
+   (w:0,t:1.6,s:0.7,d:Hop,go:1.6,say:["Splash!"]),
+   (w:0,t:2.3,s:0.7,d:Hop,go:2.4),
+   (w:0,t:3.0,s:0.8,d:Hop,go:3.2,say:["SPLASH!","Again!"]),
+   (w:0,t:3.8,s:1.6,d:Shiver,say:["My boots are full. Worth it."])],
+  end:[(1.0,Spirits(0,6)),(0.5,Chill(0,10))]),
+ (name:"catch_rain", kind:Antic, cast:1, when:[Surface, Rain], w:1.5, beats:[
+   (w:0,t:0.0,s:2.6,d:Cheer,say:["Free drink!"]),
+   (w:0,t:2.6,s:0.9,d:Sneeze),
+   (w:0,t:3.5,s:1.2,d:WipeBrow,say:["In the nose. It went in the nose."])],
+  end:[(1.0,Spirits(0,2))]),
+ (name:"copy_jump", kind:Antic, cast:1, when:[PlayerJumps, Dry], w:9.0, rest:0.6, beats:[
+   (w:0,t:0.0,s:0.8,d:Stare),
+   (w:0,t:0.8,s:0.7,d:Hop,say:["Like this?","Hup!"]),
+   (w:0,t:1.5,s:0.7,d:Hop),
+   (w:0,t:2.2,s:0.8,d:Hop,say:["I am doing it!"]),
+   (w:0,t:3.0,s:1.0,d:Stumble),
+   (w:0,t:4.0,s:1.2,d:Bow)],
+  end:[(1.0,Spirits(0,4)),(0.6,Fond(0,2))]),
+ (name:"salute_player", kind:Antic, cast:1, when:[Player], w:1.8, beats:[
+   (w:0,t:0.0,s:1.5,d:Salute,say:["Mountain still here, boss.","All rocks accounted for."]),
+   (w:0,t:1.5,s:1.0,d:March,go:1.0),
+   (w:0,t:2.5,s:0.8,d:Stumble),
+   (w:0,t:3.3,s:1.2,d:Salute,say:["As you were."])],
+  end:[(1.0,Fond(0,1)),(1.0,Spirits(0,2))]),
+ (name:"flex", kind:Antic, cast:1, when:[Trait(Strong)], w:2.0, beats:[
+   (w:0,t:0.0,s:1.8,d:Flex,say:["This one is Digger. This one is Also Digger."]),
+   (w:0,t:1.8,s:1.8,d:Flex,back:true),
+   (w:0,t:3.6,s:1.2,d:HoldArm,say:["Ow. Too much. Ow."])],
+  end:[(1.0,Spirits(0,3))]),
+ (name:"sweep_dance", kind:Antic, cast:1, when:[Room, Happy], w:2.4, beats:[
+   (w:0,t:0.0,s:2.0,d:Sweep,prop:"broom"),
+   (w:0,t:2.0,s:2.6,d:Dance,go:1.0,prop:"broom",say:["You lead.","You have lovely bristles."]),
+   (w:0,t:4.6,s:1.4,d:Bow,prop:"broom")],
+  end:[(1.0,Spirits(0,5))]),
+ (name:"sweep", kind:Antic, cast:1, when:[Room, Trait(Tidy)], w:2.0, beats:[
+   (w:0,t:0.0,s:2.6,d:Sweep,prop:"broom",say:["Dust. My old enemy."]),
+   (w:0,t:2.6,s:2.2,d:Sweep,go:1.4,prop:"broom"),
+   (w:0,t:4.8,s:1.2,d:WipeBrow,say:["You could eat off that. Please do not."])],
+  end:[(1.0,Spirits(0,3))]),
+ (name:"warm_up", kind:Antic, cast:1, when:[Fire, Cold], w:2.4, rest:1.0, beats:[
+   (w:0,t:0.0,s:1.4,d:RubArms),
+   (w:0,t:1.4,s:3.4,d:WarmHands,say:["Oh, that is the stuff.","Front is done. Turning."]),
+   (w:0,t:4.8,s:1.8,d:WarmHands,back:true,say:["Now the back."])],
+  end:[(1.0,Chill(0,-20)),(1.0,Spirits(0,3))]),
+ (name:"book", kind:Antic, cast:1, when:[Room], w:1.6, beats:[
+   (w:0,t:0.0,s:3.4,d:Read,prop:"book",say:["Hm. Hm! Oh, he would not."]),
+   (w:0,t:3.4,s:1.0,d:Startle,prop:"book",say:["He DID!"]),
+   (w:0,t:4.4,s:2.0,d:Read,prop:"book")],
+  end:[(1.0,Spirits(0,3))]),
+ (name:"stretch_dawn", kind:Antic, cast:1, when:[Dawn], w:4.0, rest:1.0, beats:[
+   (w:0,t:0.0,s:1.8,d:Stretch,say:["Morning, mountain.","Everything creaks. Good."]),
+   (w:0,t:1.8,s:1.2,d:Yawn),
+   (w:0,t:3.0,s:1.4,d:Hop)],
+  end:[(1.0,Spirits(0,2))]),
+ (name:"itch", kind:Antic, cast:1, when:[], w:1.2, beats:[
+   (w:0,t:0.0,s:1.4,d:Tug,back:true,say:["Just out of reach."]),
+   (w:0,t:1.4,s:1.4,d:Spin),
+   (w:0,t:2.8,s:1.4,d:Wobble),
+   (w:0,t:4.2,s:1.6,d:Stretch,say:["Aaah. There.","Got it. Nobody saw."])],
+  end:[(1.0,Spirits(0,2))]),
+ (name:"boot_pebble", kind:Antic, cast:1, when:[Dry], w:1.6, beats:[
+   (w:0,t:0.0,s:0.9,d:Limp,go:0.9),
+   (w:0,t:0.9,s:2.2,d:Wobble,prop:"old_boot",say:["There is a hill in my boot.","How did a whole spoon get in there?"]),
+   (w:0,t:3.1,s:0.9,d:Stumble),
+   (w:0,t:4.0,s:1.4,d:Nod)],
+  end:[(0.85,Spirits(0,2)),(0.15,Find("quartz",1,"Out of the boot fell a quartz."))]),
+ (name:"tease_critter", kind:Antic, cast:1, when:[Critter, Surface], w:3.0, beats:[
+   (w:0,t:0.0,s:1.2,d:Tiptoe,go:1.2,say:["Look at that silly face."]),
+   (w:0,t:1.2,s:1.2,d:Wobble,say:["Bleh! Bleh!","Boo."]),
+   (w:0,t:2.4,s:0.7,d:Startle),
+   (w:0,t:3.1,s:1.6,d:Panic,go:-3.4,run:true,say:["I am sorry! I take it back!","It has teeth! Why has it teeth?"]),
+   (w:0,t:4.7,s:1.6,d:Slump,back:true,say:["It started it."])],
+  end:[(1.0,Critter),(0.3,Hurt(0,3)),(1.0,Spirits(0,2))]),
+ (name:"pet_critter", kind:Antic, cast:1, when:[Critter, Surface], w:2.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Tiptoe,go:1.0,say:["Easy. I have no pockets. No snacks."]),
+   (w:0,t:1.4,s:2.8,d:Pet,say:["Who is a good beast? Is it you?"]),
+   (w:0,t:4.2,s:1.4,d:Laugh)],
+  end:[(1.0,Spirits(0,6))]),
+ (name:"cloud_watch", kind:Antic, cast:1, when:[Surface, Day, Dry], w:1.6, beats:[
+   (w:0,t:0.0,s:1.0,d:Sit),
+   (w:0,t:1.0,s:3.6,d:Sit,say:["That one is a turnip. That one is also a turnip.","A pickaxe. A bigger pickaxe. A duck."]),
+   (w:0,t:4.6,s:1.4,d:Point)],
+  end:[(1.0,Spirits(0,4))]),
+ (name:"statue", kind:Antic, cast:1, when:[Player, Dry], w:1.2, beats:[
+   (w:0,t:0.0,s:4.0,d:Flex,say:["I am a statue. Do not mind me."]),
+   (w:0,t:4.0,s:0.9,d:Sneeze),
+   (w:0,t:4.9,s:1.4,d:Shrug,say:["Statues sneeze. It is known."])],
+  end:[(1.0,Spirits(0,3)),(0.5,Fond(0,1))]),
+ (name:"moon_howl", kind:Antic, cast:1, when:[Surface, Night], w:2.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Look),
+   (w:0,t:1.4,s:1.8,d:Shout,say:["Awoooo!"]),
+   (w:0,t:3.2,s:1.2,d:Listen),
+   (w:0,t:4.4,s:1.2,d:Tiptoe,go:-1.4,say:["Something answered. Goodnight."])],
+  end:[(1.0,Spirits(0,3))]),
+ (name:"lost_glasses", kind:Antic, cast:1, when:[], w:1.0, beats:[
+   (w:0,t:0.0,s:1.5,d:Look,say:["Where did I put my pickaxe?"]),
+   (w:0,t:1.5,s:1.4,d:Kneel,prop:"pick_wood"),
+   (w:0,t:2.9,s:1.4,d:Look,prop:"pick_wood",say:["Somebody took it. I will find them."]),
+   (w:0,t:4.3,s:0.8,d:Startle,prop:"pick_wood"),
+   (w:0,t:5.1,s:1.4,d:Whistle,prop:"pick_wood",say:["We will not speak of this."])],
+  end:[(1.0,Spirits(0,3))]),
+// ---- antics, together ---------------------------------------------------------------------------
+ (name:"snowball", kind:Antic, cast:2, when:[Surface, Snowy], w:4.0, beats:[
+   (w:0,t:0.0,s:1.0,d:Kneel), (w:1,t:0.0,s:1.4,d:Look,back:true),
+   (w:0,t:1.0,s:0.8,d:Throw,prop:"snow"), (w:1,t:1.5,s:0.8,d:Startle,say:["Cold! COLD!","Down the neck!"]),
+   (w:0,t:1.8,s:1.2,d:Laugh), (w:1,t:2.3,s:0.9,d:Kneel,say:["Oh, it is like that, is it."]),
+   (w:1,t:3.2,s:0.8,d:Throw,prop:"snow"), (w:0,t:3.6,s:0.8,d:Duck,say:["Missed!"]),
+   (w:1,t:4.0,s:0.9,d:Throw,prop:"snow"), (w:0,t:4.6,s:0.9,d:Fall),
+   (w:1,t:4.9,s:1.8,d:Laugh), (w:0,t:5.5,s:1.4,d:Laugh)],
+  end:[(1.0,Bond(6)),(1.0,Spirits(0,5)),(1.0,Spirits(1,5)),(0.5,Chill(0,12))]),
+ (name:"berry_toss", kind:Antic, cast:2, when:[Dry, Stock("berry")], w:2.2, beats:[
+   (w:0,t:0.0,s:0.8,d:Offer,prop:"berry",say:["Open wide."]), (w:1,t:0.4,s:1.2,d:Reach),
+   (w:0,t:0.8,s:0.8,d:Throw,prop:"berry"), (w:1,t:1.6,s:0.7,d:Startle,say:["That was my eye."]),
+   (w:0,t:2.0,s:0.8,d:Throw,prop:"berry"), (w:1,t:2.5,s:0.9,d:Hop),
+   (w:1,t:3.4,s:1.2,d:Eat,prop:"berry"), (w:0,t:3.0,s:1.6,d:Cheer,say:["In one! In ONE!"]),
+   (w:1,t:4.6,s:0.8,d:HighFive), (w:0,t:4.6,s:0.8,d:HighFive)],
+  end:[(1.0,Bond(5)),(1.0,Food(1,3)),(1.0,Spirits(0,3)),(1.0,Spirits(1,3))]),
+ (name:"tall_tale", kind:Antic, cast:2, when:[Evening, Fire], w:3.0, beats:[
+   (w:0,t:0.0,s:1.6,d:Sit,say:["It was this big. No. THIS big."]), (w:1,t:0.0,s:2.4,d:Sit),
+   (w:0,t:1.6,s:1.8,d:Reach), (w:1,t:2.4,s:1.4,d:Stare,say:["Yesterday it was smaller."]),
+   (w:0,t:3.4,s:1.4,d:Fists,say:["So I looked it in the eye. All nine of them."]),
+   (w:1,t:3.8,s:2.0,d:Laugh), (w:0,t:4.8,s:1.4,d:Shrug)],
+  end:[(1.0,Bond(5)),(1.0,Spirits(1,5)),(1.0,Spirits(0,3))]),
+ (name:"asleep_talking", kind:Antic, cast:2, when:[Tired], w:4.0, beats:[
+   (w:0,t:0.0,s:1.6,d:Argue,say:["And the thing about gravel is..."]), (w:1,t:0.0,s:2.0,d:Nod),
+   (w:0,t:1.6,s:1.0,d:Yawn,say:["...is that it..."]), (w:0,t:2.6,s:3.2,d:Nap,say:["...zzz."]),
+   (w:1,t:2.6,s:1.2,d:Look,say:["Is what? It is WHAT?"]), (w:1,t:3.8,s:1.4,d:Tiptoe,go:2.6,back:true),
+   (w:0,t:5.8,s:0.8,d:Startle,say:["Gravel!","Who, what, where."])],
+  end:[(1.0,Rest(0,8)),(1.0,Bond(2)),(1.0,Spirits(1,4))]),
+ (name:"high_five_miss", kind:Antic, cast:2, when:[Friends], w:2.0, beats:[
+   (w:0,t:0.0,s:0.9,d:HighFive,say:["Up top!"]), (w:1,t:0.1,s:0.9,d:HighFive),
+   (w:0,t:0.9,s:0.8,d:Stumble), (w:1,t:1.0,s:0.8,d:Startle,say:["Where did you go?"]),
+   (w:0,t:1.8,s:0.8,d:HighFive,say:["Look at the elbow. The elbow!"]), (w:1,t:1.8,s:0.8,d:HighFive),
+   (w:0,t:2.6,s:1.4,d:Cheer), (w:1,t:2.6,s:1.4,d:Cheer)],
+  end:[(1.0,Bond(4)),(1.0,Spirits(0,4)),(1.0,Spirits(1,4))]),
+ (name:"staring_contest", kind:Antic, cast:2, when:[Dry], w:1.8, beats:[
+   (w:0,t:0.0,s:3.4,d:Stare,say:["First to blink sweeps."]), (w:1,t:0.0,s:3.0,d:Stare),
+   (w:1,t:3.0,s:0.8,d:Sneeze), (w:0,t:3.4,s:1.4,d:Cheer,say:["Ha! That is a blink!"]),
+   (w:1,t:3.8,s:1.6,d:Argue,say:["That was a SNEEZE."])],
+  end:[(1.0,Bond(3)),(1.0,Spirits(0,3))]),
+ (name:"back_scare", kind:Antic, cast:2, when:[Dry], w:2.0, beats:[
+   (w:1,t:0.0,s:2.0,d:Look,back:true), (w:0,t:0.0,s:1.8,d:Tiptoe,go:0.6),
+   (w:0,t:1.8,s:0.7,d:Shout,say:["BOO!"]), (w:1,t:2.0,s:0.7,d:Startle,say:["AAAH!"]),
+   (w:1,t:2.7,s:1.3,d:Panic,go:3.4,run:true), (w:0,t:2.5,s:2.4,d:Laugh),
+   (w:1,t:4.0,s:1.6,d:Fists,go:1.6,say:["I will remember this.","My heart is in my boots."])],
+  end:[(0.8,Bond(3)),(1.0,Spirits(0,5)),(0.2,Grudge("sharp_words"))]),
+ (name:"arm_wrestle", kind:Antic, cast:2, when:[Friends, Dry], w:1.6, beats:[
+   (w:0,t:0.0,s:1.0,d:Flex,say:["Best of one."]), (w:1,t:0.0,s:1.0,d:Flex),
+   (w:0,t:1.0,s:2.8,d:Tug), (w:1,t:1.0,s:2.8,d:Tug,say:["Is that all? Nnngh."]),
+   (w:0,t:3.8,s:1.6,d:Wager), (w:1,t:3.8,s:1.6,d:Wager)],
+  end:[(1.0,Bond(4)),(1.0,Skill(0,4)),(1.0,Skill(1,4))]),
+ (name:"copycat", kind:Antic, cast:2, when:[], w:1.8, beats:[
+   (w:0,t:0.0,s:1.0,d:Yawn), (w:1,t:0.6,s:1.0,d:Yawn), (w:0,t:1.2,s:1.0,d:Shrug), (w:1,t:1.7,s:1.0,d:Shrug),
+   (w:0,t:2.4,s:0.9,d:Hop,say:["Stop that."]), (w:1,t:2.9,s:0.9,d:Hop,say:["Stop that."]),
+   (w:0,t:3.8,s:1.2,d:Fists), (w:1,t:4.2,s:1.4,d:Laugh), (w:0,t:5.0,s:1.2,d:Laugh)],
+  end:[(1.0,Bond(4)),(1.0,Spirits(1,4))]),
+ (name:"heavy_rock", kind:Antic, cast:2, when:[Dry], w:1.6, beats:[
+   (w:0,t:0.0,s:2.0,d:Tug,prop:"stone",say:["This one is stuck to the whole mountain."]), (w:1,t:0.3,s:1.6,d:Look),
+   (w:1,t:1.9,s:1.8,d:Tug,prop:"stone"), (w:0,t:2.0,s:1.7,d:Tug),
+   (w:0,t:3.7,s:1.0,d:Fall), (w:1,t:3.7,s:1.0,d:Fall,say:["It was a pebble."]),
+   (w:0,t:4.7,s:1.4,d:Laugh), (w:1,t:4.7,s:1.4,d:Laugh)],
+  end:[(1.0,Bond(5)),(0.12,Find("garnet",1,"Under the rock lay a garnet."))]),
+ (name:"supper_dance", kind:Antic, cast:2, when:[Fed], w:6.0, rest:1.0, beats:[
+   (w:0,t:0.0,s:1.0,d:HoldBelly,say:["That was a supper."]),
+   (w:0,t:1.0,s:3.8,d:Dance), (w:1,t:1.0,s:1.0,d:Clap), (w:1,t:2.0,s:2.8,d:Dance,say:["My feet did not ask me."]),
+   (w:0,t:4.8,s:1.2,d:Spin), (w:1,t:4.8,s:1.2,d:Bow)],
+  end:[(1.0,Bond(5)),(1.0,Spirits(0,6)),(1.0,Spirits(1,6))]),
+ (name:"whisper_round", kind:Antic, cast:3, when:[], w:2.0, beats:[
+   (w:0,t:0.0,s:1.3,d:Whisper,say:["Pst. The soup is thin."]), (w:1,t:0.0,s:1.3,d:Listen),
+   (w:1,t:1.4,s:1.3,d:Whisper,say:["The troop is in."]), (w:2,t:1.4,s:1.3,d:Listen),
+   (w:2,t:2.8,s:1.4,d:Shout,say:["THE SHEEP CAN SWIM!"]),
+   (w:0,t:3.4,s:1.8,d:Startle), (w:1,t:3.6,s:1.8,d:Laugh), (w:0,t:5.0,s:1.2,d:Slump)],
+  end:[(1.0,Bond(3)),(1.0,Spirits(0,2)),(1.0,Spirits(1,5)),(1.0,Spirits(2,5))]),
+ (name:"follow_leader", kind:Antic, cast:3, when:[Dry, Day], w:1.8, beats:[
+   (w:0,t:0.0,s:2.0,d:March,go:-2.0,say:["Knees up!"]), (w:1,t:0.3,s:2.0,d:March,go:-0.6), (w:2,t:0.6,s:1.8,d:March,go:-3.2),
+   (w:0,t:2.2,s:0.8,d:Hop), (w:1,t:2.5,s:0.8,d:Hop), (w:2,t:2.8,s:0.9,d:Stumble),
+   (w:0,t:3.6,s:1.6,d:Bow), (w:1,t:3.8,s:1.6,d:Clap), (w:2,t:3.9,s:1.6,d:Laugh)],
+  end:[(1.0,Bond(4)),(1.0,Spirits(0,3)),(1.0,Spirits(1,3)),(1.0,Spirits(2,3))]),
+// ---- being kind ---------------------------------------------------------------------------------
+ (name:"share_food", kind:Kind, cast:2, when:[OtherHungry, StockFood], w:5.0, rest:0.5, beats:[
+   (w:0,t:0.0,s:1.4,d:Offer,prop:"bread",say:["You have this. I am full.","Half each. You take the big half."]), (w:1,t:0.4,s:1.0,d:Shake),
+   (w:0,t:1.4,s:0.8,d:Offer,prop:"bread"), (w:1,t:1.5,s:0.8,d:Take),
+   (w:1,t:2.3,s:2.0,d:Eat,prop:"bread",say:["You are all right, you know."]), (w:0,t:2.4,s:1.8,d:Nod)],
+  end:[(1.0,Feed(1)),(1.0,Bond(9)),(1.0,Spirits(0,3)),(1.0,Spirits(1,6)),(1.0,Deed(0))]),
+ (name:"blanket", kind:Kind, cast:2, when:[OtherTired, OrNightCold], w:4.0, rest:1.0, beats:[
+   (w:1,t:0.0,s:1.8,d:Shiver), (w:0,t:0.4,s:1.4,d:Offer,prop:"rug",say:["Here. It smells of me, but it is warm."]),
+   (w:1,t:1.8,s:2.6,d:RubArms,say:["Better than a fire."]), (w:0,t:2.0,s:1.2,d:Nod)],
+  end:[(1.0,Chill(1,-25)),(1.0,Rest(1,4)),(1.0,Bond(8)),(1.0,Spirits(1,6)),(1.0,Deed(0))]),
+ (name:"cheer_up", kind:Kind, cast:2, when:[OtherSad], w:7.0, rest:0.4, beats:[
+   (w:1,t:0.0,s:2.0,d:Slump), (w:0,t:0.3,s:1.4,d:Look,say:["That is a long face. I have seen shorter shovels."]),
+   (w:0,t:1.7,s:1.8,d:Wobble,say:["Bleh."]), (w:1,t:2.4,s:1.0,d:Shake),
+   (w:0,t:3.5,s:1.0,d:Fall), (w:1,t:3.8,s:1.8,d:Laugh,say:["Stop. Stop! My ribs."]),
+   (w:0,t:4.8,s:1.4,d:Hug), (w:1,t:5.0,s:1.4,d:Hug)],
+  end:[(1.0,Spirits(1,14)),(1.0,Bond(9)),(1.0,Deed(0))]),
+ (name:"flower_gift", kind:Kind, cast:2, when:[Near("flower"), Friends], w:3.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Offer,prop:"flower",say:["It looked like you. A bit windswept."]),
+   (w:1,t:0.8,s:0.9,d:Startle), (w:1,t:1.7,s:1.6,d:Sniff,prop:"flower"), (w:1,t:3.3,s:0.8,d:Sneeze),
+   (w:0,t:3.6,s:1.4,d:Laugh), (w:1,t:4.2,s:1.4,d:Hug), (w:0,t:5.0,s:1.0,d:Hug)],
+  end:[(1.0,Bond(10)),(1.0,Spirits(1,8)),(1.0,Spirits(0,3)),(1.0,Deed(0))]),
+ (name:"teach", kind:Kind, cast:2, when:[Dry], w:2.4, beats:[
+   (w:0,t:0.0,s:1.6,d:Point,prop:"pick_wood",say:["From the hip. The stone can tell."]), (w:1,t:0.3,s:1.4,d:Nod),
+   (w:1,t:1.7,s:1.4,d:Fists,prop:"pick_wood"), (w:0,t:2.0,s:1.2,d:Shake),
+   (w:1,t:3.2,s:1.4,d:Fists,prop:"pick_wood"), (w:0,t:3.8,s:1.4,d:Clap,say:["There it is!"]), (w:1,t:4.6,s:1.0,d:Cheer)],
+  end:[(1.0,Skill(1,0)),(1.0,Bond(6)),(1.0,Spirits(1,4)),(1.0,Deed(0))]),
+ (name:"together_tea", kind:Kind, cast:2, when:[Friends, Fire], w:2.6, beats:[
+   (w:0,t:0.0,s:1.2,d:Offer,prop:"tea"), (w:1,t:0.4,s:0.9,d:Take),
+   (w:0,t:1.3,s:3.0,d:Drink,prop:"tea"), (w:1,t:1.5,s:3.0,d:Drink,prop:"tea",say:["Hot. Hot! ...Good.","We should do this more."]),
+   (w:0,t:4.3,s:1.6,d:Sit), (w:1,t:4.5,s:1.4,d:Sit)],
+  end:[(1.0,Bond(6)),(1.0,Spirits(0,5)),(1.0,Spirits(1,5)),(0.5,Chill(0,-10))]),
+ (name:"thank_back", kind:Kind, cast:2, when:[Friends], w:1.6, beats:[
+   (w:0,t:0.0,s:1.4,d:Bow,say:["For the other day. You know what for."]), (w:1,t:0.5,s:1.2,d:Shrug,say:["What other day?"]),
+   (w:0,t:1.8,s:1.6,d:Hug), (w:1,t:1.9,s:1.6,d:Hug)],
+  end:[(1.0,Bond(7)),(1.0,Spirits(1,6)),(1.0,Spirits(0,2))]),
+ (name:"nurse", kind:Direct, cast:2, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Offer,prop:"soup",say:["Small sips.","Doctor me says: drink."]), (w:1,t:0.6,s:0.9,d:Take),
+   (w:1,t:1.5,s:1.9,d:Drink,prop:"soup"), (w:0,t:1.5,s:1.9,d:Bandage,prop:"rag"),
+   (w:1,t:3.4,s:1.4,d:Nod,say:["You are kind. Your soup is not. But you are.","Stay a minute?"]), (w:0,t:3.4,s:1.8,d:Sit)],
+  end:[]),
+ (name:"welcome_back", kind:Direct, cast:2, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.2,d:Hug,say:["You great lump. You are alive."]), (w:1,t:0.1,s:1.6,d:Hug),
+   (w:0,t:1.4,s:1.2,d:Cry), (w:1,t:1.8,s:1.2,d:Nod)],
+  end:[(1.0,Bond(6)),(1.0,Spirits(1,6))]),
+// ---- falling out and making up ------------------------------------------------------------------
+ (name:"row", kind:Row, cast:2, when:[], w:3.0, rest:0.0, beats:[
+   (w:0,t:0.0,s:1.6,d:Argue,say:["@say"]), (w:1,t:0.6,s:1.0,d:Startle),
+   (w:1,t:1.7,s:1.6,d:Argue,say:["@reply"]), (w:0,t:1.8,s:1.4,d:Fists),
+   (w:0,t:3.3,s:1.2,d:Shout,say:["Hmph!"]), (w:1,t:3.4,s:1.2,d:Fists),
+   (w:0,t:4.6,s:1.8,d:Sulk,go:-1.6,back:true), (w:1,t:4.6,s:1.8,d:Sulk,go:2.8,back:true)],
+  end:[(1.0,FellOut)]),
+ (name:"row_scuffle", kind:Row, cast:2, when:[], w:1.0, rest:1.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Argue,say:["@say"]), (w:1,t:1.2,s:1.4,d:Argue,say:["@reply"]),
+   (w:0,t:2.5,s:0.8,d:Shove), (w:1,t:2.8,s:0.8,d:Stumble),
+   (w:1,t:3.6,s:0.8,d:Shove), (w:0,t:3.9,s:0.9,d:Fall),
+   (w:1,t:4.4,s:0.9,d:Startle,say:["Oh. Are you all right?"]), (w:0,t:4.8,s:1.6,d:Sulk,back:true,say:["No. Yes. Go away."]),
+   (w:1,t:5.3,s:1.4,d:Sulk,go:2.8,back:true)],
+  end:[(1.0,FellOut)]),
+ (name:"row_with_friend", kind:Row, cast:3, when:[], w:1.6, rest:1.0, beats:[
+   (w:0,t:0.0,s:1.6,d:Argue,say:["@say"]), (w:2,t:0.8,s:1.6,d:Fists,say:["What they said!"]),
+   (w:1,t:1.7,s:1.6,d:Argue,say:["@reply"]), (w:0,t:3.2,s:1.2,d:Shout,say:["Hmph!"]),
+   (w:2,t:3.4,s:1.4,d:Shrug,say:["What is this about, again?"]),
+   (w:0,t:4.6,s:1.6,d:Sulk,go:-2.6,back:true), (w:1,t:4.4,s:1.8,d:Sulk,go:2.8,back:true)],
+  end:[(1.0,FellOut)]),
+ (name:"row_stopped", kind:Row, cast:3, when:[HasKind], w:3.0, rest:0.5, beats:[
+   (w:0,t:0.0,s:1.5,d:Argue,say:["@say"]), (w:1,t:1.4,s:1.4,d:Argue,say:["@reply"]),
+   (w:2,t:2.4,s:1.4,d:Shout,say:["Enough! Both of you. Look at yourselves."]),
+   (w:0,t:3.0,s:1.4,d:Slump), (w:1,t:3.1,s:1.4,d:Slump),
+   (w:0,t:4.5,s:1.3,d:Nod,say:["Sorry."]), (w:1,t:4.8,s:1.3,d:Nod,say:["Sorry too."]), (w:2,t:4.6,s:1.5,d:Clap)],
+  end:[(1.0,MadeUp),(1.0,Deed(2))]),
+ (name:"make_up", kind:Peace, cast:2, when:[], w:3.0, rest:0.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Slump,say:["I have been thinking.","So."]), (w:1,t:0.2,s:1.2,d:Sulk,back:true),
+   (w:0,t:1.6,s:1.2,d:Shrug,say:["I was a bit of a boot."]), (w:1,t:1.6,s:1.3,d:Look),
+   (w:1,t:3.0,s:1.2,d:Nod,say:["I was both boots."]),
+   (w:0,t:4.2,s:1.6,d:Hug), (w:1,t:4.3,s:1.6,d:Hug)],
+  end:[(1.0,MadeUp)]),
+ (name:"make_up_gift", kind:Peace, cast:2, when:[StockFood], w:2.0, rest:0.5, beats:[
+   (w:1,t:0.0,s:1.8,d:Sulk,back:true), (w:0,t:0.2,s:1.8,d:Offer,prop:"pie",say:["I saved you the middle bit."]),
+   (w:1,t:1.9,s:1.0,d:Sniff), (w:1,t:2.9,s:0.8,d:Take),
+   (w:1,t:3.7,s:1.8,d:Eat,prop:"pie",say:["Mmf. Forgiven."]), (w:0,t:3.8,s:1.6,d:Laugh)],
+  end:[(1.0,MadeUp),(1.0,Food(1,6))]),
+ (name:"make_up_laugh", kind:Peace, cast:2, when:[], w:1.6, rest:0.5, beats:[
+   (w:0,t:0.0,s:1.6,d:Stare), (w:1,t:0.0,s:1.6,d:Stare), (w:1,t:1.6,s:0.7,d:Wobble), (w:0,t:2.0,s:1.8,d:Laugh,say:["What were we even cross about?"]),
+   (w:1,t:2.3,s:1.8,d:Laugh,say:["I have forgotten. I was still cross."]), (w:0,t:4.1,s:0.8,d:HighFive), (w:1,t:4.1,s:0.8,d:HighFive)],
+  end:[(1.0,MadeUp)]),
+// ---- after a fright, naps, grief ----------------------------------------------------------------
+ (name:"tell_fright", kind:After, cast:2, when:[Scared], w:5.0, rest:0.5, beats:[
+   (w:0,t:0.0,s:1.6,d:Shiver,say:["It was as big as a house!","Teeth! So many of them were teeth!"]), (w:1,t:0.4,s:1.4,d:Listen),
+   (w:0,t:1.6,s:1.6,d:Reach), (w:1,t:2.0,s:1.2,d:Stare),
+   (w:1,t:3.2,s:1.4,d:Hug,say:["You ran. Good. Running is good."]), (w:0,t:3.4,s:1.4,d:Hug)],
+  end:[(1.0,Spirits(0,6)),(1.0,Bond(5)),(1.0,Calm(0))]),
+ (name:"shake_off", kind:After, cast:1, when:[Scared], w:3.0, rest:0.5, beats:[
+   (w:0,t:0.0,s:1.8,d:Shiver), (w:0,t:1.8,s:1.4,d:Look,say:["Is it gone? It is gone."]),
+   (w:0,t:3.2,s:1.6,d:Flex,say:["And STAY gone!"])],
+  end:[(1.0,Spirits(0,4)),(1.0,Calm(0))]),
+ (name:"nap_standing", kind:Nap, cast:1, when:[Tired], w:4.0, rest:0.4, beats:[
+   (w:0,t:0.0,s:1.4,d:Yawn,say:["Just resting my eyes."]), (w:0,t:1.4,s:5.6,d:Nap),
+   (w:0,t:7.0,s:0.8,d:Startle,say:["I was not asleep.","Present!"])],
+  end:[(1.0,Rest(0,14))]),
+ (name:"nap_sitting", kind:Nap, cast:1, when:[Tired], w:4.0, rest:0.4, beats:[
+   (w:0,t:0.0,s:1.2,d:RubEyes), (w:0,t:1.2,s:1.0,d:Sit,say:["Five minutes."]), (w:0,t:2.2,s:6.4,d:Doze),
+   (w:0,t:8.6,s:1.2,d:Stretch,say:["That was the best one yet."])],
+  end:[(1.0,Rest(0,18))]),
+ (name:"mourn", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.0,d:Slump), (w:0,t:1.0,s:5.0,d:Mourn,say:["@gone"]), (w:0,t:6.0,s:1.4,d:Cry)],
+  end:[]),
+ (name:"visit_grave", kind:Grief, cast:1, when:[Grave], w:5.0, rest:0.5, beats:[
+   (w:0,t:0.0,s:1.6,d:Kneel), (w:0,t:1.6,s:2.6,d:Mourn,say:["You would have laughed at breakfast.","It is your sort of day today.","Still sweeping around your boots."]),
+   (w:0,t:4.2,s:1.4,d:Nod), (w:0,t:5.6,s:1.0,d:Wave)],
+  end:[(1.0,Heal(0)),(1.0,Spirits(0,10))]),
+ (name:"grief_shared", kind:Grief, cast:2, when:[Grieving], w:5.0, rest:0.5, beats:[
+   (w:0,t:0.0,s:1.8,d:Slump,say:["I keep setting out one bowl too many."]), (w:1,t:0.8,s:1.6,d:Look),
+   (w:1,t:2.4,s:2.4,d:Hug,say:["Me too."]), (w:0,t:2.6,s:2.2,d:Cry), (w:0,t:4.8,s:1.2,d:Nod)],
+  end:[(1.0,Heal(0)),(1.0,Spirits(0,9)),(1.0,Bond(8)),(1.0,Deed(1))]),
+// ---- at the water -------------------------------------------------------------------------------
+ (name:"shore_catch", kind:Shore, cast:1, when:[Water], w:3.0, rest:0.3, beats:[
+   (w:0,t:0.0,s:5.5,d:Fish,say:["Here, fishy. Nice dry basket for you.","Shh. They can hear teeth."]),
+   (w:0,t:5.5,s:1.8,d:Reel), (w:0,t:7.3,s:1.6,d:Cheer,prop:"@fish",say:["Look at you! Look at ME!","Supper!"])],
+  end:[(1.0,Fish(0)),(1.0,Spirits(0,5))]),
+ (name:"shore_big", kind:Shore, cast:2, when:[Water], w:1.4, rest:0.8, beats:[
+   (w:0,t:0.0,s:3.6,d:Fish), (w:1,t:0.0,s:3.4,d:Sit),
+   (w:0,t:3.6,s:2.4,d:Reel,say:["It is pulling ME!"]), (w:1,t:3.8,s:2.2,d:Tug,say:["Hold on! No, hold on to the ROD!"]),
+   (w:0,t:6.0,s:0.8,d:Fall), (w:1,t:6.0,s:0.8,d:Fall), (w:0,t:6.8,s:1.6,d:Cheer,prop:"@fish"), (w:1,t:6.8,s:1.6,d:Clap)],
+  end:[(1.0,Fish(2)),(1.0,Bond(7)),(1.0,Spirits(0,7)),(1.0,Spirits(1,5))]),
+ (name:"shore_nothing", kind:Shore, cast:1, when:[Water], w:2.0, rest:0.6, beats:[
+   (w:0,t:0.0,s:5.0,d:Fish,say:["Any moment now."]), (w:0,t:5.0,s:1.2,d:Reel),
+   (w:0,t:6.2,s:1.6,d:Stare,prop:"old_boot",say:["A boot. A left one. I have a right one!","Somebody is walking home wet."])],
+  end:[(0.5,Find("old_boot",1,"")),(1.0,Spirits(0,2))]),
+ (name:"shore_doze", kind:Shore, cast:1, when:[Water], w:1.4, rest:1.0, beats:[
+   (w:0,t:0.0,s:2.6,d:Fish), (w:0,t:2.6,s:4.0,d:Doze), (w:0,t:6.6,s:0.8,d:Startle,say:["A bite! Was it? It was."]),
+   (w:0,t:7.4,s:1.4,d:Reel), (w:0,t:8.8,s:1.2,d:Shrug,say:["He was not hungry anyway."])],
+  end:[(1.0,Rest(0,8)),(1.0,Spirits(0,2))]),
+]

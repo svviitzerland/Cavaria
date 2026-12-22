@@ -66,6 +66,8 @@ pub struct Effects {
     pub(super) raid: bool,
     /// When a blow last glanced off something too hard.
     pub glanced: f32,
+    /// Scenes, illness, passings and fish on show (gfx/acts.rs).
+    pub life: super::acts::Life,
     pub(super) rng: Rng,
 }
 impl Default for Effects {
@@ -90,6 +92,7 @@ impl Default for Effects {
             figs: vec![],
             raid: false,
             glanced: -9.0,
+            life: super::acts::Life::default(),
             rng: Rng::new(99),
         }
     }
@@ -179,7 +182,7 @@ impl Effects {
                     tag: tag.clone(),
                 });
             }
-            _ => {}
+            _ => self.life_fx(f),
         }
     }
     pub fn ring(&mut self, at: Vec2, r: f32, color: [f32; 3], ping: bool) {
@@ -305,6 +308,7 @@ impl Effects {
         if !self.arrivals.is_empty() {
             self.arrivals_tick(w);
         }
+        self.life_tick(w);
         let wind = self.wind * 6.0;
         for p in &mut self.parts {
             p.life -= DT;

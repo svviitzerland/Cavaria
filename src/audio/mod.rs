@@ -5,6 +5,7 @@
 //! chimes, laughs and the sparse score.
 pub mod adpcm;
 pub mod bank;
+mod life;
 pub mod synth;
 #[cfg(test)]
 mod tests;

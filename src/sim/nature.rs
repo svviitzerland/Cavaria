@@ -1,10 +1,10 @@
 //! The open world: fishing, weather, great beasts called with lures, sunken crates and old maps,
 //! fire, and the nights that are not like the others.
 use super::body::{Body, DT, GRAVITY, Move};
-use super::db::{Ai, BiomeId, ItemId, ItemKind, Trick, creature, db, item, item_def, tile};
+use super::db::{Ai, ItemId, Trick, creature, db, item, tile};
 use super::game::{DAY_SECS, Fx, Game, Sfx, tile_center};
 use super::mobs::{Mob, Shot, ShotKind};
-use super::player::{Input, Player};
+use super::player::Player;
 use super::rng::hash2;
 use super::world::{FULL, PlaceKind, R};
 use glam::{Vec2, vec2};
@@ -34,6 +34,9 @@ pub struct Line {
     /// Seconds until something bites; negative while it is biting.
     pub wait: f32,
     pub lava: bool,
+    /// Something big is on the hook (fishing.rs).
+    #[serde(default)]
+    pub fight: Option<super::fishing::Fight>,
 }
 
 /// What kind of night it is.
@@ -108,7 +111,6 @@ pub struct Nature {
 /// Lured beasts, in the order of their lures.
 pub const GIANTS: [&str; 4] = ["thunderhog", "rime_mother", "dune_maw", "moth_regent"];
 const COUNTRY: [&str; 4] = ["the green woods", "snow country", "the red woods", "the dunes"];
-const WINDOW: f32 = 0.8;
 
 // Phases of a great beast.
 const WALK: u8 = 0;
@@ -166,7 +168,7 @@ impl Game {
         }
     }
 
-    fn near_sky(&self) -> bool {
+    pub(super) fn near_sky(&self) -> bool {
         let p = self.player.body.pos;
         p.y < self.world.surface_at(p.x as i32) as f32 + 25.0
     }
@@ -342,202 +344,6 @@ impl Game {
     /// For the Dimmers, who would rather not walk through a storm.
     pub fn storm_on(&self) -> bool {
         self.ext.nature.weather.storm
-    }
-
-    // ---- fishing -------------------------------------------------------------------------------
-
-    pub(super) fn fish(&mut self, input: &Input) {
-        if !input.main_hit {
-            return;
-        }
-        let at = self.player.body.center();
-        let Some(line) = self.ext.nature.line else {
-            // Cast in an arc toward the cursor.
-            let hand = at + vec2(f32::from(self.player.facing) * 0.5, -0.4);
-            let to = input.aim - hand;
-            let v = to.normalize_or_zero() * (7.0 + to.length() * 1.1).min(20.0) + vec2(0.0, -5.0);
-            self.ext.nature.line = Some(Line { bobber: hand, vel: v, wait: 99.0, lava: false });
-            self.ext.nature.floating = false;
-            self.ext.nature.flight = 0.0;
-            self.fx_at(Sfx::Cast, at);
-            self.player.swing = 1.0;
-            return;
-        };
-        self.ext.nature.line = None;
-        self.fx_at(Sfx::Splash, line.bobber);
-        if !self.ext.nature.floating {
-            return;
-        }
-        if line.wait > 0.0 {
-            self.say(at - vec2(0.0, 1.6), "Too soon", [200, 210, 230]);
-            return;
-        }
-        let what = self.catch(line);
-        self.ext.nature.fished += 1;
-        self.fx.push(Fx::Burst { at: line.bobber, color: [170, 210, 240], n: 14, up: 4.0 });
-        self.fx.push(Fx::Got { id: what, n: 1 });
-        self.fx_at(Sfx::Pickup, at);
-        let left = self.player.bag.add(what, 1);
-        self.drop_item(at, what, left);
-        if what == item::CRATE || what == item::OLD_MAP {
-            self.say(at - vec2(0.0, 1.6), item_def(what).label.clone(), [255, 220, 140]);
-        }
-    }
-
-    fn rod_power(&self) -> Option<(ItemId, f32)> {
-        let s = self.player.held()?;
-        match item_def(s.id).kind {
-            ItemKind::Rod(p) => Some((s.id, p)),
-            _ => None,
-        }
-    }
-
-    /// What comes up depends on the water, the rod and luck.
-    fn catch(&mut self, line: Line) -> ItemId {
-        let power = self.rod_power().map_or(1.0, |r| r.1);
-        if line.lava {
-            return *self.rng.pick(&[item::EMBERLING, item::EMBERLING, item::EMBERLING, item::OBSIDIAN]);
-        }
-        let luck = self.luck();
-        let r = self.rng.f();
-        if r < 0.08 + luck * 0.04 {
-            return item::CRATE;
-        }
-        if r < 0.095 + luck * 0.05 + power * 0.003 {
-            return item::OLD_MAP;
-        }
-        if self.rng.chance(0.10 / power) {
-            return item::OLD_BOOT;
-        }
-        let (x, y) = (line.bobber.x as i32, line.bobber.y as i32);
-        let biome = self.world.biome_at(x, y);
-        let deep = self.world.layer_index(y) >= 2;
-        let f = self.rng.f();
-        match biome {
-            BiomeId::Glowmoss | BiomeId::Chime => {
-                if f < 0.7 {
-                    item::GLOWFIN
-                } else {
-                    item::MUDCAT
-                }
-            }
-            BiomeId::Drowned => {
-                if f < 0.8 {
-                    item::DEEPFISH
-                } else {
-                    item::GLOWFIN
-                }
-            }
-            _ if deep => {
-                if f < 0.7 {
-                    item::DEEPFISH
-                } else {
-                    item::MUDCAT
-                }
-            }
-            BiomeId::Surface if matches!(self.world.climate_at(x), 0 | 2) && f < 0.6 => item::TROUT,
-            _ => item::MUDCAT,
-        }
-    }
-
-    /// Counts connected cells of the same liquid, up to a cap.
-    pub fn pool_size(&self, x: i32, y: i32, lava: bool, cap: usize) -> usize {
-        let mut seen = std::collections::HashSet::new();
-        let mut todo = vec![(x, y)];
-        while let Some((x, y)) = todo.pop() {
-            if seen.len() >= cap || seen.contains(&(x, y)) {
-                continue;
-            }
-            let (a, l) = self.world.liquid(x, y);
-            if a < 10 || l != lava {
-                continue;
-            }
-            seen.insert((x, y));
-            todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
-        }
-        seen.len()
-    }
-
-    /// Seconds until a bite, Terraria-style: rod, rain, the hour, the water and the Angler charm.
-    fn bite_wait(&mut self, at: Vec2, lava: bool) -> f32 {
-        let power = self.rod_power().map_or(1.0, |r| r.1);
-        let size = self.pool_size(at.x as i32, at.y as i32, lava, 300);
-        let t = self.time;
-        let n = self.night_start();
-        let twilight = !(0.08..=0.95).contains(&t) || (t > n - 0.08 && t < n + 0.03);
-        let mut p = power * (size as f32 / 100.0).clamp(0.45, 1.0);
-        if twilight {
-            p *= 1.3;
-        }
-        if self.ext.nature.weather.rain > 0.3 && self.near_sky() {
-            p *= 1.2;
-        }
-        if self.player.charm(super::db::Charm::Angler) {
-            p *= 1.5;
-        }
-        (self.rng.range(5.0, 25.0) / p).max(1.2)
-    }
-
-    pub(super) fn line_tick(&mut self) {
-        let Some(mut line) = self.ext.nature.line else { return };
-        let me = self.player.body.center();
-        let rod = self.rod_power();
-        if rod.is_none() || self.player.dead > 0.0 || line.bobber.distance(me) > 30.0 {
-            self.ext.nature.line = None;
-            return;
-        }
-        let (bx, by) = (line.bobber.x.floor() as i32, line.bobber.y.floor() as i32);
-        if !self.ext.nature.floating {
-            self.ext.nature.flight += DT;
-            line.vel.y += 30.0 * DT;
-            line.bobber += line.vel * DT;
-            let (a, lava) = self.world.liquid(bx, by);
-            if a >= 20 {
-                if lava && rod.is_some_and(|r| r.0 != item::ROD_EMBER) {
-                    self.ext.nature.line = None;
-                    self.fx.push(Fx::Burst { at: line.bobber, color: [255, 140, 60], n: 10, up: 3.0 });
-                    self.say(me - vec2(0.0, 1.6), "The line burnt through", [255, 170, 120]);
-                    return;
-                }
-                line.vel = Vec2::ZERO;
-                line.lava = lava;
-                line.wait = self.bite_wait(line.bobber, lava);
-                self.ext.nature.floating = true;
-                self.fx_at(Sfx::Splash, line.bobber);
-                self.fx.push(Fx::Burst { at: line.bobber, color: [170, 210, 240], n: 8, up: 2.0 });
-            } else if self.world.solid(bx, by) || self.ext.nature.flight > 3.0 {
-                self.ext.nature.line = None;
-                self.fx.push(Fx::Burst { at: line.bobber, color: [200, 190, 170], n: 4, up: 1.0 });
-                return;
-            }
-            self.ext.nature.line = Some(line);
-            return;
-        }
-        // Floating: ride the top of the water.
-        let mut y = by;
-        while self.world.liquid(bx, y - 1).0 > 0 && y > by - 4 {
-            y -= 1;
-        }
-        let (a, _) = self.world.liquid(bx, y);
-        if a == 0 {
-            self.ext.nature.line = None;
-            return;
-        }
-        let before = line.wait;
-        line.wait -= DT;
-        if before > 0.0 && line.wait <= 0.0 {
-            self.fx_at(Sfx::Nibble, line.bobber);
-            self.fx.push(Fx::Burst { at: line.bobber, color: [190, 220, 245], n: 6, up: 2.5 });
-        }
-        if line.wait < -WINDOW {
-            self.say(line.bobber - vec2(0.0, 1.0), "It got away", [200, 210, 230]);
-            line.wait = self.bite_wait(line.bobber, line.lava);
-        }
-        let level = y as f32 + 1.0 - f32::from(a) / f32::from(FULL);
-        let dip = if line.wait < 0.0 { 0.35 } else { 0.0 };
-        let bob = (self.tick as f32 * 0.08).sin() * 0.05;
-        line.bobber.y = level + 0.05 + bob + dip;
-        self.ext.nature.line = Some(line);
     }
 
     // ---- crates, maps and lures ----------------------------------------------------------------
@@ -1538,6 +1344,8 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use super::super::db::item_def;
+    use super::super::player::Input;
     use super::*;
 
     fn run(g: &mut Game, secs: f32, input: &Input) {
@@ -1683,6 +1491,11 @@ mod tests {
                         g.step(&idle);
                     }
                     g.step(&cast);
+                    // A bigger one puts up a fight: here it gives in at once.
+                    if let Some(f) = g.ext.nature.line.as_mut().and_then(|l| l.fight.as_mut()) {
+                        (f.dist, f.sta, f.changed) = (0.5, 0.0, true);
+                        g.step(&idle);
+                    }
                     assert_eq!(g.ext.nature.fished, had + 1);
                     caught += 1;
                 }
@@ -1693,7 +1506,7 @@ mod tests {
         }
         let fish = [item::TROUT, item::MUDCAT, item::OLD_BOOT, item::CRATE, item::OLD_MAP];
         let got: u32 = fish.iter().map(|f| g.player.bag.count(*f)).sum();
-        assert_eq!(got, caught);
+        assert!(got >= caught, "a big one is more than one meal");
         assert_eq!((early, late, caught), (3, 3, 3));
     }
 
@@ -1702,14 +1515,14 @@ mod tests {
         let (mut g, water) = pond(12);
         let mut seen = std::collections::BTreeMap::new();
         for _ in 0..400 {
-            let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, lava: false };
+            let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, lava: false, fight: None };
             *seen.entry(item_def(g.catch(l)).name.clone()).or_insert(0) += 1;
         }
         println!("{seen:?}");
         assert!(seen.get("crate").is_some_and(|n| (12..60).contains(n)), "crates about 8%");
         assert!(seen.contains_key("old_boot"));
         assert!(!seen.contains_key("deepfish"));
-        let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, lava: true };
+        let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, lava: true, fight: None };
         let lava = g.catch(l);
         assert!(lava == item::EMBERLING || lava == item::OBSIDIAN);
     }

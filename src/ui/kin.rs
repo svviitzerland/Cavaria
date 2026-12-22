@@ -31,6 +31,7 @@ pub fn tag_style(tag: &str) -> (&'static str, Rgb) {
         "eat" => ("Eat", [255, 190, 120]),
         "rest" => ("Rest", TEAL),
         "chat" => ("Chat", [230, 194, 150]),
+        "ill" => ("Ill", [176, 214, 150]),
         _ => ("", INK),
     }
 }
@@ -426,7 +427,8 @@ impl Panels {
             }
             tx += w + 6.0;
         }
-        y += 38.0;
+        y += 34.0;
+        y = super::life::body(p, g, k, x, y, dw);
         // Another player's Kin takes no orders.
         if seat.is_some() {
             return;

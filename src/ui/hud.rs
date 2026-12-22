@@ -325,6 +325,10 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
     if let Some(k) = g.kin.iter().find(|k| k.downed > 0.0 && k.body.center().distance(me) < 2.6) {
         return Some(format!("Help {} up", k.name));
     }
+    // life: medicine, asks and rows come before a chat.
+    if let Some(t) = super::life::hint(g) {
+        return Some(t).filter(|t| !t.is_empty());
+    }
     if let Some(k) = g.kin.iter().find(|k| k.body.center().distance(aim) < 0.9)
         && k.body.center().distance(me) < 8.0
     {
@@ -355,6 +359,7 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
                     "Set the key"
                 }
             }
+            tile::GRAVE => "Read the stone",
             tile::ECHOSTONE if g.world.meta(x, y) == 0 => "Listen",
             tile::BERRYBUSH if g.world.meta(x, y) == 0 => "Pick berries",
             tile::BARLEY if g.world.meta(x, y) >= 3 => "Harvest",
@@ -394,6 +399,8 @@ pub struct HudView<'a> {
     pub aim: Vec2,
     pub plan: Option<MarkKind>,
     pub words: &'a [crate::gfx::fx::Word],
+    /// A fish just landed (gfx/angling.rs).
+    pub landed: Option<&'a crate::gfx::angling::Banner>,
     /// Frames a second and CPU milliseconds a frame, when the readout is on.
     pub fps: Option<(f32, f32)>,
     /// Playing together: the round trip in milliseconds, and whether the link is being redone.
@@ -416,6 +423,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     }
     kin_tags(p, v);
     room_tags(p, v);
+    super::life::overlay(p, g, v.cam, v.win, v.landed);
     if v.plan.is_none() && pl.dead <= 0.0 && !p.over {
         dig_ring(p, v);
     }
