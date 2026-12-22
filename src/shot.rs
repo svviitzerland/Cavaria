@@ -20,6 +20,7 @@ use winit::keyboard::KeyCode;
 
 mod anim;
 mod arrive;
+mod life;
 mod perf;
 mod show;
 
@@ -1430,6 +1431,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
             }
         }
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
