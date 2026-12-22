@@ -47,7 +47,7 @@
     // Places.
     hearth: "Tempat koloni dimulai. Stores bisa dibuka di sini, dan Kin yang belum punya rumah tidur di sekitarnya.",
     seal: "Kuil tua di atas segel stillstone. Pasang kunci lapisan ini, lalu tahan dari Hush. Segel pecah dan lapisan di bawahnya terbuka.",
-    lastseal: "Kuil terdalam. Pecahkan segel ini dan gunung terbangun.",
+    lastseal: "Kuil di dasar the Hush. Pecahkan segel ini dan the Below terbuka.",
     hold: "Desa klan lain. Barter dengan mereka, dan mereka mungkin membantu.",
     warren: "Sarang para Dimmer. Kosongkan, dan perampok yang datang berkurang.",
     hut: "Rumah kosong di permukaan. Tempat berteduh gratis, kadang ada persediaan.",
@@ -58,6 +58,27 @@
     gallery: "Gua besar terbuka dengan gema dan bijih.",
     garden: "Tumbuhan bawah tanah: jamur, glowcap, beri.",
     bones: "Sesuatu yang besar mati di sini. Tulang dan barang tua.",
+    ruin: "Rumah tua tiga lantai yang runtuh, dengan tangga di antaranya. Ada peti di atas dan di bawah.",
+    works: "Tambang yang sudah ditinggalkan. Keretanya penuh, dan liftnya bisa diperbaiki dengan tali, papan dan tembaga.",
+    bridge: "Jembatan batu di atas lubang besar. Rumah jaga di tengahnya aman untuk istirahat.",
+    callvault: "Terkunci jeruji. Tiga batu di sekitarnya mendengarkan. Pakai Call di dekat tiap batu dan jerujinya terbuka.",
+    lightvault: "Terkunci jeruji. Tiga batu di sekitarnya gelap. Pasang obor di samping tiap batu dan jerujinya terbuka.",
+    sleeper: "Sesuatu yang besar tidur di atas hartanya. Ia bangun oleh suara. Melangkah dan menggali pelan, atau bersiaplah.",
+    tower: "Panjat dan pakai teropongnya. Tanah di sekitarnya masuk ke petamu.",
+    loft: "Tinggi di atas bukit. Bangun jalan ke sana. Skybloom dan cloudstone tidak ada di tempat lain.",
+    // Twists of the Below.
+    twist_dim: "Cahaya hanya menjangkau setengah jarak di sini.",
+    twist_brittle: "Langit-langitnya rapuh. Hati-hati menggali dan berteriak.",
+    twist_flooded: "Air mengisi tempat yang rendah.",
+    twist_vents: "Uap panas menyembur dari lantai. Membakar, dan melemparmu tinggi.",
+    twist_rich: "Urat bijihnya tebal, dan makhluk menjaganya.",
+    twist_echoing: "Semua suara terdengar dua kali lebih jauh. Begitu juga Call.",
+    twist_webbed: "Jaring tebal memperlambatmu. Bilah atau alat bisa membersihkannya.",
+    twist_still: "Udaranya diam. Obor padam setelah beberapa lama. Lentera bertahan.",
+    twist_heavy: "Tubuhmu lebih berat di sini. Lompatan pendek dan jatuh lebih cepat melukai.",
+    twist_weightless: "Tubuhmu lebih ringan di sini. Lompat tinggi dan jatuh pelan.",
+    twist_wild: "Tumbuhan liar di mana-mana, dan sebagian besar bisa dimakan.",
+    twist_hollow: "Lubang-lubang besar terbuka di bawah kakimu.",
   };
   // The game's English sometimes joins clauses with a semicolon: the site uses two sentences.
   const plain = (s) => s.replace(/;\s*(\w)/g, (_, c) => `. ${c.toUpperCase()}`);
@@ -150,7 +171,7 @@
     const w = await get("world.json");
     const tiles = Object.fromEntries((await get("tiles.json")).map((t) => [t.id, t.name]));
     const B = Object.fromEntries(w.biomes.map((b) => [b.id, b]));
-    const stack = [["surface"], ["rootways"], ["chime", "glowmoss"], ["drowned", "frost"], ["ember", "ossuary"], ["hush"]];
+    const stack = [["surface"], ["rootways", "stonewood"], ["chime", "glowmoss", "weft"], ["drowned", "frost", "salt"], ["ember", "ossuary", "rust"], ["hush"]];
     const draw = () => {
       $("#layers-list").innerHTML = stack.map((ids, i) => {
         const b = ids.map((id) => B[id]);
@@ -162,6 +183,7 @@
         return `<div class="layer" style="background:${bg}"><div><span class="d">${depth}</span><br><b>${b.map((x) => esc(x.name)).join(T(" atau ", " or "))}</b></div><span>${T("Batu", "Stone")}: ${esc(b.map((x) => tiles[x.stone] || x.stone).join(", "))}. ${T("Bijih", "Ore")}: ${esc(ores)}.${liquid}</span></div>`;
       }).join("");
       $("#omens-list").innerHTML = w.omens.map((o) => `<div class="card"><h3>${esc(o.name)}</h3><p>${esc(say(o.id, o.text))}</p></div>`).join("");
+      $("#twists-list").innerHTML = w.twists.map((t) => `<div class="card"><h3>${esc(t.name)}</h3><p>${esc(say(`twist_${t.id}`, t.text))}</p></div>`).join("");
       $("#places-list").innerHTML = w.places.map((p) => `<div class="card"><h3>${esc(p.name)}</h3><p>${esc(say(p.id, p.text))}</p></div>`).join("");
     };
     draw();

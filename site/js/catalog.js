@@ -30,7 +30,7 @@
     unbreak: ["Tidak bisa dihancurkan", "Cannot be broken"], with: ["dengan", "with"], or_hand: ["tangan bisa, lambat", "hands work, slowly"],
   };
   const w = (k) => (W[k] || [k, k])[lang() === "en" ? 1 : 0];
-  const CLIMATE = [["hutan hijau", "green woods"], ["padang salju", "snowfields"], ["hutan merah", "red woods"], ["gurun", "dunes"]];
+  const CLIMATE = [["hutan hijau", "green woods"], ["padang salju", "snowfields"], ["hutan merah", "red woods"], ["gurun", "dunes"], ["padang heath", "heath"], ["rawa", "fens"], ["puncak tinggi", "high peaks"], ["padang abu", "ash fields"]];
   const TEMPER = {
     calm: ["Jinak. Sumber daging dan kulit.", "Peaceful. Food and hide."],
     boar: ["Jinak sampai dipukul. Lalu menyeruduk.", "Peaceful until struck. Then it charges."],
@@ -41,6 +41,14 @@
     caster: ["Ganas. Menyerang dari jauh.", "Hostile. Casts from a distance."],
     swim: ["Hidup di air.", "Lives in water."],
     ghost: ["Ganas. Menembus dinding.", "Hostile. Passes through walls."],
+    tether: ["Menggantung di langit-langit dan menarikmu naik. Pukul untuk memutus benangnya.", "Hangs from the ceiling and reels you in. Hit it to cut the thread."],
+    shell: ["Kebal saat tertutup. Pukul setelah ia menerjang.", "Nothing hurts it while it is shut. Strike after it lunges."],
+    lurk: ["Terlihat seperti bagian dari tanah sampai kamu dekat.", "Looks like part of the land until you are close."],
+    cutpurse: ["Mengambil isi tasmu lalu lari. Tangkap untuk mendapatkannya kembali.", "Takes from your pack and runs. Catch it to get everything back."],
+    trail: ["Berjalan di jejakmu, sedikit lebih lambat. Terus bergerak.", "Walks where you walked, a little later. Keep moving."],
+    burrow: ["Bergerak di dalam batu dan muncul dari bawah kakimu. Setelah itu ia kelelahan.", "Moves through rock and comes up under you. Then it lies winded."],
+    guide: ["Jinak. Ikuti ke tempat yang belum ditemukan siapa pun.", "Peaceful. Follow it to something nobody has found."],
+    sleeper: ["Tidur sampai ada suara keras. Diamlah, atau bersiaplah.", "Asleep until something is loud. Be quiet, or be ready."],
     hostile: ["Ganas.", "Hostile."],
   };
   const COMES = {

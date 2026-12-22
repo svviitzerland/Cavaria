@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 pub const PAGES: [&str; 6] = ["Getting Started", "Items", "Creatures", "Places", "Dangers", "Controls"];
 
-const START: [(&str, &str); 9] = [
+const START: [(&str, &str); 12] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
@@ -45,7 +45,19 @@ const START: [(&str, &str); 9] = [
     ),
     (
         "Seals",
-        "A seal of stillstone shuts each layer below the first. Make its key at the Forge from the riches of the layer above, set it in the shrine, and hold the shrine while the Hush and a Warden come. Then the seal breaks. The last one ends the long sleep of the mountain.",
+        "A seal of stillstone shuts each layer below the first. Make its key at the Forge from the riches of the layer above, set it in the shrine, and hold the shrine while the Hush and a Warden come. Then the seal breaks. Under the last one the Below opens.",
+    ),
+    (
+        "The Below",
+        "There is no bottom. Under the last seal lies one stratum after another, each with its own stone, ore, creatures and a rule or two of its own. The rule shows when you enter. Every fourth stratum ends at a gate: make its key from what the strata above hold, and beat its Warden. Everyone grows a little tougher with each gate. Creatures get stronger the deeper you go, and leave more behind.",
+    ),
+    (
+        "Tempering",
+        "Harkstone is found only in the Below. Bring it to the Forge to temper a tool, a weapon or a garb to +1, +2 and on without limit. Each step makes it a tenth better and costs one Harkstone more. It counts for every one the colony owns, in packs, Stores and the hands of your Kin.",
+    ),
+    (
+        "What if everyone falls?",
+        "The world goes on. After a while a wanderer finds the fire and takes up the Lantern. Homes, Stores, seals and renown stay as they were. Only the people and what they had learned are gone. The first days after are quiet.",
     ),
     (
         "The Stir",
@@ -72,7 +84,7 @@ const DANGERS: [(&str, &str); 5] = [
     ),
     (
         "The deep",
-        "Wardens guard the old seals. Lures made from rare things call great beasts on the surface. The further down, the harder the stone and the stronger what lives there.",
+        "Wardens guard the old seals. Lures made from rare things call great beasts on the surface. The further down, the harder the stone and the stronger what lives there. The same goes for land far from home, east or west.",
     ),
 ];
 

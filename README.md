@@ -24,7 +24,7 @@ Cavaria is a sandbox game about digging and building, with a colony to look afte
 
 You start with a few miners and a campfire. Mine the ground, chop trees, and craft better tools. Build homes anywhere, on the hill or deep underground, and give your miners jobs. Reach goals to earn renown and new miners. Go deeper to find better ore, and defend your homes when raiders come.
 
-Every world comes from a seed and never ends. Play alone or with friends.
+Every world comes from a seed and never ends, in any direction. There is no bottom, and nothing you do or lose ends it. Play alone or with friends.
 
 <table>
   <tr>
@@ -47,7 +47,8 @@ Every world comes from a seed and never ends. Play alone or with friends.
 - **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them.
 - **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose.
 - **Survive.** Raiders come to steal from your storerooms and homes. Build walls and fight back.
-- **Explore.** Forests, snow, red woods, deserts and deep caves, with other camps to trade with.
+- **Explore.** Forests, snow, red woods and deserts near home, then heath, fens, high peaks and ash fields further out, with other camps to trade with.
+- **Go down without end.** Five sealed layers, then the Below: one stratum after another, each with its own look, creatures and rules. Temper your gear at the Forge to keep up.
 - **Fight.** 37 creatures, including four giant beasts.
 - **Play together.** Join a friend's server and build the same world.
 

@@ -215,8 +215,8 @@ FEATURES = [
       "Dimmer datang merampok gudang dan rumahmu. Hush muncul di malam hari. Cahaya, dinding dan teman menjagamu."),
      "colony", ("Raids and defences", "Serangan dan pertahanan")),
     ("deep", "t_seal_shrine", "f.deep", ("Descend", "Turun"), ("Go deeper", "Turun lebih dalam"),
-     ("Stone gets harder and ore gets better. Make a seal key, hold its shrine, and open the next layer.",
-      "Batu makin keras dan bijih makin bagus. Buat kunci segel, jaga kuilnya, dan buka lapisan berikutnya."),
+     ("Stone gets harder and ore gets better. Make a seal key, hold its shrine, and open the next layer. There is no bottom.",
+      "Batu makin keras dan bijih makin bagus. Buat kunci segel, jaga kuilnya, dan buka lapisan berikutnya. Tidak ada dasarnya."),
      "world", ("Layers and nights", "Lapisan dan malam")),
     ("beasts", "c_thunderhog", "f.beasts", ("Explore", "Jelajahi"), ("A world without end", "Dunia tanpa ujung"),
      ("Green woods, snow, red woods and dunes. Each land has its own animals, weather and great beast.",
@@ -565,7 +565,7 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
     <p>[[homes.p2::Furniture names the room: a bed makes a Bedroom, a Store Chest a Storeroom, a Workbench a Workshop. Bigger, brighter and nicer rooms help more. Press B to see them.::Perabot menentukan jenis ruangan: tempat tidur jadi Kamar, Store Chest jadi Gudang, Workbench jadi Bengkel. Ruangan yang lebih besar, terang dan bagus lebih membantu. Tekan B untuk melihatnya.]]</p>
     <p>[[homes.p3::Each Kin makes a bed in a room their home. They put things away and eat at the nearest storeroom, so Kin who live deep work deep.::Tiap Kin menjadikan tempat tidur di ruangan sebagai rumahnya. Mereka menyimpan barang dan makan di gudang terdekat, jadi Kin yang tinggal di dalam bekerja di dalam.]]</p></div>
     <div class="card"><h3>[[homes.renown.h::Renown and seals::Renown dan segel]]</h3><p>[[homes.p4::Goals bring renown. Each level brings a newcomer, room for one more Kin and a choice of three perks. Press T for the Colony panel.::Tujuan memberi renown. Tiap level membawa satu pendatang baru, tempat untuk satu Kin lagi dan pilihan tiga perk. Tekan T untuk panel Koloni.]]</p>
-    <p>[[homes.p5::Each layer is shut by a seal. Make its key at the Forge, set it in the shrine and hold the shrine against the Hush. The seal breaks and the layer below opens.::Tiap lapisan ditutup segel. Buat kuncinya di Forge, pasang di kuil, lalu jaga kuil dari Hush. Segel pecah dan lapisan di bawahnya terbuka.]]</p></div>
+    <p>[[homes.p5::Each layer is shut by a seal. Make its key at the Forge, set it in the shrine and hold the shrine against the Hush. The seal breaks and the layer below opens. Under the last one lies the Below, which never ends.::Tiap lapisan ditutup segel. Buat kuncinya di Forge, pasang di kuil, lalu jaga kuil dari Hush. Segel pecah dan lapisan di bawahnya terbuka. Di bawah yang terakhir ada the Below, yang tidak pernah berakhir.]]</p></div>
   </div>
 </main>
 <script src="js/pages.js" defer></script>
@@ -584,23 +584,33 @@ WORLD = page_head("t_trunk", "world", "Dunia", "World", "Dunia tanpa ujung", "An
                   "The land is made from the seed as you travel. The same seed always gives the same world.") + """
 <main id="main" class="wrap">
   <nav class="toc" aria-label="{{toc::On this page::Di halaman ini}}">
-    <a href="#lands">[[toc.lands::Surface countries::Negeri permukaan]]</a><a href="#layers">[[toc.layers::Layers::Lapisan]]</a><a href="#time">[[toc.time::Days and weather::Hari dan cuaca]]</a><a href="#omens">[[toc.omens::Omens::Pertanda]]</a><a href="#places">[[toc.places::Places::Tempat]]</a><a href="#stir">Stir</a>
+    <a href="#lands">[[toc.lands::Surface countries::Negeri permukaan]]</a><a href="#layers">[[toc.layers::Layers::Lapisan]]</a><a href="#below">The Below</a><a href="#time">[[toc.time::Days and weather::Hari dan cuaca]]</a><a href="#omens">[[toc.omens::Omens::Pertanda]]</a><a href="#places">[[toc.places::Places::Tempat]]</a><a href="#stir">Stir</a>
   </nav>
   <div class="grid" style="margin-top:20px">
-    <div class="card"><h3>[[w.f1.h::No edges::Tanpa batas]]</h3><p>[[w.f1.p::The world is made in regions 200 tiles wide as you walk. There is no end to the left or right.::Dunia dibuat per wilayah selebar 200 petak saat kamu berjalan. Ke kiri dan kanan tidak ada ujung.]]</p></div>
-    <div class="card"><h3>[[w.f2.h::800 tiles down::800 petak ke bawah]]</h3><p>[[w.f2.p::Below the surface lie five layers. Each is sealed by unbreakable stone with a shrine above it.::Di bawah permukaan ada lima lapisan. Tiap lapisan dipisah batu yang tak bisa dihancurkan, dengan kuil di atasnya.]]</p></div>
+    <div class="card"><h3>[[w.f1.h::No edges::Tanpa batas]]</h3><p>[[w.f1.p::The world is made in regions 200 tiles wide as you walk. There is no end to the left or right. Far lands bring heath, fens, high peaks and ash fields, stronger creatures and better finds.::Dunia dibuat per wilayah selebar 200 petak saat kamu berjalan. Ke kiri dan kanan tidak ada ujung. Negeri yang jauh punya padang heath, rawa, puncak tinggi dan padang abu, makhluk lebih kuat dan temuan lebih baik.]]</p></div>
+    <div class="card"><h3>[[w.f2.h::No bottom::Tanpa dasar]]</h3><p>[[w.f2.p::Below the surface lie five sealed layers. Under the last one the Below opens, and it never ends.::Di bawah permukaan ada lima lapisan bersegel. Di bawah lapisan terakhir terbuka the Below, dan ia tidak pernah berakhir.]]</p></div>
     <div class="card"><h3>[[w.f3.h::A living world::Alam yang hidup]]</h3><p>[[w.f3.p::Water and lava flow. Where they meet they make Obsidian. Sand falls. Noise can bring down loose ceilings.::Air dan lava mengalir. Keduanya bertemu jadi Obsidian. Pasir jatuh. Suara bisa meruntuhkan langit-langit yang rapuh.]]</p></div>
   </div>
 
   <h2 id="lands">[[lands.h::Surface countries::Negeri permukaan]]</h2>
-  <p class="dim">[[lands.p::Four countries, each with its own animals, weather and great beast.::Empat negeri, masing-masing dengan hewan, cuaca dan monster besarnya sendiri.]]</p>
+  <p class="dim">[[lands.p::Home lies in one of these. Walk far enough and you will also cross heath, fens, high peaks and ash fields.::Rumahmu ada di salah satunya. Berjalanlah cukup jauh dan kamu juga akan melewati padang heath, rawa, puncak tinggi dan padang abu.]]</p>
   <div class="gallery four">
 LANDS
   </div>
 
   <h2 id="layers">[[layers.h::Layers underground::Lapisan di bawah tanah]]</h2>
-  <p class="dim">[[layers.p::Each world picks one of two biomes for the second, third and fourth layer. Each layer is about 136 to 152 tiles thick.::Tiap dunia memilih satu dari dua bioma untuk lapisan kedua, ketiga dan keempat. Tiap lapisan sekitar 136 sampai 152 petak tebalnya.]]</p>
+  <p class="dim">[[layers.p::Each world picks the biomes of its layers, and far from home they change. Each layer is about 260 to 400 tiles thick, and deeper ones are thicker.::Tiap dunia memilih bioma lapisannya, dan jauh dari rumah biomanya berganti. Tiap lapisan sekitar 260 sampai 400 petak tebalnya, makin dalam makin tebal.]]</p>
   <div class="layers" id="layers-list"></div>
+
+  <h2 id="below">The Below</h2>
+  <div class="grid">
+    <div class="card"><h3>[[below.a.h::One stratum after another::Strata demi strata]]</h3><p>[[below.a.p::Under the last seal the ground goes on for ever. Each stratum has its own name, stone, ore and creatures, and one or two rules of its own.::Di bawah segel terakhir tanah berlanjut tanpa akhir. Tiap strata punya nama, batu, bijih dan makhluk sendiri, serta satu atau dua aturan sendiri.]]</p></div>
+    <div class="card"><h3>[[below.b.h::Gates::Gerbang]]</h3><p>[[below.b.p::Every fourth stratum ends at a gate. Make its key from what the strata above hold and beat its Warden. No two Wardens fight alike.::Tiap strata keempat berakhir di gerbang. Buat kuncinya dari isi strata di atasnya dan kalahkan Warden penjaganya. Tidak ada dua Warden yang bertarung sama.]]</p></div>
+    <div class="card"><h3>[[below.c.h::Tempering::Tempa]]</h3><p>[[below.c.p::Harkstone is found only here. At the Forge it makes a tool, weapon or garb better, step after step, without limit.::Harkstone hanya ada di sini. Di Forge ia membuat alat, senjata atau pakaian makin baik, setapak demi setapak, tanpa batas.]]</p></div>
+    <div class="card"><h3>[[below.d.h::Nothing ends the world::Tidak ada yang mengakhiri dunia]]</h3><p>[[below.d.p::Creatures grow stronger with depth, and so can you. If everyone falls, a wanderer finds the fire and takes up the Lantern.::Makhluk makin kuat di kedalaman, dan kamu juga bisa. Jika semua gugur, seorang pengembara menemukan api itu dan mengangkat Lantern.]]</p></div>
+  </div>
+  <p class="dim">[[below.twists::The rules a stratum may have::Aturan yang bisa dimiliki sebuah strata]]</p>
+  <div class="grid" id="twists-list"></div>
 
   <h2 id="time">[[time.h::Days, nights and weather::Hari, malam dan cuaca]]</h2>
   <div class="grid">
