@@ -14,9 +14,11 @@ The game's guide and wiki for GitHub Pages. Plain HTML, CSS and a little JavaScr
 | `img/os/` | Pixel OS icons, drawn by `tools/make-download-icons.py` (which also draws the README buttons). |
 | `js/catalog.js` | Items, blocks, creatures and recipes, drawn from `data/`. |
 | `js/pages.js` | Keys, roles, clans, layers, omens and places, from `data/`. |
+| `js/music.js` | The four pieces on the start page. A file loads only when somebody presses play. |
 | `data/*.json` | Exported by the game. Do not edit by hand. |
 | `img/icons/` | Item, tile and creature art, exported by the game at its own pixel size. |
-| `img/shots/` | Screenshots rendered by the game's headless shot tool. |
+| `img/shots/` | Pictures drawn by the game's headless shot tool, 1200 and 600 wide. |
+| `audio/` | The four pieces of music, about 1 MB each. Made by `tools/make-music.py`. |
 | `img/logo/` | Logo, icons and the social card. |
 
 ## Update the data
@@ -29,18 +31,26 @@ cargo build --release
 
 This rewrites `site/data/` and `site/img/icons/` from the game itself, so the wiki never drifts from the rules.
 
-## Update the screenshots
-Needs ImageMagick (`magick`) and `cwebp`:
+## Update the pictures
+Needs Python with Pillow. Every picture is a staged scene of `src/shot/show.rs`, drawn by the game:
 
 ```sh
-python3 site/tools/make-shots.py          # all of them
-python3 site/tools/make-shots.py hero     # only the hero
+python3 site/tools/make-shots.py             # all of them
+python3 site/tools/make-shots.py hero deep   # only some
+python3 site/tools/make-shots.py --readme    # the pictures in docs/img
 ```
 
-It also refreshes the README pictures in `docs/img/`.
+The table at the top of the script says which scene, world and day of the year each picture shows.
+
+## Update the music
+Needs ffmpeg. The four pieces come from `assets/music/` and are played by the game's own band:
+
+```sh
+python3 site/tools/make-music.py
+```
 
 ## Change the text
-Edit `site/tools/pages.py`, then run `python3 site/tools/pages.py`. Each piece of text is written once as `[[key::English::Indonesian]]`. The English goes into the HTML, the Indonesian into `js/id.js`. The script stops on an em dash, en dash or semicolon in visible text. Text drawn from data has its two languages in `js/catalog.js` and `js/pages.js`.
+Edit `site/tools/pages.py`, then run `python3 site/tools/pages.py`. Each piece of text is written once as `[[key::English::Indonesian]]`. Costs, the calendar of the seasons and the table of fish are read from the game's data. The English goes into the HTML, the Indonesian into `js/id.js`. The script stops on an em dash, en dash or semicolon in visible text. Text drawn from data has its two languages in `js/catalog.js` and `js/pages.js`.
 
 The script also stamps every css and js link with `?v=` and a hash of the file, so a visitor never gets new pages with an old cached stylesheet. Run it again after editing any file in `css/` or `js/`.
 
