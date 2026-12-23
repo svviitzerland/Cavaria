@@ -20,6 +20,9 @@ use serde::{Deserialize, Serialize};
 
 /// Ticks between looks at each Kin's body.
 const LOOK: u64 = 60;
+/// Seconds of practice at a time, and how good a fighter it makes.
+pub(super) const DRILL: f32 = 14.0;
+const FAIR: f32 = 3.0;
 /// Ticks of work between two breathers, and how many seconds one lasts.
 const STINT: u64 = 140 * 60;
 pub(super) const BREATHER: f32 = 7.0;
@@ -376,9 +379,42 @@ impl Game {
         }
     }
 
+    /// Nothing to do and nobody to talk to: a few minutes with blade, bow or bare hands by the
+    /// fire. It makes a fair fighter of anybody, and no more than that.
+    pub(super) fn practice(&mut self, i: usize, from: P) -> bool {
+        let k = &self.kin[i];
+        let fit = k.rest > 45.0 && k.food > 45.0 && k.skills[4] < FAIR && !self.poorly(i);
+        let fire = self.campfire_near(from);
+        if !fit || self.is_night() || self.tense() || (fire.0 - from.0).abs() > 45 {
+            return false;
+        }
+        let side = if k.id.is_multiple_of(2) { 1 } else { -1 };
+        let goal = (fire.0 + side * (7 + (k.id % 5) as i32), fire.1);
+        let w = &self.world;
+        let near = |p: P| (p.0 - goal.0).abs() <= 2 && (p.1 - goal.1).abs() <= 4;
+        let Some(r) = self.way(from, goal, 3000, |p| near(p) && path::spot(w, p.0, p.1)) else {
+            return false;
+        };
+        let k = &mut self.kin[i];
+        k.think("Left, right, step back. Again.");
+        k.go(r, Task::Walk);
+        k.gear.aid = Aid::Drill;
+        k.gear.why = "nothing needs doing, and practice never hurt".into();
+        true
+    }
+    /// One more swing at nothing, while the practice lasts.
+    pub(super) fn drill(&mut self, i: usize) {
+        let k = &mut self.kin[i];
+        if k.gear.aid == Aid::Drill && k.task == Task::Idle && self.tick.is_multiple_of(48) {
+            k.swing = 1.0;
+            k.train(4, 0.02);
+        }
+    }
+
     /// Nobody works without a pause. After a good stint with nothing pressing they take a breather
-    /// where they are, beside someone who is at ease as well if there is one close by. It is the time for a word, a
-    /// stretch or a joke (`stage.rs`), so those do not wait for a day without work.
+    /// where they are, beside someone who is at ease as well if there is one close by. It is the
+    /// time for a word, a stretch or a joke (`stage.rs`), so those do not wait for a day without
+    /// work.
     pub(super) fn breather(&mut self, i: usize, from: P, s: Situation) -> bool {
         let (tick, id) = (self.tick, self.kin[i].id);
         let last = &mut self.kin[i].gear.breath;

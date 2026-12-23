@@ -31,6 +31,8 @@ The land behind is painted by code (`gfx/vista.rs` and `gfx/vista/`). Dice set b
 
 Trees are painted while the game runs (`gfx/flora/`), each a picture of its own, on a thread and some 26 tiles before it comes into view. `grow.rs` grows the wood and the clumps of leaves, `wood.rs` and `leaves.rs` paint them, `grove.rs` keeps the pictures on 768 rows below the atlas (12 MB on the GPU, whatever the wood) and throws out the farthest. The sprite shader moves them in the wind and turns their light with the hour. `assets/data/trees.ron` lists the kinds, the groups they stand in and what the year has done to them in each land. `cavaria shot grove` shows a row of them for every land, `cavaria shot perf parts` measures them.
 
+Ice is no sprite. `gfx/ice.rs` works out for every column of pixels in the light map where the sheet begins and ends, how old it is, and what lies and floats there: a smooth line through the columns of tiles around it, which follows the game a moment later so that nothing jumps. That map of three rows goes to the GPU with the light, and `ice.wgsl` paints the ice in the near picture, over the water and whatever swims in it. `shot ice:<what>` writes it frame by frame (grow, thaw, crack, hole, cut, bore, fire). `gfx/pool.rs` draws the weeds and the shadows of fish.
+
 The camera (`gfx/camera.rs`) is one rule, worked out exactly for the length of each frame, so it does the same at any frame rate. It knows where the body is, whether it has footing, how fast it falls and how far away the ground is. `shot glide` writes every frame of a pan and a jump.
 
 ## Targets

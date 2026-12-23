@@ -349,11 +349,16 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     if let Some(t) = &m.trek {
         let n = count(t.who.len() as u32, "Kin").replace("Kins", "Kin");
         now.push(match t.stage {
-            Stage::Pack => format!("{n} packing for an expedition."),
-            Stage::Out => format!("{n} on an expedition, heading {}.", place(t.goal)),
+            Stage::Pack => format!("{n} packing for an expedition {}.", t.aim.words(g)),
+            Stage::Out => format!("{n} away {}, heading {}.", t.aim.words(g), place(t.goal)),
             Stage::Look => format!("{n} looking around, {}.", place(t.goal)),
             Stage::Back => format!("{n} coming home. {}", t.why),
         });
+    }
+    let short: Vec<String> =
+        g.lacking().iter().take(4).map(|(it, n)| format!("{n} {}", item_def(*it).label)).collect();
+    if !short.is_empty() {
+        now.push(format!("The Stores are short of {}.", crate::sim::trek::list(&short)));
     }
     if now.is_empty() {
         now.push("Nothing of their own right now.".into());

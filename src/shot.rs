@@ -572,7 +572,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             s.run(g, 2.5, &aim(g, vec2(4.0, -1.0)));
         }
         "shaft" | "helpers" | "bridge" => kin_scene(name, g, s),
-        n if n.starts_with("built") || n.starts_with("trek") => settle::stage(n, g, s),
+        n if ["built", "trek", "way_"].iter().any(|k| n.starts_with(k)) => settle::stage(n, g, s),
         n if far::stage(n, g, s) => {}
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "seal4", "camp0", "vault1", "shrine1"
@@ -1549,6 +1549,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32), date: Option<f32>)
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
         n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("ice:") => water::series(&n["ice:".len()..], out, &mut g, &mut s),
         n if n.starts_with("grove") => grove::series(n.trim_start_matches("grove:"), out, &mut g, &mut s),
         n if n.starts_with("year") => {
             // The same place on twelve days of the year, one for each third of a season: `year` near the Hearth, or

@@ -38,8 +38,8 @@ fn holds(t: TileId) -> bool {
 /// cold lands always has a soft top.
 fn takes(floor: TileId, left: f32) -> f32 {
     match floor {
-        tile::THIN_ICE => 0.0,
-        tile::LAKE_ICE => left * 0.35,
+        // The ice brings its own snow, see ice.rs.
+        tile::THIN_ICE | tile::LAKE_ICE => 0.0,
         tile::SNOW if left > 0.0 => left.max(0.75),
         t if tile_def(t).light != [0.0; 3] => 0.0,
         _ => left,

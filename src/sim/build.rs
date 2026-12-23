@@ -33,6 +33,8 @@ const PATIENCE: u32 = 2;
 const MINE_LEN: u16 = 90;
 const MINE_DEEP: i32 = 15;
 const MINES: u32 = 3;
+/// What a mine is opened for.
+const MINED: [ItemId; 3] = [item::STONE, item::COAL, item::COPPER_ORE];
 /// How many columns on both sides of home are looked at for a way in.
 const MINE_LOOKS: usize = 260;
 /// Columns of whole rock a mine needs in front of it to be worth starting.
@@ -244,6 +246,7 @@ impl Game {
             self.ext.brain.hunt = Some(Hunt { kind, beds, next: 0, best: None });
         }
         self.mine_tick();
+        self.ways_tick();
     }
 
     fn hunt_site(&mut self) {
@@ -662,10 +665,7 @@ impl Game {
         let mine_plans =
             |g: &Game| g.ext.mind.plans.iter().any(|p| !site.as_ref().is_some_and(|s| s.covers(*p)));
         let Some(m) = self.ext.mind.mine else {
-            let stock = &kin_data().stock;
-            let line = |it: ItemId| stock.iter().find(|s| s.0 == it).map_or(0, |s| s.1);
-            let short =
-                [item::STONE, item::COAL, item::COPPER_ORE].iter().any(|it| self.stores.get(*it) < line(*it));
+            let short = MINED.iter().any(|it| self.short_of(*it));
             if short && self.tick.is_multiple_of(300) && self.ext.brain.reach.ready {
                 self.open_mine();
             }
@@ -677,11 +677,7 @@ impl Game {
             }
             return;
         }
-        let stock = &kin_data().stock;
-        let enough = [item::STONE, item::COAL, item::COPPER_ORE]
-            .iter()
-            .all(|it| self.stores.get(*it) >= stock.iter().find(|s| s.0 == *it).map_or(0, |s| s.1) * 3);
-        if enough {
+        if MINED.iter().all(|it| self.stores.get(*it) >= self.want(*it).full) {
             return;
         }
         let mut at = m.at;

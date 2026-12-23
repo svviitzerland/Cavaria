@@ -871,6 +871,9 @@ impl Game {
     /// stops the line too.
     pub fn dig_target(&self, aim: Vec2) -> Option<(i32, i32)> {
         let eye = self.player.body.center();
+        if let Some(p) = self.ice_meant(eye, aim) {
+            return Some(p);
+        }
         let diggable = |c: (i32, i32)| {
             self.world.get(c.0, c.1) != tile::AIR && tile_def(self.world.get(c.0, c.1)).hard >= 0.0
         };
@@ -886,7 +889,7 @@ impl Game {
         if to.length() <= REACH && diggable(a) && !self.world.solid(a.0, a.1) && wall.is_none() {
             return Some(a);
         }
-        wall.filter(|c| diggable(*c))
+        wall.filter(|c| diggable(*c) && !self.ice_spared(*c, aim))
     }
 
     /// Walks the grid cell by cell (DDA) from `from` along `dir` for `max` tiles and returns the
@@ -986,7 +989,7 @@ impl Game {
                 }
             }
             ItemKind::Rod(_) => self.fish(input),
-            ItemKind::Auger => self.drill(input),
+            ItemKind::Auger => self.bore(input),
             ItemKind::Use(t) => {
                 if input.main_hit {
                     self.player.cooldown = 0.4;

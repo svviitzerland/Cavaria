@@ -103,7 +103,9 @@ impl Game {
             "have" => {
                 let it = self.wanted_goods(done);
                 let have = self.stores.get(it) as i32;
-                let n = round(have + 30 + step * 10, 10).cast_unsigned();
+                // What is short is asked for up to where the colony wants it.
+                let n =
+                    round((have + 30 + step * 10).max(self.want(it).line.cast_signed()), 10).cast_unsigned();
                 let label = &item_def(it).label;
                 (
                     Test::Have(it, n),
@@ -233,8 +235,8 @@ impl Game {
         Some(Goal { id: format!("{sort}-{}", done + 1), text, hint: hint.into(), test, points, after: 0 })
     }
 
-    /// Something the colony's best pick can win, in turn.
-    fn wanted_goods(&self, turn: u32) -> ItemId {
+    /// Something the colony's best pick can win: what the Stores are shortest of, else in turn.
+    pub(super) fn wanted_goods(&self, turn: u32) -> ItemId {
         let tier = self.best_owned(Tool::Pick).unwrap_or(0).max(self.best_tier.min(5));
         let mut v = vec![item::WOOD, item::STONE, item::PLANKS, item::COAL];
         let by_tier = [
@@ -245,7 +247,8 @@ impl Game {
             (5, item::HEARTSTONE),
         ];
         v.extend(by_tier.iter().filter(|t| t.0 <= tier).map(|t| t.1));
-        v[turn as usize % v.len()]
+        let short = self.lacking().into_iter().map(|l| l.0).find(|it| v.contains(it));
+        short.unwrap_or(v[turn as usize % v.len()])
     }
 }
 
