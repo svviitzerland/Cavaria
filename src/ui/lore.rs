@@ -56,6 +56,7 @@ pub fn category(id: ItemId) -> usize {
         ItemKind::Charm(c) if *c == crate::sim::db::Charm::Angler => 10,
         ItemKind::Charm(_) => 8,
         ItemKind::Rod(_) | ItemKind::Use(_) => 10,
+        ItemKind::Auger => 1,
         ItemKind::Material => 11,
     }
 }
@@ -115,7 +116,9 @@ fn build_sources(id: ItemId) -> Vec<String> {
         tiles.retain(|t| !t.1.frail);
     }
     for (t, def) in tiles.into_iter().take(3) {
-        let how = if def.tool == Tool::Hand {
+        let how = if crate::sim::ice::is_ice(t as u8) {
+            "with anything at all, each at its own pace".to_string()
+        } else if def.tool == Tool::Hand {
             "by hand, or with anything".to_string()
         } else if def.power(None).1 {
             format!("{} is fastest. Bare hands work, slowly", tool_words(def.tool))
@@ -150,7 +153,7 @@ fn build_sources(id: ItemId) -> Vec<String> {
     }
     // Everything else comes from places the data does not describe.
     let extra = match id {
-        BARLEY => Some("Harvest ripe barley. Plant seeds on Farm Soil near home"),
+        BARLEY => Some("Harvest ripe barley. Plant seeds on Farm Soil near home. Outside it rests in winter"),
         TROUT | MUDCAT | GLOWFIN | OLD_BOOT | CRATE | OLD_MAP => {
             Some("Caught with a fishing rod: hold it and click on water")
         }

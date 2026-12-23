@@ -173,6 +173,9 @@ fn make(plan: World, k: Rk) -> Made {
         g.mouths();
         if !g.old {
             g.landforms();
+            if k.1 == 0 {
+                g.fill_waters();
+            }
         }
         g.seals();
         g.ores();
@@ -220,6 +223,8 @@ pub struct Preview {
     pub omen: Omen,
     /// Ground level and country every `PREVIEW_STEP` tiles across the land around home.
     pub ground: Vec<(i32, u8)>,
+    /// Which of those are under water.
+    pub wet: Vec<bool>,
 }
 pub const PREVIEW_STEP: i32 = 4;
 pub const PREVIEW_SPAN: i32 = 520;
@@ -231,14 +236,11 @@ pub fn preview(seed: u64) -> Preview {
 /// The same for a world that exists: an old one has the countries of its own time.
 pub fn preview_of(w: &World) -> Preview {
     let h = hills(w);
-    let ground = (-PREVIEW_SPAN..=PREVIEW_SPAN)
-        .step_by(PREVIEW_STEP as usize)
-        .map(|dx| {
-            let x = w.hearth.0 + dx;
-            (height(w, &h, x), w.climate_at(x))
-        })
-        .collect();
-    Preview { seed: w.seed, home: w.hearth.0, name: w.name.clone(), climate: w.climate, omen: w.omen, ground }
+    let spots = || (-PREVIEW_SPAN..=PREVIEW_SPAN).step_by(PREVIEW_STEP as usize).map(|dx| w.hearth.0 + dx);
+    let ground = spots().map(|x| (w.banked(x, height(w, &h, x)), w.climate_at(x))).collect();
+    let wet = spots().map(|x| w.water_at(x).is_some()).collect();
+    let name = w.name.clone();
+    Preview { seed: w.seed, home: w.hearth.0, name, climate: w.climate, omen: w.omen, ground, wet }
 }
 
 /// The name, climate, omen, layers and home of a mountain, with no ground yet.
@@ -388,7 +390,7 @@ impl Gen {
     fn heights(&mut self) {
         let n = hills(&self.w);
         for x in self.x0..self.x1 {
-            let h = height(&self.w, &n, x);
+            let h = self.w.banked(x, height(&self.w, &n, x));
             self.w.set_surface(x, h);
         }
     }
@@ -538,6 +540,9 @@ impl Gen {
             self.mouth(x, side);
         } else {
             let x = self.rng.int(self.x0 + 50, self.x1 - 50);
+            // Not into the side of a lake.
+            let clear = if side > 0 { (8, 70) } else { (70, 8) };
+            let x = if self.old { x } else { self.dry_spot(x, clear, 50).unwrap_or(x) };
             self.mouth(x, side);
         }
     }
@@ -751,6 +756,13 @@ impl Gen {
             return;
         }
         let kind = if self.old { kind } else { self.new_site(kind, k) };
+        // Nobody builds in a lake either.
+        let half = match kind {
+            PlaceKind::Hold => 27,
+            PlaceKind::Warren => 16,
+            _ => 10,
+        };
+        let Some(x) = (if self.old { Some(x) } else { self.dry_spot(x, (half, half), 40) }) else { return };
         if kind == PlaceKind::Tower {
             self.tower(x);
             return;

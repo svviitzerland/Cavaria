@@ -156,6 +156,10 @@ impl Atlas {
             let s = a.add(&art::part(p));
             a.parts.insert(p, s);
         }
+        for p in super::season::PARTS {
+            let s = super::season::part(p).map(|c| a.add(&c)).unwrap_or_default();
+            a.parts.insert(p, s);
+        }
         for i in 0..item::NAMES.len() {
             let s = art::held(i as ItemId).map(|c| a.add(&c));
             a.held.push(s);

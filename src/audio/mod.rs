@@ -55,7 +55,7 @@ pub struct Mood<'a> {
     pub biome: &'a BiomeDef,
     /// Layer under the ground, 0 for the first.
     pub layer: usize,
-    /// Snow falls here when anything does.
+    /// What falls here is snow: it is seen, not heard, and the wind carries it.
     pub snow: bool,
     pub stir: f32,
     /// A tide, or something great hunts nearby.
@@ -78,6 +78,8 @@ pub struct Mood<'a> {
     pub water: f32,
     /// Near the Hearth.
     pub home: bool,
+    /// How many birds and crickets there are at this time of the year, 0 to 1.
+    pub life: f32,
 }
 
 /// How a struck tile sounds.
@@ -138,7 +140,7 @@ fn step_of(t: TileId) -> (G, f32, f32) {
         Mat::Sand => (G::Sand, 0.35, 1.2),
         Mat::Snow => (G::StepSnow, 1.0, 1.0),
         Mat::Wood | Mat::Chop => (G::StepWood, 1.0, 1.0),
-        Mat::Glass if t == tile::ICE => (G::StepStone, 0.9, 1.1),
+        Mat::Glass if t == tile::ICE || crate::sim::ice::is_ice(t) => (G::StepStone, 0.9, 1.1),
         _ => (G::StepStone, 1.0, 1.0),
     }
 }
@@ -249,14 +251,23 @@ pub fn ambience(m: &Mood) -> [f32; 7] {
     let sky = 1.0 - under;
     let rain = w.rain.clamp(0.0, 1.0);
     let high = ((-m.depth - 6.0) / 24.0).clamp(0.0, 1.0);
-    let life = sky * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
+    let life = sky * m.life.clamp(0.0, 1.0) * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
     // The birds go to rest one by one before dark, and after a quiet moment the crickets begin.
     let gone = |from: f32, to: f32| smooth((m.time - from) / (to - from));
     let birds = 1.0 - gone(m.dusk - 0.06, m.dusk + 0.01) + gone(0.955, 0.985);
     let crickets = gone(m.dusk - 0.02, m.dusk + 0.05) - gone(0.94, 0.97);
     // Rain is still faintly heard just under the ground.
     let roof = (sky + 0.15 * (1.0 - (m.depth / 30.0).clamp(0.0, 1.0))).min(1.0);
-    let wind = sky * (high * 0.9 + w.wind.abs() * 0.35 + if w.storm { 0.6 } else { 0.0 } + rain * 0.15);
+    let (snow, rain) = if m.snow { (rain, 0.0) } else { (0.0, rain) };
+    // A winter without birds is not silent: the wind is always there.
+    let bare = (1.0 - m.life.clamp(0.0, 1.0)) * 0.12;
+    let wind = sky
+        * (high * 0.9
+            + w.wind.abs() * 0.35
+            + if w.storm { 0.6 } else { 0.0 }
+            + rain * 0.15
+            + snow * 0.25
+            + bare);
     let quiet = 1.0 - m.hush * 0.6;
     [
         life * birds,
@@ -757,6 +768,51 @@ impl Audio {
             // A fish tugs the float: a small plip.
             Sfx::Nibble => self.rec(p, G::Splash, Shot { rate: 1.6, cut: 5000.0, ..sh(0.35) }),
             Sfx::Taunt => self.laugh(at),
+            // Ice taking a load: a long low groan with a tick of glass in it.
+            Sfx::IceCreak => {
+                let (freq, to) = (92.0 * j, 58.0 * j);
+                self.at(
+                    at,
+                    Voice {
+                        wave: Wave::Saw,
+                        freq,
+                        to,
+                        vol: 0.13,
+                        atk: 0.05,
+                        hold: 0.1,
+                        dec: 0.45,
+                        cut: 620.0,
+                        wet: 0.7,
+                        ..d
+                    },
+                );
+                self.rec(p, G::GlassHit, Shot { rate: 0.5, cut: 2200.0, wet: 0.5, ..sh(0.4) });
+            }
+            // A crack running through it: sharp, then ringing away over the lake.
+            Sfx::IceCrack => {
+                self.rec(p, G::GlassHit, Shot { rate: 0.72, wet: 0.5, ..sh(0.8) });
+                self.rec(p, G::StoneHit, Shot { rate: 1.3, delay: 0.02, ..sh(0.5) });
+                self.at(
+                    at,
+                    Voice {
+                        wave: Wave::Fm(1.7, 1.2),
+                        freq: 940.0 * j,
+                        to: 210.0,
+                        vol: 0.1,
+                        dec: 0.32,
+                        cut: 4200.0,
+                        wet: 0.9,
+                        ..d
+                    },
+                );
+            }
+            // Teeth of flint shaving ice, a turn at a time.
+            Sfx::Auger => {
+                self.rec(p, G::StepSnow, Shot { rate: 1.35, ..sh(1.5) });
+                self.rec(p, G::StoneHit, Shot { rate: 0.7, cut: 1800.0, delay: 0.03, ..sh(0.16) });
+            }
+            // Ice at a flame, or a drop on it.
+            Sfx::Fizz => self.at(at, Voice { atk: 0.03, hold: 0.06, ..noise(0.05, 0.35, 6200.0) }),
         }
     }
 

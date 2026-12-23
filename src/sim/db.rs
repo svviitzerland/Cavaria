@@ -29,6 +29,7 @@ pub mod tile {
         STORECHEST
         THREADSTONE SALTSTONE BARKSTONE RUSTSTONE HARKSTONE WEB VENT SALTSPIRE THREADPOD STONEFERN REED
         RAIL CART LIFT CALLSTONE LIGHTSTONE GATEBAR SPYGLASS CLOUDSTONE SKYBLOOM ASH
+        THIN_ICE LAKE_ICE
     }
 }
 
@@ -59,6 +60,7 @@ pub mod item {
         RESIN
         STORECHEST KEY_ROOT KEY_VEIN KEY_DEEP KEY_EMBER KEY_HEART
         THREADSTONE SALTSTONE BARKSTONE RUSTSTONE CLOUDSTONE HARKSTONE SALT SKYBLOOM SALT_MEAT ASH
+        ICE_AUGER
     }
 }
 
@@ -244,6 +246,7 @@ pub enum ItemKind {
     Throw(Pot),
     Rod(f32),
     Use(Trick),
+    Auger,
 }
 /// Things used up by a click.
 #[derive(Clone, Debug, Deserialize, PartialEq)]

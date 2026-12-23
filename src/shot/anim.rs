@@ -1,7 +1,7 @@
 //! People's motion caught frame by frame, close up: `cavaria shot anim:<what> out.png 7 1280x720`
 //! writes `out-0.png`, `out-1.png`... Set `ANIM_ZOOM` for another zoom (6 by default; the game
 //! plays at about 2). What: pick, axe, shovel, hammer, blade, spear, punch, land, kinfall, hop, jump,
-//! swim, climb, idle, haul, work, react, mob.
+//! swim, climb, idle, haul, work, react, mob, auger.
 use super::{Studio, series_path, teleport};
 use crate::gfx::anim::Fidget;
 use crate::gfx::renderer::Batch;
@@ -12,6 +12,7 @@ use crate::sim::game::Game;
 use crate::sim::inv::Stack;
 use crate::sim::kin::Task;
 use crate::sim::player::Input;
+use crate::sim::world::FULL;
 use glam::{Vec2, vec2};
 
 /// Runs exactly `n` ticks.
@@ -113,6 +114,26 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                     ticks(g, s, 1, &hit);
                     keep(g);
                 }
+                now = t;
+                snap(g, s, focus);
+            }
+        }
+        "auger" => {
+            // Two rows of ice over water in midwinter, from the first turn until it is through.
+            g.set_date(21.3);
+            for dx in -12..=12 {
+                for ty in y + 1..y + 6 {
+                    g.world.put(x + dx, ty, if ty < y + 3 { tile::LAKE_ICE } else { tile::AIR });
+                    let (ice, water) = if ty < y + 3 { (FULL, 0) } else { (0, FULL) };
+                    g.world.set_meta(x + dx, ty, ice);
+                    g.world.set_liquid(x + dx, ty, water, false);
+                }
+            }
+            g.player.bag.0[0] = Some(Stack { id: item::ICE_AUGER, n: 1 });
+            let turn = Input { main: true, aim: feet + vec2(2.0, 0.3), ..Input::default() };
+            let mut now = 0;
+            for t in [0, 4, 10, 14, 18, 22, 60, 90, 116, 124] {
+                ticks(g, s, t - now, &turn);
                 now = t;
                 snap(g, s, focus);
             }

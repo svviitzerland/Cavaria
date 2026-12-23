@@ -92,7 +92,7 @@ fn digging_sideways_leaves_a_walkable_tunnel() {
 
 #[test]
 fn kin_dig_marks_build_plans_and_bring_everything_home() {
-    let mut g = Game::new(11);
+    let mut g = Game::new(12);
     let (hx, hy) = g.world.hearth;
     let before = g.stores.get(item::DIRT);
     g.stores.add(item::PICK_FLINT, 1);
@@ -1715,6 +1715,26 @@ fn in_a_raid_the_able_hold_the_door_and_the_hurt_shelter() {
     assert_eq!(g.kin[0].gear.aid, super::brain::Aid::Defend, "{:?} {}", g.kin[0].task, g.kin[0].thought);
     assert_ne!(g.kin[0].task, Task::Rest);
     assert_eq!(g.kin[1].task, Task::Rest, "the hurt one: {}", g.kin[1].thought);
+}
+
+#[test]
+fn a_raid_that_beats_everyone_leaves_them_their_lives() {
+    let mut g = Game::new(5);
+    let (hx, hy) = g.world.hearth;
+    let name = g.player.name.clone();
+    g.begin_raid();
+    for i in 0..g.kin.len() {
+        stand(&mut g, i, hx - 2 + i as i32, hy);
+        (g.kin[i].hp, g.kin[i].downed) = (0.0, 60.0);
+    }
+    let kin = g.kin.len();
+    g.hurt_player(9999.0, vec2(hx as f32, hy as f32), "Killed by a Dimmer.");
+    run(&mut g, 5.0, &Input::default());
+    // The raiders are gone. One of the Kin has the Lantern now, and the one who fell can be helped.
+    assert_eq!((g.ext.wipes, g.ext.raid.is_none(), g.kin.len()), (0, true, kin));
+    assert!(g.mobs.iter().all(|m| !m.raider));
+    assert!(g.player.dead <= 0.0 && g.player.name != name, "{} is still up", g.player.name);
+    assert_eq!(g.kin.iter().filter(|k| k.downed > 0.0).count(), 1);
 }
 
 #[test]

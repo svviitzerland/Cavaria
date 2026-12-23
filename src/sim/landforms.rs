@@ -523,7 +523,9 @@ impl Gen {
     fn fen_pool(&mut self, x: i32, w: i32, deepest: i32) -> bool {
         // The banks belong to it too: they have to be there and stand no lower than the water.
         let span = x - 2..x + w + 2;
-        if span.clone().any(|x| self.w.climate_at(x) != 5) {
+        // Lakes and rivers keep the banks they were made with.
+        let lake = !self.w.waters_near(x - 2, x + w + 1).is_empty();
+        if lake || span.clone().any(|x| self.w.climate_at(x) != 5) {
             return false;
         }
         let tops: Vec<i32> = span.clone().map(|x| self.w.surface_at(x)).collect();

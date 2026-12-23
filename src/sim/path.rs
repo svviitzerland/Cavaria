@@ -402,6 +402,11 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             if w.get(q.0, q.1) == tile::THORNS {
                 cost += 300;
             }
+            // Thin ice holds a Kin who hurries on, and they like it as little as a swim. A price
+            // that sent them far round would find no way at all: a lake has no way round.
+            if w.get(q.0, q.1 + 1) == tile::THIN_ICE {
+                cost += 25;
+            }
             let ng = g + cost + wary(q);
             if best.get(&q).is_none_or(|b| ng < b.0) {
                 best.insert(q, (ng, p));

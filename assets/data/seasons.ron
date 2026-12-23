@@ -1,0 +1,75 @@
+// The year, read by src/sim/season.rs. A line has twelve values: early, full and late spring, then
+// the same for summer, autumn and winter. In between the year runs along a smooth line.
+(
+    // Days in a season.
+    days: 6,
+    // Standing water begins to freeze when the air is colder than this.
+    freeze: -0.20,
+    //        spring               summer               autumn               winter
+    // Added to each land's own warmth (-1 bitter to 1 scorching).
+    warm:   (-0.08, 0.04, 0.12,   0.20, 0.32, 0.28,   0.12,-0.02,-0.18,  -0.42,-0.62,-0.50),
+    // How much later night falls, as a share of the day.
+    light:  ( 0.00, 0.01, 0.02,   0.035,0.045,0.035,  0.015,-0.01,-0.03, -0.045,-0.055,-0.04),
+    // Odds that the next spell of weather is wet, and that it is a storm.
+    rain:   ( 0.32, 0.38, 0.32,   0.18, 0.15, 0.20,   0.28, 0.32, 0.32,   0.34, 0.36, 0.34),
+    storm:  ( 0.12, 0.12, 0.16,   0.22, 0.26, 0.24,   0.18, 0.16, 0.14,   0.10, 0.14, 0.12),
+    // Morning fog and wind, against 1.
+    fog:    ( 1.0,  1.2,  0.8,    0.5,  0.4,  0.6,    1.2,  1.8,  1.6,    1.0,  0.8,  1.0),
+    wind:   ( 1.0,  0.9,  0.8,    0.8,  0.8,  0.9,    1.2,  1.5,  1.4,    1.1,  1.2,  1.2),
+    // How fast things grow under the open sky, against 1.
+    grow:   ( 0.8,  1.1,  1.25,   1.3,  1.3,  1.3,    1.2,  1.0,  0.5,    0.05, 0.0,  0.1),
+    // Berries found on bushes under the open sky, against 1.
+    berry:  ( 0.5,  0.9,  1.3,    1.8,  2.0,  1.8,    1.5,  1.0,  0.5,    0.05, 0.0,  0.1),
+    // How full the crowns are, and how many trees have turned.
+    leaf:   ( 0.45, 0.90, 1.0,    1.0,  1.0,  1.0,    1.0,  0.90, 0.45,   0.05, 0.0,  0.05),
+    turned: ( 0.0,  0.0,  0.0,    0.0,  0.0,  0.10,   0.40, 0.90, 1.0,    1.0,  0.5,  0.0),
+    // Young green, and blossom on trees and ground.
+    fresh:  ( 0.8,  1.0,  0.5,    0.15, 0.0,  0.0,    0.0,  0.0,  0.0,    0.0,  0.0,  0.4),
+    bloom:  ( 0.30, 1.0,  0.55,   0.10, 0.0,  0.0,    0.0,  0.0,  0.0,    0.0,  0.0,  0.0),
+    // One day in this many is out of character, by up to this much warmth.
+    odd: (one_in: 6, by: 0.28),
+    // What people are told when a season begins.
+    seasons: (
+        (
+            name: "Spring",
+            news: "The ice breaks up and the woods flower. Frost can still come back for a night.",
+            good: "Blossom, showers and the first berries.",
+            risk: "Old ice is thin and grey. Stay off it.",
+            color: (168, 220, 130),
+        ),
+        (
+            name: "Summer",
+            news: "Long days and full berry bushes. Storms build fast in the heat.",
+            good: "Berries come twice as fast and the evenings are long.",
+            risk: "Storms, and heat that dries the fields.",
+            color: (255, 214, 110),
+        ),
+        (
+            name: "Autumn",
+            news: "Mushrooms are up and dead wood lies about. Fill the stores before the cold.",
+            good: "Mushrooms, nuts of dead wood and a good harvest.",
+            risk: "Mist, wind and a first frost.",
+            color: (240, 150, 80),
+        ),
+        (
+            name: "Winter",
+            news: "Nothing grows under the open sky now. The lakes freeze, thin at first.",
+            good: "Ice to walk on, to cut and to fish through.",
+            risk: "Little to eat outside, thin ice and blizzards.",
+            color: (170, 210, 250),
+        ),
+    ),
+    // How each land takes the year: its own warmth, how much of the warm and of the cold half of
+    // the year it feels, what day and night add, how many of its trees shed their leaves, how much
+    // of the blossom it has, and its morning fog against 1.
+    lands: (
+        (base:  0.10, up: 1.0,  down: 1.0,  noon: 0.15, night: -0.15, sheds: 1.0, bloom: 1.0, fog: 1.0),
+        (base: -0.75, up: 1.85, down: 0.5,  noon: 0.15, night: -0.15, sheds: 0.0, bloom: 0.2, fog: 0.7),
+        (base:  0.00, up: 1.0,  down: 1.0,  noon: 0.15, night: -0.15, sheds: 1.0, bloom: 0.8, fog: 1.0),
+        (base:  0.58, up: 0.8,  down: 0.7,  noon: 0.15, night: -0.60, sheds: 0.0, bloom: 0.4, fog: 0.2),
+        (base:  0.00, up: 1.0,  down: 1.05, noon: 0.15, night: -0.15, sheds: 0.7, bloom: 1.0, fog: 1.0),
+        (base:  0.10, up: 0.9,  down: 0.95, noon: 0.15, night: -0.15, sheds: 1.0, bloom: 0.6, fog: 2.2),
+        (base: -0.20, up: 0.8,  down: 0.9,  noon: 0.15, night: -0.20, sheds: 0.0, bloom: 0.5, fog: 0.8),
+        (base:  0.55, up: 0.5,  down: 0.5,  noon: 0.15, night: -0.10, sheds: 0.0, bloom: 0.0, fog: 0.3),
+    ),
+)

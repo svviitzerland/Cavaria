@@ -1,6 +1,7 @@
 //! A world saved by the released v0.1.0 opens, keeps everyone in it, and lives on with bodies,
 //! moods and scenes it never had.
-use cavaria::sim::game::Game;
+use cavaria::sim::body::DT;
+use cavaria::sim::game::{DAY_SECS, Game};
 use cavaria::sim::player::Input;
 use cavaria::sim::save;
 
@@ -13,7 +14,8 @@ fn a_released_world_opens_and_plays_on() {
     let mut g = open();
     assert_eq!((g.day, g.kin.len()), (3, 2));
     assert!(g.ext.life.own.is_empty() && g.ext.life.stones.is_empty(), "nothing of life was in it");
-    for _ in 0..60 * 60 * 6 {
+    // A whole day. Two people with a spring to live through have no time to play every hour of it.
+    for _ in 0..(DAY_SECS / DT) as u32 {
         g.step(&Input::default());
         g.fx.clear();
     }

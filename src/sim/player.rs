@@ -64,7 +64,7 @@ pub struct Player {
     pub invuln: f32,
     pub walk: f32,
     #[serde(skip)]
-    cooldown: f32,
+    pub(super) cooldown: f32,
     #[serde(skip)]
     coyote: f32,
     #[serde(skip)]
@@ -379,8 +379,7 @@ impl Game {
         }
         if let Some((x, y)) = target {
             let t = self.world.get(x, y);
-            let d = tile_def(t);
-            let (power, ok) = d.power(tool);
+            let (power, ok) = self.blow(t, tool);
             let hard = self.world.hard(x, y, t);
             let c = tile_center(x, y);
             if ok {
@@ -403,6 +402,8 @@ impl Game {
         let (tx, ty) = self.player.body.tile();
         let webbed = [ty, ty - 1].iter().any(|y| self.world.get(tx, *y) == tile::WEB);
         let blown = self.vent_under();
+        let slick = self.player.body.ground && self.world.on_ice(&self.player.body);
+        let step = self.bore_step(input);
         let p = &mut self.player;
         let swift = if p.buff(Buff::Swift) { 1.2 } else { 1.0 };
         let speed = 8.0
@@ -411,8 +412,22 @@ impl Game {
             * if p.body.wet { 0.65 } else { 1.0 }
             * if webbed { 0.4 } else { 1.0 };
         let b = &mut p.body;
-        let accel = if b.ground { 75.0 } else { 48.0 };
-        let want = input.x.clamp(-1.0, 1.0) * speed;
+        let mut accel = if b.ground { 75.0 } else { 48.0 };
+        let mut want = input.x.clamp(-1.0, 1.0) * speed;
+        if slick {
+            // Ice: slow to start, a long glide, and braking always answers faster than gliding.
+            want *= 1.2;
+            accel = if input.x == 0.0 {
+                7.0
+            } else if want * b.vel.x < 0.0 {
+                30.0
+            } else {
+                19.0
+            };
+        }
+        if let Some(v) = step {
+            (want, accel) = (v, 40.0);
+        }
         p.dash_t -= DT;
         p.dash_cd -= DT;
         if p.dash_t <= 0.0 {
@@ -699,6 +714,7 @@ impl Game {
             self.wanderer_comes();
             return;
         }
+        self.raid_beats_all();
         if self.pass_on_fall() {
             if let Some(id) = self.ext.me.as_ref().map(|m| m.id) {
                 self.arrive(id, super::arrive::Style::Hop);
@@ -963,14 +979,14 @@ impl Game {
                 // A blade works like a hand on earth and wood, for as fast as it swings, and like
                 // every blow it lands on the first block in the way, never one behind it.
                 if let Some((x, y)) = self.dig_target(input.aim) {
-                    let d = tile_def(self.world.get(x, y));
-                    let (p, ok) = d.power(None);
+                    let (p, ok) = self.blow(self.world.get(x, y), None);
                     if ok {
                         self.strike_tile(x, y, p / rate, 0, 0.3, false);
                     }
                 }
             }
             ItemKind::Rod(_) => self.fish(input),
+            ItemKind::Auger => self.drill(input),
             ItemKind::Use(t) => {
                 if input.main_hit {
                     self.player.cooldown = 0.4;
@@ -1061,8 +1077,7 @@ impl Game {
             return;
         };
         let t = self.world.get(x, y);
-        let d = tile_def(t);
-        let (p, ok) = d.power(tool);
+        let (p, ok) = self.blow(t, tool);
         if !ok {
             let c = tile_center(x, y);
             self.fx.push(Fx::Strike { at: c, tile: tile::STILLSTONE, flow: 0, mine: true });
@@ -1134,6 +1149,7 @@ impl Game {
             }
             return;
         }
+        self.ice_struck(x, y);
         let dmg = self.world.damage.entry((x, y)).or_insert(0.0);
         *dmg += power;
         let broke = *dmg >= hard - 0.001;

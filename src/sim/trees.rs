@@ -155,8 +155,9 @@ impl Game {
             let y = (0..8).map(|d| y - d).find(|y| !g.world.solid(x, *y)).unwrap_or(y - 8);
             tile_center(x, y)
         };
-        // The crown's thin wood is not worth carrying: two logs in three.
-        for k in (1..=t.h).filter(|k| k % 3 != 0) {
+        // The crown's thin wood is not worth carrying: two logs in three, all of it in autumn.
+        let part = self.logs_in_three();
+        for k in (1..=t.h).filter(|k| k % 3 < part) {
             let p = free(self, t.point(0.0, k as f32));
             self.drop_item(p, item::WOOD, 1);
             self.fx.push(Fx::Burst { at: p, color: [150, 112, 74], n: 4, up: 1.5 });

@@ -179,6 +179,8 @@ pub struct Fight {
     pub hook: Vec2,
     /// Hooked through an opening in a solid lid: it stays under, and only shows itself there.
     pub lid: bool,
+    /// Rows of that lid below the top of the water: the ice around a hole.
+    pub under: u8,
 }
 
 /// What a step of a fight brought.
@@ -433,10 +435,19 @@ impl Fight {
             return if self.mood == Mood::Jump {
                 vec2(self.hook.x, self.hook.y + y * 0.6)
             } else {
-                vec2(x + sway, self.hook.y + y + 0.6)
+                vec2(x + sway, self.hook.y + f32::from(self.under) + y + 0.6)
             };
         }
         vec2(x + sway, self.hook.y + y)
+    }
+}
+
+impl Line {
+    /// The column where the line goes into the water. A fish hooked through a lid swims about under
+    /// it, and the line still runs down through the opening.
+    fn column(&self) -> i32 {
+        let at = self.fight.filter(|f| f.lid).map_or(self.bobber, |f| f.hook);
+        at.x.floor() as i32
     }
 }
 
@@ -580,7 +591,7 @@ impl Game {
             r if r < 0.30 && kg >= d.big => Twist::Pull,
             _ => Twist::None,
         };
-        f.lid = self.lidded(line.bobber);
+        self.lay_lid(&mut f);
         self.ext.life.dice = Some(dice);
         self.fx_at(Sfx::Nibble, line.bobber);
         if kg >= d.giant {
@@ -859,15 +870,31 @@ impl Game {
         }
     }
 
+    /// Is a line of anybody in the water of this column? It keeps a hole in the ice open (ice.rs).
+    pub(super) fn line_in(&self, x: i32) -> bool {
+        let guests = self.ext.guests.iter().filter_map(|g| g.line);
+        guests.chain(self.ext.nature.line).any(|l| l.column() == x)
+    }
     /// A gap with water in it, or right under it.
-    fn opening(&self, x: i32, y: i32) -> bool {
+    fn gap(&self, x: i32, y: i32) -> bool {
         !self.world.solid(x, y) && (self.world.liquid(x, y).0 >= 20 || self.world.liquid(x, y + 1).0 >= 20)
     }
-    /// Whether the water at `at` lies under a lid, open only here.
+    /// Tells a fight what lies over the water it was hooked in.
+    fn lay_lid(&self, f: &mut Fight) {
+        f.lid = self.lidded(f.hook);
+        f.under = self.ice_hole(f.hook).map_or(0, |o| o.thick as u8);
+    }
+    /// The hole in the ice that a float at `at` lies in.
+    fn ice_hole(&self, at: Vec2) -> Option<super::ice::Opening> {
+        self.opening(at.x.floor() as i32, at.y.floor() as i32)
+    }
+    /// Whether the water at `at` lies under a lid, open only here: any gap one tile wide, or a hole
+    /// in the ice.
     fn lidded(&self, at: Vec2) -> bool {
         let (x, y) = (at.x.floor() as i32, at.y.floor() as i32);
         // The lid is level with the water in the opening, or one above it.
         [y - 1, y].iter().any(|y| self.world.solid(x - 1, *y) && self.world.solid(x + 1, *y))
+            || self.ice_hole(at).is_some()
     }
 
     /// Counts connected cells of the same liquid, up to a cap.
@@ -940,7 +967,7 @@ impl Game {
                 self.fx_at(Sfx::Splash, line.bobber);
                 self.fx.push(Fx::Burst { at: line.bobber, color: [170, 210, 240], n: 8, up: 2.0 });
             } else if self.world.solid(bx, by)
-                && let Some(x) = [bx, bx - 1, bx + 1].into_iter().find(|x| self.opening(*x, by))
+                && let Some(x) = [bx, bx - 1, bx + 1].into_iter().find(|x| self.gap(*x, by))
             {
                 // On the rim of an opening: it tips over the edge.
                 line.bobber = vec2(x as f32 + 0.5, by as f32 + 0.1);
@@ -1197,6 +1224,9 @@ mod tests {
         use crate::sim::world::FULL;
         let mut g = Game::new(seed);
         (g.day, g.time, g.next_tide) = (4, 0.3, 99);
+        // Open water all year, wherever home lies.
+        g.ext.year.still = true;
+        g.now_fit();
         g.ext.nature.weather.rain = 0.0;
         g.ext.life.next_ask = u64::MAX;
         let x0 = g.world.hearth.0 + 12;
@@ -1252,6 +1282,8 @@ mod tests {
                 let reel = f.is_some_and(|f| f.ten < 0.7 && f.mood != Mood::Jump);
                 g.step(&Input { aim, main: reel || cast, main_hit: cast, ..Input::default() });
                 g.fx.clear();
+                // Whoever has to fight does so where they stand, in the water too.
+                g.mobs.clear();
                 nobody_wades(&g, &mut wet, &format!("seed {seed}, {} s", n / 60));
             }
         }
@@ -1297,8 +1329,11 @@ mod tests {
             k.follow = i == 0;
             k.reset_task();
         }
+        // One of them was on the way somewhere, and the way ends there.
+        g.kin[1].go((4..7).map(|d| (x0 + d, top + 4)).collect(), Task::Walk);
         for n in 0..60 * 20 {
             g.step(&Input::default());
+            g.mobs.clear();
             nobody_wades(&g, &mut wet, &format!("{} s", n / 60));
         }
     }
@@ -1313,6 +1348,9 @@ mod tests {
             g.kin.clear();
             g.time = 0.3;
             g.next_tide = 99;
+            // A lid of its own, and no frost to add to it.
+            g.ext.year.still = true;
+            g.now_fit();
             let x0 = g.world.hearth.0 + 30;
             let top = g.world.surface_at(x0) - 12;
             for x in x0 - 6..=x0 + 21 {
@@ -1378,6 +1416,55 @@ mod tests {
                 assert!(n < 60 * 60);
             }
             assert!(g.ext.nature.fished > had, "nothing was landed through the hole");
+        }
+    }
+
+    /// A pond that froze over: the float lies in a hole, and what bites there fights under the ice,
+    /// however thick it is and however wide the hole.
+    #[test]
+    fn what_bites_in_a_hole_fights_below_the_ice() {
+        use crate::sim::waters::Kind;
+        use crate::sim::{ice::is_ice, worldgen::preview};
+        // The green woods, and the snow country, where ice is thickest.
+        for (country, wide) in [(0u8, 1), (0, 3), (1, 1)] {
+            let seed = (1..99).find(|s| preview(*s).climate == country).expect("such a country");
+            let mut g = Game::new(seed);
+            g.kin.clear();
+            let h = g.world.hearth.0;
+            let k = g.world.waters_near(h - 130, h + 130).into_iter().find(|k| k.kind == Kind::Pond);
+            let k = k.expect("a pond near home");
+            g.player.teleport(vec2((k.x - k.half - 2) as f32 + 0.5, k.level as f32 - 1.0));
+            g.keep_world();
+            g.set_date(21.3);
+            let thick = (0..5).take_while(|d| is_ice(g.world.get(k.x, k.level + d))).count();
+            for (x, y) in (k.x..k.x + wide).flat_map(|x| (0..5).map(move |d| (x, k.level + d))) {
+                if is_ice(g.world.get(x, y)) {
+                    g.break_tile(x, y, 0, true);
+                }
+            }
+            g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_SILVER, n: 1 });
+            g.player.sel = 0;
+            let aim = vec2(k.x as f32 + wide as f32 * 0.5, k.level as f32 + 0.5);
+            g.step(&Input { aim, main: true, main_hit: true, ..Input::default() });
+            for _ in 0..60 {
+                g.step(&Input { aim, ..Input::default() });
+            }
+            assert!(g.ext.nature.floating, "the float missed the hole in country {country}");
+            let line = g.ext.nature.line.expect("a line");
+            let hole = line.bobber.x.floor() as i32;
+            assert!((k.x..k.x + wide).contains(&hole));
+            let mut f = Fight::new(0, data().fish[0].big * 1.2, 6.0, line.bobber, 5);
+            g.lay_lid(&mut f);
+            assert!(f.lid && usize::from(f.under) == thick, "{thick} rows of ice, {f:?}");
+            g.ext.nature.line = Some(Line { wait: 0.0, fight: Some(f), ..line });
+            for n in 0..60 * 20 {
+                let Some(l) = g.ext.nature.line else { break };
+                let Some(f) = l.fight else { break };
+                let at = (l.bobber.x.floor() as i32, l.bobber.y.floor() as i32);
+                assert!(!is_ice(g.world.get(at.0, at.1)), "the fish is in the ice at {}", l.bobber);
+                assert!(g.line_in(hole) && g.ice_hole(line.bobber).is_some(), "the hole froze over");
+                g.step(&Input { aim, main: f.ten < 0.7 && n % 9 < 6, ..Input::default() });
+            }
         }
     }
 }

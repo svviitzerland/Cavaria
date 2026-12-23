@@ -3,6 +3,7 @@ use cavaria::sim::db::{item, tile};
 use cavaria::sim::game::{Cmd, DAY_SECS, Game};
 use cavaria::sim::player::Input;
 use cavaria::sim::save;
+use cavaria::sim::season::Season;
 use cavaria::sim::siege::KEYS;
 use cavaria::sim::world::{H, PlaceKind, R};
 
@@ -107,6 +108,27 @@ fn goes_below(g: &mut Game) {
     assert_eq!(g.world.level(py), 1, "the first stratum of the Below");
     assert!((-20..20).any(|d| g.world.solid(px + d, py + 20)), "there is ground");
     assert!(g.stats.max_depth > (H - 60) * 3 / 2);
+}
+
+#[test]
+fn the_year_begins_in_spring_when_an_old_world_is_opened() {
+    for name in ["v0.1.0-two-seals", "v0.1.0-ended"] {
+        let (mut g, n) = open(name);
+        assert_eq!((g.ext.year.start, g.world.now.title().as_str()), (Some(n.day as i32), "Early spring"));
+        // Its land stays as it is: no lakes come up where there were none.
+        assert!(g.world.waters_near(-3000, 3000).is_empty());
+        // Four days on it is still the same year, and a save in between does not begin it again.
+        g.day += 4;
+        let mut g = save::decode(&save::encode(&g)).expect("round trip");
+        assert_eq!((g.ext.year.start, g.world.now.season), (Some(n.day as i32), Season::Spring));
+        assert_eq!(g.world.now.day, 5);
+        // Midwinter in it, and what lies about then is saved like anything else.
+        g.set_date(20.5);
+        play(&mut g, 20.0);
+        let g = save::decode(&save::encode(&g)).expect("round trip");
+        assert_eq!((g.world.now.season, g.world.now.day), (Season::Winter, 3));
+        assert!(!g.kin.is_empty());
+    }
 }
 
 #[test]

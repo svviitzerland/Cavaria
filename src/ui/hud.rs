@@ -8,6 +8,7 @@ use crate::sim::db::{
     Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item, item_def, tile, tile_def,
 };
 use crate::sim::game::{Game, MarkKind};
+use crate::sim::ice::{DRILL, is_ice};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::Task;
 use crate::sim::renown::Test;
@@ -253,6 +254,7 @@ pub fn item_tip(p: &mut Pen, g: &Game, id: ItemId) {
             p.tip(format!("Fishing rod · lure {power:.1}"), TEAL);
             p.tip("Hold it and click on water to cast. Click again when the float dips.", INK);
         }
+        ItemKind::Auger => p.tip("Stand on ice and hold the button. It drills right before your feet", TEAL),
         ItemKind::Use(t) => {
             p.tip("Click to use · used up", TEAL);
             match t {
@@ -881,23 +883,23 @@ fn raid(p: &mut Pen, g: &Game, y: f32) -> f32 {
 /// A ring on the tile being dug, how long it takes, and what is needed if it cannot be broken.
 fn dig_ring(p: &mut Pen, v: &HudView) {
     let g = v.g;
-    let held = g.player.held();
-    let tool = match held {
-        Some(s) => match g.keen_tool(s.id) {
-            Some(t) => Some(t),
-            None => return,
-        },
-        None => None,
-    };
-    let Some((x, y)) = g.dig_target(v.aim) else { return };
+    // Tools and bare hands dig. Ice breaks under anything at all.
+    let held = g.player.held().map(|s| s.id);
+    let drill = held.is_some_and(|id| item_def(id).kind == ItemKind::Auger);
+    let spot = if drill { g.bore_at(v.aim).map(|b| b.0) } else { g.dig_target(v.aim) };
+    let Some((x, y)) = spot else { return };
     let t = g.world.get(x, y);
+    let tool = match held.map(|id| g.keen_tool(id)) {
+        Some(None) if !is_ice(t) => return,
+        tool => tool.flatten(),
+    };
     let d = tile_def(t);
     if d.hard <= 0.0 {
         return;
     }
     let c = v.cam.to_screen(vec2(x as f32 + 0.5, y as f32 + 0.5), v.win) / p.s;
     let size = v.cam.zoom * PX / p.s;
-    let (power, ok) = d.power(tool);
+    let (power, ok) = g.blow(t, tool);
     let hard = g.world.hard(x, y, t);
     let done = g.world.damage.get(&(x, y)).copied().unwrap_or(0.0) / hard;
     let rad = size * 0.5 + 5.0;
@@ -914,7 +916,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
     let (txt, col) = if ok {
         // Only what the block is and how long it takes. Which tool suits it is for the
         // player to find out.
-        let secs = hard / (power * g.dig_speed()).max(0.01);
+        let secs = if drill { DRILL } else { hard / (power * g.dig_speed()).max(0.01) };
         (format!("{} · {secs:.1}s", d.label), [244, 234, 214])
     } else {
         (format!("{} · too hard", d.label), BAD)

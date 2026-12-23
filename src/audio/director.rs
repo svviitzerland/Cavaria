@@ -25,7 +25,7 @@ pub enum Place {
     Night,
     /// By the Hearth in the evening and at night.
     Fire,
-    /// In snow country, at any hour.
+    /// In snow country, and anywhere in winter, at any hour.
     Winter,
     /// The first layers under the ground.
     Upper,

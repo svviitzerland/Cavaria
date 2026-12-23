@@ -391,10 +391,19 @@ fn gather(g: &mut Game, t: u8, want: ItemId, n: u32) -> f32 {
         let spot =
             g.world.find_all(t).into_iter().min_by_key(|(x, y)| (x - home.0).abs() + (y - home.1).abs() * 2);
         let Some((x, y)) = spot else { break };
-        // Stand in the nearest open tile or a little dug pocket.
+        // A tree is cut at its foot. On a slope below home its top is the nearest part, where nobody
+        // can stand.
+        let y = if t == tile::TRUNK {
+            (y..y + 40).take_while(|y| g.world.get(x, *y) == t).last().unwrap_or(y)
+        } else {
+            y
+        };
+        // Stand in the nearest open tile beside it or a little dug pocket.
         let stand = (-2..=2)
+            .filter(|dx| *dx != 0)
             .flat_map(|dx| (-1..=2).map(move |dy| (x + dx, y + dy)))
-            .find(|(a, b)| !g.world.solid(*a, *b) && g.world.solid(*a, *b + 1))
+            .filter(|(a, b)| !g.world.solid(*a, *b) && g.world.solid(*a, *b + 1))
+            .min_by_key(|(a, b)| (a - x).abs() + (b - y).abs())
             .unwrap_or_else(|| {
                 g.world.put(x - 1, y, tile::AIR);
                 g.world.put(x - 1, y - 1, tile::AIR);

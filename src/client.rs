@@ -925,6 +925,7 @@ impl Client {
             danger: g.tide.is_some() || hunted,
             space: self.space,
             hush: if g.tide.is_some() { 0.5 } else { 0.0 },
+            life: g.wild_noise(c.x),
         };
         self.audio.tick(dt, &mood);
     }

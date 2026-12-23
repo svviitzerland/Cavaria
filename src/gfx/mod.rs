@@ -20,5 +20,6 @@ pub mod logo;
 pub mod passing;
 pub mod renderer;
 pub mod scene;
+pub mod season;
 pub mod terrain;
 pub mod vista;

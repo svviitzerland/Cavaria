@@ -484,27 +484,33 @@ fn waystones_are_remembered_when_their_ground_is_folded() {
 
 #[test]
 fn fens_are_wet_and_hold_their_water() {
-    let (mut fens, mut pools) = (0, 0);
+    let (mut fens, mut pools, mut lakes) = (0, 0, 0);
     for seed in 1..6 {
         let mut w = generate(seed);
         let all_fen = |w: &World, r: i32| (r * R..r * R + R).all(|x| w.climate_at(x) == 5);
         let far: Vec<i32> = (-60..60).filter(|r| all_fen(&w, *r)).take(2).collect();
         for r in far {
             w.ensure((r, 0));
+            // Lakes and rivers lie among the pools, each between banks of its own.
+            let banked: Vec<i32> = (r * R..r * R + R).filter(|x| !w.waters_near(*x, *x).is_empty()).collect();
+            let free = R as usize - banked.len();
             let wet = |w: &World| -> Vec<(i32, i32, u8)> {
-                let rows = |x| (0..w.surface_at(x) + 2).map(move |y| (x, y));
+                let deep = |x| w.water_at(x).map_or(2, |k| k.deep);
+                let rows = |x| (0..w.surface_at(x) + deep(x)).map(move |y| (x, y));
                 let all = (r * R..r * R + R).flat_map(rows);
                 all.map(|(x, y)| (x, y, w.liquid(x, y).0)).filter(|c| c.2 > 0).collect()
             };
             let before = wet(&w);
+            let small: Vec<_> = before.iter().filter(|c| w.water_at(c.0).is_none()).collect();
             let edges =
-                before.iter().filter(|c| w.liquid(c.0 - 1, c.1).0 == 0 && w.liquid(c.0, c.1 - 1).0 == 0);
+                small.iter().filter(|c| w.liquid(c.0 - 1, c.1).0 == 0 && w.liquid(c.0, c.1 - 1).0 == 0);
             let n = edges.count();
-            assert!(n >= 4, "seed {seed}, region {r}: {n} pools");
+            assert!(n >= free / 50, "seed {seed}, region {r}: {n} pools in {free} free columns");
             // Nobody has to swim for it, and nothing stands in it but reeds in the shallows.
             let mut reeds = 0;
-            for &(x, y, _) in &before {
+            for &&(x, y, _) in &small {
                 let (deep, t) = (w.surface_at(x) - y, w.get(x, y));
+                assert!(!banked.contains(&x), "seed {seed}: a pool in the bank of a lake at {x}");
                 assert!(deep <= 3 && (t == tile::AIR || t == tile::REED), "seed {seed}: {x}, {y}: {t}");
                 reeds += i32::from(t == tile::REED);
                 assert!(
@@ -512,17 +518,17 @@ fn fens_are_wet_and_hold_their_water() {
                     "seed {seed}: a reed under water at {x}"
                 );
             }
-            assert!(reeds >= 4, "seed {seed}, region {r}: {reeds} reeds");
+            assert!(reeds as usize >= free / 50, "seed {seed}, region {r}: {reeds} reeds");
             for c in &before {
                 w.wake(c.0, c.1);
             }
             (0..600).for_each(|t| w.step(t));
             assert_eq!(wet(&w), before, "seed {seed}, region {r}: the water ran off");
-            (fens, pools) = (fens + 1, pools + n);
+            (fens, pools, lakes) = (fens + 1, pools + n, lakes + usize::from(!banked.is_empty()));
         }
     }
-    println!("{pools} pools in {fens} regions of fen");
-    assert!(fens >= 5);
+    println!("{pools} pools in {fens} regions of fen, {lakes} of them with a lake");
+    assert!(fens >= 5 && lakes >= 3);
 }
 
 #[test]

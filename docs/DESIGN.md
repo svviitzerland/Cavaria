@@ -39,6 +39,16 @@ Danger rises in a straight line: at stratum n creatures have 1 + 0.10n times the
 ### Far lands
 Home is gentle. Every 800 tiles further out, creatures get 12% more health and 6% more harm, and finds grow by 6%. High up there are peaks that rise past the old sky, and floating stones with cloudstone and Skybloom to build up to.
 
+### The year (`assets/data/seasons.ron`)
+Four seasons of six days, sliding into each other. Each land takes them in its own way: the green woods have a real summer and a real winter, snow country barely thaws, the dunes burn by day and freeze on a winter night, the ash never freezes. Days are longer in summer. One day in six is out of character: a cold snap, a mild spell, a heat wave. Rain, storms, fog and wind have their months, and a storm in the cold is a blizzard. A few rows under the ground it is always mild.
+
+Under the open sky plants rush in summer and rest in winter. A cellar or a lit room grows all year. Berries come twice as fast in summer, flowers in spring, mushrooms and dead wood in autumn, and fresh food keeps in the frost. Winter is told three days ahead.
+
+### Water and ice
+Every new world has a pond near home and a lake within a walk, and further out rivers, warm springs, the shallow pools of the fens and a sea. In the cold, water freezes from the banks and from the top down: a skin first, then one to three tiles, always with water left below. Rivers freeze late, a sea hardly ever, a warm spring never. In spring the ice goes grey and thin, breaks into floes and is gone.
+
+Solid ice carries anyone and is slippery. Thin ice creaks, cracks and gives way under whoever stands still on it. Anything at all makes a hole, each thing at its own pace, and an **Ice Auger** drills a clean one in two seconds. A hole skins over and shuts again unless a line or a fire keeps it open.
+
 ### Places with something to do
 Fallen houses to climb down through, old works with full carts and a lift to mend, buried bridges with a watch house, vaults that open to a Call or to torches, a giant asleep on its hoard, and watchtowers that put the land on your map.
 

@@ -1748,7 +1748,11 @@ impl Game {
                 if aid == super::brain::Aid::Defend && self.ext.raid.is_some() {
                     self.kin[i].gear.aid = aid;
                 }
-                self.kin[i].wait = if self.kin[i].follow { 0.2 } else { self.rng.range(2.0, 6.0) };
+                // Whoever comes to a stop in the water, or over it, does not catch their breath there.
+                let (x, y) = self.kin[i].tile();
+                let wet = [y, y + 1].iter().any(|y| !path::dry(&self.world, x, *y));
+                let on = wet || self.kin[i].follow;
+                self.kin[i].wait = if on { 0.2 } else { self.rng.range(2.0, 6.0) };
             }
             Task::Dig(p) | Task::Chop(p) => {
                 face(self, p);

@@ -347,7 +347,10 @@ impl Game {
     }
     /// Something with teeth close to `at`.
     pub(super) fn threatened(&self, at: Vec2) -> bool {
-        self.mobs.iter().any(|m| super::threat::hostile(m) && m.body.center().distance(at) < 16.0)
+        self.danger_within(at, 16.0)
+    }
+    fn danger_within(&self, at: Vec2, reach: f32) -> bool {
+        self.mobs.iter().any(|m| super::threat::hostile(m) && m.body.center().distance(at) < reach)
     }
 
     /// In a natural pause: nothing to do, sitting down, chatting or on a stroll.
@@ -487,6 +490,11 @@ impl Game {
                 }
             }
             if who.iter().all(|i| there(self, *i)) {
+                // The look at danger comes only three times a second, and a flyer covers six tiles in
+                // between: look again now, with a tile to spare for what moves in this tick.
+                if self.tense() || self.danger_within(p.at, 17.0) {
+                    return Go::Cut;
+                }
                 self.begin(p);
             }
             return Go::On;

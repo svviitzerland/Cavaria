@@ -4,13 +4,14 @@
 //! guest's half through the real `Remote`. Messages wait `lag` ticks each way. For tests and the
 //! shot tool, to hold what a guest sees against a world of one.
 use super::remote::Remote;
-use super::wire::{Ground, Sent};
-use super::{Down, FULL_EVERY, SNAP_EVERY, Up, heard_by};
+use super::wire::{Sent, ground_diff};
+use super::{Down, FULL_EVERY, SNAP_EVERY, Up, frame, heard_by};
 use crate::sim::game::{Fx, Game};
 use crate::sim::guests::Who;
 use crate::sim::player::Input;
 use crate::sim::save;
-use std::collections::{HashSet, VecDeque};
+use crate::sim::world::Chunk;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// The peer number of the one guest.
 pub const PEER: u32 = 1;
@@ -23,7 +24,11 @@ pub struct Loopback {
     pub client: Game,
     /// Ticks each message spends on the way, each way.
     pub lag: usize,
+    /// Bytes sent down to the guest so far, as they would go over the wire.
+    pub bytes: usize,
     sent: Sent,
+    /// Changed ground as it was last sent, by chunk.
+    shadow: HashMap<(i32, i32), Chunk>,
     inputs: VecDeque<(u32, Input)>,
     ack: u32,
     fx: Vec<Fx>,
@@ -46,7 +51,9 @@ impl Loopback {
             remote: Remote::unplugged(PEER),
             client,
             lag: 0,
+            bytes: 0,
             sent: Sent::default(),
+            shadow: HashMap::new(),
             inputs: VecDeque::new(),
             ack: 0,
             fx: vec![],
@@ -114,13 +121,16 @@ impl Loopback {
             self.server.view_as_mut(Some(i), |g| (sent.tick(g, ack), if full { sent.full(g) } else { None }));
         let dirty: Vec<(i32, i32)> =
             self.server.world.dirty.as_mut().map(|d| d.drain().collect()).unwrap_or_default();
-        tick.ground =
-            dirty.iter().filter_map(|c| self.server.world.chunk(c.0, c.1)).map(Ground::Whole).collect();
+        for cell in dirty {
+            let Some(c) = self.server.world.chunk(cell.0, cell.1) else { continue };
+            tick.ground.extend(ground_diff(self.shadow.get(&cell), &c));
+            self.shadow.insert(cell, c);
+        }
         tick.fx = std::mem::take(&mut self.fx);
         let at = self.now + self.lag as u64;
-        self.down.push_back((at, Down::Tick(Box::new(tick))));
-        if let Some(p) = patch {
-            self.down.push_back((at, Down::Full(p)));
+        for m in [Some(Down::Tick(Box::new(tick))), patch.map(Down::Full)].into_iter().flatten() {
+            self.bytes += frame(&m).len();
+            self.down.push_back((at, m));
         }
     }
 }
@@ -128,9 +138,14 @@ impl Loopback {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::db::{item, tile, tile_def};
+    use crate::sim::db::{TileId, item, tile, tile_def};
+    use crate::sim::game::{DAY_SECS, Sfx};
+    use crate::sim::ice::is_ice;
     use crate::sim::inv::Stack;
     use crate::sim::player::REACH;
+    use crate::sim::season::Season;
+    use crate::sim::waters::{Kind, Water};
+    use crate::sim::worldgen;
     use glam::{Vec2, vec2};
     use std::mem::discriminant;
 
@@ -391,5 +406,106 @@ mod tests {
         assert!(fx.iter().any(|f| matches!(f, Fx::Passing { who: k, .. } if k.id == who)));
         run(&mut l, 130, &Input::default());
         assert!(l.client.ext.life.stones.len() == 1, "the stone can be read there too");
+    }
+
+    /// A guest on the bank of the pond near home in the green woods, on a day of the year, with
+    /// nobody else about.
+    fn by_the_pond(day: f32) -> (Loopback, Water) {
+        let seed = (1..99).find(|s| worldgen::preview(*s).climate == 0).expect("the green woods");
+        let mut l = Loopback::new(seed);
+        let i = l.guest();
+        let h = l.server.world.hearth.0;
+        let k = l.server.world.waters_near(h - 130, h + 130).into_iter().find(|k| k.kind == Kind::Pond);
+        let k = k.expect("a pond near home");
+        l.server.mobs.clear();
+        l.server.kin.clear();
+        let bank = vec2((k.x - k.half - 2) as f32 + 0.5, (k.level - 1) as f32);
+        l.server.ext.guests[i].player.teleport(bank);
+        l.server.set_date(day);
+        wait(&mut l, 3.0, &Input::default());
+        (l, k)
+    }
+    fn wait(l: &mut Loopback, secs: f32, input: &Input) {
+        for _ in 0..(secs * 60.0) as u32 {
+            l.server.mobs.clear();
+            l.tick(input, 0);
+        }
+    }
+    fn top(g: &Game, k: &Water) -> Vec<TileId> {
+        (k.x - k.half..=k.x + k.half).map(|x| g.world.get(x, k.level)).collect()
+    }
+
+    #[test]
+    fn a_guest_sees_the_lake_freeze_and_goes_through_thin_ice() {
+        let (mut l, k) = by_the_pond(17.6);
+        l.lag = 4;
+        let i = l.guest();
+        // The calendar turns quickly, the ice comes at its own pace, and both see the same.
+        let (mut some, mut n) = (0, 0);
+        while top(&l.server, &k).iter().any(|t| !is_ice(*t)) {
+            let t = l.server.time + 0.05;
+            (l.server.day, l.server.time) = (l.server.day + t as u32, t.fract());
+            wait(&mut l, 2.0, &Input::default());
+            assert_eq!(top(&l.client, &k), top(&l.server, &k), "day {:.2}", l.server.world.now.t);
+            some += usize::from(top(&l.client, &k).iter().any(|t| is_ice(*t)));
+            n += 1;
+            assert!(n < 120, "it never closed");
+        }
+        assert!(some > 3, "a guest saw it come: {some}");
+        assert_eq!(l.client.world.now.season, Season::Winter);
+        assert!((l.client.world.now.air[0] - l.server.world.now.air[0]).abs() < 0.02);
+        // Standing on the thin middle it creaks for a guest too, and then they are in the water.
+        assert_eq!(l.server.world.get(k.x, k.level), tile::THIN_ICE);
+        l.server.ext.guests[i].player.teleport(vec2(k.x as f32 + 0.5, k.level as f32));
+        l.client.fx.clear();
+        let mut heard = vec![];
+        for _ in 0..240 {
+            l.tick(&Input::default(), 0);
+            heard.append(&mut l.client.fx);
+        }
+        let heard = kinds(&heard);
+        for want in [format!("Sound {:?}", Sfx::IceCreak), format!("Break {} false", tile::THIN_ICE)] {
+            assert!(heard.contains(&want), "no {want} in {heard:?}");
+        }
+        assert!(l.client.player.body.wet && l.server.ext.guests[i].player.body.wet);
+        assert_eq!(top(&l.client, &k), top(&l.server, &k));
+    }
+
+    #[test]
+    fn a_guest_glides_on_ice_without_a_correction() {
+        let (mut l, k) = by_the_pond(21.0);
+        l.lag = 5;
+        let i = l.guest();
+        l.server.ext.guests[i].player.teleport(vec2(k.x as f32 + 0.5 - 3.0, k.level as f32));
+        wait(&mut l, 1.0, &Input::default());
+        let was = l.remote.corrections;
+        let from = l.client.player.body.pos.x;
+        for x in [1.0, 0.0, -1.0, 0.0] {
+            wait(&mut l, 0.5, &Input { x, ..Default::default() });
+        }
+        assert!((l.client.player.body.pos.x - from).abs() > 0.5 || l.client.player.body.vel.x != 0.0);
+        assert_eq!(l.remote.corrections, was, "the guess slides as the server does");
+    }
+
+    #[test]
+    fn ice_and_snow_cost_a_guest_next_to_nothing() {
+        // KB a second for a guest on the bank, a minute each.
+        let rate = |day: f32, still: bool| {
+            let (mut l, _) = by_the_pond(day);
+            l.server.ext.year.still = still;
+            l.server.ext.nature.weather.rain = 1.0;
+            l.bytes = 0;
+            wait(&mut l, 60.0, &Input::default());
+            l.bytes as f32 / 60.0 / 1000.0
+        };
+        let all = [
+            ("no year", 8.0, true),
+            ("summer", 8.0, false),
+            ("freezing", 19.6, false),
+            ("thaw", 24.4, false),
+        ]
+        .map(|(name, day, still)| (name, rate(day, still)));
+        println!("{all:?} at {DAY_SECS} s a day");
+        assert!(all.iter().all(|a| a.1 < all[0].1 + 0.5), "{all:?}");
     }
 }

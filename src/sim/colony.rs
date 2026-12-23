@@ -186,6 +186,8 @@ pub struct Ext {
     pub trails: Vec<std::collections::VecDeque<Vec2>>,
     /// Bodies, illness, feelings, scenes, asks, stones and catches (life.rs).
     pub life: super::life::Life,
+    /// The year: when it began, the snow and the holes in the ice (season.rs, ice.rs).
+    pub year: super::season::Year,
 }
 
 /// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.
@@ -348,6 +350,7 @@ impl Game {
         let (w, h) = super::kin::BODY;
         self.player.body.w = w;
         self.player.body.h = h;
+        self.year_fit();
     }
 
     /// The Hearth burns whatever hostile thing comes close while people shelter by it, harder the
@@ -489,10 +492,17 @@ impl Game {
         }
     }
 
-    /// Fresh food goes off overnight: a sixth of it each dawn. Cooked food keeps.
+    /// Fresh food goes off overnight: a sixth of it each dawn, more in the heat, and none of it in
+    /// the frost or beside enough ice. Cooked food keeps.
     pub(super) fn spoil(&mut self) {
+        let fresh = SPOILS.iter().map(|it| self.stores.get(*it)).sum();
+        let air = self.world.now.mean[usize::from(self.world.climate) % super::season::LANDS];
+        if air < super::season::table().freeze || self.ice_keeps(fresh) {
+            return;
+        }
+        let part = if air > 0.35 { 5 } else { 6 };
         for it in SPOILS {
-            let n = self.stores.get(it) / 6;
+            let n = self.stores.get(it) / part;
             self.stores.take(it, n);
         }
     }
@@ -774,6 +784,14 @@ impl Game {
         let y = (0..40).map(|d| y - d).find(|y| !self.world.solid(x, y - 1) && !self.world.solid(x, y - 2));
         let at = vec2(x as f32 + 0.5, y.unwrap_or(40) as f32);
         self.spawn_mob(creature(kind), at, true)
+    }
+
+    /// With everybody down there is nobody left to fight: the thieves go with what they have.
+    pub(super) fn raid_beats_all(&mut self) {
+        let up = self.persons().iter().any(Option::is_some) || self.kin.iter().any(|k| k.downed <= 0.0);
+        if !up && self.ext.raid.take().is_some() {
+            self.end_raid(false);
+        }
     }
 
     fn end_raid(&mut self, won: bool) {

@@ -6,7 +6,7 @@
  (name:"clay", label:"Clay", kind:Block("clay"), stack:999, desc:"Soft enough to keep a thumbprint."),
  (name:"sand", label:"Sand", kind:Block("sand"), stack:999, desc:"Never stays where you put it."),
  (name:"snow", label:"Snow", kind:Block("snow"), stack:999, desc:"Cold and quiet underfoot."),
- (name:"ice", label:"Ice", kind:Block("ice"), stack:999, desc:"Slippery."),
+ (name:"ice", label:"Ice", kind:Block("ice"), stack:999, desc:"Slippery. In the Stores a block keeps 20 fresh pieces of food for a night, and melts."),
  (name:"planks", label:"Planks", kind:Block("planks"), stack:999, desc:"The beginning of every home."),
  (name:"brick", label:"Stone Brick", kind:Block("brick"), stack:999, desc:"Stone that has learned manners."),
  (name:"chimestone", label:"Chimestone", kind:Block("chimestone"), stack:999, desc:"Chimes when you put it down."),
@@ -235,4 +235,6 @@
  (name:"skybloom", label:"Skybloom", kind:Food(heal:16.0, buff:Swift, secs:90.0, nourish:1.0), stack:999, desc:"Grows on floating stones. Your feet feel light."),
  (name:"salt_meat", label:"Salted Meat", kind:Food(heal:45.0, buff:Stout, secs:240.0, nourish:6.0), stack:999, desc:"Tough, plain and good for a long way down."),
  (name:"ash", label:"Ash", kind:Block("ash"), stack:999, desc:"The hills out here burned for a long time."),
+ // the year
+ (name:"ice_auger", label:"Ice Auger", kind:Auger, stack:1, desc:"Hold it to the ice and turn. A clean hole in two seconds, however thick."),
 ]

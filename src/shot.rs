@@ -27,6 +27,7 @@ mod life;
 mod listen;
 mod perf;
 mod show;
+mod water;
 
 pub struct Studio {
     pub gpu: Gpu,
@@ -123,6 +124,7 @@ pub fn go_climate(g: &mut Game, s: &mut Studio, climate: u8) -> bool {
     let Some(x) = (0..16_000).step_by(10).flat_map(|d| [h + d, h - d]).find(|&x| {
         // Well inside the country, away from its borders.
         [x - 40, x, x + 40].iter().all(|&x| g.world.climate_at(x) == climate)
+            && g.world.waters_near(x - 24, x + 24).is_empty()
     }) else {
         return false;
     };
@@ -131,7 +133,11 @@ pub fn go_climate(g: &mut Game, s: &mut Studio, climate: u8) -> bool {
     // The flattest stretch nearby makes the clearest view.
     let rough =
         |x: i32| (-3..=3).map(|k| (g.world.surface_at(x + k * 5) - g.world.surface_at(x)).abs()).sum::<i32>();
-    let inside = |x: &i32| [-24, 24].iter().all(|d| g.world.climate_at(x + d) == climate);
+    // Nothing is as flat as a lake, but nobody can stand on one.
+    let inside = |x: &i32| {
+        let dry = g.world.waters_near(x - 24, x + 24).is_empty();
+        dry && [-24, 24].iter().all(|d| g.world.climate_at(x + d) == climate)
+    };
     let x = (x - 60..x + 60).step_by(3).filter(inside).min_by_key(|&x| rough(x)).unwrap_or(x);
     let y = g.world.surface_at(x);
     g.player.teleport(vec2(x as f32 + 0.5, y as f32));
@@ -530,6 +536,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
         n if n.starts_with("show:") => {
             show::stage(&n[5..], g, s);
         }
+        n if n.starts_with("water:") => water::stage(&n[6..], g, s),
         n if n.starts_with("beast_") => {
             let name = &n[6..];
             let k = crate::sim::nature::GIANTS.iter().position(|b| *b == name).unwrap_or(0);
