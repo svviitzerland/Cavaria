@@ -16,9 +16,11 @@ use crate::sim::mobs::Mob;
 use crate::sim::player::{Input, REACH};
 use crate::sim::save;
 use crate::sim::tales::Tone;
+use crate::sim::talk::SAY_MAX;
 use crate::sim::threat::hostile;
 use crate::ui::hints::Hints;
 use crate::ui::hud::{Feed, HudView, hud};
+use crate::ui::line::Line;
 use crate::ui::menu::{self, Act, Field, Menu, MenuState, Nav, SLOTS, Settings, SlotInfo, random_u64};
 use crate::ui::pen::{Pen, Pointer};
 use crate::ui::screens::{Panels, Screen};
@@ -32,6 +34,8 @@ use winit::keyboard::KeyCode;
 pub struct Keys {
     pub held: HashSet<KeyCode>,
     pub hit: Vec<KeyCode>,
+    /// Keys that are held long enough to strike again. Only for writing.
+    pub again: Vec<KeyCode>,
     pub text: String,
     pub mouse: Vec2,
     pub left: bool,
@@ -47,8 +51,12 @@ impl Keys {
     fn took(&self, k: KeyCode) -> bool {
         self.hit.contains(&k)
     }
+    fn struck(&self, k: KeyCode) -> bool {
+        self.took(k) || self.again.contains(&k)
+    }
     pub fn end_frame(&mut self) {
         self.hit.clear();
+        self.again.clear();
         self.text.clear();
         (self.left_hit, self.right_hit, self.wheel) = (false, false, 0.0);
     }
@@ -82,6 +90,8 @@ pub struct Client {
     pub state: MenuState,
     pub settings: Settings,
     pub feed: Feed,
+    /// The line one talks and gives commands in, and what was said (sim/talk.rs).
+    pub line: Line,
     /// Prompts that teach while playing.
     pub hints: Hints,
     pub audio: Audio,
@@ -133,31 +143,70 @@ fn clock_seed() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64 >> 10)
 }
-/// Typing, Backspace and paste into a one-line text box.
-fn edit_text(s: &mut String, keys: &Keys, max: usize) {
-    use KeyCode::{Backspace, ControlLeft, ControlRight, KeyV, SuperLeft, SuperRight};
-    let cmd = keys.any(&[SuperLeft, SuperRight, ControlLeft, ControlRight]);
-    let mut add = |t: &str| {
-        for c in t.chars().filter(|c| !c.is_control()) {
-            if s.chars().count() < max {
-                s.push(c);
-            }
-        }
+/// Typing, erasing, pasting and moving about in a one-line text box. `at` is where one types, in
+/// letters from the start.
+fn edit_text(s: &mut String, at: &mut usize, keys: &Keys, max: usize) {
+    use KeyCode::{
+        AltLeft, AltRight, ArrowLeft, ArrowRight, Backspace, ControlLeft, ControlRight, Delete, End, Home,
+        KeyV, SuperLeft, SuperRight,
     };
-    if cmd {
-        if keys.took(KeyV) {
-            add(&paste());
+    let cmd = keys.any(&[SuperLeft, SuperRight, ControlLeft, ControlRight]);
+    let word = keys.any(&[AltLeft, AltRight, ControlLeft, ControlRight]);
+    let mut t: Vec<char> = s.chars().collect();
+    *at = (*at).min(t.len());
+    let new = match cmd {
+        false => keys.text.clone(),
+        true if keys.took(KeyV) => paste(),
+        true => String::new(),
+    };
+    for c in new.chars().filter(|c| !c.is_control()) {
+        if t.len() < max {
+            t.insert(if crate::sim::talk::broken("caret") { t.len() } else { *at }, c);
+            *at += 1;
         }
-    } else {
-        add(&keys.text);
     }
-    if keys.took(Backspace) {
-        if cmd {
-            s.clear();
+    // Where the word before and the word after begin and end.
+    let gap = |c: &char| c.is_whitespace();
+    let back = |t: &[char], at: usize| {
+        let end = t[..at].iter().rposition(|c| !gap(c)).map_or(0, |i| i + 1);
+        t[..end].iter().rposition(gap).map_or(0, |i| i + 1)
+    };
+    let on = |t: &[char], at: usize| {
+        let start = t[at..].iter().position(|c| !gap(c)).map_or(t.len(), |i| at + i);
+        t[start..].iter().position(gap).map_or(t.len(), |i| start + i)
+    };
+    if keys.struck(Backspace) && *at > 0 {
+        let from = if cmd {
+            0
+        } else if word {
+            back(&t, *at)
         } else {
-            s.pop();
-        }
+            *at - 1
+        };
+        t.drain(from..*at);
+        *at = from;
     }
+    if keys.struck(Delete) && *at < t.len() {
+        t.remove(*at);
+    }
+    if keys.struck(ArrowLeft) {
+        *at = if word { back(&t, *at) } else { at.saturating_sub(1) };
+    }
+    if keys.struck(ArrowRight) {
+        *at = if word { on(&t, *at) } else { (*at + 1).min(t.len()) };
+    }
+    if keys.took(Home) {
+        *at = 0;
+    }
+    if keys.took(End) {
+        *at = t.len();
+    }
+    *s = t.into_iter().collect();
+}
+/// The same for a box one only types at the end of.
+fn edit_end(s: &mut String, keys: &Keys, max: usize) {
+    let mut end = usize::MAX;
+    edit_text(s, &mut end, keys, max);
 }
 /// The system clipboard as text, through the platform's own tool; empty if there is none.
 fn paste() -> String {
@@ -206,6 +255,7 @@ impl Client {
             state: MenuState::load(),
             settings,
             feed: Feed::default(),
+            line: Line::default(),
             hints: Hints::default(),
             audio,
             quit: false,
@@ -268,11 +318,11 @@ impl Client {
                 Some(match save::load(&p) {
                     Ok(g) => SlotInfo {
                         name: g.world.name.clone(),
-                        detail: format!(
-                            "Day {}  ·  {} Kin  ·  {} of 5 seals",
+                        detail: SlotInfo::line(
                             g.day,
                             g.kin.len(),
                             g.opened.iter().take(5).filter(|r| **r).count(),
+                            g.ext.talk.used,
                         ),
                         broken: false,
                         land: Some(crate::sim::worldgen::preview_of(&g.world)),
@@ -300,6 +350,7 @@ impl Client {
         self.slot = slot;
         self.fx = Effects::default();
         self.feed = Feed::default();
+        self.line.leave();
         self.hints = Hints::default();
         self.panels = Panels::default();
         self.panels.discover(&self.game);
@@ -478,16 +529,20 @@ impl Client {
             self.fade = (self.fade - dt / 0.7).max(0.0);
         }
         self.hotkeys(keys, title);
+        self.line.tick(dt);
 
         let aim = self.cam.to_world(keys.mouse, win);
-        let free = !self.over && self.playing();
+        // Whoever types has their hands full: the person rests, and the game goes on.
+        let rest = Keys { mouse: keys.mouse, ..Keys::default() };
+        let hands = if self.line.open { &rest } else { keys };
+        let free = !self.over && self.playing() && !self.line.open;
         let mut input = Input::default();
         if self.playing() {
-            input = self.input(keys, aim, free);
-            self.planning(keys, aim, free);
+            input = self.input(hands, aim, free);
+            self.planning(hands, aim, free);
             // Take the Lantern: Tab to the next person, Alt+click on someone to steer them.
             let alt = keys.any(&[KeyCode::AltLeft, KeyCode::AltRight]);
-            if keys.took(KeyCode::Tab) && self.panels.open.is_none() {
+            if hands.took(KeyCode::Tab) && self.panels.open.is_none() {
                 if let Some(id) = self.next_bearer() {
                     self.command(Cmd::Take(id));
                 }
@@ -600,7 +655,7 @@ impl Client {
                 _ => (&mut st.seed, 24),
             };
             let before = s.len();
-            edit_text(s, keys, max);
+            edit_end(s, keys, max);
             if s.len() != before || !keys.text.is_empty() {
                 self.typed = self.time;
             }
@@ -620,9 +675,15 @@ impl Client {
             if keys.took(Escape) || enter {
                 self.panels.focus = false;
             } else {
-                edit_text(&mut self.panels.search, keys, 30);
+                edit_end(&mut self.panels.search, keys, 30);
             }
             return;
+        }
+        if self.line.open && !crate::sim::talk::broken("keys") {
+            if self.playing() {
+                return self.type_line(keys, enter);
+            }
+            self.line.shut();
         }
         if keys.took(Escape) {
             if self.plan.take().is_some() {
@@ -664,6 +725,12 @@ impl Client {
             }
             return;
         }
+        // Found by the sign and not by the key, which lies elsewhere on other keyboards.
+        let slash = keys.text.find('/').map(|i| &keys.text[i..]);
+        if let Some(text) = slash.or(enter.then_some("")) {
+            self.typed = self.time;
+            return self.line.open(text);
+        }
         // life: not now, thank you.
         if keys.took(KeyCode::KeyX) && self.game.asking_me().is_some() {
             self.command(Cmd::Answer(false));
@@ -694,6 +761,36 @@ impl Client {
             let d = -self.wheel.signum() as i32;
             self.wheel = 0.0;
             self.game.player.sel = (self.game.player.sel as i32 + d).rem_euclid(n) as usize;
+        }
+    }
+
+    /// The open line takes every key, so no letter opens a panel.
+    fn type_line(&mut self, keys: &Keys, enter: bool) {
+        let l = &mut self.line;
+        if keys.took(KeyCode::Escape) {
+            return l.shut();
+        }
+        let was = (l.text.clone(), l.caret);
+        edit_text(&mut l.text, &mut l.caret, keys, SAY_MAX);
+        if l.text != was.0 {
+            l.edited();
+        }
+        l.ask(&self.game);
+        if keys.struck(KeyCode::ArrowUp) {
+            l.step(-1);
+        } else if keys.struck(KeyCode::ArrowDown) {
+            l.step(1);
+        }
+        if keys.took(KeyCode::Tab) {
+            l.take(l.pick);
+        }
+        if (&l.text, l.caret) != (&was.0, was.1) {
+            self.typed = self.time;
+        }
+        l.ask(&self.game);
+        if enter && let Some(line) = l.enter(&self.game) {
+            self.hints.seen.talked = true;
+            self.command(Cmd::Say(line));
         }
     }
 
@@ -823,6 +920,8 @@ impl Client {
                     }
                     self.feed.toast(title, body, color);
                 }
+                Fx::Said { name, color, text, way, .. } => self.line.hear(name, color, text, way),
+                Fx::Answer { text, ok } => self.line.answer(text, ok),
                 Fx::Got { id, n } => {
                     self.feed.got(id, n);
                     self.hints.seen.got = true;
@@ -1045,6 +1144,7 @@ impl Client {
             if let Some(i) = hud(&mut pen, &v) {
                 self.game.player.sel = i;
             }
+            self.line.draw(&mut pen, dt);
             pen.p = pointer;
         }
         if self.menus.is_empty() {
@@ -1080,7 +1180,7 @@ impl Client {
         if title && self.state.slots.is_empty() {
             self.refresh_slots();
         }
-        let _ = (dt, pos);
+        let _ = pos;
     }
 
     /// Builds the world sprites and renders everything to `out`.

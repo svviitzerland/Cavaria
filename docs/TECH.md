@@ -19,6 +19,9 @@ Audio goes through our own mixer on cpal 0.18: recorded clips (IMA ADPCM WAVs bu
 
 The sim talks outwards only through a queue of `Fx` events; the client talks inwards only through an `Input` struct and `Command`s.
 
+Typed lines are one of these commands (`Cmd::Say`). `sim/words.rs` reads them with the table in `assets/data/commands.ron`, `sim/orders.rs` has one function for each row, `sim/talk.rs` says who hears what. `Game::help_typing` gives what fits at the caret from the same reader, so a screen offers only what is then understood. Answers and words come back as `Fx::Answer` and `Fx::Said`, each owned by the one person it is for. A server says who plays with `Game::seat_voices`, types with `Game::console` and does what is left in `Ext::talk.asks`: send somebody away, name a keeper, save, stop, write to its log.
+On the screen all of it is `ui/line.rs`: the open line (caret, what was sent before, what fits, mistakes from `Game::fault`), and the words that come and go. `client.rs` hands it the keys and nothing else gets them meanwhile. What the Kin make of it is `sim/hear.rs` with `assets/data/heard.ron`, played by the stage (`Kind::Direct` scenes).
+
 ## Frame
 1. CPU flood-fill light (RGB, tile resolution, view plus margin).
 2. G-buffer at art resolution: albedo, normal + ore mask, emissive.

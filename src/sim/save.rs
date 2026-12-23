@@ -101,6 +101,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(tmp, path)
 }
+/// The same for what is as good as a key, like the tokens that say who somebody is: nobody else on
+/// the machine may read it.
+pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic(path, bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
 pub fn load(path: &Path) -> Result<Game, String> {
     decode(&std::fs::read(path).map_err(|e| e.to_string())?)
 }

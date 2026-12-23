@@ -10,7 +10,7 @@ use crate::gfx::scene::{Frame, Overlay};
 use crate::gfx::year::Looks;
 use crate::sim::body::DT;
 use crate::sim::db::{creature, item, tile};
-use crate::sim::game::{Cmd, Game};
+use crate::sim::game::{Cmd, Fx, Game};
 use crate::sim::player::Input;
 use crate::sim::tales::Tale;
 use crate::sim::world::PlaceKind;
@@ -31,6 +31,7 @@ mod moment;
 mod perf;
 mod settle;
 mod show;
+mod talk;
 mod water;
 
 pub struct Studio {
@@ -841,12 +842,13 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
                 c.update(DT, &keys, win);
             }
         }
-        "almanac" | "items" | "creatures" | "places" | "dangers" | "the_year" | "controls" => {
+        "almanac" | "items" | "creatures" | "places" | "dangers" | "the_year" | "commands" | "controls" => {
             c.panels.show(Screen::Almanac);
-            c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "the_year", "controls"]
-                .iter()
-                .position(|n| *n == screen)
-                .unwrap_or(0);
+            c.panels.page =
+                ["almanac", "items", "creatures", "places", "dangers", "the_year", "commands", "controls"]
+                    .iter()
+                    .position(|n| *n == screen)
+                    .unwrap_or(0);
         }
         "dig" => {
             // Hold a shovel against the ground: the ring and the timing show.
@@ -864,7 +866,8 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
         }
         // Playing together: two Kin are other players, with name tags, a Player badge in the Kin
         // panel, and the ping (or "Reconnecting...") in the corner.
-        "together" | "together_kin" | "together_lost" => {
+        s if s.starts_with("line") || s.starts_with("hear") => talk::stage(&mut c, &mut keys, win, s),
+        "together" | "together_kin" | "together_lost" | "together_talk" => {
             let at = c.game.player.body.pos;
             let names = ["Tesbro", "Ada"];
             for (i, k) in c.game.kin.iter_mut().take(2).enumerate() {
@@ -878,6 +881,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
                     name: names[i].into(),
                     color,
                     host: i == 0,
+                    keeper: i == 0,
                 });
             }
             c.shown_net = Some((Some(48), screen == "together_lost"));
@@ -886,6 +890,24 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
             }
             if screen == "together_kin" {
                 c.panels.show(Screen::Kin);
+            }
+            if screen == "together_talk" {
+                // Everybody has just said something: the plates over their heads.
+                c.game.ext.hints = crate::ui::hints::defs().iter().map(|d| d.id.clone()).collect();
+                c.hints = crate::ui::hints::Hints::default();
+                c.game.kin[0].body.pos.x = at.x - 5.0;
+                c.game.kin[1].body.pos.x = at.x + 4.5;
+                let long = "There is silver below the old shaft. Bring rope and a torch or two, it is a long way down.";
+                for (i, text) in [long, "Coming!"].into_iter().enumerate() {
+                    let (by, name) = (c.game.kin[i].id, names[i].to_string());
+                    let color = crate::sim::arrive::guest_color(by);
+                    let way = crate::sim::talk::Way::Aloud;
+                    c.game.fx.push(Fx::Said { by, name, color, text: text.into(), way });
+                }
+                c.game.command(Cmd::Say("I have three torches left.".into()));
+                for _ in 0..40 {
+                    c.update(DT, &keys, win);
+                }
             }
         }
         // People talk among others with name tags, under the whole HUD.
@@ -1195,11 +1217,11 @@ fn sample_servers(empty: bool) -> crate::ui::servers::Servers {
 
 /// Worlds to show in the list without touching any real saves.
 fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
-    let one = |seed: u64, day: u32, kin: u32, seals: u32| {
+    let one = |seed: u64, day: u32, kin: usize, seals: usize| {
         let land = crate::sim::worldgen::preview(seed);
         Some(SlotInfo {
             name: land.name.clone(),
-            detail: format!("Day {day}  ·  {kin} Kin  ·  {seals} of 5 seals"),
+            detail: SlotInfo::line(day, kin, seals, day == 3),
             broken: false,
             land: Some(land),
             date: day - 1,

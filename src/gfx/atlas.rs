@@ -254,7 +254,8 @@ impl Atlas {
         let bytes = include_bytes!("../../assets/fonts/Jersey10-Regular.ttf");
         let font = fontdue::Font::from_bytes(&bytes[..], fontdue::FontSettings::default())
             .expect("bundled font is valid");
-        let chars: Vec<char> = (32u8..127).map(|c| c as char).chain("—·×•…’“”♪→←↑↓é".chars()).collect();
+        let more = crate::sim::talk::MORE_LETTERS.chars();
+        let chars: Vec<char> = (32u8..127).map(|c| c as char).chain(more).collect();
         for size in FONT_SIZES {
             let mut glyphs = HashMap::new();
             for &ch in &chars {

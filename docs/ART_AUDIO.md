@@ -69,6 +69,8 @@ A bigger one that will take the fish is a dark shape first. It comes up from the
 
 **Comfort:** shake, flashes and Hush desaturation are adjustable. Every sound cue that matters also has a visual.
 
+**Talk and commands:** nothing of it is there while one plays. Words rise into their place in 0.2 s, in the game's own letters on a soft shade that ends in nothing to the right, and fade in less than half a second. A name has the colour of the seat, the answer to a command speaks lower than people do, and a mistake is the warm red. The line itself is one small dark plate with a golden foot that turns red while something is wrong. What fits stands above it on the same plate, with its icon. Words also stand over the head of whoever said them, on the plates the Kin have.
+
 ## The film
 `cavaria shot film:walk out.mp4 7 1280x720` makes the short film that shows the game (needs `ffmpeg`). One of the Kin walks through all of it, always on the same spot of the picture, and every cut falls on a step: the place, the season and the company change, the walker does not. All of it is the game's own world, figures, light and sound.
 - **The script** is `assets/film/walk.ron`: takes one after the other, counted in beats. A take names its set, its date and hour, how the walker goes (steps to a beat, tiles to a step), who is with them, who does what from beat to beat, and what comes into the picture. It is read when the film is made, so a scene is changed without a build.

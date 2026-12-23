@@ -5,7 +5,7 @@
 //! shot tool, to hold what a guest sees against a world of one.
 use super::remote::Remote;
 use super::wire::{Sent, ground_diff};
-use super::{Down, FULL_EVERY, SNAP_EVERY, Up, frame, heard_by};
+use super::{Down, FULL_EVERY, SNAP_EVERY, Up, frame, heard_by, whose};
 use crate::sim::game::{Fx, Game};
 use crate::sim::guests::Who;
 use crate::sim::player::Input;
@@ -91,6 +91,8 @@ impl Loopback {
                 _ => {}
             }
         }
+        // What a command did to somebody else.
+        owned.append(&mut self.server.ext.owned);
         let input = match self.inputs.pop_front() {
             Some((n, inp)) => {
                 self.ack = n;
@@ -101,8 +103,7 @@ impl Loopback {
         owned.extend(self.server.step_with(&Input::default(), &[input]));
         let me = self.server.ext.guests[i].player.body.center();
         for (k, f) in std::mem::take(&mut self.server.fx).iter().enumerate() {
-            let who = owned.iter().find(|o| o.0.contains(&k)).map(|o| o.1);
-            self.fx.extend(heard_by(f, who, Who::Guest(PEER), me));
+            self.fx.extend(heard_by(f, whose(&owned, k), Who::Guest(PEER), me));
         }
         if self.server.tick.is_multiple_of(SNAP_EVERY) {
             self.send_step();
@@ -139,11 +140,12 @@ impl Loopback {
 mod tests {
     use super::*;
     use crate::sim::db::{TileId, item, tile, tile_def};
-    use crate::sim::game::{DAY_SECS, Sfx};
+    use crate::sim::game::{Cmd, DAY_SECS, Sfx};
     use crate::sim::ice::is_ice;
     use crate::sim::inv::Stack;
     use crate::sim::player::REACH;
     use crate::sim::season::Season;
+    use crate::sim::talk::Voice;
     use crate::sim::waters::{Kind, Water};
     use crate::sim::worldgen;
     use glam::{Vec2, vec2};
@@ -504,7 +506,7 @@ mod tests {
         l.server.ext.life.ask.as_mut().unwrap().to = me;
         run(&mut l, 200, &Input::default());
         assert!(l.client.asking_me().is_some(), "the prompt shows on their screen");
-        l.remote.command(crate::sim::game::Cmd::Answer(false));
+        l.remote.command(Cmd::Answer(false));
         run(&mut l, 60, &Input::default());
         assert!(l.server.ext.life.ask.is_none(), "and their no is heard");
         // Someone dies in sight.
@@ -607,6 +609,85 @@ mod tests {
         }
         assert!((l.client.player.body.pos.x - from).abs() > 0.5 || l.client.player.body.vel.x != 0.0);
         assert_eq!(l.remote.corrections, was, "the guess slides as the server does");
+    }
+
+    /// Cem has the first Lantern and keeps the world, Ada is the guest.
+    fn talkers(seed: u64) -> Loopback {
+        let mut l = Loopback::new(seed);
+        l.server
+            .seat_voices([Voice::new(None, "Cem", true, false), Voice::new(Some(PEER), "Ada", false, false)]);
+        l
+    }
+    /// What reaches the guest's screen in so many ticks.
+    fn hears(l: &mut Loopback, ticks: usize) -> Vec<String> {
+        let mut out = vec![];
+        for _ in 0..ticks {
+            l.tick(&Input::default(), 0);
+            for f in l.client.fx.drain(..) {
+                match f {
+                    Fx::Said { name, text, way, .. } => out.push(format!("{name} {way:?}: {text}")),
+                    Fx::Answer { text, ok } => out.push(format!("{ok}: {text}")),
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_guest_talks_and_types_commands() {
+        let mut l = talkers(7);
+        l.lag = 5;
+        l.remote.command(Cmd::Say("Hello!".into()));
+        assert_eq!(hears(&mut l, 30), ["Ada Aloud: Hello!"]);
+        l.server.command(Cmd::Say("Hello, Ada.".into()));
+        l.server.command(Cmd::Say("/tell ada there is silver below".into()));
+        assert_eq!(hears(&mut l, 30), ["Cem Aloud: Hello, Ada.", "Cem Quiet: there is silver below"]);
+        // What Cem alone is told stays with Cem.
+        l.server.command(Cmd::Say("/where".into()));
+        l.server.command(Cmd::Say("/give torhc".into()));
+        assert_eq!(hears(&mut l, 30), Vec::<String>::new());
+        // A guest is no keeper, whatever their own copy of the game would say.
+        let torches = |g: &Game| g.player.bag.count(item::TORCH);
+        let had = torches(&l.client);
+        l.remote.command(Cmd::Say("/give torch 10".into()));
+        assert_eq!(hears(&mut l, 30), ["false: Only a keeper of this world can do that."]);
+        assert_eq!(l.server.ext.guests[0].player.bag.count(item::TORCH), had);
+        l.server.command(Cmd::Say("/give torch 10 ada".into()));
+        hears(&mut l, 30);
+        assert_eq!(torches(&l.client), had + 10, "Ada sees them in their pack");
+        // Named by the owner, they may, and only they get the answer.
+        let me = l.guest();
+        l.server
+            .seat_voices([Voice::new(None, "Cem", true, false), Voice::new(Some(PEER), "Ada", true, false)]);
+        l.remote.command(Cmd::Say("/go east 200".into()));
+        let said = hears(&mut l, 60);
+        assert!(said.len() == 1 && said[0].starts_with("true: You are on the surface"), "{said:?}");
+        let at = l.server.ext.guests[me].player.body.pos;
+        assert!(l.client.player.body.pos.distance(at) < 1.0, "their own screen follows them there");
+        assert!(at.distance(l.server.player.body.pos) > 80.0, "and Cem stays");
+    }
+
+    #[test]
+    fn words_cost_nothing_while_nobody_talks() {
+        const TICKS: usize = 1200;
+        let bytes = |seated: bool, line: Option<&str>| {
+            let mut l = if seated { talkers(7) } else { Loopback::new(7) };
+            hears(&mut l, 240);
+            l.bytes = 0;
+            for t in 0..TICKS / 120 {
+                if let Some(s) = line {
+                    l.server.command(Cmd::Say(s.into()));
+                }
+                assert_eq!(hears(&mut l, 120).len(), usize::from(line.is_some()), "{t}");
+            }
+            l.bytes
+        };
+        let line = "There is silver below the old shaft.";
+        let (alone, quiet, talk) = (bytes(false, None), bytes(true, None), bytes(true, Some(line)));
+        println!("{alone} bytes in 20 s alone, {quiet} on a server, {talk} with a line every two seconds");
+        assert_eq!(alone, quiet);
+        assert!(talk > quiet && talk - quiet < TICKS / 120 * (line.len() + 40));
     }
 
     #[test]

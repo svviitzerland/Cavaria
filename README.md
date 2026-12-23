@@ -59,6 +59,16 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 - **Fight.** 37 creatures, including four giant beasts.
 - **Play together.** Join a friend's server and build the same world.
 
+## Chat and commands
+
+Press **Enter** to talk to everybody who plays, or **/** to type a command. The game shows what fits while you type, and **Tab** takes it.
+
+- `/give torch 10` puts ten torches in your pack. The beginning of a name is enough: `/give cop pick`.
+- `/time night`, `/weather snow` and `/season winter` change the hour, the sky and the year.
+- `/go home` takes you home. `/help` lists every command.
+
+In your own world you may use them all. On a server its owner says who may. A world in which such commands were used says so in the list of worlds.
+
 ## Multiplayer
 
 Play in the same world with friends. Someone runs a server with [Cavaria Server](https://github.com/svviitzerland/Cavaria-Server), and everyone else joins it from the game.

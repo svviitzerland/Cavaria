@@ -8,6 +8,7 @@ pub mod hints;
 pub mod hud;
 pub mod kin;
 pub mod life;
+pub mod line;
 pub mod lore;
 pub mod menu;
 pub mod pen;

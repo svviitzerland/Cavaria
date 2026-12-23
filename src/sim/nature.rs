@@ -115,6 +115,8 @@ pub struct Nature {
     pub wisps: Vec<Wisp>,
     /// An old map being read: region and seconds until it is made out.
     pub map: Option<(i32, f32)>,
+    /// Seconds of fog that somebody asked for, at any hour.
+    pub mist: f32,
 }
 
 /// Lured beasts, in the order of their lures.
@@ -255,7 +257,8 @@ impl Game {
         w.storm = n.sky == 2 && w.rain > 0.5;
         let t = self.time;
         let morning = !(0.1..=0.96).contains(&t);
-        let fog = if n.fog_day == self.day && morning { 0.8 } else { 0.0 };
+        n.mist = (n.mist - DT).max(0.0);
+        let fog = if n.mist > 0.0 || n.fog_day == self.day && morning { 0.8 } else { 0.0 };
         w.fog += (fog - w.fog).clamp(-0.02 * DT, 0.05 * DT);
         // No lightning in the snow.
         if w.storm && falls != Falls::Snow {

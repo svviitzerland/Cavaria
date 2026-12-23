@@ -1,7 +1,7 @@
 //! A world saved by the released v0.1.0 opens, keeps everyone in it, and lives on with bodies,
 //! moods and scenes it never had.
 use cavaria::sim::body::DT;
-use cavaria::sim::game::{DAY_SECS, Game};
+use cavaria::sim::game::{Cmd, DAY_SECS, Fx, Game};
 use cavaria::sim::player::Input;
 use cavaria::sim::save;
 
@@ -28,4 +28,32 @@ fn a_released_world_opens_and_plays_on() {
     assert_eq!(again.ext.life.own.len(), g.ext.life.own.len());
     assert_eq!(again.ext.life.stage.shown, g.ext.life.stage.shown);
     assert_eq!(again.kin.len(), g.kin.len());
+}
+
+/// Commands and talk are newer than the world: it takes them, and keeps the mark they leave.
+#[test]
+fn a_released_world_takes_a_command() {
+    let mut g = open();
+    assert!(!g.ext.talk.used, "nobody could use one then");
+    let say = |g: &mut Game, line: &str| {
+        g.fx.clear();
+        g.command(Cmd::Say(line.into()));
+        let answer = g.fx.iter().find_map(|f| match f {
+            Fx::Said { text, .. } => Some(text.clone()),
+            Fx::Answer { text, ok: true } => Some(text.clone()),
+            _ => None,
+        });
+        g.step(&Input::default());
+        answer.unwrap_or_else(|| panic!("{line}"))
+    };
+    assert_eq!(say(&mut g, "Hello?"), "Hello?");
+    assert!(say(&mut g, "/where").contains("Day 3, "));
+    assert_eq!(say(&mut g, "/give copper pick"), "1 Copper Pick for you.");
+    assert!(say(&mut g, "/season winter").starts_with("It is winter, day "));
+    assert!(say(&mut g, "/time night").starts_with("It is night, day "));
+    assert!(say(&mut g, "/go down 60").starts_with("You are "));
+    assert!(say(&mut g, "/kin 1").ends_with(" joined the Kin."));
+    assert_eq!(say(&mut g, "/go home"), "You are at home.");
+    let again = save::decode(&save::encode(&g)).expect("it saves again");
+    assert!(again.ext.talk.used && again.kin.len() == g.kin.len());
 }

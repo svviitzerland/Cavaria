@@ -91,6 +91,13 @@ pub struct SlotInfo {
     /// When it was last saved, in seconds; the newest is the one Continue opens.
     pub stamp: u64,
 }
+impl SlotInfo {
+    /// The small line under its name. `used`: a keeper's commands helped along (sim/talk.rs).
+    pub fn line(day: u32, kin: usize, seals: usize, used: bool) -> String {
+        let used = if used { "  ·  Commands used" } else { "" };
+        format!("Day {day}  ·  {kin} Kin  ·  {seals} of 5 seals{used}")
+    }
+}
 
 /// Which text box has the keyboard on the New World screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -256,7 +263,7 @@ fn die(p: &mut Pen, c: Vec2, n: u32, hot: bool) {
 }
 
 /// Keys and what they do, shown in How to play and the Almanac.
-pub const CONTROLS: [(&str, &str); 19] = [
+pub const CONTROLS: [(&str, &str); 20] = [
     ("A D, W S", "Move; climb any wall by holding towards it"),
     ("Space", "Jump. From a wall, jump away"),
     ("Left mouse", "Dig, chop, strike, place what you hold"),
@@ -272,6 +279,7 @@ pub const CONTROLS: [(&str, &str); 19] = [
     ("K", "Kin: jobs, roles, gear, newcomers, rally"),
     ("T  M", "Colony and map"),
     ("L", "Almanac: everything about this world"),
+    ("Enter, /", "Talk to everybody, or type a command"),
     ("Double-tap A/D", "Dash, with the right charm"),
     ("Shift", "Dash. Shift-click: make ten, take one"),
     ("Esc", "Close, pause"),

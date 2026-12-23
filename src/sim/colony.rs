@@ -160,7 +160,7 @@ pub struct Ext {
     pub hints: Vec<String>,
     /// Other people steering Kin of their own in a shared world (multiplayer).
     pub guests: Vec<super::guests::Guest>,
-    /// On a player's copy of a shared world: who else is playing, and which Kin they steer.
+    /// On a player's copy of a shared world: who is playing, themselves too, and which Kin they steer.
     #[serde(skip)]
     pub seats: Vec<super::guests::Seat>,
     #[serde(skip)]
@@ -219,6 +219,8 @@ pub struct Ext {
     pub life: super::life::Life,
     /// The year: when it began, the snow and the holes in the ice (season.rs, ice.rs).
     pub year: super::season::Year,
+    /// Talk and commands (talk.rs).
+    pub talk: super::talk::Talk,
 }
 
 /// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.

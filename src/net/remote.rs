@@ -28,6 +28,7 @@ use glam::Vec2;
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, BufWriter, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -131,6 +132,25 @@ fn token_for(addr: &str, name: &str) -> u64 {
 fn keep_token(addr: &str, name: &str, token: u64) {
     let mut t = tokens().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     t.insert(token_key(addr, name), token);
+    if let Some(p) = KEPT.get() {
+        let all: Vec<(&String, &String, u64)> = t.iter().map(|((a, n), t)| (a, n, *t)).collect();
+        if let Ok(s) = ron::to_string(&all) {
+            let _ = save::write_private(p, s.as_bytes());
+        }
+    }
+}
+/// Where the tokens are kept from one run to the next. Only the game itself sets it.
+static KEPT: OnceLock<PathBuf> = OnceLock::new();
+/// Keeps the tokens in a file from now on, and reads those already there. A server knows its
+/// keepers by them, also after the game was closed.
+pub fn keep_tokens_in(path: PathBuf) {
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let old: Vec<(String, String, u64)> = ron::from_str(&old).unwrap_or_default();
+    let mut t = tokens().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (addr, name, token) in old {
+        t.entry((addr, name)).or_insert(token);
+    }
+    let _ = KEPT.set(path);
 }
 /// Milliseconds since this program started, for pings.
 fn now_ms() -> u32 {

@@ -229,10 +229,10 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
-                        if !event.repeat {
+                        if event.repeat {
+                            self.keys.again.push(k);
+                        } else {
                             self.keys.held.insert(k);
-                        }
-                        if !event.repeat || k == winit::keyboard::KeyCode::Backspace {
                             self.keys.hit.push(k);
                         }
                         self.keys.text.extend(event.text.iter().map(winit::keyboard::SmolStr::as_str));
@@ -257,6 +257,8 @@ pub fn run(smoke: Option<f32>, connect: Option<(String, String)>) -> Result<(), 
     if smoke.is_some() {
         client.save_enabled = false;
         client.enter(crate::sim::game::Game::new(7), None);
+    } else {
+        crate::net::remote::keep_tokens_in(crate::sim::save::dir().join("tokens.ron"));
     }
     if let Some((addr, name)) = connect {
         client.join(&addr, &name).map_err(|e| e.to_string())?;

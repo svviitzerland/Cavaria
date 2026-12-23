@@ -322,6 +322,24 @@ The server lives in `../Cavaria-Server` and depends on this crate by path.
 - **Defence in depth.** Frames from players are capped at 64 KB and never decompressed, lengths are checked before allocating, inputs are clamped, names are checked and unique.
 - **One colour per player** for name tags, the Kin panel and the landing trail.
 
+### Talk and commands
+- **One line for talk and commands, and one way through.** What somebody types reaches the world as it was typed (`Cmd::Say`) and is read there (`sim/talk.rs`, `sim/words.rs`, `sim/orders.rs`). Alone, over the test link and on a server it is the same code, so a changed client can do no more than an honest one.
+- **One table.** `assets/data/commands.ron` has a row for each command: its word, what it takes, who may, one line of help, one example. Reading, help, what fits while one types and the lists for people come from it. A new command is one row and one function.
+- **Names as people see them.** `/give cop pick 3` works. No numbers of things, no brackets, no signs to learn. The longest name that fits is taken, a whole name before the beginning of another. A line that fits several things does nothing and names them, because a wrong guess with `/give` or `/kick` is worse than a second try.
+- **A mistake names the nearest right word** and does nothing.
+- **Commands take the ways that are there.** What the screens can do goes through the same `Cmd` with the same checks. The clock only moves on, through the days as they come, so what waits for a night still comes. `/season` sets the one clock of the year. `/go` looks for firm, dry ground with room to stand, and cuts a small hollow where there is only rock.
+- **No command breaks a seal or goes past a closed one.** Wardens, great beasts and sleepers cannot be called either. Those belong to the players.
+- **Alone you keep your world. On a server its owner names the keepers,** not whoever joined first. A keeper is known by name and token, like a seat. The game writes its tokens down (`tokens.ron`) so that they last until the next day.
+- **A world remembers that keeper commands were used** (`Ext::talk`), so that the list of worlds can say so. It changes nothing else.
+- **What only one should see goes to one.** Answers and quiet words are effects with an owner, like pickups. A muted player's words never leave the server for whoever muted them. Six lines at once and one more every 1.2 seconds, commands included. Then one plain answer, then nothing.
+- **The line is only there when there is something to say.** While one plays the screen stays clear. Words come in, stay as long as it takes to read them (4 to 9 seconds) and go, whatever else is open. At most four at once, and one answer takes the place of the one before. The last twelve show only with the line open.
+- **It stands in the lower left, above the ping.** Compared in pictures with two others, with four lines, a raid, alerts and prompts on the screen, on snow and underground. Above the hotbar in the middle it lay on the prompt for `E` and on the ground one digs. In the upper left it ran into the alerts, read like one of them and hid the sky. In the lower left it covers nothing, and there is room above it for what fits while one types.
+- **`Enter` sends a command only when the world would understand it.** Else the line stays, says what is wrong and lets one mend it, so nothing typed is lost. A second `Enter` sends it all the same: the world has the last word, not the screen.
+- **The slash is found by its sign, not by its key,** because it lies elsewhere on many keyboards.
+- **The Kin hear it.** Whoever is close and has a free moment looks up, and one or two answer to words they know (`assets/data/heard.ron`), in English or Indonesian. Their answers are scenes like all others, so work and danger come first. Thanks do them good once a day each: words alone must not make a happy colony.
+- **Words for help do what a Kin's own cry does.** With something hostile close by, whoever can fight comes. Without it they look around and find nothing.
+- **Only letters the game's font has.** Signs without a picture are dropped, and a letter of another alphabet leaves a question mark, so that no word quietly turns into another.
+
 ## Interface
 - **Menus.** One look: a bronze-rimmed frame, chunky buttons, inset text wells, pixel sliders. Keys and pointer share one selection. The title has Singleplayer, Multiplayer, Settings and Quit over the living title world. New World has a name and a pre-rolled seed. Worlds are made or read on a thread behind a loading screen of at least 0.9 s. Nothing blinks.
 - **Panels** take their colours from `src/ui/theme.rs`: dark walnut in a bronze rim, parchment text, hearth gold for what is chosen, teal for the Kin. Stations draw their own surface. The Kin row is laid out from the right so nothing hides under the detail pane.

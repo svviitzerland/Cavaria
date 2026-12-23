@@ -9,12 +9,21 @@ use crate::gfx::renderer::Look;
 use crate::sim::db::{Ai, BiomeId, CreatureDef, ItemId, ItemKind, Trick, When, db, item_def};
 use crate::sim::game::Game;
 use crate::sim::season::{Season, table};
+use crate::sim::words::{self, May};
 use crate::sim::world::PlaceKind;
 use glam::Vec2;
 use std::fmt::Write as _;
 
-pub const PAGES: [&str; 7] =
-    ["Getting Started", "Items", "Creatures", "Places", "Dangers", "The Year", "Controls"];
+pub const PAGES: [&str; 8] = [
+    "Getting Started",
+    "Items",
+    "Creatures",
+    "Places",
+    "Dangers",
+    "The Year",
+    "Chat and commands",
+    "Controls",
+];
 
 const START: [(&str, &str); 20] = [
     (
@@ -101,6 +110,13 @@ const START: [(&str, &str); 20] = [
         "The Stir",
         "Noise underground raises the Stir bar. When it is high, things come looking, and the Listener hunts by ear: stand still. Quiet lets it settle.",
     ),
+];
+
+/// What stands above the list of commands.
+const TALK: [&str; 3] = [
+    "Enter opens a line, and what you write there is read by everybody who plays here. The Kin close by hear it too.",
+    "A line that begins with / is a command: first the word, then what, how many and who. Leave out how many and it is 1, leave out who and it is you.",
+    "The beginning of a name is enough, like /give cop pick 2. While you type, the game shows what fits, and Tab takes it.",
 ];
 
 const DANGERS: [(&str, &str); 6] = [
@@ -316,14 +332,48 @@ impl Panels {
                 self.doc(p, v, &DANGERS, &live);
             }
             5 => year(p, g, v),
+            6 => self.commands(p, g, v),
             _ => {
                 p.text(v.x, v.y, 30.0, "Controls", GOLD);
+                let row = ((v.h - 40.0) / CONTROLS.len() as f32).min(26.0);
                 for (i, (k, d)) in CONTROLS.iter().enumerate() {
-                    let y = v.y + 46.0 + i as f32 * 26.0;
+                    let y = v.y + 44.0 + i as f32 * row;
                     p.text(v.x, y, 20.0, k, TEAL);
                     p.text(v.x + 180.0, y, 20.0, d, INK);
                 }
             }
+        }
+    }
+
+    /// How one talks and gives commands, and every command of the table (sim/words.rs).
+    fn commands(&mut self, p: &mut Pen, g: &Game, v: Rect) {
+        const ROW: f32 = 24.0;
+        let head = |s: &str| vec![(0.0, s.to_string(), GOLD)];
+        let mut rows = vec![(0.0, vec![(0.0, "Chat and commands".to_string(), GOLD)])];
+        for s in TALK {
+            rows.extend(p.wrap(s, v.w - 24.0, 20.0).into_iter().map(|l| (0.0, vec![(0.0, l, INK)])));
+        }
+        let yours =
+            if g.keeps() { "For you, who keep this world" } else { "Only for whoever keeps this world" };
+        for (who, title) in [(May::Anyone, "For everybody"), (May::Keeper, yours)] {
+            rows.push((12.0, head(title)));
+            for r in words::table().rows.iter().filter(|r| r.who == who) {
+                rows.push((0.0, vec![(0.0, r.say.clone(), TEAL), (264.0, r.help.clone(), INK)]));
+            }
+        }
+        let total: f32 = rows.iter().map(|r| r.0 + ROW).sum::<f32>() + 10.0;
+        let mut sc = self.scroll[1];
+        p.scroll(v, total, &mut sc);
+        self.scroll[1] = sc;
+        let mut y = v.y - sc;
+        for (i, (gap, parts)) in rows.into_iter().enumerate() {
+            y += gap;
+            if y >= v.y - 1.0 && y + ROW <= v.y + v.h + 1.0 {
+                for (x, s, c) in parts {
+                    p.text(v.x + x, y, if i == 0 { 30.0 } else { 20.0 }, &s, c);
+                }
+            }
+            y += ROW + if i == 0 { 10.0 } else { 0.0 };
         }
     }
 

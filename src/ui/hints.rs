@@ -30,6 +30,7 @@ pub enum Key {
     Main,
     Alt,
     Lantern,
+    Talk,
 }
 
 /// Where a prompt points.
@@ -79,6 +80,8 @@ pub enum Cond {
     Cold,
     Warm,
     KinCount(usize),
+    /// Somebody else plays here too.
+    Company,
     Drops,
     Chopping,
     Mining,
@@ -90,6 +93,7 @@ pub enum Cond {
     OpenedPack,
     OpenedKin,
     Switched,
+    Talked,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -147,6 +151,7 @@ pub struct Ctx {
     /// How far the cold has got to the one you steer, of 100.
     pub cold: u8,
     pub kin: usize,
+    pub company: bool,
     pub player: Vec2,
     pub hearth: Vec2,
     pub underground: bool,
@@ -174,6 +179,7 @@ pub struct Seen {
     pub opened_pack: bool,
     pub opened_kin: bool,
     pub switched: bool,
+    pub talked: bool,
 }
 
 impl Cond {
@@ -210,6 +216,7 @@ impl Cond {
             Cond::Cold => c.cold >= BITES,
             Cond::Warm => c.cold < SHOWS,
             Cond::KinCount(n) => c.kin >= *n,
+            Cond::Company => c.company,
             Cond::Drops => c.drop.is_some(),
             Cond::Chopping => c.chopping,
             Cond::Mining => c.mining,
@@ -220,6 +227,7 @@ impl Cond {
             Cond::OpenedPack => c.seen.opened_pack,
             Cond::OpenedKin => c.seen.opened_kin,
             Cond::Switched => c.seen.switched,
+            Cond::Talked => c.seen.talked,
         }
     }
 }
@@ -330,6 +338,7 @@ impl Ctx {
             mended: g.ext.life.mended > 0,
             cold: g.ext.me.as_ref().and_then(|m| g.ext.life.own(m.id)).map_or(0, |o| o.chill),
             kin: g.kin.len(),
+            company: g.ext.seats.len() > 1,
             player: pl.body.pos - vec2(0.0, pl.body.h + 0.6),
             hearth: vec2(hx as f32 + 0.5, hy as f32 - 0.5),
             underground: py >= g.world.surface_at(px) + 6,
@@ -512,6 +521,47 @@ fn slot_label(g: &Game, name: &str) -> String {
     }
 }
 
+/// Height of a prompt.
+const TALL: f32 = 36.0;
+
+fn cap_w(p: &Pen, k: Key, l: &str) -> f32 {
+    match k {
+        Key::Main | Key::Alt => 18.0,
+        Key::Move => (p.width("A", 20.0) + 12.0).max(24.0) * 2.0 + 4.0,
+        _ => (p.width(l, 20.0) + 12.0).max(24.0),
+    }
+}
+/// The keys of a prompt with their labels, the room they take, and how wide it is with its words.
+fn size(p: &Pen, d: &HintDef, g: &Game) -> (Vec<(Key, String)>, f32, f32) {
+    let caps: Vec<(Key, String)> = d
+        .keys
+        .iter()
+        .map(|k| {
+            let l = match k {
+                Key::Move => "A  D".to_string(),
+                Key::Jump => "Space".into(),
+                Key::Use => "E".into(),
+                Key::Pack => "C".into(),
+                Key::Kin => "K".into(),
+                Key::Plan => "B".into(),
+                Key::Call => "Q".into(),
+                Key::Slot => slot_label(g, &d.item),
+                Key::Main | Key::Alt => String::new(),
+                Key::Lantern => "Tab".into(),
+                Key::Talk => "Enter".into(),
+            };
+            (*k, l)
+        })
+        .collect();
+    let lead = if caps.is_empty() {
+        // A tick or a sign stands there instead.
+        18.0
+    } else {
+        caps.iter().map(|(k, l)| cap_w(p, *k, l)).sum::<f32>() + (caps.len() - 1) as f32 * 6.0
+    };
+    let w = 12.0 + lead + 10.0 + p.width(&d.text, 20.0) + 14.0;
+    (caps, lead, w)
+}
 /// Draws the current prompt: key caps and a few words in a small tag over the thing it is about.
 /// Says where it is, so that nobody's words lie on it.
 pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) -> Option<Rect> {
@@ -529,45 +579,13 @@ pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) -> Option
     let danger = d.danger;
     let edge = if danger { AlertKind::Danger.color() } else { GOLD };
 
-    // Size: caps, then the words; a tick replaces the caps once it is done.
-    let caps: Vec<(Key, String)> = d
-        .keys
-        .iter()
-        .map(|k| {
-            let l = match k {
-                Key::Move => "A  D".to_string(),
-                Key::Jump => "Space".into(),
-                Key::Use => "E".into(),
-                Key::Pack => "C".into(),
-                Key::Kin => "K".into(),
-                Key::Plan => "B".into(),
-                Key::Call => "Q".into(),
-                Key::Slot => slot_label(g, &d.item),
-                Key::Main | Key::Alt => String::new(),
-                Key::Lantern => "Tab".into(),
-            };
-            (*k, l)
-        })
-        .collect();
-    let cap_w = |p: &Pen, k: Key, l: &str| match k {
-        Key::Main | Key::Alt => 18.0,
-        Key::Move => (p.width("A", 20.0) + 12.0).max(24.0) * 2.0 + 4.0,
-        _ => (p.width(l, 20.0) + 12.0).max(24.0),
-    };
-    let lead = if caps.is_empty() {
-        18.0
-    } else {
-        caps.iter().map(|(k, l)| cap_w(p, *k, l)).sum::<f32>() + (caps.len() - 1) as f32 * 6.0
-    };
-    let tw = p.width(&d.text, 20.0);
-    let w = 12.0 + lead + 10.0 + tw + 14.0;
-    let hgt = 36.0;
+    let (caps, lead, w) = size(p, d, g);
     let pt = cam.to_screen(at, win) / p.s;
     let bob = (p.time * 3.0).sin() * 2.0;
     let pop = 0.6 + 0.4 * ease_back(k_in);
     let x = (pt.x - w * 0.5).clamp(12.0, p.w - w - 12.0);
-    let y = (pt.y - hgt - 14.0 + bob + (1.0 - pop) * 16.0).clamp(60.0, p.h - 140.0);
-    let r = rect(x, y, w, hgt);
+    let y = (pt.y - TALL - 14.0 + bob + (1.0 - pop) * 16.0).clamp(60.0, p.h - 140.0);
+    let r = rect(x, y, w, TALL);
     p.fill(r, [24, 18, 14, (al * 230.0) as u8]);
     p.fill(rect(r.x, r.y, r.w, 2.0), with_a(edge, al));
     // A small pointer down to the thing, kept within the tag.
@@ -605,7 +623,7 @@ pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) -> Option
     }
     let tx = r.x + 12.0 + lead + 10.0;
     p.text_a(tx, r.y + 7.0, 20.0, &d.text, with_a(if s.done { GOOD } else { INK }, al));
-    Some(rect(x, y - bob, w, hgt))
+    Some(rect(x, y - bob, w, TALL))
 }
 
 #[cfg(test)]

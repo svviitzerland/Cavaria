@@ -1308,6 +1308,12 @@ impl Effects {
     /// Hands life its events.
     pub(super) fn life_fx(&mut self, f: &Fx) {
         match f {
+            // What a player types stands over their head too, for whoever can see them.
+            Fx::Said { by, text, .. } => {
+                if let Some(at) = self.fig(*by).map(|f| f.pos) {
+                    self.speak(*by, at, text.clone(), crate::sim::talk::reading(text));
+                }
+            }
             Fx::Scene { n, scene, cast, seed, why, it, text, .. } => {
                 if (*scene as usize) < scenes().len() {
                     self.life.ones.retain(|o| !cast.contains(&o.id));
