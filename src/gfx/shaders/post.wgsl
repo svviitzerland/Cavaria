@@ -31,7 +31,10 @@ fn crisp(t: vec2f) -> vec2f {
   return c + clamp((t - c - 0.5) * g.zoom + 0.5, vec2f(0.0), vec2f(1.0));
 }
 fn layer_at(i: i32, art: vec2f) -> vec4f {
-  return textureSampleLevel(layers, samp, crisp(art + far.lays[i].frac) / g.res, i, 0.0);
+  let t = art + far.lays[i].frac;
+  let rows = far.lays[i].rows;
+  if (t.y < rows.x - 0.5 || t.y > rows.y + 0.5) { return vec4f(0.0); }
+  return textureSampleLevel(layers, samp, crisp(t) / g.res, i, 0.0);
 }
 // Sun and moon are made of art pixels too, and glide like a layer. `q` is the middle of a pixel, seen from
 // the middle of the disc.

@@ -1458,7 +1458,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
                 if k < 72 {
                     s.cam.pos.x += 0.02;
                 } else {
-                    let i = Input { jump: (73..90).contains(&k), ..idle(&g) };
+                    let i = Input { jump: (73..90).contains(&k), jump_hit: k == 73, ..idle(&g) };
                     s.run(&mut g, if k == 72 { 3.0 } else { DT }, &i);
                 }
                 s.take(&mut g, &ov, &ui, &series_path(out, &format!("{k:03}")));

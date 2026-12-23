@@ -104,6 +104,28 @@ fn cloud(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   return vec4f(mix(v * heap, grey, deck), 1.0 - (1.0 - heap) * (1.0 - deck)) * l.shown;
 }
 
+// A flock of birds far off, `q` seen from the one that leads. The others hang behind it to both sides, none quite in
+// its place. They beat their wings a few times and glide a while.
+fn birds(l: Lay, q: vec2f) -> vec4f {
+  if (abs(q.x) > 70.0 || abs(q.y) > 40.0) { return vec4f(0.0); }
+  var hit = false;
+  for (var i = 0.0; i < l.a; i += 1.0) {
+    let rank = ceil(i * 0.5);
+    let side = select(-1.0, 1.0, fract(i * 0.5) > 0.25);
+    let place = vec2f(-l.c * (rank * 9.0 + 5.0 * h1(i, l.b)), side * (rank * 3.2 + 2.5 * h1(i, l.b + 4.0)));
+    let d = q - round(place);
+    let beat = g.time * (1.9 + 0.5 * h1(i, l.b + 2.0)) + h1(i, l.b + 6.0) * 9.0;
+    let glides = fract(beat / 9.0) > 0.45;
+    let up = select(round(sin(beat * 2.0 * PI) * 1.4), 0.0, glides);
+    // The wings by their distance from the body: raised, spread or down.
+    var wing = array<f32, 3>(0.0, select(0.0, -1.0, up > -0.5), select(select(1.0, -1.0, up > -0.5), -2.0, up > 0.5));
+    let a = i32(abs(d.x));
+    if (a < 3 && abs(d.y - wing[min(a, 2)]) < 0.5) { hit = true; }
+  }
+  if (!hit) { return vec4f(0.0); }
+  return vec4f(mix(vec3f(0.05, 0.055, 0.07) * lum(far.air.even.rgb) * 2.0, far.air.haze.rgb, 0.35), 1.0) * l.shown;
+}
+
 // ---------------- Land ----------------
 
 // What the year does to leaf and grass (`leaf` how much of it there is) and to ground where snow lies (`lie`
@@ -163,6 +185,7 @@ fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   switch i32(l.kind) {
     case CLOUD: { return cloud(l, q, p); }
     case LAND: { return land(l, q, p); }
+    case BIRDS: { return birds(l, q); }
     default: { return vec4f(dome(q, p), 1.0); }
   }
 }

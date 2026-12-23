@@ -267,7 +267,9 @@ impl Frame {
 
         let ground = level(&g.world, cam.exact().x, 48);
         let land = around(&g.world, cam.pos.x as i32);
-        let (open, deep) = self.light.behind();
+        // The rows of the picture behind which something far can be seen, with a tile to spare.
+        let row = |y: i32| (y as f32 * PX - origin.y).clamp(0.0, res.y);
+        let [open, deep] = self.light.behind().map(|r| r.map(|r| [row(r.start - 1), row(r.end + 1)]));
         let sight = Sight {
             at: mid,
             ground: ground * f64::from(PX),

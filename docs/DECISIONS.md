@@ -86,6 +86,7 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **The way through the air counts.** Haze and mist grow with the distance, so rain and fog take the mountains first and hardly touch the trees next to you (`reach` in `sky.ron`).
 - **One country fades into the next.** Near a border both lands are drawn, each on its side of a soft edge that crosses the picture layer by layer. Two are on the graphics card. The next one on the way is painted ahead and waits packed, with the last few that were seen.
 - **Every evening has its own colours,** mixed from gold, rose, violet and clear by seed and day (`moods` in `sky.ron`). Noon and night stay the same, so nothing jumps.
+- **Birds far off belong to the day.** Seed, day and hour say where a flock is (`Backdrop::birds`), so everybody in a world sees the same one and nothing has to be sent.
 - **A pit shows the sky, a hole shows earth.** Up to three tiles under the level of the ground the far land can be seen where open air leads to it (`Light::mouths`).
 
 ## Homes, renown and seals

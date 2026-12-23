@@ -23,7 +23,7 @@ The sim talks outwards only through a queue of `Fx` events; the client talks inw
 1. CPU flood-fill light (RGB, tile resolution, view plus margin).
 2. G-buffer at art resolution: albedo, normal + ore mask, emissive.
 3. Near picture at art resolution: light sampled bicubically, normals lit from the light gradient, contact shadow, water, weather, echo rings. It goes into two targets, its own light and how much of what lies behind comes through.
-4. Far layers at art resolution, each into a picture of its own at a whole pixel offset: the land behind, clouds, the sky, the far views below the ground (`gfx/backdrop.rs` plans, `gfx/layers.rs` draws).
+4. Far layers at art resolution, each into a picture of its own at a whole pixel offset: the land behind, clouds, the sky, the far views below the ground (`gfx/backdrop.rs` plans, `gfx/layers.rs` draws). Only the rows on which something of a layer can be seen are drawn and looked up (`Light::behind`, `Lay::rows`).
 5. Bloom chain, then everything is put together at window resolution, each picture with the rest of its own offset. Grade, Hush desaturation.
 6. UI at native resolution.
 
