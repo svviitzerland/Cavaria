@@ -400,6 +400,25 @@ mod tests {
         }
     }
 
+    /// The pieces there are now, out on the land and far from any fire.
+    #[test]
+    fn a_night_away_from_home_has_music_too() {
+        let secs = |p: usize| book().works[p].secs;
+        for seed in 0..6 {
+            let mut d = Director::new(seed);
+            let all = begun(&live(&mut d, 0.0, 60.0 * DAY_SECS, land));
+            for night in 0..60 {
+                let dark = (night as f32 + 0.68) * DAY_SECS;
+                let dawn = (night as f32 + 0.97) * DAY_SECS;
+                let heard = all.iter().any(|(t, p)| *t < dawn && t + secs(*p) > dark + 30.0);
+                assert!(heard, "seed {seed}: night {night} has no music");
+            }
+            let still = all.windows(2).map(|w| w[1].0 - w[0].0 - secs(w[0].1)).fold(0.0, f32::max);
+            println!("seed {seed}: silent for {still:.0} s at the longest");
+            assert!(still < 9.0 * 60.0, "seed {seed}: silent for {still:.0} s");
+        }
+    }
+
     /// By the Hearth two pieces fit a first night, and the one made for the night goes first.
     #[test]
     fn a_first_night_is_a_night() {

@@ -535,6 +535,9 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     if pl.dead > 0.0 && !farewell {
         let (title, body) = if v.g.ext.me.is_none() {
             ("Nobody is left", "The fire still burns. Someone on the road will see it.")
+        } else if v.g.kin.iter().any(|k| k.downed <= 0.0) {
+            // See `pass_on_fall`: whoever fell lies where they fell until somebody helps them up.
+            ("Everything goes dark...", "Another Kin takes up the Lantern. Go and help the one who fell.")
         } else {
             ("Everything goes dark...", "You will wake at home. What you dropped waits where you fell.")
         };
@@ -577,7 +580,7 @@ fn rail(p: &mut Pen, y: f32, icon: Icon, text: &str, ic: [u8; 4], tc: Rgb) -> Re
 /// A soft shadow behind a row of the right column, so it reads over a bright sky.
 fn shade(p: &mut Pen, y: f32, w: f32, h: f32) {
     let x = p.w - 16.0 - w - 40.0;
-    p.band_left(rect(x, y - 2.0, p.w - x, h), 130);
+    p.band_left(rect(x, y - 2.0, p.w - x, h), 178);
 }
 
 /// Under the day, and only while it matters: how the cold or the heat has got to you.

@@ -76,7 +76,7 @@ impl Trait {
             Trait::Homebody => ("Homebody", "Rests faster at home, and loves a nice room."),
             Trait::Explorer => ("Explorer", "Walks faster in the deep and is not afraid of the dark."),
             Trait::Stubborn => ("Stubborn", "Very hard to kill."),
-            Trait::Kindhearted => ("Kindhearted", "Makes friends easily; goes back for the fallen."),
+            Trait::Kindhearted => ("Kindhearted", "Makes friends easily. Goes back for the fallen."),
             Trait::NightOwl => ("Night Owl", "Needs half the sleep."),
             Trait::Booming => ("Booming", "Cannot whisper. The deep notices."),
             Trait::Tidy => ("Tidy", "Carries more before going to put it away."),

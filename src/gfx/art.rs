@@ -1917,6 +1917,31 @@ fn material(id: ItemId) -> Canvas {
                 );
             }
         }
+        item::RESIN => {
+            // A drop of tree gum with the light in it.
+            c.lit(50).poly(
+                &[(8.4, 1.0), (11.4, 6.6), (13.0, 10.6), (11.0, 14.0), (6.4, 14.4), (3.6, 11.4), (5.4, 6.8)],
+                [206, 126, 44],
+            );
+            c.lit(130).oval(6.8, 10.4, 1.4, 2.0, [255, 212, 124]);
+        }
+        item::KEY_ROOT | item::KEY_VEIN | item::KEY_DEEP | item::KEY_EMBER | item::KEY_HEART => {
+            // The metal of its layer, a stone in the grip, and a bit cut for one seal only.
+            let (metal, stone, bit): (Rgb, Rgb, &[(f32, f32)]) = match id {
+                item::KEY_ROOT => (tier_color("copper"), [150, 206, 110], &[(12.6, 3.4)]),
+                item::KEY_VEIN => (tier_color("silver"), [170, 150, 255], &[(12.6, 3.4), (10.4, 2.4)]),
+                item::KEY_DEEP => (tier_color("steel"), [220, 240, 240], &[(13.0, 2.4), (10.4, 3.6)]),
+                item::KEY_EMBER => {
+                    (tier_color("ember"), [90, 40, 60], &[(13.2, 3.4), (11.2, 2.0), (9.4, 3.4)])
+                }
+                _ => (tier_color("heart"), [255, 240, 250], &[(13.2, 2.4), (11.2, 3.8), (9.2, 2.4)]),
+            };
+            c.line((5.0, 5.0), (13.6, 13.6), 2.0, metal);
+            for (at, long) in bit {
+                c.line((*at, *at), (at + long, at - long), 1.6, metal);
+            }
+            c.oval(4.8, 4.8, 4.2, 4.2, metal).lit(110).oval(4.8, 4.8, 1.9, 1.9, stone);
+        }
         item::EMBERBLOOM => return object(tile::EMBERBLOOM, 0).map_or(c, |o| shrink(&o, 16)),
         item::SAPLING => return object(tile::SAPLING, 0).map_or(c, |o| shrink(&o, 16)),
         _ => {

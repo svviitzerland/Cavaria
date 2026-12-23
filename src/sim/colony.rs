@@ -487,7 +487,7 @@ impl Game {
         self.player.invuln = if self.ext.raid.is_some() || self.tide.is_some() { 5.0 } else { 2.0 };
         self.chronicle.push((
             self.day,
-            format!("{} fell; {} took up the Lantern.", short(&fallen), short(&heir)),
+            format!("{} fell. {} took up the Lantern.", short(&fallen), short(&heir)),
             super::tales::Tone::Loss,
         ));
         true
@@ -890,7 +890,7 @@ impl Game {
         let line = match self.ext.snuff {
             1 => "\"Enjoy your little lamp. I have the rest of the dark.\"",
             2 => "\"Twice! I shall have to start taking you seriously.\"",
-            _ => "\"Leave one candle,\" she said at the end. \"Just the one.\"",
+            _ => "\"Leave one candle. Just the one.\"",
         };
         self.toast("Madam Snuff", line, [255, 190, 140]);
         self.fx.push(Fx::Burst { at, color: [90, 80, 96], n: 60, up: 4.0 });

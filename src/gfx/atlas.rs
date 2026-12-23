@@ -295,4 +295,15 @@ mod tests {
         assert!(a.fill() < 0.85, "atlas {:.0}% full", a.fill() * 100.0);
         assert!(a.held[crate::sim::db::item::PICK_FLINT as usize].is_some());
     }
+
+    #[test]
+    fn every_item_has_a_picture_of_its_own() {
+        let mut seen = std::collections::HashMap::new();
+        for (i, d) in crate::sim::db::db().items.iter().enumerate() {
+            let c = crate::gfx::art::icon(i as crate::sim::db::ItemId);
+            if let Some(other) = seen.insert(c.rgba, &d.name) {
+                panic!("{} looks like {other}", d.name);
+            }
+        }
+    }
 }

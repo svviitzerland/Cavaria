@@ -620,7 +620,9 @@ impl Frame {
         if set.is_empty() {
             return None;
         }
-        let h = hash2(x, y) as usize;
+        // All parts of a door open to the same side.
+        let row = if matches!(t, tile::DOOR | tile::DOOR_OPEN) { 0 } else { y };
+        let h = hash2(x, row) as usize;
         let m = w.meta(x, y) as usize;
         let beat = (time * 8.0) as usize + h % 7;
         let v = match t {
@@ -1818,4 +1820,20 @@ fn carry(h: Hold, aim: f32, walk: f32) -> (f32, f32, f32) {
         Hold::Other => (-0.4 - walk * 0.5, -1.0),
     };
     (arm, d, 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_parts_of_a_door_open_to_the_same_side() {
+        let (f, at, w) = (Frame::default(), Atlas::build(), Game::new(3).world);
+        for t in [tile::DOOR, tile::DOOR_OPEN] {
+            for x in 40..80 {
+                let side = |y| f.stands(&w, &at, (x, y), t, 0.0).expect("a picture").2.flip;
+                assert!((21..24).all(|y| side(y) == side(20)), "a torn door at {x}");
+            }
+        }
+    }
 }

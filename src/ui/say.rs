@@ -136,9 +136,15 @@ pub fn words(p: &mut Pen, cam: &Camera, win: Vec2, list: &[Word], said: &[Said],
         a: f32,
         by: Option<&'a Said>,
     }
+    // Whoever is out of sight is out of earshot.
+    let (wide, high) = (p.w, p.h);
+    let near = |to: Vec2| to.x > -30.0 && to.x < wide + 30.0 && to.y > -10.0 && to.y < high + 40.0;
     let mut all: Vec<One> = vec![];
     for w in list {
         let to = cam.to_screen(w.at, win) / p.s;
+        if !near(to) {
+            continue;
+        }
         if w.big {
             let rows = rows(p, &w.text, WIDE);
             all.push(One { rows, to, color: w.color, a: fade(w.t, w.life), by: None });
@@ -151,8 +157,7 @@ pub fn words(p: &mut Pen, cam: &Camera, win: Vec2, list: &[Word], said: &[Said],
     }
     for s in said {
         let to = cam.to_screen(s.at - vec2(0.0, s.up), win) / p.s;
-        // Whoever is out of sight is out of earshot.
-        if to.x > -30.0 && to.x < p.w + 30.0 && to.y > -10.0 && to.y < p.h + 40.0 {
+        if near(to) {
             let rows = rows(p, &s.text, WIDE);
             all.push(One { rows, to, color: [250, 240, 214], a: fade(s.t, s.life), by: Some(s) });
         }
@@ -194,7 +199,33 @@ pub fn words(p: &mut Pen, cam: &Camera, win: Vec2, list: &[Word], said: &[Said],
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::atlas::Atlas;
+    use crate::gfx::fx::Effects;
+    use crate::gfx::renderer::Batch;
     use crate::sim::rng::Rng;
+    use crate::ui::pen::Pointer;
+
+    /// What is said far away is not written at the edge of the view.
+    #[test]
+    fn nobody_is_heard_from_out_of_sight() {
+        let (at, win) = (Atlas::build(), vec2(1280.0, 720.0));
+        let cam = Camera::new(vec2(100.0, 50.0));
+        let drawn = |spots: &[Vec2]| {
+            let mut fx = Effects::default();
+            for s in spots {
+                fx.word(*s, "A bedroom would fit here.".into(), [255; 3], 3.2, true);
+            }
+            fx.words.iter_mut().for_each(|w| w.t = 1.0);
+            let mut out = Batch::default();
+            let mut p = Pen::new(&at, &mut out, win, 1.0, Pointer::default(), 0.0);
+            words(&mut p, &cam, win, &fx.words, &[], &[]);
+            p.finish();
+            out.0.len()
+        };
+        let none = drawn(&[]);
+        assert!(drawn(&[vec2(100.0, 48.0)]) > none);
+        assert_eq!(drawn(&[vec2(-60.0, 50.0), vec2(300.0, 50.0), vec2(100.0, 400.0)]), none);
+    }
 
     /// However people stand, every line can be read: inside the view, over its own head where
     /// there is room, and never on top of another.

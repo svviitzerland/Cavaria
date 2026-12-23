@@ -264,10 +264,10 @@ fn die(p: &mut Pen, c: Vec2, n: u32, hot: bool) {
 
 /// Keys and what they do, shown in How to play and the Almanac.
 pub const CONTROLS: [(&str, &str); 20] = [
-    ("A D, W S", "Move; climb any wall by holding towards it"),
+    ("A D, W S", "Move. Hold towards a wall to climb it"),
     ("Space", "Jump. From a wall, jump away"),
     ("Left mouse", "Dig, chop, strike, place what you hold"),
-    ("Right mouse", "Use things; place or dig background walls"),
+    ("Right mouse", "Use things, place or dig background walls"),
     ("1 to 0, wheel", "Choose what you hold"),
     ("Q", "Call: light up ore and hidden places"),
     ("E", "Use: campfire, stations, doors, Kin, shrines"),

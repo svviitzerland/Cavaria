@@ -554,6 +554,25 @@ mod tests {
     }
 
     #[test]
+    fn a_goal_names_what_its_recipe_asks_for() {
+        use crate::sim::db::{db, item_def};
+        let mut told = 0;
+        for goal in &data().goals {
+            let (Test::Placed(out) | Test::Crafted(out)) = &goal.test else { continue };
+            if !goal.hint.contains(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let r = db().recipes.iter().find(|r| item_def(r.out).name == *out).expect("a recipe");
+            for (i, n) in &r.needs {
+                let want = format!("{n} {}", item_def(*i).label);
+                assert!(goal.hint.contains(&want), "{}: \"{}\" without {want}", goal.id, goal.hint);
+            }
+            told += 1;
+        }
+        assert!(told >= 3, "only {told} goals name numbers");
+    }
+
+    #[test]
     fn a_newcomer_comes_only_when_a_bed_in_a_room_is_free() {
         let mut g = Game::new(3);
         check(&mut g);

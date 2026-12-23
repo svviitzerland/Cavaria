@@ -35,7 +35,7 @@
   signs: [Limp, HoldArm, WipeBrow], tint: (240, 120, 100), cure: ["tonic_red", "resin", "rag", "stew"],
   text: "A hurt that was never seen to. Wants a clean dressing and bed.",
   first: ["It is only a scratch. A hot scratch.", "It stings more than it did."],
-  worse: ["Everything is too warm.", "I keep seeing my grandmother. She is cross."],
+  worse: ["Everything is too warm.", "I keep seeing my grandparents. They are cross."],
   better: ["It itches. That is good, is it not?", "New skin. Fancy."],
   died: "A wound that nobody tended took them."),
  (name: "quiet", label: "The quiet", cause: Hush, hours: 34, peak: 46, neglect: 1.6, deadly: false, catching: 0.0,

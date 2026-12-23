@@ -56,7 +56,7 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 - **Survive.** Raiders come to steal from your storerooms and homes. Build walls and fight back.
 - **Explore.** Forests, snow, red woods and deserts near home, then heath, fens, high peaks and ash fields further out, with other camps to trade with.
 - **Go down without end.** Five sealed layers, then the Below: one stratum after another, each with its own look, creatures and rules. Temper your gear at the Forge to keep up.
-- **Fight.** 37 creatures, including four giant beasts.
+- **Fight.** 50 creatures, including four giant beasts.
 - **Play together.** Join a friend's server and build the same world.
 
 ## Chat and commands

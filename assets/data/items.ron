@@ -194,7 +194,7 @@
  (name:"crate", label:"Sunken Crate", kind:Use(Crate), stack:99, desc:"Click to open. Something in there is dry."),
  (name:"old_map", label:"Old Map", kind:Use(Map), stack:99, desc:"Click to read. Marks a place far from here on your map."),
  (name:"lure_hog", label:"Truffle Tart", kind:Use(Lure("thunderhog", 0)), stack:20, desc:"Calls the Thunderhog, in green or red woods. It does not share."),
- (name:"lure_wolf", label:"Bloodied Bone", kind:Use(Lure("rime_mother", 1)), stack:20, desc:"Calls the Rime Mother, on snow. She brings family."),
+ (name:"lure_wolf", label:"Bloodied Bone", kind:Use(Lure("rime_mother", 1)), stack:20, desc:"Calls the Rime Mother, on snow. The family comes too."),
  (name:"lure_maw", label:"Thumping Post", kind:Use(Lure("dune_maw", 3)), stack:20, desc:"Calls the Dune Maw, on sand. Do not stand still."),
  (name:"lure_moth", label:"Hundred-Wick Candle", kind:Use(Lure("moth_regent", 9)), stack:20, desc:"Calls the Moth Regent, anywhere under the open night sky."),
  (name:"tusk", label:"Thunder Tusk", kind:Material, stack:999, desc:"As long as your leg, and better at arguments."),

@@ -341,8 +341,8 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     let side = |x: i32| if x < hx { "west" } else { "east" };
     let place = |q: (i32, i32)| {
         let down = q.1 - hy;
-        let deep = if down > 14 { format!(", {down} down") } else { String::new() };
-        format!("{} tiles {}{deep}", (q.0 - hx).abs(), side(q.0))
+        let deep = if down > 14 { format!(", {down} fathoms down") } else { String::new() };
+        format!("{} paces {}{deep}", (q.0 - hx).abs(), side(q.0))
     };
     let head = |p: &mut Pen, y: &mut f32, t: &str| {
         p.text(v.x, *y, 20.0, t, GOLD);
@@ -386,7 +386,7 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     y += 6.0;
     head(p, &mut y, "So far");
     let t = format!(
-        "{} built, {} dug, {} back. Furthest from home: {} tiles.",
+        "{} built, {} dug, {} back. Furthest from home: {} paces.",
         count(m.built, "room"),
         count(m.mines, "mine"),
         count(m.treks, "expedition"),

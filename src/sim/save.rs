@@ -12,7 +12,7 @@ const MAGIC: &[u8; 4] = b"CAVR";
 /// What is written now. 1 was v0.1.0: the same up to `Ext`.
 const VERSION: u16 = 2;
 /// Shown in place of a world that a later build saved.
-pub const NEWER: &str = "This world was saved by a newer version. Update Cavaria to open it.";
+pub const NEWER: &str = "Saved by a newer version. Update Cavaria to open it.";
 /// Shown in place of a world whose file is damaged.
 pub const DAMAGED: &str = "This world is damaged and cannot be opened.";
 

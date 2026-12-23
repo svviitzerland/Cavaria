@@ -28,7 +28,7 @@ pub const PAGES: [&str; 8] = [
 const START: [(&str, &str); 20] = [
     (
         "How do I make a workbench?",
-        "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
+        "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 12 Planks and 4 Wood make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
     ),
     (
         "How do I get more people?",
@@ -130,7 +130,7 @@ const DANGERS: [(&str, &str); 6] = [
     ),
     (
         "Madam Snuff",
-        "The Dimmers' captain, tall and fast. She leads every third raid from the fourth one on. Twice she slips away when badly hurt, laughing, and comes back tougher. The third time she falls for good and leaves her Snuffer's Hook, a fine blade.",
+        "The Dimmers' captain, tall and fast. Leads every third raid from the fourth one on. Slips away twice when badly hurt, laughing, and comes back tougher. The third fall is for good and leaves the Snuffer's Hook, a fine blade.",
     ),
     (
         "Defences",
@@ -584,6 +584,21 @@ impl Panels {
                 p.tip(n, GOLD);
                 p.tip(t, INK);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::START;
+    use crate::sim::db::{db, item, item_def};
+
+    #[test]
+    fn the_first_page_tells_what_a_workbench_takes() {
+        let r = db().recipes.iter().find(|r| r.out == item::WORKBENCH).expect("a recipe");
+        for (i, n) in &r.needs {
+            let want = format!("{n} {}", item_def(*i).label);
+            assert!(START[0].1.contains(&want), "the first page does not say {want}");
         }
     }
 }

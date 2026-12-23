@@ -209,7 +209,7 @@ pub fn next_step(g: &Game) -> Step {
         return step(
             7,
             "Make flint tools",
-            "At the Workbench. Cut tall grass for Fiber.",
+            "At the Workbench. Cut tall grass for Fibre.",
             0,
             1,
             item::PICK_FLINT,
@@ -736,7 +736,9 @@ impl Panels {
         let cx = v.x + v.w * 0.5;
 
         // The work spot: the item under a warm light, worked on while it is made.
-        let spot = rect(cx - 90.0, v.y + 60.0, 180.0, 150.0);
+        // In a low window everything sits a little higher, so that the orders below still fit.
+        let up = (606.0 - v.h).clamp(0.0, 44.0);
+        let spot = rect(cx - 90.0, v.y + 60.0 - up, 180.0, 150.0);
         let glow = if s == Station::Forge { 120 + (40.0 * (t * 6.0).sin()) as i32 } else { 90 } as u8;
         p.sprite(
             p.at.soft,

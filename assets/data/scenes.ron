@@ -62,7 +62,7 @@
   end:[(1.0,Spirits(0,4))]),
  (name:"rock_friend", kind:Antic, cast:1, when:[], w:1.4, beats:[
    (w:0,t:0.0,s:1.8,d:Kneel,prop:"friend",say:["You have a kind face. For a rock."]),
-   (w:0,t:1.8,s:1.6,d:Listen,prop:"friend",say:["Mm. Mm-hm. No! She said that?"]),
+   (w:0,t:1.8,s:1.6,d:Listen,prop:"friend",say:["Mm. Mm-hm. No! They said that?"]),
    (w:0,t:3.4,s:1.6,d:Laugh,prop:"friend"),
    (w:0,t:5.0,s:1.4,d:Wave,prop:"friend",say:["Same time tomorrow, Gerald."])],
   end:[(1.0,Spirits(0,3))]),
@@ -114,8 +114,8 @@
    (w:0,t:4.8,s:1.8,d:WarmHands,back:true,say:["Now the back."])],
   end:[(1.0,Chill(0,-20)),(1.0,Spirits(0,3))]),
  (name:"book", kind:Antic, cast:1, when:[Room], w:1.6, beats:[
-   (w:0,t:0.0,s:3.4,d:Read,prop:"book",say:["Hm. Hm! Oh, he would not."]),
-   (w:0,t:3.4,s:1.0,d:Startle,prop:"book",say:["He DID!"]),
+   (w:0,t:0.0,s:3.4,d:Read,prop:"book",say:["Hm. Hm! Oh, they would not."]),
+   (w:0,t:3.4,s:1.0,d:Startle,prop:"book",say:["They DID!"]),
    (w:0,t:4.4,s:2.0,d:Read,prop:"book")],
   end:[(1.0,Spirits(0,3))]),
  (name:"stretch_dawn", kind:Antic, cast:1, when:[Dawn], w:4.0, rest:1.0, beats:[
@@ -380,7 +380,7 @@
   end:[(0.5,Find("old_boot",1,"")),(1.0,Spirits(0,2))]),
  (name:"shore_doze", kind:Shore, cast:1, when:[Water], w:1.4, rest:1.0, beats:[
    (w:0,t:0.0,s:2.6,d:Fish), (w:0,t:2.6,s:4.0,d:Doze), (w:0,t:6.6,s:0.8,d:Startle,say:["A bite! Was it? It was."]),
-   (w:0,t:7.4,s:1.4,d:Reel), (w:0,t:8.8,s:1.2,d:Shrug,say:["He was not hungry anyway."])],
+   (w:0,t:7.4,s:1.4,d:Reel), (w:0,t:8.8,s:1.2,d:Shrug,say:["It was not hungry anyway."])],
   end:[(1.0,Rest(0,8)),(1.0,Spirits(0,2))]),
 // ---- in the cold and in the heat ------------------------------------------------------------------
  (name:"chimney", kind:Antic, cast:1, when:[Surface, Cold, Day], w:3.0, beats:[

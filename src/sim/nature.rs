@@ -577,9 +577,9 @@ impl Game {
         self.ext.nature.giant = Some(id);
         let body = match name {
             "thunderhog" => "The ground drums. Something heavy smelled the tart, and it does not share.",
-            "rime_mother" => "One howl, and then many. She has come for her pup, and she brought family.",
+            "rime_mother" => "One howl, and then many. The mother has come for the pup, and brought family.",
             "dune_maw" => "The sand has started listening to your feet. Keep them moving.",
-            _ => "Every flame on the hill leans one way. She is coming to the candle.",
+            _ => "Every flame on the hill leans one way. It is coming to the candle.",
         };
         self.toast(label, body, [255, 150, 110]);
         self.fx_at(Sfx::Boom, me);
@@ -1133,7 +1133,7 @@ impl Game {
         }
         if leave {
             self.ext.nature.giant = None;
-            self.toast(label, "The dawn sends her home. She will come to a candle again.", [230, 200, 160]);
+            self.toast(label, "The dawn sends it home. It will come to a candle again.", [230, 200, 160]);
         }
         if wolves > 0 {
             let near = self.mobs.iter().filter(|m| m.def().name == "frostwolf" && m.raider).count();
