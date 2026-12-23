@@ -4,8 +4,10 @@ use super::kinds::{self, Crown, Year};
 use super::paint;
 use super::sheet::Picture;
 use crate::gfx::atlas::Spr;
+use crate::gfx::year::Dress;
 use crate::sim::db::tile;
 use crate::sim::rng::Rng;
+use crate::sim::season::LANDS;
 use crate::sim::trees::Falling;
 use crate::sim::world::World;
 use std::collections::BTreeMap;
@@ -84,8 +86,8 @@ pub struct Grove {
     pub fresh: Vec<(Spr, Picture)>,
     /// First row of the sheet that is ours.
     top: usize,
-    /// What the season does to all trees: fresh green, turned leaves, bare boughs, snow.
-    pub season: [f32; 4],
+    /// What the year has done to the woods of every land.
+    pub season: [Dress; LANDS],
     /// Wait until every tree in the picture is painted.
     pub patient: bool,
     tick: u32,
@@ -137,7 +139,7 @@ impl Grove {
             for y in area[1]..area[3] {
                 let t = w.get(x, y);
                 if t == tile::STUMP || t == tile::TRUNK && w.get(x, y + 1) != tile::TRUNK {
-                    self.stand.insert((x, y), Tree::read(w, x, y, self.season));
+                    self.stand.insert((x, y), Tree::read(w, x, y, &self.season));
                 }
             }
         }
@@ -154,7 +156,7 @@ impl Grove {
         for t in falls {
             let at = (t.at.x.floor() as i32, t.at.y.floor() as i32);
             if !self.down.iter().any(|(d, ..)| d.0 == at.0) {
-                want.push((at, Tree::fallen(w, t, at, self.season)));
+                want.push((at, Tree::fallen(w, t, at, &self.season)));
             }
         }
         want.retain(|job| !painter.hands.contains(job));
@@ -220,12 +222,12 @@ impl Tree {
         if self.stump { (6, 4) } else { (12, self.h + 5) }
     }
     /// The tree or stump on a tile, as the world has it.
-    pub fn read(w: &World, x: i32, y: i32, season: [f32; 4]) -> Self {
+    pub fn read(w: &World, x: i32, y: i32, season: &[Dress; LANDS]) -> Self {
         let level = |dx: i32| w.solid(x + dx, y + 1) && !w.solid(x + dx, y);
         let sides = u8::from(level(-1)) | u8::from(level(1)) << 1;
         let seed = seed_at(w.seed, x);
         let land = w.climate_at(x);
-        let (kind, year, cold) = (kinds::pick(w.seed, x, land), Year::new(land, season), land == COLD);
+        let (kind, year, cold) = (kinds::pick(w.seed, x, land), Year::new(land, season, seed), land == COLD);
         if w.get(x, y) == tile::STUMP {
             // One without a number is older than the first axe, or from a world where stumps did not know their tree.
             let h = i32::from(w.meta(x, y));
@@ -252,12 +254,12 @@ impl Tree {
         Tree { kind, seed, h, crown, cold, stump: false, snag: false, sides, year }
     }
     /// A tree that was already falling when it came into view.
-    fn fallen(w: &World, t: &Falling, (x, y): Spot, season: [f32; 4]) -> Self {
+    fn fallen(w: &World, t: &Falling, (x, y): Spot, season: &[Dress; LANDS]) -> Self {
         let mut crown = Crown::default();
         t.leaves.iter().for_each(|(dx, up)| crown.add(t.h, *dx, *up));
         let (land, seed) = (t.climate, seed_at(w.seed, x));
         let sides = Tree::read(w, x, y, season).sides;
-        let (kind, year) = (kinds::pick(w.seed, x, land), Year::new(land, season));
+        let (kind, year) = (kinds::pick(w.seed, x, land), Year::new(land, season, seed));
         Tree { kind, seed, h: t.h, crown, cold: land == COLD, stump: false, snag: false, sides, year }
     }
     /// Whether it still stands as it did when it was read, as far as one glance tells.
@@ -343,7 +345,7 @@ mod tests {
             for x in hx - 90..hx + 90 {
                 for y in hy - 60..hy + 40 {
                     if w.get(x, y) == tile::TRUNK && w.get(x, y + 1) != tile::TRUNK {
-                        let t = Tree::read(w, x, y, [0.0; 4]);
+                        let t = Tree::read(w, x, y, &Default::default());
                         held.extend(t.crown.tiles(t.h).map(|(dx, up)| (x + dx, y - up)));
                         trees += 1;
                     }

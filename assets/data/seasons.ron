@@ -21,7 +21,7 @@
     // Berries found on bushes under the open sky, against 1.
     berry:  ( 0.5,  0.9,  1.3,    1.8,  2.0,  1.8,    1.5,  1.0,  0.5,    0.05, 0.0,  0.1),
     // How full the crowns are, and how many trees have turned.
-    leaf:   ( 0.45, 0.90, 1.0,    1.0,  1.0,  1.0,    1.0,  0.90, 0.45,   0.05, 0.0,  0.05),
+    leaf:   ( 0.40, 0.90, 1.0,    1.0,  1.0,  1.0,    1.0,  0.90, 0.45,   0.05, 0.0,  0.0),
     turned: ( 0.0,  0.0,  0.0,    0.0,  0.0,  0.10,   0.40, 0.90, 1.0,    1.0,  0.5,  0.0),
     // Young green, and blossom on trees and ground.
     fresh:  ( 0.8,  1.0,  0.5,    0.15, 0.0,  0.0,    0.0,  0.0,  0.0,    0.0,  0.0,  0.4),
@@ -60,16 +60,16 @@
         ),
     ),
     // How each land takes the year: its own warmth, how much of the warm and of the cold half of
-    // the year it feels, what day and night add, how many of its trees shed their leaves, how much
-    // of the blossom it has, and its morning fog against 1.
+    // the year it feels, what day and night add, how many of its trees shed their leaves, how far its
+    // grass and herbs follow the year, how much of the blossom it has, and its morning fog against 1.
     lands: (
-        (base:  0.10, up: 1.0,  down: 1.0,  noon: 0.15, night: -0.15, sheds: 1.0, bloom: 1.0, fog: 1.0),
-        (base: -0.75, up: 1.85, down: 0.5,  noon: 0.15, night: -0.15, sheds: 0.0, bloom: 0.2, fog: 0.7),
-        (base:  0.00, up: 1.0,  down: 1.0,  noon: 0.15, night: -0.15, sheds: 1.0, bloom: 0.8, fog: 1.0),
-        (base:  0.58, up: 0.8,  down: 0.7,  noon: 0.15, night: -0.60, sheds: 0.0, bloom: 0.4, fog: 0.2),
-        (base:  0.00, up: 1.0,  down: 1.05, noon: 0.15, night: -0.15, sheds: 0.7, bloom: 1.0, fog: 1.0),
-        (base:  0.10, up: 0.9,  down: 0.95, noon: 0.15, night: -0.15, sheds: 1.0, bloom: 0.6, fog: 2.2),
-        (base: -0.20, up: 0.8,  down: 0.9,  noon: 0.15, night: -0.20, sheds: 0.0, bloom: 0.5, fog: 0.8),
-        (base:  0.55, up: 0.5,  down: 0.5,  noon: 0.15, night: -0.10, sheds: 0.0, bloom: 0.0, fog: 0.3),
+        (base:  0.10, up: 1.0,  down: 1.0,  noon: 0.15, night: -0.15, sheds: 1.0, grass: 1.0, bloom: 1.0, fog: 1.0),
+        (base: -0.75, up: 1.85, down: 0.5,  noon: 0.15, night: -0.15, sheds: 0.0, grass: 0.3, bloom: 0.2, fog: 0.7),
+        (base:  0.00, up: 1.0,  down: 1.0,  noon: 0.15, night: -0.15, sheds: 1.0, grass: 1.0, bloom: 0.8, fog: 1.0),
+        (base:  0.58, up: 0.8,  down: 0.7,  noon: 0.15, night: -0.60, sheds: 0.0, grass: 0.35, bloom: 0.4, fog: 0.2),
+        (base:  0.00, up: 1.0,  down: 1.05, noon: 0.15, night: -0.15, sheds: 0.7, grass: 0.9, bloom: 1.0, fog: 1.0),
+        (base:  0.10, up: 0.9,  down: 0.95, noon: 0.15, night: -0.15, sheds: 1.0, grass: 0.8, bloom: 0.6, fog: 2.2),
+        (base: -0.20, up: 0.8,  down: 0.9,  noon: 0.15, night: -0.20, sheds: 0.0, grass: 0.8, bloom: 0.5, fog: 0.8),
+        (base:  0.55, up: 0.5,  down: 0.5,  noon: 0.15, night: -0.10, sheds: 0.0, grass: 0.25, bloom: 0.0, fog: 0.3),
     ),
 )

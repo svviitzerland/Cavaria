@@ -48,6 +48,10 @@ pub struct Globals {
     pub bolt: [f32; 4],
     /// Climate west and east of the camera, world pixel x of the border, blend half-width.
     pub clim: [f32; 4],
+    /// What grass and herbs wear west and east of the border: young green, turned, withered, snow.
+    pub year: [[f32; 4]; 2],
+    /// How much of what falls is snow, west and east, and how much is in flower.
+    pub fall: [f32; 4],
     pub rings: [[f32; 4]; MAX_RINGS],
     pub ring_c: [[f32; 4]; MAX_RINGS],
 }
@@ -247,7 +251,7 @@ fn shaders() -> [String; 4] {
     }
     [
         files!("sprite.wgsl"),
-        files!("composite.wgsl", "rock.wgsl", "weather.wgsl"),
+        files!("composite.wgsl", "rock.wgsl", "cover.wgsl", "weather.wgsl"),
         files!("air.wgsl", "far.wgsl", "deep.wgsl"),
         files!("air.wgsl", "post.wgsl"),
     ]

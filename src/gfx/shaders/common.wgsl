@@ -21,6 +21,8 @@ struct Globals {
   weather: vec4f, // rain, wind, fog, storm
   bolt: vec4f,    // lightning: screen x fraction, seed, strength; w = wind drift (integral of wind)
   clim: vec4f,    // climate west, climate east, border world px, blend half-width
+  year: array<vec4f, 2>, // what plants wear west and east: young green, turned, withered; w how much snow lies in the open
+  fall: vec4f,    // how much of what falls is snow, west and east; how much is in flower, west and east
   rings: array<vec4f, 16>,  // x, y, radius (world px), strength
   ring_c: array<vec4f, 16>, // rgb, ping
 };

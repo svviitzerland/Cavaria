@@ -57,6 +57,8 @@ pub struct LandDef {
     pub night: f32,
     /// Share of its trees that shed their leaves.
     pub sheds: f32,
+    /// How far its grass and herbs follow the year.
+    pub grass: f32,
     pub bloom: f32,
     pub fog: f32,
 }

@@ -59,7 +59,7 @@ mod tests {
             stump: false,
             snag: false,
             sides: 3,
-            year: Year::new(land, [0.0; 4]),
+            year: Year::new(land, &Default::default(), 0),
         }
     }
     /// How much of a leaf tile a tree covers, with all it has or only with its leaves.

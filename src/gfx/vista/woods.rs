@@ -87,11 +87,15 @@ impl Tint {
             Pine | Fir | Dead => None,
         };
         match turned {
-            Some([deep, own, young]) => Leaf { deep, own, young, turn: 0.0, ..*l }.own(warm * 1.2, dark),
+            Some([deep, own, young]) => Leaf { deep, own, young, turn: SHED, ..*l }.own(warm * 1.2, dark),
             None => l.own(warm, dark),
         }
     }
 }
+
+/// Leaves that have the colours of autumn all year. They fall like the others and do not turn any further: `far.wgsl`
+/// knows them by this.
+const SHED: f32 = 0.99;
 
 pub const OAK_LEAF: Leaf = Leaf {
     deep: rgb(58, 76, 36),

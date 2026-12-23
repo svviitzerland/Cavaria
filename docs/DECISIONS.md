@@ -99,6 +99,15 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **The auger is called Ice Auger.** A made-up name would have to be explained.
 - **Ice keeps food.** A block in the Stores keeps 20 fresh pieces for a night and melts. It makes cutting ice worth a walk, and gives the warm lands a use for the cold ones.
 
+### How the year looks
+- **Four numbers for every painter.** Young green, turned leaves, bare boughs and snow, for each land (`src/gfx/year.rs`). The far land, the trees, the grass and the snow on the ground all take the same ones, so they never disagree. The picture comes a few seconds after the world, and nothing jumps at midnight.
+- **A wood turns tree by tree.** Each tree takes its steps at a moment of its own. It looks right, and the wood is never painted anew all at once.
+- **Grass turns in the shader, not in the sprites.** What is green has a mark in the atlas, and so do petals. Each art pixel turns in its own time, by the place it has in the world, so a meadow goes yellow in patches and no tile shows.
+- **Snow that lies is a picture, not terrain.** Where it lies is worked out for every frame from the columns the sky reaches: on the ground, on roofs and platforms, less under trees, none under a roof, by a fire or on thin ice, which has to be seen. The shader draws it along the real edge of the ground, thicker against a step and thinner at a drop. So nothing anybody built has to change, and nothing has to be sent.
+- **People sink into it halfway.** Standing on top of it they looked pasted on. A step is a mark that keeps the snow away, it costs one small rectangle, and wind and snowfall fill it in.
+- **Cold decides between rain and snow.** The picture asks for the same warmth as the land does. Before, snow country always had snow and all others always rain, so in winter the woods got white in the rain.
+- **The light of a season is data** (`seasons` in `sky.ron`): the winter sun stays low and pale, a summer evening takes more of the afternoon. The hours of the table stay the same, so what was tuned for one day holds for all.
+
 ## The land behind
 - **Every layer glides.** A far layer moves by a small share of the camera's way, so it hardly ever moves by whole pixels. Drawn straight into the picture, it either jumps a pixel now and then or shimmers. So each layer is drawn by itself at a whole offset, where it keeps its shape, and the last pass moves it by the rest at window resolution. `every_layer_glides_by_its_own_share` holds this at home and a million tiles out, and `shot glide` writes every frame of a pan and a jump.
 - **The horizon stays.** Height moves the land behind by a few pixels only, and a jump not at all: the picture waits for a jumper to come down again. Climbing to the clouds or into a pit shifts it softly towards a limit. A backdrop that goes up and down with every hop made people dizzy.

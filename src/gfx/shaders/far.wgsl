@@ -130,12 +130,15 @@ fn birds(l: Lay, q: vec2f) -> vec4f {
 
 // What the year does to leaf and grass (`leaf` how much of it there is) and to ground where snow lies (`lie`
 // how readily, 0 never).
-fn year(own: vec3f, y: vec4f, leaf: f32, lie: f32) -> vec3f {
+fn year(own: vec3f, y: vec4f, mark: f32, lie: f32) -> vec3f {
   let l = lum(own);
+  // Red woods have their colours all year (SHED in woods.rs).
+  let leaf = select(mark, 0.0, mark > 0.98 && mark < 0.995);
   var c = mix(own, own * vec3f(1.15, 1.25, 0.75), y.x * leaf);
   c = mix(c, vec3f(2.60, 1.15, 0.30) * l, y.y * leaf);
   c = mix(c, vec3f(1.25, 1.02, 0.86) * l, y.z * leaf);
-  let snow = smoothstep(0.0, 0.16, lie + y.w * 1.16 - 1.0) * smoothstep(0.0, 0.10, lie);
+  // Even in the depth of winter the undersides of boughs and steep rock stay dark, or there would be no shapes left.
+  let snow = smoothstep(0.0, 0.20, lie + y.w * 0.66 - 1.0);
   return mix(c, vec3f(0.56, 0.64, 0.78), snow);
 }
 // How much of this country there is at a place, near the border to the next one.
@@ -165,7 +168,7 @@ fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   if (k <= 0.0) { return vec4f(0.0); }
   let f = textureLoad(form, at, i32(l.slot), 0);
   // Trees that shed their leaves grow thin, clump by clump.
-  if (f.a > 0.99 && vnoise(vec2f(at) / 3.0) < l.year.z * 0.68) { return vec4f(0.0); }
+  if (f.a > 0.98 && vnoise(vec2f(at) / 3.0) < l.year.z * 0.72) { return vec4f(0.0); }
   let glow = glow_at(p) * 0.8;
   var v = year(c.rgb, l.year, f.a, f.b) * shine(mix(f.r, f.g, far.air.even.w));
   // Lava and embers have a cover one step below full: they glow by themselves, and the darker it is the more one sees.
