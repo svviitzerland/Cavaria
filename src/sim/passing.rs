@@ -117,7 +117,7 @@ pub fn ground_at(g: &Game, x: i32, y: i32) -> &'static Ground {
     all.iter().find(|g| g.at.contains(&on)).unwrap_or(&all[0])
 }
 /// How much snow has to lie on a country to make it one of snow, 0 to 1.
-const SNOWED: f32 = 0.3;
+pub(super) const SNOWED: f32 = 0.3;
 /// Ground that things grow in by themselves, not what somebody laid or tends.
 pub fn wild(w: &World, x: i32, y: i32) -> bool {
     use tile::{ASH, CLAY, CLOUDSTONE, DIRT, GRASS, MOSSLOAM, SAND, SNOW, STONE};

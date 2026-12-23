@@ -2,7 +2,7 @@
 //! moment they matter, and go away once done. What is learned is kept with the world and never
 //! shown again. The prompts themselves live in assets/data/hints.ron.
 use super::hud::{AlertKind, ease_back, with_a};
-use super::pen::{GOLD, GOOD, INK, Icon, Pen, rect};
+use super::pen::{GOLD, GOOD, INK, Icon, Pen, Rect, rect};
 use crate::gfx::camera::Camera;
 use crate::sim::db::{
     Ai, ItemId, ItemKind, Station, TileId, Tool, db, find_item, find_tile, item_def, tile, tile_def,
@@ -513,10 +513,11 @@ fn slot_label(g: &Game, name: &str) -> String {
 }
 
 /// Draws the current prompt: key caps and a few words in a small tag over the thing it is about.
-pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) {
-    let Some(s) = &h.cur else { return };
+/// Says where it is, so that nobody's words lie on it.
+pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) -> Option<Rect> {
+    let s = h.cur.as_ref()?;
     let d = &defs()[s.i];
-    let Some(at) = h.ctx.anchor(&d.at) else { return };
+    let at = h.ctx.anchor(&d.at)?;
     let k_in = (s.t / 0.3).min(1.0);
     let k_out = match s.out {
         Some(o) if s.done => 1.0 - ((o - 0.4) / 0.3).clamp(0.0, 1.0),
@@ -604,6 +605,7 @@ pub fn draw(p: &mut Pen, h: &Hints, g: &Game, cam: &Camera, win: Vec2) {
     }
     let tx = r.x + 12.0 + lead + 10.0;
     p.text_a(tx, r.y + 7.0, 20.0, &d.text, with_a(if s.done { GOOD } else { INK }, al));
+    Some(rect(x, y - bob, w, hgt))
 }
 
 #[cfg(test)]

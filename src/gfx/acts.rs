@@ -5,18 +5,21 @@
 //! every screen shows the same moment. Each pose is keyed: a wind-up, the thing itself and a
 //! follow-through. Everyone keeps their own pace, so a crowd never moves in step. None of it
 //! writes to the game.
+use super::ailing::{self, Fold};
 use super::angling::{Rod, stance};
-use super::anim::{Act, Ctx, Face};
+use super::anim::{Act, Ctx, Face, Fidget};
 use super::arrive::{Pose, STAND, arc, smooth};
 use super::atlas::Atlas;
 use super::camera::PX;
 use super::fx::{Effects, Part};
+use super::props::{Spot, Toy, play};
 use super::renderer::Look;
 use super::scene::Rig;
 use super::signs::Hooked;
 use crate::sim::ails::{Cause, SHOWS, ails};
 use crate::sim::body::DT;
 use crate::sim::db::ItemId;
+use crate::sim::db::item::PICK_FLINT;
 use crate::sim::feel::{BITES, Felt};
 use crate::sim::game::{Fx, Game};
 use crate::sim::kin::{Kin, Task};
@@ -38,10 +41,6 @@ pub enum Prop {
     /// Held in both hands before the chest.
     Both(ItemId, f32),
     Head(ItemId),
-    /// On the ground just ahead.
-    Ground(ItemId),
-    Broom,
-    Book,
     Flower,
     /// The hat, off the head: how far ahead and how high.
     Hat(f32, f32),
@@ -59,6 +58,12 @@ pub enum Prop {
     Match(f32),
     /// A lantern on its ring, swinging with the steps.
     Lantern,
+    /// A walking stick: how far ahead its foot is, and how high over the ground.
+    Stick(f32, f32),
+    /// Slung over their own back.
+    Back(ItemId),
+    /// Something to play with (props.rs).
+    Toy(Toy),
 }
 
 /// What life adds to a figure beside `Act`.
@@ -67,6 +72,8 @@ pub struct More {
     pub prop: Prop,
     /// Hands are taken: no tool in them.
     pub busy: bool,
+    /// Arms held against the body.
+    pub fold: Option<Fold>,
     /// Mouth open over whatever the face does.
     pub talk: bool,
     /// Tears, by the clock.
@@ -97,6 +104,8 @@ pub struct More {
     pub breath: (f32, f32),
     /// What makes them ill, and how bad it is: worn on the body, so it shows before any word.
     pub ail: Option<(Cause, f32)>,
+    /// Ill, and somebody has seen to them.
+    pub tended: bool,
     /// How the rod in their hands is bent and where its line goes.
     pub rod: Rod,
 }
@@ -105,6 +114,7 @@ impl Default for More {
         More {
             prop: Prop::None,
             busy: false,
+            fold: None,
             talk: false,
             tears: None,
             dozing: false,
@@ -121,6 +131,7 @@ impl Default for More {
             worn: 0,
             breath: (0.0, 0.0),
             ail: None,
+            tended: false,
             rod: Rod::default(),
         }
     }
@@ -151,6 +162,7 @@ pub enum Cue {
     Whistle,
     Munch,
     Sip,
+    Splash,
     /// A passing: the last breath, the soul rising, and the motes coming down.
     Breath,
     Rise,
@@ -196,14 +208,13 @@ struct Body {
     id: u32,
     seen: bool,
     more: More,
-    /// Head and shoulders hang this much.
-    droop: f32,
+    /// How they carry themselves when they are not well, and how plainly: 0 to 1.
+    bears: Option<(Cause, f32)>,
     /// What their state makes them do now and then, and seconds between.
     signs: &'static [Do],
     every: f32,
     wait: f32,
     count: u32,
-    limp: bool,
     awake: bool,
     /// The one steered here: their hands are their own.
     you: bool,
@@ -283,13 +294,14 @@ fn closeness(d: Do) -> Option<f32> {
     Some(match d {
         Do::Hug => 0.66,
         Do::HighFive | Do::Wager => 0.95,
+        Do::Wrestle => 1.4,
         Do::Shove | Do::Offer | Do::Take | Do::Whisper | Do::Bandage => 0.8,
         _ => return None,
     })
 }
 
 /// A little number of someone's own, 0..1.
-fn own(id: u32, salt: i32) -> f32 {
+pub(super) fn own(id: u32, salt: i32) -> f32 {
     (hash2(id as i32, salt) % 1000) as f32 / 1000.0
 }
 
@@ -371,10 +383,11 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
             a.jitter = if k > 0.5 { 0.6 } else { 0.0 };
             (
                 Pose {
-                    arms: [0.3, -2.25],
-                    tilt: 0.1 + 0.2 * k,
-                    nod: 0.2 + 0.3 * k,
-                    squash: 1.0 - 0.07 * k,
+                    arms: [0.15 + 0.5 * k, -2.2],
+                    bend: 0.2 + 0.45 * k,
+                    sink: k,
+                    nod: 0.08 + 0.14 * k,
+                    squash: 1.0 - 0.05 * k,
                     ..stand
                 },
                 Face::Shut,
@@ -539,14 +552,16 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
         Do::HoldBelly => {
             let w = wave(2.6);
             a.sweat = (t > 0.5).then(|| (t * 0.8).fract());
+            m.fold = Some(Fold::Belly);
             (
-                Pose { arms: [-0.75, -0.95], tilt: 0.2 + w * 0.05, nod: 0.3, sink: 0.8 + w * 0.4, ..stand },
+                Pose { bend: 0.8 + w * 0.08, legs: [0.22, -0.3], nod: -0.1, sink: 2.0 + w * 0.4, ..stand },
                 Face::Pain,
             )
         }
         Do::HoldChest => {
             let b = wave(4.2);
-            (Pose { arms: [0.1, -1.55], tilt: 0.12, nod: 0.25, squash: 1.0 + b * 0.03, ..stand }, Face::Pain)
+            m.fold = Some(Fold::Heart);
+            (Pose { bend: 0.3, sink: 0.6, nod: 0.15, squash: 1.0 + b * 0.03, ..stand }, Face::Pain)
         }
         Do::Hop => {
             let beat = t % 0.62;
@@ -706,9 +721,9 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
             Face::Open,
         ),
         Do::RubArms => {
-            let w = wave(18.0) * 0.28;
             a.jitter = shake(c, 0.3);
-            (Pose { arms: [-0.95 + w, -1.15 - w], tilt: 0.06, nod: 0.2, sink: 0.6, ..stand }, Face::Shut)
+            m.fold = Some(Fold::Chest(wave(18.0)));
+            (Pose { bend: 0.16, nod: 0.12, sink: 0.6, ..stand }, Face::Shut)
         }
         Do::RubEyes => {
             (Pose { arms: [0.1, -2.25 + wave(13.0) * 0.1], nod: 0.22, sink: 0.5, ..stand }, Face::Shut)
@@ -724,12 +739,16 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
         }
         Do::Shiver => {
             a.jitter = shake(c, 0.55);
-            (Pose { arms: [-1.0, -1.25], sink: 0.8, squash: 0.97, nod: 0.2, tilt: 0.05, ..stand }, Face::Pain)
+            m.fold = Some(Fold::Chest(0.0));
+            (Pose { bend: 0.3, sink: 1.2, squash: 0.97, nod: 0.12, ..stand }, Face::Pain)
         }
         Do::Shout => {
             let back = arc(t, 0.3);
             let out = smooth((t - 0.2) / 0.12);
             m.talk = t > 0.2;
+            if t > 0.2 {
+                m.prop = Prop::Toy(Toy::Waves(t - 0.2, false));
+            }
             (
                 Pose {
                     arms: [-2.05, -2.2],
@@ -782,9 +801,9 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
             let sigh = bump(t, 0.7, 1.0);
             (
                 Pose {
-                    arms: [0.02, -0.08],
-                    nod: 0.44 - sigh * 0.16,
-                    tilt: 0.12,
+                    arms: [-0.36 + sigh * 0.2, -0.46 + sigh * 0.2],
+                    nod: 0.3 - sigh * 0.16,
+                    bend: 0.4 - sigh * 0.2,
                     sink: 1.0 - sigh * 0.7,
                     squash: 0.97 + sigh * 0.03,
                     ..stand
@@ -909,10 +928,10 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
         }
         Do::Sweep => {
             let w = wave(5.2);
-            m.prop = Prop::Broom;
+            m.prop = Prop::Toy(Toy::Broom);
             (
                 Pose {
-                    arms: [-0.75 + w * 0.35, -1.0 + w * 0.4],
+                    arms: [-1.15 + w * 0.3, -1.25 + w * 0.34],
                     lean: 0.8 + w * 0.8,
                     tilt: 0.06 + w * 0.04,
                     nod: 0.2,
@@ -1029,6 +1048,30 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
             };
             (p, if k > 0.4 { Face::Shut } else { Face::Open })
         }
+        Do::Scratch => {
+            let w = wave(15.0);
+            let turn = wave(2.6);
+            (
+                Pose {
+                    arms: [0.9 + 0.12 * w, 2.5 + 0.22 * w],
+                    bend: -0.12 + 0.2 * turn,
+                    nod: -0.2,
+                    sink: 0.8 + 0.5 * turn,
+                    legs: [0.3, -0.25],
+                    ..stand
+                },
+                if turn > 0.0 { Face::Shut } else { Face::Pain },
+            )
+        }
+        Do::Wrestle => {
+            // Down on one knee, an elbow on whatever stands between them, and nobody gives way.
+            let push = wave(2.3) * 0.12 + shake(c, 0.03);
+            a.sweat = Some((c * 1.1).fract());
+            (
+                Pose { arms: [0.55, -1.86 + push], lean: 4.4 + push * 4.0, nod: 0.05 + push, ..KNEEL },
+                if wave(1.7) > 0.4 { Face::Shut } else { Face::Pain },
+            )
+        }
         Do::Wave => {
             (Pose { arms: [0.1, -2.9 + wave(13.0) * 0.42], squash: 1.02, nod: -0.08, ..stand }, Face::Grin)
         }
@@ -1091,12 +1134,12 @@ pub fn held(p: Pose, t: f32, s: f32, ease: f32) -> Pose {
 }
 
 /// Head going down slowly and coming up with a jerk, once every `every` seconds. 0..1.
-fn droop_and_catch(t: f32, every: f32) -> f32 {
+pub(super) fn droop_and_catch(t: f32, every: f32) -> f32 {
     let k = (t / every).fract();
     if k < 0.82 { smooth(k / 0.82) } else { 1.0 - smooth((k - 0.82) / 0.05) }
 }
 /// Side to side by a part of a pixel, thirty times a second.
-fn shake(t: f32, by: f32) -> f32 {
+pub(super) fn shake(t: f32, by: f32) -> f32 {
     if (t * 30.0) as i32 % 2 == 0 { by } else { -by }
 }
 
@@ -1111,8 +1154,30 @@ fn prop(b: &Beat, t: f32, it: ItemId, gap: f32) -> Prop {
             let run = if b.run { 17.0 + (t * 5.0).sin() * 4.0 } else { 7.0 };
             return Prop::Hat(run, -5.0 - (t * 7.0).sin().abs() * 5.0);
         }
-        "broom" => return Prop::Broom,
-        "book" => return Prop::Book,
+        "broom" => return Prop::Toy(Toy::Broom),
+        "stick" => return Prop::Toy(Toy::Twig),
+        "blanket" => return Prop::Toy(Toy::Wrap),
+        "echo" => return Prop::Toy(Toy::Waves(t, true)),
+        "friend" => {
+            return Prop::Toy(Toy::Friend(match b.d {
+                Do::Kneel if t < 0.7 => Spot::Ground,
+                Do::Wave => Spot::Ground,
+                Do::Listen => Spot::Ear,
+                _ => Spot::Hands,
+            }));
+        }
+        "boulder" => {
+            let out = match b.d {
+                Do::Tug => 0.0,
+                Do::Fall => t + 0.01,
+                _ => 1.0,
+            };
+            return Prop::Toy(Toy::Stone(gap * 0.5, out));
+        }
+        "boot" => return Prop::Toy(Toy::Boot(t)),
+        "own_pick" => return Prop::Back(PICK_FLINT),
+        "flower" if b.d == Do::Read => return Prop::Toy(Toy::Petals(1.0 - t / b.s)),
+        "book" => return Prop::Toy(Toy::Book),
         "flower" => return Prop::Flower,
         "snow" => return Prop::Fly(None, fly(t), gap),
         "@fish" => it,
@@ -1125,7 +1190,6 @@ fn prop(b: &Beat, t: f32, it: ItemId, gap: f32) -> Prop {
         Do::Stack => Prop::None,
         Do::Stare if b.prop == "stone" => Prop::Stack(6, (t * 6.0).sin() * (1.0 + t * 2.5)),
         Do::Startle if b.prop == "stone" => Prop::Tumble(t),
-        Do::Tug if b.prop == "stone" => Prop::Ground(thing),
         Do::Cheer if b.prop == "@fish" => Prop::Both(thing, 12.0),
         Do::Eat | Do::Drink => Prop::Hand(thing, 7.0),
         _ => Prop::Hand(thing, 9.0),
@@ -1137,8 +1201,9 @@ fn fly(t: f32) -> f32 {
 }
 
 impl Life {
-    /// The pose of person `w` in a scene now, blended from whatever they did before.
-    fn part(s: &Show, w: usize, gap: f32) -> Option<Act> {
+    /// The pose of person `w` in a scene now, blended from whatever they did before and into
+    /// `rest`, how they stand anyway.
+    fn part(s: &Show, w: usize, gap: f32, rest: Pose) -> Option<Act> {
         let sc = &scenes()[s.scene];
         // Nobody reacts at exactly the same instant as somebody else.
         let id = s.cast[w];
@@ -1179,7 +1244,7 @@ impl Life {
                     let from = last
                         .filter(|l| b.t - (l.t + l.s) < 0.25)
                         .and_then(|l| of(l, l.s - 0.01).pose)
-                        .unwrap_or(STAND);
+                        .unwrap_or(rest);
                     a.pose = a.pose.map(|p| from.to(p, k));
                 }
                 a
@@ -1190,7 +1255,7 @@ impl Life {
                     return None;
                 }
                 let mut a = of(l, l.s - 0.01);
-                a.pose = a.pose.map(|p| p.to(STAND, k));
+                a.pose = a.pose.map(|p| p.to(rest, k));
                 a.more = More::default();
                 a.face = Face::Open;
                 a
@@ -1202,7 +1267,7 @@ impl Life {
             if k >= 1.0 {
                 return None;
             }
-            a.pose = a.pose.map(|p| p.to(STAND, k));
+            a.pose = a.pose.map(|p| p.to(rest, k));
         }
         Some(a)
     }
@@ -1338,6 +1403,14 @@ impl Effects {
                 }
             }
             Do::Fall if when(0.15) => self.dust(w, at, 7, 2.6),
+            Do::Hop if t > 0.2 && t % 0.62 < DT && self.in_puddle(w, at) => {
+                for i in 0..14 {
+                    let v = vec2(self.rng.range(-3.6, 3.6), self.rng.range(-7.5, -3.0));
+                    let c = [[176, 208, 230], [230, 242, 250], [120, 156, 196]][i % 3];
+                    self.mote(at - vec2(0.0, 0.1), v, 0.55, c, 0.0, 22.0);
+                }
+                self.life.cues.push((Cue::Splash, at, id));
+            }
             Do::Sweep if (t * 1.7 + own(id, 3)).fract() < DT * 1.7 => {
                 self.dust(w, at + vec2(face * 0.9, 0.0), 3, 1.4);
             }
@@ -1360,6 +1433,11 @@ impl Effects {
             }
             _ => {}
         }
+    }
+    /// Whether somebody whose feet are at `at` stands in rain that has gathered.
+    fn in_puddle(&self, w: &crate::sim::world::World, at: Vec2) -> bool {
+        let p = w.puddle(at.x.floor() as i32);
+        self.wet > 0.3 && p.is_some_and(|p| (at.x - p.x).abs() < p.half && (at.y - p.y as f32).abs() < 0.6)
     }
     /// `who` says this, in place of whatever they were saying.
     pub fn speak(&mut self, who: u32, at: Vec2, text: String, life: f32) {
@@ -1474,6 +1552,7 @@ impl Effects {
     /// Reads how everyone is from the world, after `watch`.
     pub(super) fn watch_life(&mut self, g: &Game) {
         self.life.beat = self.life.beat.wrapping_add(1);
+        self.wet = super::props::wetter(self.wet, g.ext.nature.weather.rain, DT);
         self.watch_beasts(g);
         self.watch_lines(g);
         if self.life.beat.is_multiple_of(30) || self.life.bodies.is_empty() {
@@ -1486,12 +1565,11 @@ impl Effects {
                         id: k.id,
                         seen: true,
                         more: More { breath: (own(k.id, 46), 0.0), ..More::default() },
-                        droop: 0.0,
+                        bears: None,
                         signs: &[],
                         every: 0.0,
                         wait: 3.0 + own(k.id, 41) * 6.0,
                         count: 0,
-                        limp: false,
                         awake: true,
                         you: false,
                         cold: 0.0,
@@ -1551,7 +1629,8 @@ impl Effects {
         let base = body.map_or_else(More::default, |b| b.more);
         let keep = |mut m: More| {
             (m.tint, m.girth, m.tall, m.gait) = (base.tint, base.girth, base.tall, base.gait);
-            (m.wear, m.ail, m.worn, m.breath) = (base.wear, base.ail, base.worn, base.breath);
+            (m.wear, m.ail, m.tended) = (base.wear, base.ail, base.tended);
+            (m.worn, m.breath) = (base.worn, base.breath);
             m
         };
         a.more = keep(a.more);
@@ -1579,18 +1658,24 @@ impl Effects {
         if c.downed || c.striking || c.climbing || c.wet || !c.ground {
             return a;
         }
+        // What they come from and go back to, whatever else they do.
+        if let Some(bears) = body.and_then(|b| b.bears) {
+            let idle = a.pose.is_none() || self.fig(c.id).is_some_and(|f| f.fidget != Fidget::None);
+            ailing::bear(&mut a, bears, c, idle);
+        }
+        let rest = a.pose.unwrap_or(STAND);
         let show = self.life.shows.iter().find_map(|s| {
             let w = s.cast.iter().position(|i| *i == c.id)?;
             let me = self.fig(c.id)?.pos;
             let other = s.cast.get(usize::from(w == 0)).and_then(|o| self.fig(*o)).map(|f| f.pos);
             let gap = other.map_or(24.0, |o| (o.x - me.x).abs() * 16.0);
-            Life::part(s, w, gap)
+            Life::part(s, w, gap, rest)
         });
         let one = || {
             let o = self.life.ones.iter().find(|o| o.id == c.id)?;
             let mut p = pose(o.act, o.t.min(o.secs), o.secs, c.id, 0);
             let k = smooth(o.t / ease_in(o.act)) * (1.0 - smooth((o.t - o.secs) / 0.22));
-            p.pose = p.pose.map(|x| STAND.to(x, k));
+            p.pose = p.pose.map(|x| rest.to(x, k));
             Some(p)
         };
         if let Some(mut n) = show.or_else(one) {
@@ -1619,29 +1704,14 @@ impl Effects {
                 if now(0.4) < 0.4 {
                     a.jitter = shake(c.time, 0.35 + b.cold * 0.2);
                 }
-                // Hands under the arms, unless they are needed.
-                if !b.you && a.load.is_none() && matches!(c.task, Task::Idle | Task::Walk) {
+                // Arms round themselves, unless their hands are needed.
+                let free = a.load.is_none() && !a.more.busy;
+                if !b.you && free && matches!(c.task, Task::Idle | Task::Walk) {
                     let p = a.pose.unwrap_or(STAND);
-                    a.pose = Some(Pose { arms: [-0.95, -1.22], limbs: 1.0, squash: 0.98, ..p });
+                    a.pose = Some(Pose { limbs: 1.0, squash: 0.98, ..p });
+                    a.more.fold = Some(Fold::Chest(0.0));
                     a.more.busy = true;
                 }
-            }
-        }
-        if let Some(b) = body
-            && b.droop > 0.0
-        {
-            let d = b.droop;
-            let step = c.walk.sin();
-            let mut p = a.pose.unwrap_or(STAND);
-            p.nod += 0.34 * d + if c.moving { step.abs() * 0.08 * d } else { 0.0 };
-            p.tilt += 0.09 * d;
-            p.sink += 0.9 * d + if b.limp { step.max(0.0) * 1.5 } else { 0.0 };
-            if b.limp && c.moving {
-                p.tilt += 0.1 * step.max(0.0);
-            }
-            a.pose = Some(p);
-            if d > 0.6 && a.face == Face::Open && (c.time * 0.4 + own(c.id, 8) * 5.0).fract() < 0.35 {
-                a.face = Face::Shut;
             }
         }
         a
@@ -1690,9 +1760,10 @@ impl Body {
             (t, (0.25 + sev * 0.6).min(0.7))
         });
         self.more.ail = ill.map(|q| (q.def().cause, sev));
+        self.more.tended = ill.is_some_and(|q| q.cared);
         self.more.wear = ill.filter(|q| q.def().cause == Cause::Cold).map(|_| Wear::Scarf);
-        let low = if k.spirits < 20.0 { 0.55 } else { 0.0 };
-        let worn = [0.0, 0.0, 0.35, 0.65, 1.0][tired as usize];
+        let low = if k.spirits < 20.0 { 0.45 } else { 0.0 };
+        let worn = f32::max(low, [0.0, 0.0, 0.3, 0.6, 0.85][tired as usize]);
         let own = g.ext.life.own(k.id);
         let (felt, hot) = own.map_or((Felt::Fine, false), crate::sim::life::Own::felt);
         self.you = g.ext.me.as_ref().is_some_and(|m| m.id == k.id);
@@ -1709,8 +1780,13 @@ impl Body {
             };
         }
         let bowed = [0.0, 0.0, 0.25, 0.5][felt as usize];
-        self.droop = f32::max(low, worn).max((sev * 1.3).min(1.0)).max(bowed);
-        self.limp = ill.is_some_and(|q| q.def().signs.contains(&Do::Limp));
+        let hangs = worn.max(bowed);
+        self.bears = match ill {
+            // Whoever is steered here keeps their hands and their stride.
+            _ if self.you => None,
+            Some(q) => Some((q.def().cause, ailing::strength(q))),
+            None => (hangs > 0.0).then_some((Cause::Worn, hangs)),
+        };
         (self.signs, self.every) = if let Some(q) = ill {
             (&ails()[(q.ail as usize).min(ails().len() - 1)].signs[..], 8.0 - sev * 5.0)
         } else if felt > Felt::Fine && felt as usize >= tired as usize {
@@ -1790,73 +1866,6 @@ pub(super) fn wear(r: &mut Rig, at: &Atlas, w: Wear, h: &Hands) {
     }
 }
 
-/// Four dots together: the least that reads at normal zoom.
-fn blob(r: &mut Rig, at: &Atlas, p: Vec2, c: [u8; 3]) {
-    for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-        r.dot(at.white, p + vec2(x, y), c);
-    }
-}
-
-/// What an illness leaves on someone all the time: a dressing, a cloud. The cold gets a scarf.
-pub(super) fn ailing(r: &mut Rig, at: &Atlas, (cause, sev): (Cause, f32), h: &Hands) {
-    let t = h.time;
-    let head = h.head;
-    let puff = |i: f32, rate: f32| (t * rate + i).fract();
-    match cause {
-        Cause::Cold => {}
-        Cause::Wound => {
-            // A dressing round the arm, a stain on it when it goes badly.
-            let up = (h.hand - head - vec2(0.0, 5.0)) * 0.45;
-            let mid = head + vec2(0.0, 5.0) + up;
-            for x in -2..=1 {
-                for y in -1..=1 {
-                    let c = if y == 1 { [200, 192, 176] } else { [250, 246, 234] };
-                    r.dot(at.white, mid + vec2(x as f32, y as f32), c);
-                }
-            }
-            if sev > 0.4 {
-                r.dot(at.white, mid, [206, 96, 84]);
-            }
-            // Sweat on the brow.
-            let u = puff(0.0, 0.7);
-            r.dot(at.white, head + vec2(4.0, -2.0 + u * 5.0), [170, 214, 255]);
-        }
-        Cause::Spores => {
-            for i in 0..3 {
-                let u = puff(i as f32 * 0.37, 0.45);
-                if u < 0.75 {
-                    let p = head + vec2(6.0 + u * 7.0, 1.0 - u * 9.0 + (t * 3.0 + i as f32 * 2.0).sin());
-                    blob(r, at, p, [130, 236, 150]);
-                }
-            }
-        }
-        Cause::Food => {
-            // Two bubbles that rise and turn round the middle.
-            for i in 0..2 {
-                let u = puff(i as f32 * 0.5, 0.6);
-                let p = vec2(6.0 + (u * 9.0).sin() * 1.6, head.y + 9.0 - u * 9.0);
-                blob(r, at, p, if i == 0 { [176, 214, 96] } else { [120, 164, 70] });
-            }
-        }
-        Cause::Hush => {
-            // Three dots over the head, one after the other, and nothing after them.
-            for i in 0..3 {
-                if t * 1.4 % 4.0 > i as f32 {
-                    blob(r, at, head + vec2(-4.0 + i as f32 * 4.0, -13.0), [214, 214, 240]);
-                }
-            }
-        }
-        Cause::Worn => {
-            // Small stars going round a head that is not quite there.
-            for i in 0..3 {
-                let a = t * 2.4 + i as f32 * 2.1;
-                let p = head + vec2(a.cos() * 8.0, -8.0 + a.sin() * 2.2);
-                blob(r, at, p, if i == 0 { [255, 240, 170] } else { [214, 196, 236] });
-            }
-        }
-    }
-}
-
 /// One flat stone of a tower, the higher the smaller.
 fn stone(r: &mut Rig, at: &Atlas, p: Vec2, i: u8) {
     let w = 4 - i32::from(i) / 2;
@@ -1873,43 +1882,17 @@ fn stone(r: &mut Rig, at: &Atlas, p: Vec2, i: u8) {
 
 /// Draws the thing someone is busy with.
 pub(super) fn hold(r: &mut Rig, at: &Atlas, p: Prop, h: &Hands) {
-    let mid = (h.hand + h.back) * 0.5;
     match p {
         Prop::None => {}
         Prop::Hand(it, size) => r.icon(at.items[it as usize], h.hand + vec2(0.8, 0.4), size),
         Prop::Both(it, size) => r.icon(at.items[it as usize], h.head + vec2(0.0, -11.0), size),
         Prop::Head(it) => r.icon(at.items[it as usize], h.head + vec2(-0.6, -8.6), 9.0),
-        Prop::Ground(it) => r.icon(at.items[it as usize], vec2(8.0, -4.0), 10.0),
-        Prop::Broom => {
-            // A long stick through both hands, bristles on the floor ahead.
-            let foot = vec2(h.hand.x + 5.5, -1.0);
-            let top = mid + (mid - foot).normalize_or_zero() * 6.0;
-            for i in 0..=16 {
-                r.dot(at.white, top.lerp(foot, i as f32 / 16.0), [168, 120, 76]);
-            }
-            for x in -2..=2 {
-                for y in 0..3 {
-                    let c = if y == 0 { [196, 90, 70] } else { [226, 196, 120] };
-                    r.dot(at.white, foot + vec2(x as f32 * (0.7 + y as f32 * 0.2), y as f32 - 1.5), c);
-                }
+        Prop::Back(it) => {
+            if let Some(s) = at.held[it as usize] {
+                r.part(s, vec2(-5.4, -10.0), -0.62, [255; 3]);
             }
         }
-        Prop::Book => {
-            for x in -3i32..=3 {
-                for y in 0..4 {
-                    let edge = x.abs() == 3 || y == 3;
-                    let c = if edge {
-                        [150, 70, 62]
-                    } else if x == 0 {
-                        [196, 184, 160]
-                    } else {
-                        [244, 236, 214]
-                    };
-                    let up = if x == 0 { 0.0 } else { -0.6 };
-                    r.dot(at.white, mid + vec2(2.0 + x as f32, y as f32 - 2.0 + up), c);
-                }
-            }
-        }
+        Prop::Toy(t) => play(r, at, t, h),
         Prop::Flower => {
             for y in 0..5 {
                 r.dot(at.white, h.hand + vec2(0.5, -(y as f32)), [96, 168, 84]);
@@ -2001,6 +1984,12 @@ pub(super) fn hold(r: &mut Rig, at: &Atlas, p: Prop, h: &Hands) {
                     r.out.rect(at.white, p.x, p.y, 1.0, 1.0, Look { glow, ..Look::tint(c) });
                 }
             }
+        }
+        Prop::Stick(ahead, up) => {
+            // The front hand is wanted for something else: the other one has it.
+            let hand = if h.arm < -1.4 { h.back } else { h.hand };
+            let (hand, foot) = (r.world(hand), r.feet + vec2(ahead * r.dir, -up));
+            ailing::stick(r.out, at, hand, foot);
         }
     }
 }

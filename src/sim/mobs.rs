@@ -357,6 +357,7 @@ impl Game {
         let daylight = self.daylight();
         let outside = c.y < self.world.surface_at(c.x as i32) as f32 + 1.0;
         let r = self.rng.f();
+        let friend = self.plays_with(self.mobs[i].id);
         let w = &self.world;
         let m = &mut self.mobs[i];
         if let Some((p, _)) = prey
@@ -372,11 +373,15 @@ impl Game {
         match ai {
             Ai::Graze => {
                 let scared = m.anger > 0.0;
-                if r < 0.01 {
+                if let Some(x) = friend {
+                    m.facing = if x >= c.x { 1 } else { -1 };
+                } else if r < 0.01 {
                     m.facing = -m.facing;
                 }
                 let v = if scared {
                     -to.x.signum() * speed * 2.2
+                } else if friend.is_some() {
+                    0.0
                 } else if (m.t * 0.3 + m.id as f32).sin() > 0.2 {
                     f32::from(m.facing) * speed * 0.5
                 } else {

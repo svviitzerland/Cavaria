@@ -153,8 +153,15 @@ impl super::scene::Frame {
             self.world.rect(at.white, (top.x + x).round(), (top.y + y).round(), w, h, look);
         };
         if b.alarm > 0.3 {
-            dot(-1.0, -9.0, 2.0, 4.0, [255, 226, 130]);
-            dot(-1.0, -4.0, 2.0, 2.0, [255, 226, 130]);
+            // A dark rim, or it is lost on a bright sky.
+            for (x, y, w, h) in [(-2.0, -11.0, 5.0, 7.0), (-2.0, -5.0, 5.0, 4.0)] {
+                dot(x, y, w, h, [52, 30, 30]);
+            }
+            for (y, h, c) in
+                [(-10.0, 5.0, [255, 226, 130]), (-10.0, 2.0, [255, 246, 200]), (-4.0, 2.0, [255, 226, 130])]
+            {
+                dot(-1.0, y, 3.0, h, c);
+            }
         }
         if b.asleep {
             let z = (time * 0.5 + id as f32 * 0.37).fract();

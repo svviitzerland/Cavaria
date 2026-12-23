@@ -1,6 +1,7 @@
 //! Kin life caught frame by frame: `cavaria shot life:<what> out.png 7 480x300` writes
-//! `out-0.png`, `out-1.png`... What: `scene:<name>` for any row of scenes.ron, `ill:<name>` for
-//! any of ails.ron, `tired`, `builds`, `sleep`, `ask`, `flee`, `beast:<name>`, `death:<where>`,
+//! `out-0.png`, `out-1.png`... What: `scene:<name>,<name>` for any rows of scenes.ron, `ill:<name>` for
+//! any of ails.ron, `ill:all` and `ill:bed` for the six beside each other, `tired`, `builds`,
+//! `sleep`, `down`, `me`, `ask`, `flee`, `beast:<name>`, `death:<where>`,
 //! `weather:<cold|coat|heat|straw|dress|walk|fire>` (with `@0.62` for another hour) and `rod`,
 //! `mood`, `fish` and `told` (life/angle.rs). Set `LIFE_ZOOM` for another zoom, `LIFE_FRAMES` for
 //! the number of frames and `LIFE_WORN` for clothes on everybody in any of these: 3 is a coat and a
@@ -17,6 +18,7 @@ use crate::gfx::renderer::Batch;
 use crate::gfx::scene::Overlay;
 use crate::sim::asks::Want;
 use crate::sim::body::DT;
+use crate::sim::clime::STRETCH;
 use crate::sim::db::{BiomeId, creature, item, tile};
 use crate::sim::game::Game;
 use crate::sim::kin::{Role, Task, Trait};
@@ -52,6 +54,32 @@ fn floor(g: &mut Game, x: i32, y: i32, up: i32, ground: crate::sim::db::TileId, 
         g.world.set(x + dx, y + 1, ground);
         for ty in y + 2..y + 6 {
             g.world.set(x + dx, ty, tile::DIRT);
+        }
+    }
+}
+
+/// Puts down what a scene is about near `at`, and says where its first person stands then.
+fn beside(g: &mut Game, s: &mut Studio, at: Vec2, (thing, by): (&str, f32)) -> Vec2 {
+    let (x, y) = (at.x.floor() as i32, at.y as i32 - 1);
+    let mut put = |t| {
+        g.world.set(x + 1, y, t);
+        vec2(x as f32 + 1.5 - by, at.y)
+    };
+    match thing {
+        "campfire" => put(tile::CAMPFIRE),
+        "flower" => put(tile::FLOWER),
+        "stump" => put(tile::STUMP),
+        "mushroom" => put(tile::MUSHROOM),
+        "puddle" => {
+            s.fx.wet = 1.0;
+            let mut all = (1..=9).chain(-1..=0).filter_map(|n| g.world.puddle(x + n * STRETCH));
+            all.next().map_or(at, |p| vec2(p.x - by, p.y as f32))
+        }
+        _ => {
+            let i = g.spawn_mob(creature("woolback"), at + vec2(by, 0.0), false);
+            g.mobs[i].body.pos = at + vec2(by, 0.0);
+            g.mobs[i].body.ground = true;
+            at
         }
     }
 }
@@ -181,24 +209,79 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
             let i = Input { aim: g.player.body.center(), ..Input::default() };
             step(g, s, &i, 20);
             let at = vec2(x as f32 + 0.5, y as f32 + 1.0);
-            let fish = if name.starts_with("shore") { item::TROUT } else { 0 };
-            if fish > 0 {
-                for dx in 2..9 {
-                    for dy in 1..4 {
-                        g.world.set(x + dx, y + dy, tile::AIR);
-                        g.world.set_liquid(x + dx, y + dy, 255, false);
+            // Several names with commas between them play one after the other.
+            for name in name.split(',') {
+                let fish = if name.starts_with("shore") { item::TROUT } else { 0 };
+                if fish > 0 {
+                    for dx in 2..9 {
+                        for dy in 1..4 {
+                            g.world.set(x + dx, y + dy, tile::AIR);
+                            g.world.set_liquid(x + dx, y + dy, 255, false);
+                        }
                     }
                 }
+                for (n, k) in g.kin.iter_mut().enumerate() {
+                    k.reset_task();
+                    k.carry.clear();
+                    k.body.pos = vec2(x as f32 - 40.0 - n as f32, y as f32 + 1.0);
+                }
+                g.mobs.clear();
+                g.world.set(at.x.floor() as i32 + 1, at.y as i32 - 1, tile::AIR);
+                let at =
+                    scene_named(name).and_then(|n| scenes()[n].about()).map_or(at, |a| beside(g, s, at, a));
+                assert!(g.stage_now(name, at, 1, fish), "no scene called {name}");
+                let len = scene_named(name).map_or(6.0, |n| scenes()[n].len);
+                let each = (len * 60.0 / frames as f32) as usize;
+                step(g, s, &i, each / 2);
+                for _ in 0..frames {
+                    let run = (g.kin[0].body.pos.x - at.x)
+                        * if scenes()[scene_named(name).unwrap_or(0)].cast > 1 { 0.3 } else { 0.8 };
+                    shot(g, s, at + vec2(0.7 + run, -1.2));
+                    step(g, s, &i, each);
+                }
+                step(g, s, &i, 90);
             }
-            assert!(g.stage_now(name, at, 1, fish), "no scene called {name}");
-            let len = scene_named(name).map_or(6.0, |n| scenes()[n].len);
-            let each = (len * 60.0 / frames as f32) as usize;
-            step(g, s, &i, each / 2);
-            for _ in 0..frames {
-                let run = (g.kin[0].body.pos.x - at.x)
-                    * if scenes()[scene_named(name).unwrap_or(0)].cast > 1 { 0.3 } else { 0.8 };
-                shot(g, s, at + vec2(0.7 + run, -1.6));
-                step(g, s, &i, each);
+        }
+        "ill" if rest == "all" || rest == "bed" => {
+            // All six beside each other and somebody in good health at the end: on their feet and
+            // then walking, or in bed. How bad it is: `LIFE_SEV`.
+            let (x, y) = set(g, s, "surface");
+            let i = Input { aim: g.player.body.center(), ..Input::default() };
+            crowd(g, 7);
+            let (bed, apart) = (rest == "bed", if rest == "bed" { 3 } else { 2 });
+            let sev = envf("LIFE_SEV", if bed { 60.0 } else { 40.0 }) as u8;
+            g.time = 0.4;
+            for f in 0..frames {
+                for n in 0..7 {
+                    let at = (x - 7 + n as i32 * apart, y);
+                    let k = &mut g.kin[n];
+                    if f == 0 {
+                        k.reset_task();
+                        k.body.pos = vec2(at.0 as f32 + 0.5, at.1 as f32 + 1.0);
+                        (k.body.was, k.facing) = (k.body.pos, 1);
+                    }
+                    (k.wait, k.rest) = (99.0, 80.0);
+                    if bed {
+                        (k.task, k.asleep) = (Task::Sleep, n % 2 == 0);
+                    } else if f == frames / 2 {
+                        let t = k.tile();
+                        k.go((1..=6).map(|d| (t.0 + d, t.1)).collect(), Task::Walk);
+                    }
+                    let id = k.id;
+                    if bed {
+                        g.world.set(at.0, at.1, tile::BED);
+                    }
+                    let life = g.ext.life.own_mut(id);
+                    life.ill = (n < 6).then(|| crate::sim::ails::Ill {
+                        ail: n as u8,
+                        sev,
+                        cared: n % 4 < 2,
+                        ..Default::default()
+                    });
+                }
+                step(g, s, &i, if f == 0 { 60 } else { 23 });
+                let wide = if bed { 3.0 } else { 1.0 };
+                shot(g, s, vec2(x as f32 + wide, y as f32 - 0.5));
             }
         }
         "ill" => {
@@ -319,11 +402,54 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                 k.reset_task();
                 (k.role, k.task, k.asleep, k.rest) = (roles[n], Task::Sleep, true, 5.0);
                 k.body.pos = vec2(at.0 as f32 + 0.5, at.1 as f32 + 1.0);
-                k.body.was = k.body.pos;
+                (k.body.was, k.facing) = (k.body.pos, if n % 4 < 2 { 1 } else { -1 });
             }
             for _ in 0..frames {
                 step(g, s, &i, 60);
                 shot(g, s, vec2(x as f32 + 4.0, y as f32 - 0.5));
+            }
+        }
+        "me" => {
+            // The one steered here in what an illness puts on them: standing, running, in the air
+            // and at work.
+            let (x, y) = set(g, s, if rest.is_empty() { "surface" } else { rest });
+            g.player.teleport(vec2(x as f32 - 3.0, y as f32 + 1.0));
+            if let Some(id) = g.ext.me.as_ref().map(|m| m.id) {
+                g.ext.life.own_mut(id).ill = Some(crate::sim::ails::Ill { sev: 40, ..Default::default() });
+            }
+            for f in 0..frames {
+                let u = f * 4 / frames;
+                let c = g.player.body.center();
+                let i = Input {
+                    x: f32::from(u8::from(u == 1 || u == 2)),
+                    jump: u == 2,
+                    jump_hit: u == 2 && f * 4 % frames < 4,
+                    main: u == 3,
+                    aim: c + if u == 3 { vec2(1.2, 1.4) } else { vec2(4.0, -0.4) },
+                    ..Input::default()
+                };
+                step(g, s, &i, if f == 0 { 60 } else { 9 });
+                shot(g, s, g.player.body.center() - vec2(0.0, 0.4));
+            }
+        }
+        "down" => {
+            // Two who cannot get up, one either way, and somebody on their way to help.
+            let (x, y) = set(g, s, if rest.is_empty() { "surface" } else { rest });
+            let i = Input { aim: g.player.body.center(), ..Input::default() };
+            for f in 0..frames {
+                for n in 0..3 {
+                    let k = &mut g.kin[n];
+                    if f == 0 {
+                        k.reset_task();
+                        k.body.pos = vec2(x as f32 - 2.5 + n as f32 * 3.0, y as f32 + 1.0);
+                        k.body.was = k.body.pos;
+                        k.facing = if n == 0 { 1 } else { -1 };
+                    }
+                    (k.wait, k.rest) = (99.0, 80.0);
+                    k.downed = if n < 2 { 20.0 } else { 0.0 };
+                }
+                step(g, s, &i, if f == 0 { 60 } else { 18 });
+                shot(g, s, vec2(x as f32 + 1.0, y as f32 - 0.5));
             }
         }
         "tired" | "builds" => {
