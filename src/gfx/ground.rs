@@ -5,7 +5,7 @@ use super::atlas::{Atlas, Spr};
 use super::camera::PX;
 use super::renderer::{Batch, Look, Quad};
 use super::scene::OPEN_AIR;
-use super::{stones, terrain};
+use super::stones;
 use crate::sim::db::{TileId, tile, tile_def};
 use crate::sim::rng::hash2;
 use crate::sim::world::World;
@@ -215,12 +215,6 @@ impl Ground {
             let v = (hash2(x, y) % 4) as usize;
             let flip = hash2(y, x) & 1 == 1;
             out.rect(at.ores[t as usize][v], px, py, PX, PX, Look { flip, ..OPEN_AIR });
-        }
-        if t == tile::GRASS && !tile_def(spot(0, -1)[0]).solid {
-            let deep = y > w.surface_at(x) + 14;
-            let set = if deep { terrain::LANDS } else { w.climate_at(x) };
-            let s = at.fringe[usize::from(set)][(hash2(x, 3) % 4) as usize];
-            out.rect(s, px, py - 5.0, 16.0, 12.0, OPEN_AIR);
         }
     }
 }

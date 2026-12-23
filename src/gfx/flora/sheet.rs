@@ -44,7 +44,11 @@ pub struct Sheet {
 impl Sheet {
     /// Room for `side` art pixels left and right of the foot, `up` over it and `down` under it.
     pub fn new(side: i32, up: i32, down: i32) -> Self {
-        let (w, h) = (side * 2 + 1, up + down);
+        Self::over(side * 2 + 1, side, up, down)
+    }
+    /// The same, `w` art pixels wide in all.
+    pub fn over(w: i32, side: i32, up: i32, down: i32) -> Self {
+        let h = up + down;
         Self { w, h, foot: (side, up), px: vec![NONE; (w * h) as usize] }
     }
     /// The art pixels around a place, as index and offset from it, right and up.
@@ -98,6 +102,10 @@ impl Sheet {
     /// The picture. `sides`: where the ground beside the tree is level, bit 0 west, bit 1 east.
     pub fn finish(mut self, sides: u8) -> Picture {
         self.stand(sides);
+        self.whole().trimmed()
+    }
+    /// The picture with its empty edges.
+    pub fn whole(mut self) -> Picture {
         self.edges();
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let slope = |v: f32| (v.clamp(-1.0, 1.0) * 127.0 + 128.0) as u8;
@@ -107,7 +115,7 @@ impl Sheet {
             color[i] = [own[0], own[1], own[2], 255 - d.beat];
             relief[i] = [slope(d.face.x), slope(-d.face.y), byte(d.beam.x), byte(d.beam.y)];
         }
-        Picture { w: self.w, h: self.h, foot: self.foot, color, relief }.trimmed()
+        Picture { w: self.w, h: self.h, foot: self.foot, color, relief }
     }
 }
 impl Picture {

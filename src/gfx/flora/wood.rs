@@ -31,9 +31,9 @@ pub fn base(kind: &Kind, h: i32, seed: u32) -> f32 {
     let (young, old) = kind.habit.stem;
     lerp(young, old, (h as f32 - 5.0) / 5.0) * dice(seed, 2).range(0.9, 1.12)
 }
-/// How much the foot of a stem spreads at a height.
+/// How much the foot of a stem spreads at a height. In the ground it does not go on.
 fn spread(y: f32, base: f32) -> f32 {
-    1.0 + 0.55 * (-y / (base * 0.9)).exp()
+    1.0 + 0.55 * (-y.max(0.0) / (base * 0.9)).exp()
 }
 
 /// What is left of a tree after the axe: its foot, and the rings of its years.

@@ -1,4 +1,4 @@
-//! Built ground, the ores and the fringe of grass. Each material is a 64 px picture that joins with
+//! Built ground and the ores. Each material is a 64 px picture that joins with
 //! itself. Rock and earth are in stones.rs.
 use super::canvas::{Canvas, Rgb, ramp, tile_cells, tile_noise};
 use crate::sim::db::tile::{
@@ -235,51 +235,6 @@ pub fn ore(t: TileId, variant: i32) -> Canvas {
     let mut c = c.finish(1.6, true);
     for i in 0..c.rgba.len() {
         c.echo[i] = if c.rgba[i][3] > 0 { 255 } else { 0 };
-    }
-    c
-}
-
-/// The colour of what grows on the ground of a country.
-pub fn grass_color(climate: u8) -> Rgb {
-    // The green woods, snow, red woods, dunes, heath, fens, peaks and ash.
-    [
-        [104, 164, 68],
-        [222, 234, 248],
-        [196, 138, 62],
-        [184, 164, 96],
-        [158, 106, 160],
-        [122, 142, 70],
-        [132, 156, 128],
-        [116, 104, 108],
-    ][climate as usize % 8]
-}
-
-/// Grass fringe hanging over the top of a tile. 16 x 12, the tile top is at y = 5.
-pub fn fringe(variant: i32, climate: u8, deep: bool) -> Canvas {
-    let col = if deep { [52, 150, 118] } else { grass_color(climate) };
-    let tones = ramp(col);
-    let mut c = Canvas::new(16, 12);
-    for x in 0..16 {
-        let h = hash2(x + variant * 16, 5);
-        let up = 1 + (h % 4) as i32 - i32::from(climate == 1);
-        // Dry dune grass grows in sparse tufts.
-        if matches!(climate, 3 | 7) && !deep && h.is_multiple_of(3) {
-            continue;
-        }
-        let down = 2 + (h >> 4 & 3) as i32;
-        for y in 5 - up.max(0)..5 + down {
-            let tone = if y <= 5 - up {
-                4
-            } else if y < 5 {
-                3
-            } else if y < 4 + down {
-                2
-            } else {
-                1
-            };
-            c.px(x, y, tones[tone]);
-            c.z[(y * 16 + x) as usize] = 2.0 - (y - 5).abs() as f32 * 0.3;
-        }
     }
     c
 }

@@ -56,6 +56,8 @@ pub struct Frame {
     pub grove: super::flora::grove::Grove,
     /// The ground in view, as it was laid last.
     ground: Ground,
+    /// Turf, snow and sand of the ground, and what is low on it.
+    pub turf: super::flora::turf::Turf,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -306,6 +308,8 @@ impl Frame {
         // The light knows which holes are closed.
         let (light, ice) = (std::mem::take(&mut self.light), std::mem::take(&mut self.ice));
         self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
+        self.turf.season = self.year.turf();
+        self.turf.tend(&g.world, [x0, y0, x0 + nx, y0 + ny], at.rows(), &mut self.grove.fresh);
         self.tiles(&g.world, at, &light, &ice, (x0, y0, nx, ny), fx.time);
         (self.light, self.ice) = (light, ice);
         self.icicles(&g.world, at, (x0, y0, nx, ny), |x| between(x, lands.map(|l| year.drips[l])));
@@ -529,6 +533,7 @@ impl Frame {
         self.world.0.extend_from_slice(&self.ground.walls.out.0);
         self.pool(w, at, ice, view, time);
         self.trees([x0, y0, x0 + nx, y0 + ny], time);
+        self.herbs([x0, y0, x0 + nx, y0 + ny]);
         // Hearth, beds and friends sit behind terrain so hills can overlap them.
         for y in y0 - 1..y0 + ny + 2 {
             for x in x0 - 2..x0 + nx + 2 {
@@ -539,6 +544,11 @@ impl Frame {
             }
         }
         self.world.0.extend_from_slice(&self.ground.front.out.0);
+        for y in y0..y0 + ny {
+            for x in x0..x0 + nx {
+                self.edge(x, y);
+            }
+        }
         for (&(x, y), dm) in &w.damage {
             let t = w.get(x, y);
             let shown = (x0..x0 + nx).contains(&x) && (y0..y0 + ny).contains(&y);
@@ -583,7 +593,7 @@ impl Frame {
         };
         let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
         let sway = match t {
-            tile::TALLGRASS | tile::FLOWER | tile::BARLEY | tile::REED | tile::SKYBLOOM => {
+            tile::FLOWER | tile::BARLEY | tile::REED | tile::SKYBLOOM => {
                 (time * (1.6 + self.wind.abs() * 2.0) + x as f32 * 0.7).sin()
                     * (0.07 + self.wind.abs() * 0.08)
                     + self.wind * 0.3
@@ -617,7 +627,8 @@ impl Frame {
     }
 
     fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
-        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) {
+        // These are painted with the trees and with the ground they stand on.
+        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP | tile::TALLGRASS | tile::FLOWER) {
             return;
         }
         let Some((s, c, look)) = self.stands(w, at, (x, y), t, time) else { return };

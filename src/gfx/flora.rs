@@ -1,10 +1,15 @@
-//! Trees: each has grown by itself (`flora/grow.rs`), stands in the wind, and topples about its cut when it is felled.
+//! What grows. Trees: each has grown by itself (`flora/grow.rs`), stands in the wind, and topples about its cut when it
+//! is felled. Below them the turf and all that is low (`flora/turf.rs`).
 pub mod grove;
 mod grow;
+mod herbs;
 pub mod kinds;
 mod leaves;
 mod paint;
 mod sheet;
+mod sod;
+mod sorts;
+pub mod turf;
 mod wood;
 
 use super::atlas::Spr;

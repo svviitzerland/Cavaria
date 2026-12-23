@@ -64,7 +64,11 @@ fn snowed(o: Near, a: vec4f, q: vec2f, world: vec2f, ti: vec2i, lit: vec3f) -> N
       // People and creatures sink into it halfway.
       if (above && (!solid || tile || up < c.x * 0.5)) {
         let deep = c.x - up;
-        return Near(flaky(lit * (1.0 + 0.16 * step(deep, 1.0)), clamp(1.10 - deep * 0.13, 0.35, 1.0), world), vec3f(0.0));
+        // In snow country it lies on snow, and there is no shade between the two.
+        let under = textureLoad(albedo, vec2i(q) + vec2i(0, i32(up) + 9), 0);
+        let white = smoothstep(0.40, 0.60, under.b) * step(0.75, under.a);
+        let tone = max(clamp(1.10 - deep * 0.13, 0.35, 1.0), white * (1.0 - 0.025 * deep));
+        return Near(flaky(lit * (1.0 + 0.16 * step(deep, 1.0)), tone, world), vec3f(0.0));
       }
     }
   }

@@ -78,6 +78,11 @@ pub struct Bark {
 /// Colours of leaves, from old and shaded over grown to young and sunny.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Tones(pub [u8; 3], pub [u8; 3], pub [u8; 3]);
+impl Tones {
+    pub fn hues(self) -> [Vec3; 3] {
+        [self.0, self.1, self.2].map(super::sheet::rgb)
+    }
+}
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Leaf {

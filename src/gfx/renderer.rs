@@ -1,7 +1,7 @@
 //! GPU side: pipelines, targets and the frame graph. Works with or without a window.
 use super::atlas::{Atlas, SIZE, Spr};
 use super::backdrop::Backdrop;
-use super::flora::grove::{Grove, ROWS};
+use super::flora::{grove, grove::Grove, turf};
 use super::layers::Layers;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
@@ -63,7 +63,8 @@ pub struct Quad {
     uv: [f32; 4],
     color: [u8; 4],
     misc: [f32; 4],
-    /// How a tree stands in the wind: its lean, its own beat, and the row of its foot on the sheet. 0: no tree.
+    /// How a tree stands in the wind: its lean, its own beat, and the row of its foot on the sheet. 0: no tree, below 0:
+    /// the top of the ground.
     tree: [f32; 3],
 }
 
@@ -120,6 +121,18 @@ impl Batch {
             color: l.color,
             misc: [l.rot, slack, if cut { 0.0 } else { 1.0 }, l.white],
             tree,
+        });
+    }
+    /// A part of the picture of a tile of ground, from its upper left corner. `wind`: how hard it blows, where in its waves
+    /// the tile stands, and the row of the sheet the ground begins with.
+    pub fn turf(&mut self, s: Spr, at: (f32, f32), [lean, beat, foot]: [f32; 3], l: Look) {
+        let (w, h) = (f32::from(s.w), f32::from(s.h));
+        self.0.push(Quad {
+            rect: [at.0 + w * 0.5, at.1 + h * 0.5, w, h],
+            uv: [f32::from(s.x), f32::from(s.y), w, h],
+            color: l.color,
+            misc: [0.0, 0.0, 1.0, 0.0],
+            tree: [lean, beat, -foot],
         });
     }
     /// Sprite at native size centred on a point.
@@ -358,10 +371,12 @@ impl Gpu {
         });
         let layers = Layers::new(&device, &globals, far_open, far_deep);
         let (s, rows) = (SIZE as u32, atlas.rows() as u32);
+        // Below the sprites lie the pictures of the trees and then those of the ground.
+        let all = rows + (grove::ROWS + turf::ROWS) as u32;
         let bind = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
-        let at = tex(&device, s, rows + ROWS as u32, ALBEDO, bind);
+        let at = tex(&device, s, all, ALBEDO, bind);
         upload(&queue, &at, s, rows, 4, &atlas.color);
-        let nt = tex(&device, s, rows + ROWS as u32, NORMAL, bind);
+        let nt = tex(&device, s, all, NORMAL, bind);
         upload(&queue, &nt, s, rows, 4, &atlas.normal);
         let (av, nv) = (view(&at), view(&nt));
         let sprite_bg = [
