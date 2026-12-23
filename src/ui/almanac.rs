@@ -100,7 +100,7 @@ const DANGERS: [(&str, &str); 6] = [
     ),
     (
         "When someone dies",
-        "Their light goes back to the land and something grows there. A stone stays where they fell. Press E beside it to read who they were and to take back what they carried. Friends grieve for a while and visit. It passes, sooner in good company.",
+        "Their light says goodbye to a friend and goes back to the land. What grows there belongs to that land. A stone with their name stands near the first campfire. Press E beside it to read who they were and to take back what they carried. Friends grieve for a while and visit. It passes, sooner in good company.",
     ),
     (
         "The deep",

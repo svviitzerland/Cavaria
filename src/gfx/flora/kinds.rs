@@ -142,6 +142,16 @@ pub static TREES: LazyLock<Table> = LazyLock::new(|| {
     ron::from_str(src).unwrap_or_else(|e| panic!("trees.ron: {e}"))
 });
 
+/// Bark and leaves of a young tree in this land, the leaves in shade, middle and light. It comes after
+/// the first of the trees there that has any.
+pub fn young(land: u8) -> ([u8; 3], [[u8; 3]; 3]) {
+    let own = &TREES.lands[usize::from(land)];
+    let mut kinds = own.groups.iter().flatten().map(|n| &TREES.kinds[TREES.number(n)]);
+    let (bark, leaf) = kinds.find_map(|k| Some((k.bark.low.1, k.leaf.as_ref()?))).expect("a leaf");
+    let Tones(a, b, c) = leaf.turned.filter(|_| own.year[1] > 0.5).unwrap_or(leaf.green);
+    (bark, [a, b, c])
+}
+
 /// What the year has done to the trees: fresh green, turned leaves, bare boughs, snow, in steps from 0 to 16.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Year([u8; 4]);

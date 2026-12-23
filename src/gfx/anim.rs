@@ -270,6 +270,7 @@ impl Effects {
         }
         self.watch_life(g);
         self.watch_fall(g);
+        self.settle_rites(g);
         self.tracks.tick(g, DT);
     }
 

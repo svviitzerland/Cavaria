@@ -77,6 +77,8 @@ pub struct Look {
     pub rot: f32,
     pub flip: bool,
     pub glow: f32,
+    /// How far it is bleached. In the glow layer: how far it covers what is behind it, 0 for
+    /// plain light. A dark colour that covers takes light away.
     pub white: f32,
 }
 impl Default for Look {
@@ -122,6 +124,18 @@ impl Batch {
     pub fn at(&mut self, s: Spr, c: Vec2, l: Look) {
         let (w, h) = (f32::from(s.w), f32::from(s.h));
         self.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, l);
+    }
+}
+
+#[cfg(test)]
+impl Batch {
+    /// The corners of all that is drawn, nothing of it being turned.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        self.0.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), q| {
+            let [x, y, w, h] = q.rect;
+            let (c, half) = (Vec2::new(x, y), Vec2::new(w, h) * 0.5);
+            (lo.min(c - half), hi.max(c + half))
+        })
     }
 }
 
@@ -280,12 +294,7 @@ impl Gpu {
                     targets: &[(TextureFormat, Option<BlendState>)]| {
             let targets: Vec<_> = targets
                 .iter()
-                .map(|(f, b)| {
-                    // Light that is added lets as much through as before.
-                    let write_mask =
-                        if fs == "fs_add" && b.is_none() { ColorWrites::empty() } else { ColorWrites::ALL };
-                    Some(ColorTargetState { format: *f, blend: *b, write_mask })
-                })
+                .map(|(f, b)| Some(ColorTargetState { format: *f, blend: *b, write_mask: ColorWrites::ALL }))
                 .collect();
             device.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(fs),
@@ -316,14 +325,18 @@ impl Gpu {
                 cache: None,
             })
         };
-        let one = BlendComponent {
-            src_factor: BlendFactor::One,
-            dst_factor: BlendFactor::One,
+        // Light adds up, and what covers takes away from what was there first and from the far land behind it.
+        let blend = |src_factor, dst_factor| BlendComponent {
+            src_factor,
+            dst_factor,
             operation: BlendOperation::Add,
         };
+        let over = blend(BlendFactor::One, BlendFactor::OneMinusSrcAlpha);
         let gbuf = pipe(&sprite, "vs_world", "fs_gbuf", true, &[(ALBEDO, None), (NORMAL, None)]);
-        let glow = Some(BlendState { color: one, alpha: one });
-        let add = pipe(&sprite, "vs_world", "fs_add", true, &[(HDR, glow), (HDR, None)]);
+        let glow = Some(BlendState { color: over, alpha: over });
+        // Which far land it is, open or below, stays as it was.
+        let held = Some(BlendState { color: over, alpha: blend(BlendFactor::Zero, BlendFactor::One) });
+        let add = pipe(&sprite, "vs_world", "fs_add", true, &[(HDR, glow), (HDR, held)]);
         let ui = pipe(&sprite, "vs_ui", "fs_ui", true, &[(format, Some(BlendState::ALPHA_BLENDING))]);
         let composite = pipe(&comp, "vs", "fs", false, &[(HDR, None), (HDR, None)]);
         let far_open = pipe(&far, "vs", "fs_open", false, &[(HDR, None)]);

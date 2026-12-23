@@ -1933,7 +1933,7 @@ const TEAL: Rgb = [42, 138, 142];
 
 /// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Lantern bearer,
 /// `g_` and `pg_` are worn garb laid over them.
-pub const PARTS: [&str; 52] = [
+pub const PARTS: [&str; 50] = [
     "k_head",
     "k_head_soot",
     "k_hair",
@@ -1984,8 +1984,6 @@ pub const PARTS: [&str; 52] = [
     "k_sad",
     "k_pain",
     "k_grin",
-    "soul",
-    "soul_head",
 ];
 
 /// The pod a newcomer arrives in: a speckled egg, whole, cracked, or as its two halves.
@@ -2122,31 +2120,6 @@ pub fn part(name: &str) -> Canvas {
             c.px(10, 12, [250, 240, 230]);
             c.px(11, 12, [250, 240, 230]);
             c.px(12, 11, [92, 36, 44]);
-            return c;
-        }
-        // A soul: shoulders of light and a calm face. Tinted and made to glow where drawn.
-        "soul" => {
-            for (y, a, b) in [
-                (6, 5, 10),
-                (7, 4, 11),
-                (8, 4, 11),
-                (9, 4, 11),
-                (10, 4, 11),
-                (11, 4, 11),
-                (12, 5, 11),
-                (13, 5, 11),
-            ] {
-                for x in a..=b {
-                    c.px(x, y, if y < 8 { [255; 3] } else { [232, 238, 246] });
-                }
-            }
-            return c;
-        }
-        "soul_head" => {
-            c.oval(8.0, 9.0, 4.6, 4.2, [255; 3]);
-            for (x, y) in [(9, 9), (10, 10), (12, 9), (12, 10), (9, 10)] {
-                c.px(x, y, [16, 24, 44]);
-            }
             return c;
         }
         "k_hair" => {
