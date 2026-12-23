@@ -70,6 +70,8 @@ pub struct Trek {
     pub found: bool,
     /// Ore they came upon that nobody has the pick for.
     pub saw: Option<(ItemId, P)>,
+    /// The rope somebody hangs on right now.
+    pub haul: Option<super::aims::Haul>,
 }
 
 pub(super) fn far(a: P, b: P) -> i32 {
@@ -266,7 +268,7 @@ impl Game {
         if self.ext.mind.no_trek || self.tense() || !self.ext.brain.reach.ready {
             return;
         }
-        let lost = self.aim_lost().filter(|_| self.can_seek());
+        let lost = if self.can_seek() { self.aim_rope() } else { None };
         if lost.is_none() && !self.trek_morning() {
             return;
         }

@@ -270,7 +270,7 @@ fn nobody_sets_out_without_an_aim() {
 }
 
 /// In a hole under a ceiling nobody can climb out of, dig out of or build out of: the others come
-/// with a rope.
+/// with a rope, and hand over hand it brings them up.
 #[test]
 fn someone_lost_is_fetched() {
     let mut g = setting_out(5);
@@ -293,23 +293,28 @@ fn someone_lost_is_fetched() {
     stand(&mut g, i, (x, y + 11));
     // Has tried and tried.
     g.kin[i].gear.lost = 9;
-    let (mut sought, mut was) = (false, there(&g));
-    for _ in 0..400 {
-        for it in [item::WOOD, item::PLATFORM] {
-            let n = g.stores.get(it);
-            g.stores.take(it, n);
+    let (mut sought, mut was, mut hung) = (false, there(&g), 0);
+    for n in 0..(400.0 / DT) as usize {
+        if n % 60 == 0 {
+            for it in [item::WOOD, item::PLATFORM] {
+                let n = g.stores.get(it);
+                g.stores.take(it, n);
+            }
+            g.mobs.clear();
         }
-        run(&mut g, 1.0);
-        g.mobs.clear();
+        g.step(&Input::default());
+        g.fx.clear();
         sought |= g.ext.mind.trek.as_ref().is_some_and(|t| t.aim == Aim::Lost(id));
+        hung += u32::from(g.hangs(id));
         let now = there(&g);
-        assert!(far(now, was) < 45, "whisked from {was:?} to {now:?}");
+        assert!(far(now, was) <= 2, "whisked from {was:?} to {now:?}");
         was = now;
         if sought && g.ext.mind.trek.is_none() {
             break;
         }
     }
     assert!(sought, "nobody went to look");
+    assert!((60..600).contains(&hung), "{hung} ticks on the rope");
     assert!(far(was, (hx, hy)) < 60, "still at {was:?}: {}", g.kin[i].thought);
     let told = &g.chronicle.iter().rfind(|c| c.1.contains("came home")).unwrap().1;
     assert!(told.contains("is back"), "{told}");

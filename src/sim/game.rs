@@ -200,6 +200,15 @@ pub enum Fx {
         text: String,
         ok: bool,
     },
+    /// Somebody lost comes up on a rope (aims.rs): who pulls, who hangs on it, the tiles it runs over from below, and the
+    /// seconds it takes.
+    Haul {
+        at: Vec2,
+        by: u32,
+        who: u32,
+        way: Vec<(i32, i32)>,
+        secs: f32,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

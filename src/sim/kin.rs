@@ -503,8 +503,12 @@ impl Game {
         self.hand_out();
         let mut dead = None;
         self.rescue_call();
+        self.haul_tick();
         for i in 0..self.kin.len() {
             self.kin_needs(i);
+            if self.hangs(self.kin[i].id) {
+                continue;
+            }
             self.kin_unstick(i);
             self.kin_hazards(i);
             if self.kin[i].downed > 0.0 {

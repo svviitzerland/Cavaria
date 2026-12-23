@@ -289,6 +289,8 @@ pub struct Life {
     pub tips: bool,
     /// What has just come out of the water, for everybody near.
     pub catches: Vec<super::landing::Catch>,
+    /// Ropes with somebody on them.
+    pub ropes: Vec<super::rope::Rope>,
     /// What is remembered of each creature in sight (beasts.rs).
     pub beasts: Vec<super::beasts::Beast>,
     beat: u32,
@@ -1365,6 +1367,11 @@ impl Effects {
                 self.life.catches.retain(|c| c.who != who);
                 self.life.catches.push(super::landing::Catch::new(*at, &n));
             }
+            Fx::Haul { by, who, way, secs, .. } => {
+                self.life.ropes.retain(|r| r.who != *who);
+                let (by, who, way, secs) = (*by, *who, way.clone(), *secs);
+                self.life.ropes.push(super::rope::Rope { by, who, way, t: 0.0, secs });
+            }
             _ => {}
         }
     }
@@ -1521,6 +1528,8 @@ impl Effects {
         ones.retain(|o| o.t < o.secs + 0.25);
         self.life.ones = ones;
         self.catches_tick(w);
+        self.life.ropes.iter_mut().for_each(|r| r.t += DT);
+        self.life.ropes.retain(|r| r.t < r.secs);
         self.said_tick();
         self.rites_tick();
     }

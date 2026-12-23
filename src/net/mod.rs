@@ -282,6 +282,7 @@ pub fn fx_at(f: &Fx) -> Option<glam::Vec2> {
         | Fx::Scene { at, .. }
         | Fx::Act { at, .. }
         | Fx::Caught { at, .. }
+        | Fx::Haul { at, .. }
         | Fx::Sound(_, at) => Some(*at),
         Fx::Passing { who, .. } => Some(who.body.pos),
         _ => None,

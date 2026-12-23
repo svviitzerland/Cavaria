@@ -1,13 +1,16 @@
 //! What an expedition goes out for, and what it tells at home. Nobody sets out without an aim: one
 //! of their own who is lost, something the Stores are short of, a place somebody found, or ground
 //! nobody has seen. Without any of these the Kin stay and work.
+use super::body::DT;
 use super::db::{ItemId, Tool, db, item, item_def, tile_def};
 use super::game::{Fx, Game};
 use super::mind::Woe;
-use super::path::P;
+use super::path::{self, P};
+use super::stage::Do;
 use super::tales::short;
 use super::trek::{Stage, Trek, WAY, far, list};
 use super::world::PlaceKind;
+use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
 /// How near a party has to have been for a spot to count as seen.
@@ -24,6 +27,12 @@ const ROPE: i32 = 30;
 /// others to come. A try takes two seconds.
 pub(super) const LOST: u16 = 5;
 pub(super) const WAITS: u16 = 90;
+/// Tiles looked at for where a rope can run.
+const LINE: usize = 1500;
+/// Seconds for one pull at it, the tiles each brings somebody nearer, and how long two are glad afterwards.
+const PULL: f32 = 0.5;
+const TAKE: f32 = 2.8;
+const HUG: f32 = 1.3;
 /// Journeys over the hills: how far the first goes, how much further each next one, and the last.
 const HILLS: [i32; 5] = [160, 230, 300, 360, 420];
 
@@ -39,6 +48,44 @@ pub enum Aim {
     /// A place somebody found and nobody from home has looked into since.
     Place(String),
 }
+/// Somebody on a rope: who pulls and who hangs on it, the tiles it runs over from below, and the seconds since the first
+/// pull.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Haul {
+    pub by: u32,
+    pub who: u32,
+    pub way: Vec<P>,
+    pub t: f32,
+}
+impl Haul {
+    fn long(&self) -> f32 {
+        self.way.windows(2).map(|s| foot(s[0]).distance(foot(s[1]))).sum()
+    }
+    /// Seconds until they are up.
+    pub fn secs(&self) -> f32 {
+        (self.long() / TAKE).ceil() * PULL
+    }
+    /// Where they hang by now, with a little rest after every pull. None once they are up.
+    fn spot(&self) -> Option<Vec2> {
+        let k = (self.t / PULL).fract();
+        let mut left = ((self.t / PULL).floor() + k * k * (3.0 - 2.0 * k)) * TAKE;
+        for s in self.way.windows(2) {
+            let (a, b) = (foot(s[0]), foot(s[1]));
+            let d = a.distance(b);
+            if left < d {
+                return Some(a.lerp(b, left / d));
+            }
+            left -= d;
+        }
+        None
+    }
+}
+/// Where the feet stand on a tile.
+fn foot(p: P) -> Vec2 {
+    vec2(p.0 as f32 + 0.5, p.1 as f32 + 1.0)
+}
+
 impl Aim {
     /// To go after "two Kin are going 40 fathoms down".
     pub fn words(&self, g: &Game) -> String {
@@ -206,34 +253,116 @@ impl Game {
         true
     }
 
-    /// The party stands where the way ends: a rope goes down, and whoever was lost comes home with
-    /// them the way they came.
+    /// The party stands where the way ends: a rope goes down to whoever was lost.
     pub(super) fn find_lost(&mut self, i: usize, id: u32) {
+        if self.ext.mind.trek.as_ref().is_some_and(|t| t.haul.is_some()) {
+            // One pulls, the others keep out of the way.
+            self.kin[i].wait = 0.5;
+            return;
+        }
         let from = self.kin[i].tile();
         let Some(j) = self.kin.iter().position(|k| k.id == id) else {
             self.trek_home("Nobody here any more. Home.");
             return;
         };
-        if far(self.kin[j].tile(), from) > ROPE + 6 {
+        let at = self.kin[j].tile();
+        if far(at, from) > ROPE + 6 {
             self.trek_home("They are not here. Home.");
             return;
         }
-        let at = self.kin[i].body.pos;
-        let k = &mut self.kin[j];
-        k.body.pos = at;
-        k.body.was = at;
-        k.body.vel = glam::Vec2::ZERO;
-        k.reset_task();
-        k.gear.lost = 0;
-        k.think("You came. I knew it. I was nearly sure.");
-        self.fx.push(Fx::Ring { at, r: 6.0, color: [1.0, 0.9, 0.7], ping: false });
-        let name = self.called(id);
+        let beside = |p: P| far(p, from) <= 1;
+        let Some(way) = self.rope(at, from, beside) else {
+            if !self.ext.brain.cut.get() {
+                self.trek_home("There is rock between us and no way through. Home.");
+            }
+            return;
+        };
+        let haul = Haul { by: self.kin[i].id, who: id, way: way.clone(), t: 0.0 };
+        let (by, secs, name) = (haul.by, haul.secs(), self.called(id));
         self.kin[i].think(format!("Got you, {name}. Hold the rope."));
+        self.kin[i].facing = if at.0 < from.0 { -1 } else { 1 };
+        self.kin[j].reset_task();
+        self.kin[j].gear.cuts = 0;
+        self.kin[j].think("A rope! Pull! I hold on.");
+        self.act(by, Do::Tug, secs);
+        self.fx.push(Fx::Haul { at: self.kin[i].body.pos, by, who: id, way, secs });
+        if let Some(t) = &mut self.ext.mind.trek {
+            t.haul = Some(haul);
+        }
+    }
+
+    /// Someone to fetch, and the end of a known way from which a rope gets to them. Nobody goes out for somebody with rock all
+    /// around: home calls them back.
+    pub(super) fn aim_rope(&mut self) -> Option<(Aim, P, bool)> {
+        let (aim, near, over) = self.aim_lost()?;
+        let j = self.kin.iter().position(|k| aim == Aim::Lost(k.id))?;
+        let at = self.kin[j].tile();
+        let spots = self.ext.brain.reach.spots().iter().copied();
+        let ends: Vec<P> = spots.filter(|p| far(*p, at) <= ROPE && self.trek_way(*p)).collect();
+        let Some(way) = self.rope(at, near, |p| ends.contains(&p)) else {
+            self.kin[j].gear.lost = WAITS;
+            return None;
+        };
+        Some((aim, *way.last()?, over))
+    }
+
+    /// Where a rope can run from whoever is lost to a firm spot: through open air, round the corners.
+    fn rope(&self, at: P, to: P, goal: impl Fn(P) -> bool) -> Option<Vec<P>> {
+        if !self.room(LINE) {
+            return None;
+        }
+        let w = &self.world;
+        let spent = Some(&self.ext.brain.nodes);
+        let rules = path::Rules { max: LINE, build: Some(&|_| true), spent, ..Default::default() };
+        let firm = |p: P| path::stands(w, p.0, p.1, true);
+        path::route(w, at, to, &rules, |p, laid| !laid && goal(p) && firm(p)).map(|r| r.0)
+    }
+
+    /// Does this one hang on a rope? Then nothing else moves them.
+    pub(super) fn hangs(&self, id: u32) -> bool {
+        self.ext.mind.trek.as_ref().and_then(|t| t.haul.as_ref()).is_some_and(|h| h.who == id)
+    }
+
+    /// Hand over hand whoever hangs on the rope comes nearer, and goes home with the others the way they came.
+    pub(super) fn haul_tick(&mut self) {
+        let Some(mut h) = self.ext.mind.trek.as_mut().and_then(|t| t.haul.take()) else { return };
+        let up = |id: u32| self.kin.iter().position(|k| k.id == id && k.downed <= 0.0);
+        // Nobody to pull any more, or nobody to hold on: it hangs slack.
+        let (Some(i), Some(j)) = (up(h.by), up(h.who)) else { return };
+        h.t += DT;
+        self.kin[i].wait = self.kin[i].wait.max(0.3);
+        let k = &mut self.kin[j];
+        if let Some(p) = h.spot() {
+            if (p.x - k.body.pos.x).abs() > 0.01 {
+                k.facing = if p.x > k.body.pos.x { 1 } else { -1 };
+            }
+            k.walk += p.distance(k.body.pos);
+            k.body.pos = p;
+            k.body.vel = Vec2::ZERO;
+            k.climbing = true;
+            if let Some(t) = &mut self.ext.mind.trek {
+                t.haul = Some(h);
+            }
+            return;
+        }
+        let at = h.way.last().map_or(k.body.pos, |p| foot(*p));
+        k.body.pos = at;
+        k.climbing = false;
+        k.gear.lost = 0;
         if let Some(t) = &mut self.ext.mind.trek {
             t.found = true;
-            t.who.push(id);
         }
         self.trek_home("Together again. Home.");
+        if let Some(t) = &mut self.ext.mind.trek {
+            t.who.push(h.who);
+        }
+        self.kin[j].think("You came. I knew it. I was nearly sure.");
+        self.fx.push(Fx::Ring { at, r: 6.0, color: [1.0, 0.9, 0.7], ping: false });
+        for n in [i, j] {
+            self.act(self.kin[n].id, Do::Hug, HUG);
+            self.kin[n].wait = HUG;
+        }
+        self.kin[j].facing = -self.kin[i].facing;
     }
 
     // ---- what they tell ------------------------------------------------------------------------

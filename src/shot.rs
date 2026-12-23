@@ -574,7 +574,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             s.run(g, 2.5, &aim(g, vec2(4.0, -1.0)));
         }
         "shaft" | "helpers" | "bridge" => kin_scene(name, g, s),
-        n if ["built", "trek", "way_"].iter().any(|k| n.starts_with(k)) => settle::stage(n, g, s),
+        n if ["built", "trek", "way_", "rope"].iter().any(|k| n.starts_with(k)) => settle::stage(n, g, s),
         n if far::stage(n, g, s) => {}
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "seal4", "camp0", "vault1", "shrine1"
