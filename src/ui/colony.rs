@@ -4,7 +4,6 @@ use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, TEAL, rect};
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
 use crate::sim::db::{ItemId, item_def};
-use crate::sim::feel::CLOTHES;
 use crate::sim::game::{Cmd, Game};
 use crate::sim::mind::Habit;
 use crate::sim::renown::{Perk, data, perk};
@@ -12,6 +11,7 @@ use crate::sim::rooms::Kind;
 use crate::sim::season::Season;
 use crate::sim::siege::KEYS;
 use crate::sim::trek::Stage;
+use crate::sim::words::many;
 
 impl Panels {
     pub(super) fn colony(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
@@ -369,10 +369,7 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     if g.world.now.until(Season::Winter) <= WINTER_NEWS && !g.ext.year.still {
         now.push(format!("{} {}", winter_when(g), g.winter_words()));
     }
-    let amount = |(it, n): &(ItemId, u32)| {
-        let label = &item_def(*it).label;
-        if CLOTHES.contains(it) { count(*n, label) } else { format!("{n} {label}") }
-    };
+    let amount = |(it, n): &(ItemId, u32)| format!("{n} {}", many(&item_def(*it).label, *n));
     let short: Vec<String> = g.lacking().iter().take(4).map(amount).collect();
     if !short.is_empty() {
         now.push(format!("The Stores are short of {}.", crate::sim::trek::list(&short)));
