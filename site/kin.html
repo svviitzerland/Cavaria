@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-idv="1a029b28">
+<html lang="en" data-idv="cf8ffb66">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -22,7 +22,7 @@
 <link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/site.css?v=f2441be8">
 <script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
-<script src="js/site.js?v=e890a931" defer></script>
+<script src="js/site.js?v=04734dbb" defer></script>
 </head>
 <body data-page="kin">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -32,6 +32,7 @@
     <nav class="links" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
       <a href="start.html"><span data-i18n="nav.start">Start</span></a>
       <a href="controls.html"><span data-i18n="nav.controls">Controls</span></a>
+      <a href="chat.html"><span data-i18n="nav.chat">Chat</span></a>
       <a href="items.html"><span data-i18n="nav.items">Items</span></a>
       <a href="blocks.html"><span data-i18n="nav.blocks">Blocks</span></a>
       <a href="creatures.html"><span data-i18n="nav.creatures">Creatures</span></a>
@@ -58,6 +59,7 @@
   <nav class="menu-grid" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
     <a href="start.html"><span class="ico"><img class="px fit" src="img/icons/i_workbench.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.start">Start</b><small data-i18n="sub.start">The first 10 minutes</small></span></a>
     <a href="controls.html"><span class="ico"><img class="px fit" src="img/icons/i_torch.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.controls">Controls</b><small data-i18n="sub.controls">Keys and mouse</small></span></a>
+    <a href="chat.html"><span class="ico"><img class="px fit" src="img/icons/i_horn_bone.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.chat">Chat</b><small data-i18n="sub.chat">Talk and commands</small></span></a>
     <a href="items.html"><span class="ico"><img class="px fit" src="img/icons/i_pick_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.items">Items</b><small data-i18n="sub.items">Tools, gear, food</small></span></a>
     <a href="blocks.html"><span class="ico"><img class="px fit" src="img/icons/t_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.blocks">Blocks</b><small data-i18n="sub.blocks">Stone, ore, plants</small></span></a>
     <a href="creatures.html"><span class="ico"><img class="px fit" src="img/icons/c_woolback.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.creatures">Creatures</b><small data-i18n="sub.creatures">Beasts and thieves</small></span></a>
@@ -127,8 +129,18 @@
   </div>
 
   <h2 id="ill" data-i18n="life.ill.h">Illness</h2>
-  <div class="grid two">
-    <div class="card"><p data-i18n="life.ill.p">Cold, bad food, spores, old wounds, the Hush and lost sleep can make them ill. A warm bed, tea or soup and a friend nearby mend it. Only long neglect can kill.</p></div>
+  <p class="dim" data-i18n="ill.p">Kin fall ill for a reason, and you can see which illness it is from how they carry themselves.</p>
+  <div class="grid">
+    <div class="card"><h3 data-i18n="ill.shivers.h">The shivers</h3><p data-i18n="ill.shivers.p">Cold and wet. They shiver, sneeze and rub their arms.</p><p class="dim" data-i18n="ill.shivers.c">A warm room, a bed and something hot.</p><p><a class="mini" href="items.html#soup"><img class="px" src="img/icons/i_soup.png" alt="" width="22" height="22" loading="lazy">Deepfish Soup</a><a class="mini" href="items.html#stew"><img class="px" src="img/icons/i_stew.png" alt="" width="22" height="22" loading="lazy">Mushroom Stew</a><a class="mini" href="items.html#chowder"><img class="px" src="img/icons/i_chowder.png" alt="" width="22" height="22" loading="lazy">Hillside Chowder</a><a class="mini" href="items.html#tea"><img class="px" src="img/icons/i_tea.png" alt="" width="22" height="22" loading="lazy">Glowcap Tea</a></p></div>
+    <div class="card"><h3 data-i18n="ill.belly.h">Bad belly</h3><p data-i18n="ill.belly.p">Doubtful food. They hold their belly and slump.</p><p class="dim" data-i18n="ill.belly.c">It passes. Tea or bread settles it.</p><p><a class="mini" href="items.html#tea"><img class="px" src="img/icons/i_tea.png" alt="" width="22" height="22" loading="lazy">Glowcap Tea</a><a class="mini" href="items.html#bread"><img class="px" src="img/icons/i_bread.png" alt="" width="22" height="22" loading="lazy">Bread</a><a class="mini" href="items.html#berry"><img class="px" src="img/icons/i_berry.png" alt="" width="22" height="22" loading="lazy">Berries</a></p></div>
+    <div class="card"><h3 data-i18n="ill.spores.h">Spore cough</h3><p data-i18n="ill.spores.p">Too long in the glowing woods. They cough and hold their chest.</p><p class="dim" data-i18n="ill.spores.c">Clean air, rest and tea.</p><p><a class="mini" href="items.html#tea"><img class="px" src="img/icons/i_tea.png" alt="" width="22" height="22" loading="lazy">Glowcap Tea</a><a class="mini" href="items.html#jam"><img class="px" src="img/icons/i_jam.png" alt="" width="22" height="22" loading="lazy">Berry Jam</a><a class="mini" href="items.html#soup"><img class="px" src="img/icons/i_soup.png" alt="" width="22" height="22" loading="lazy">Deepfish Soup</a></p></div>
+    <div class="card"><h3 data-i18n="ill.wound.h">Wound fever</h3><p data-i18n="ill.wound.p">A wound left alone. They limp and hold their arm.</p><p class="dim" data-i18n="ill.wound.c">A clean dressing and bed.</p><p><a class="mini" href="items.html#tonic_red"><img class="px" src="img/icons/i_tonic_red.png" alt="" width="22" height="22" loading="lazy">Red Tonic</a><a class="mini" href="items.html#resin"><img class="px" src="img/icons/i_resin.png" alt="" width="22" height="22" loading="lazy">Resin</a><a class="mini" href="items.html#rag"><img class="px" src="img/icons/i_rag.png" alt="" width="22" height="22" loading="lazy">Rag</a><a class="mini" href="items.html#stew"><img class="px" src="img/icons/i_stew.png" alt="" width="22" height="22" loading="lazy">Mushroom Stew</a></p></div>
+    <div class="card"><h3 data-i18n="ill.quiet.h">The quiet</h3><p data-i18n="ill.quiet.p">The Hush brushed past. They stare and say little.</p><p class="dim" data-i18n="ill.quiet.c">Firelight and company.</p><p><a class="mini" href="items.html#jam"><img class="px" src="img/icons/i_jam.png" alt="" width="22" height="22" loading="lazy">Berry Jam</a><a class="mini" href="items.html#tea"><img class="px" src="img/icons/i_tea.png" alt="" width="22" height="22" loading="lazy">Glowcap Tea</a><a class="mini" href="items.html#pie"><img class="px" src="img/icons/i_pie.png" alt="" width="22" height="22" loading="lazy">Berry Pie</a></p></div>
+    <div class="card"><h3 data-i18n="ill.worn.h">Worn through</h3><p data-i18n="ill.worn.p">No sleep for too long. They rub their eyes and yawn.</p><p class="dim" data-i18n="ill.worn.c">Sleep.</p><p><a class="mini" href="items.html#bread"><img class="px" src="img/icons/i_bread.png" alt="" width="22" height="22" loading="lazy">Bread</a><a class="mini" href="items.html#pie"><img class="px" src="img/icons/i_pie.png" alt="" width="22" height="22" loading="lazy">Berry Pie</a><a class="mini" href="items.html#stew"><img class="px" src="img/icons/i_stew.png" alt="" width="22" height="22" loading="lazy">Mushroom Stew</a></p></div>
+  </div>
+  <div class="grid two" style="margin-top:12px">
+    <div class="card"><h3><img class="px fit" src="img/icons/i_tea.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="ill.care.h">Care</span></h3><p data-i18n="ill.care.p">A warm bed, the right food or drink and a friend at the bedside. Stand beside them with something that helps and press E.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/i_bed.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="ill.bed.h">In bed</span></h3><p data-i18n="ill.bed.p">Someone who is badly ill stops working and goes to bed. Only long neglect can kill, and you are warned first.</p></div>
   </div>
 
   <h2 id="goodbye" data-i18n="bye.h">Saying goodbye</h2>
@@ -151,7 +163,7 @@
       <p data-i18n="foot.what">A 2D mining and colony game.</p>
       <p class="dim" data-i18n="foot.data">Every number here comes from the game's own data.</p>
     </div>
-    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
+    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="chat.html" data-i18n="nav.chat">Chat</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
     <nav aria-label="Wiki" data-i18n-a="aria-label:foot.wiki"><h2 class="ft" data-i18n="foot.wiki">Wiki</h2><ul><li><a href="items.html" data-i18n="nav.items">Items</a></li><li><a href="blocks.html" data-i18n="nav.blocks">Blocks</a></li><li><a href="creatures.html" data-i18n="nav.creatures">Creatures</a></li><li><a href="recipes.html" data-i18n="nav.recipes">Recipes</a></li></ul></nav>
     <nav aria-label="Project" data-i18n-a="aria-label:foot.project"><h2 class="ft" data-i18n="foot.project">Project</h2><ul>
       <li><a href="https://github.com/svviitzerland/Cavaria">GitHub</a></li>

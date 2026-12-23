@@ -46,6 +46,10 @@ SHOTS = {
     "year_winter": ("land0", 8, 21),
     "lake_summer": ("lake", 14, None),
     "lake_winter": ("lake", 14, 21),
+    "icefish": ("icefish", 14, 21),
+    "coats": ("coats", 8, 21),
+    # The line for talk and commands, as the game shows it.
+    "chat": ("ui:line_fits", 7, None),
     # The eight lands.
     "land_green": ("land0", 9, None),
     "land_snow": ("land1", 7, 21),
@@ -88,7 +92,7 @@ def render(shot, name, size):
         return Image.open(out).convert("RGB")
     scene, seed, day = shot
     env = dict(os.environ, CAVARIA_DATA=os.environ.get("CAVARIA_DATA", os.path.join(ROOT, ".data")))
-    args = [BIN, "shot", f"show:{scene}", out, str(seed), size] + ([f"day={day}"] if day else [])
+    args = [BIN, "shot", scene if ":" in scene else f"show:{scene}", out, str(seed), size] + ([f"day={day}"] if day else [])
     subprocess.run(["nice", "-n", "15", *args], check=True, env=env, stdout=subprocess.DEVNULL)
     return Image.open(out).convert("RGB")
 
