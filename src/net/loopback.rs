@@ -293,6 +293,7 @@ mod tests {
         let m = &mut l.server.ext.mind;
         m.built = 3;
         m.far = 210;
+        m.site_left = 17;
         m.plans.insert((5, 5));
         m.trek = Some(crate::sim::trek::Trek { who: vec![who], goal: (40, 90), ..Default::default() });
         l.server.ext.renown.perks = vec!["delvers".into()];
@@ -306,6 +307,7 @@ mod tests {
         let (a, b) = (&l.server.ext, &l.client.ext);
         assert_eq!((b.mind.built, b.mind.far), (3, 210));
         assert_eq!(b.mind.plans, a.mind.plans);
+        assert_eq!(b.mind.site_left, 17, "the panel counts the same blocks");
         assert_eq!(b.renown.rank("delvers"), 5);
         assert!(l.client.boons.of(crate::sim::renown::Boon::Dig) > 0.2, "and it counts for them");
         assert_eq!(b.mind.trek.is_some(), a.mind.trek.is_some());

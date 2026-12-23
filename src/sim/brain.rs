@@ -188,8 +188,6 @@ pub struct Brain {
     pub reach: super::reach::Reach,
     /// The search for ground to build on, and how far along the search for a mine is.
     pub hunt: Option<super::build::Hunt>,
-    /// Steps still to do on the site when last looked at.
-    pub site_left: usize,
     pub mine_look: usize,
     /// The way the party that is away is taking, home first.
     pub trek_path: Vec<P>,
@@ -1355,7 +1353,7 @@ impl Game {
     /// Is anybody standing in this tile?
     pub fn tile_taken(&self, p: P) -> bool {
         let b = Body::new(tile_center(p.0, p.1) + vec2(0.0, 0.5), 0.98, 0.98);
-        self.player.body.overlaps(&b)
+        self.player_in(&b)
             || self.kin.iter().any(|k| k.body.overlaps(&b))
             || self.mobs.iter().any(|m| m.hp > 0.0 && m.body.overlaps(&b))
     }

@@ -81,10 +81,16 @@ pub fn decode(b: &[u8]) -> Result<Game, String> {
     }
     g.world.generator = made;
     g.world.set_parts(parts, far).map_err(|_| DAMAGED.to_string())?;
-    g.ext = ron::from_str(&named).unwrap_or_else(|e| {
-        eprintln!("colony extras unreadable, starting them fresh: {e}");
-        Ext::default()
-    });
+    g.ext = match ron::from_str(&named) {
+        Ok(ext) => ext,
+        // A list of choices has grown since: a later build wrote this. Without its extras a colony
+        // would lose its tools, packs and renown, and the next save would make that final.
+        Err(e) if matches!(e.code, ron::Error::NoSuchEnumVariant { .. }) => return Err(NEWER.into()),
+        Err(e) => {
+            eprintln!("colony extras unreadable, starting them fresh: {e}");
+            Ext::default()
+        }
+    };
     // How far the player had fallen is not in the file: they fall from where they are.
     g.player.fall_from = g.player.body.pos.y;
     g.refresh();
@@ -121,6 +127,25 @@ mod tests {
         assert_eq!(decode(b"CAVR\x01\x00garbage").err().as_deref(), Some(DAMAGED));
         assert_eq!(decode(b"nope").err().as_deref(), Some(DAMAGED));
         assert_eq!(decode(&good[..good.len() / 2]).err().as_deref(), Some(DAMAGED));
+    }
+
+    /// Extras are read by name, so a later build can add to them. A new name in a list of choices is
+    /// the one thing that cannot be read here, and must not cost the colony all the others.
+    #[test]
+    fn a_choice_from_a_later_build_is_refused_and_not_lost() {
+        let mut g = Game::new(3);
+        g.ext.life.ask = Some(crate::sim::asks::Ask::default());
+        let named = ron::to_string(&g.ext).expect("extras serialise");
+        let at = named.find("want:").expect("an ask wants something") + 5;
+        let end = at + named[at..].find([',', '(', ')']).expect("and something follows");
+        let later = format!("{}Moonlight{}", &named[..at], &named[end..]);
+        let raw = lz4_flex::decompress_size_prepended(&encode(&g)[6..]).expect("unpacks");
+        let old = postcard::to_stdvec(&named).expect("text serialises");
+        let cut = raw.windows(old.len()).position(|w| w == old).expect("the extras are in there");
+        let new = postcard::to_stdvec(&later).expect("text serialises");
+        let mut b = [MAGIC.as_slice(), &VERSION.to_le_bytes()].concat();
+        b.extend(lz4_flex::compress_prepend_size(&[&raw[..cut], &new, &raw[cut + old.len()..]].concat()));
+        assert_eq!(decode(&b).err().as_deref(), Some(NEWER));
     }
 
     #[test]

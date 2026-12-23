@@ -68,6 +68,8 @@ pub struct Mind {
     pub no_build: bool,
     pub no_trek: bool,
     pub site: Option<Site>,
+    /// Blocks it still needs, for the Colony panel of everyone who plays.
+    pub site_left: usize,
     pub mine: Option<Mine>,
     /// Mines dug so far.
     pub mines: u32,
