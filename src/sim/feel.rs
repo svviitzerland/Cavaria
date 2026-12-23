@@ -177,10 +177,7 @@ impl Game {
         let sky = &self.ext.nature.weather;
         let rained = open && sky.rain > 0.3 && w.falls(at.0) == Falls::Rain;
         if rained {
-            cold = cold.max(
-                if sky.rain > 0.45 { 0.42 } else { 0.12 }
-                    * if super::ready::mutant("rain") { 1.0 } else { soaks },
-            );
+            cold = cold.max(if sky.rain > 0.45 { 0.42 } else { 0.12 } * soaks);
         } else if open && self.blizzard(at.0) {
             cold += 0.25;
         }
@@ -192,7 +189,7 @@ impl Game {
         let mut hot = (air - 0.3).max(0.0) * 0.84;
         if !open {
             hot = if w.biome_at(at.0, at.1) == BiomeId::Ember { hot.min(0.2) } else { 0.0 };
-        } else if w.land_warmth(at.0) <= 0.3 || d.wet || rained && !super::ready::mutant("rain") {
+        } else if w.land_warmth(at.0) <= 0.3 || d.wet || rained {
             hot = 0.0;
         } else if shade {
             hot *= LEFT;
@@ -466,7 +463,7 @@ impl Game {
     /// How many people have no piece `n` of `CLOTHES` that the days ahead ask for.
     pub(super) fn without(&self, n: usize) -> u32 {
         let (due, bit) = (self.coming(), 1 << n);
-        if due & bit == 0 || super::ready::mutant("coats") {
+        if due & bit == 0 {
             return 0;
         }
         let bare = |k: &&Kin| {
