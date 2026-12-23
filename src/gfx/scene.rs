@@ -964,6 +964,7 @@ impl Frame {
         }
         fx.wakes(&mut self.world, &mut self.glow, at);
         self.below = self.world.0.len();
+        self.ropes(g, at, fx, ov.between);
         for k in &g.kin {
             let moving = k.step < k.route.len();
             let pose = fx.visit(k.id).and_then(|v| arrival::pose(v, moving, fx.flashes));

@@ -31,6 +31,7 @@ mod pool;
 pub mod props;
 pub mod renderer;
 mod rest;
+mod rope;
 mod saplings;
 pub mod scene;
 pub mod season;

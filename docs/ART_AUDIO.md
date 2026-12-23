@@ -69,6 +69,8 @@ A bigger one that will take the fish is a dark shape first. It comes up from the
 
 **Comfort:** shake, flashes and Hush desaturation are adjustable. Every sound cue that matters also has a visual.
 
+**Somebody on a rope** comes up in pulls of half a second, hand over hand, with a short rest after each (`gfx/rope.rs`). The rope has two strands, runs round the corners of the rock and gives a little between two pulls. Up there the two hold each other for a moment.
+
 **Talk and commands:** nothing of it is there while one plays. Words rise into their place in 0.2 s, in the game's own letters on a soft shade that ends in nothing to the right, and fade in less than half a second. A name has the colour of the seat, the answer to a command speaks lower than people do, and a mistake is the warm red. The line itself is one small dark plate with a golden foot that turns red while something is wrong. What fits stands above it on the same plate, with its icon. Words also stand over the head of whoever said them, on the plates the Kin have.
 
 ## The film

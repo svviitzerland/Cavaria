@@ -33,6 +33,9 @@ const PATIENCE: u32 = 2;
 const MINE_LEN: u16 = 90;
 const MINE_DEEP: i32 = 15;
 const MINES: u32 = 3;
+/// Columns of a mine marked out in one go, and how few marks may be left of them before the next.
+const STRETCH: usize = 6;
+const AHEAD: usize = 5;
 /// What a mine is opened for.
 const MINED: [ItemId; 3] = [item::STONE, item::COAL, item::COPPER_ORE];
 /// How many columns on both sides of home are looked at for a way in.
@@ -669,8 +672,10 @@ impl Game {
             return;
         }
         let site = self.ext.mind.site.clone();
-        let mine_plans =
-            |g: &Game| g.ext.mind.plans.iter().any(|p| !site.as_ref().is_some_and(|s| s.covers(*p)));
+        // The next stretch is marked while they dig the last of this one, so nobody goes home in
+        // between and comes all the way back.
+        let of_mine = |p: &&P| !site.as_ref().is_some_and(|s| s.covers(**p));
+        let left = self.ext.mind.plans.iter().filter(of_mine).count();
         let Some(m) = self.ext.mind.mine else {
             let short = MINED.iter().any(|it| self.short_of(*it));
             if short && self.tick.is_multiple_of(300) && self.ext.brain.reach.ready {
@@ -678,7 +683,7 @@ impl Game {
             }
             return;
         };
-        if mine_plans(self) {
+        if left > AHEAD {
             if self.day > m.day + 1 {
                 self.close_mine();
             }
@@ -689,7 +694,7 @@ impl Game {
         }
         let mut at = m.at;
         let mut dug = 0;
-        for _ in 0..4 {
+        for _ in 0..STRETCH {
             let Some((next, tiles)) = self.mine_step(at, m.dir, m.top) else { break };
             for t in tiles {
                 self.plan(t, Mark::Dig);
@@ -698,7 +703,10 @@ impl Game {
             dug += 1;
         }
         if dug == 0 || m.len >= MINE_LEN {
-            self.close_mine();
+            // What is marked already is still dug.
+            if left == 0 || self.day > m.day + 1 {
+                self.close_mine();
+            }
             return;
         }
         // A torch as they go, so nobody works in the dark.

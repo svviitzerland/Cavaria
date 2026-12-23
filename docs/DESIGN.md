@@ -96,7 +96,7 @@ They have a name, look, two traits, skills that grow, hunger, rest, spirits, fri
 - **Mines.** A sloping tunnel close to home when no stone is within reach.
 - **Ways.** Where a cliff ends their land within 120 tiles of home they lay a path of platforms over it, at most one begun a day.
 - **Expeditions.** Two or three go out on a quiet morning with food and torches, and never without an aim: ore the Stores are short of, a place somebody found, or ground nobody has seen, down below or over the hills. Without six torches they only go over the hills. They come home with something or with news.
-- **The lost.** Whoever finds no way home sits down with the light on. Two or more go after them with a rope at any hour that leaves time before dark. When nobody can, home calls them back.
+- **The lost.** Whoever finds no way home sits down with the light on. Two or more go after them with a rope at any hour that leaves time before dark, and pull them up hand over hand. When nobody can, home calls them back.
 - **Free hands.** With nothing to do they talk, sit down, or practice with their weapon, up to a Fighting skill of 3.
 - **One shared mind.** Where things went badly and what was found is known to all, and fades in days.
 - **The day ahead.** Before a raid or a tide those far away come in and the hurt lie down. Guards walk rounds between homes at night.

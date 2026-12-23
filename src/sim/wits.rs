@@ -270,7 +270,7 @@ fn nobody_sets_out_without_an_aim() {
 }
 
 /// In a hole under a ceiling nobody can climb out of, dig out of or build out of: the others come
-/// with a rope.
+/// with a rope, and hand over hand it brings them up.
 #[test]
 fn someone_lost_is_fetched() {
     let mut g = setting_out(5);
@@ -293,26 +293,114 @@ fn someone_lost_is_fetched() {
     stand(&mut g, i, (x, y + 11));
     // Has tried and tried.
     g.kin[i].gear.lost = 9;
-    let (mut sought, mut was) = (false, there(&g));
-    for _ in 0..400 {
-        for it in [item::WOOD, item::PLATFORM] {
-            let n = g.stores.get(it);
-            g.stores.take(it, n);
+    let (mut sought, mut was, mut hung) = (false, there(&g), 0);
+    for n in 0..(400.0 / DT) as usize {
+        if n % 60 == 0 {
+            for it in [item::WOOD, item::PLATFORM] {
+                let n = g.stores.get(it);
+                g.stores.take(it, n);
+            }
+            g.mobs.clear();
         }
-        run(&mut g, 1.0);
-        g.mobs.clear();
+        g.step(&Input::default());
+        g.fx.clear();
         sought |= g.ext.mind.trek.as_ref().is_some_and(|t| t.aim == Aim::Lost(id));
+        hung += u32::from(g.hangs(id));
         let now = there(&g);
-        assert!(far(now, was) < 45, "whisked from {was:?} to {now:?}");
+        assert!(far(now, was) <= 2, "whisked from {was:?} to {now:?}");
         was = now;
         if sought && g.ext.mind.trek.is_none() {
             break;
         }
     }
     assert!(sought, "nobody went to look");
+    assert!((60..600).contains(&hung), "{hung} ticks on the rope");
     assert!(far(was, (hx, hy)) < 60, "still at {was:?}: {}", g.kin[i].thought);
     let told = &g.chronicle.iter().rfind(|c| c.1.contains("came home")).unwrap().1;
     assert!(told.contains("is back"), "{told}");
+}
+
+/// A thought put off for want of room is no failure: only who has really looked for the way home and found none is lost.
+#[test]
+fn nobody_is_lost_for_want_of_room_to_think() {
+    let mut g = village(5);
+    calm(&mut g);
+    g.reach_now();
+    let (x, y) = hall(&mut g, 1);
+    for it in [item::WOOD, item::PLATFORM] {
+        let n = g.stores.get(it);
+        g.stores.take(it, n);
+    }
+    // Shut in behind what nobody can dig.
+    for (xx, yy) in (x - 1..=x + 37).flat_map(|xx| (y - 7..=y + 1).map(move |yy| (xx, yy))) {
+        if g.world.solid(xx, yy) {
+            g.world.put(xx, yy, tile::STILLSTONE);
+        }
+    }
+    let from = g.kin[0].tile();
+    g.ext.brain.limit = Some(g.ext.brain.nodes.get());
+    assert!(!g.walk_home(0, from, Task::Rest, "Home."));
+    assert_eq!(g.kin[0].gear.lost, 0, "lost without having looked");
+    g.ext.brain.limit = None;
+    g.ext.brain.cut.set(false);
+    assert!(!g.walk_home(0, from, Task::Rest, "Home."));
+    assert_eq!(g.kin[0].gear.lost, 1);
+}
+
+/// From a tunnel dug since the map was made they find back to it, and from there everybody knows the way.
+#[test]
+fn a_new_tunnel_leads_back_to_the_known_way() {
+    let mut g = setting_out(5);
+    let (hx, hy) = g.world.hearth;
+    // On from the end of the gallery, down and round a corner.
+    let (x, y) = (hx + 74, hy + 40);
+    for (xx, yy) in (0..14).flat_map(|n| [(x + 1 + n, y - 1 + n / 3), (x + 1 + n, y + n / 3)]) {
+        g.world.put(xx, yy, tile::AIR);
+        g.world.put(xx, y + 1 + (xx - x - 1) / 3, tile::STONE);
+    }
+    let from = (x + 14, y + 4);
+    assert!(!g.ext.brain.reach.has(from) && path::floor(&g.world, from.0, from.1));
+    let before = g.ext.brain.nodes.get();
+    let near = |p: P| far(p, (hx, hy)) <= 4;
+    let r = g.way(from, (hx, hy), 9000, near).expect("there is a way home");
+    assert!(near(*r.last().unwrap()) && r[0] == from);
+    let spent = g.ext.brain.nodes.get() - before;
+    assert!(spent < 400, "{spent} tiles looked at");
+}
+
+/// Less way for the same work: what lies on the way is done in passing.
+#[test]
+fn a_dark_spot_is_lit_in_passing_and_the_larder_visited_once() {
+    let mut g = village(5);
+    calm(&mut g);
+    let (x, y) = hall(&mut g, 1);
+    for c in 0..5 {
+        g.world.put(x + 2 + c * 8, y - 3, tile::AIR);
+    }
+    let dark = (x + 20, y);
+    g.ext.brain.dark = vec![dark];
+    g.kin[0].go((x + 4..=x + 30).map(|xx| (xx, y)).collect(), Task::Walk);
+    for _ in 0..(8.0 / DT) as usize {
+        // Nothing but the walk itself.
+        g.kin[0].wait = 1.0;
+        g.step(&Input::default());
+        g.fx.clear();
+    }
+    assert_eq!(g.world.get(dark.0, dark.1), tile::TORCH, "walked past the dark");
+    // At the larder with their hands full, and fit for a meal later: a bite now, if there is one that is not half wasted.
+    for (food, bite) in [(60.0, true), (95.0, false)] {
+        for it in g.stores.iter().map(|s| s.0).filter(|it| *it != item::BARLEY).collect::<Vec<_>>() {
+            let n = g.stores.get(it);
+            g.stores.take(it, n);
+        }
+        g.stores.add(item::BERRY, 9);
+        g.kin[0].food = food;
+        g.kin[0].pocket(item::STONE, 3);
+        g.kin[0].go(vec![], Task::Deposit);
+        run(&mut g, 1.0);
+        assert_eq!(g.kin[0].task == Task::Eat, bite, "at {food}: {:?}", g.kin[0].task);
+        g.kin[0].reset_task();
+    }
 }
 
 /// Down below they need light, over the hills by day they do not.

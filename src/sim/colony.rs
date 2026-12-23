@@ -74,9 +74,12 @@ pub struct Gear {
     /// Tick of their last breather.
     #[serde(skip)]
     pub breath: u64,
-    /// Thinks in a row stopped at the search ceiling. After a few, the next goes uncut.
+    /// Thinks in a row stopped at the search ceiling. After a few they make do.
     #[serde(skip)]
     pub cuts: u8,
+    /// Where they last looked in vain for a plain way, and to what, as bits.
+    #[serde(skip)]
+    pub no_way: ((i32, i32), u8),
     /// The dig under way was asked for (a mark, or digging out when walled in).
     #[serde(skip)]
     pub ordered: bool,

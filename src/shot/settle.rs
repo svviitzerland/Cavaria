@@ -1,12 +1,13 @@
 //! A colony left to itself for some days: the rooms the Kin built, a party on its way, and the
 //! panels of a colony of high renown.
 use super::Studio;
+use crate::sim::aims::Aim;
 use crate::sim::body::DT;
 use crate::sim::db::{item, tile};
 use crate::sim::game::Game;
 use crate::sim::player::Input;
 use crate::sim::renown::{data, level_at};
-use crate::sim::trek::Stage;
+use crate::sim::trek::{Stage, Trek};
 use glam::vec2;
 
 /// A campfire with a bench, a kitchen, three beds in the open and a small farm.
@@ -39,11 +40,63 @@ fn pass(g: &mut Game, until: impl Fn(&Game) -> bool, day: u32) {
     }
 }
 
-/// `built<n>_<day>`: the n-th room of the colony as it stands on that day. `trek_<day>`: the first
+/// A gallery whose floor gave way: two at the edge, and somebody down in the hole with no way out.
+fn pit(g: &mut Game, s: &mut Studio, secs: f32) {
+    let (x, y) = (g.world.hearth.0 + 40, g.world.hearth.1 + 34);
+    g.hollow(x - 16, y - 4, x + 9, y);
+    g.hollow(x - 2, y + 5, x + 9, y + 11);
+    for yy in y + 1..=y + 4 {
+        for xx in x..=x + 3 {
+            g.world.put(xx, yy, tile::AIR);
+        }
+    }
+    for (dx, dy) in [(-12, -1), (-4, -2), (7, 10)] {
+        g.world.put(x + dx, y + dy, tile::TORCH);
+    }
+    g.mobs.clear();
+    let at = [(x - 1, y), (x - 4, y), (x + 6, y + 11)];
+    for (k, p) in g.kin.iter_mut().zip(at) {
+        k.reset_task();
+        (k.food, k.rest, k.spirits) = (100.0, 100.0, 90.0);
+        k.body.pos = vec2(p.0 as f32 + 0.5, p.1 as f32 + 1.0);
+        k.body.was = k.body.pos;
+    }
+    let ids: Vec<u32> = g.kin.iter().map(|k| k.id).collect();
+    g.kin[2].gear.lost = 9;
+    let (who, aim) = (ids[..2].to_vec(), Aim::Lost(ids[2]));
+    let (since, left) = (g.tick, g.tick);
+    g.ext.mind.trek = Some(Trek {
+        who,
+        aim,
+        goal: at[0],
+        stage: Stage::Look,
+        since,
+        left,
+        seen: true,
+        ..Default::default()
+    });
+    g.time = 0.3;
+    g.player.body.pos = vec2(x as f32 - 11.0, y as f32 + 1.0);
+    let hangs = |g: &Game| g.ext.mind.trek.as_ref().is_some_and(|t| t.haul.is_some());
+    for _ in 0..600 {
+        if hangs(g) {
+            break;
+        }
+        s.run(g, DT * 1.5, &Input::default());
+    }
+    s.run(g, secs, &Input::default());
+    s.cam.pos = vec2(x as f32, y as f32 + 2.0);
+}
+
+/// `rope_<tenths>`: somebody lost comes up on a rope, that long after the first pull. `built<n>_<day>`: the n-th room of the colony as it stands on that day. `trek_<day>`: the first
 /// party out since that day. `way_<day>`: the first way over a cliff since then, all but laid.
 pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
     let (what, day) = name.split_once('_').unwrap_or((name, "8"));
     let day: u32 = day.parse().unwrap_or(8);
+    if what == "rope" {
+        pit(g, s, day as f32 / 10.0);
+        return;
+    }
     camp(g);
     g.next_tide = g.day + 2;
     if what == "trek" {
