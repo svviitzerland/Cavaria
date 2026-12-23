@@ -57,6 +57,8 @@
         when:[Near("bed"), Not(Count(Homes, 1))], done:[Count(Rooms, 1)]),
     (id:"sick", keys:[Kin], text:"Someone is ill. A warm bed and tea help", at:Player,
         when:[SickKin], done:[Mended]),
+    (id:"cold", keys:[], text:"You are cold. Warm up here", at:Hearth,
+        when:[Cold, AtHome], done:[Warm]),
     (id:"kin", keys:[Kin], text:"Give the Kin work", at:Kin,
         when:[Secs(240), IdleKin], done:[Any([OpenedKin, Count(Orders, 1)])]),
     (id:"plan", keys:[Plan], text:"Mark work for them", at:Player,

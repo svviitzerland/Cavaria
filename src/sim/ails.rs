@@ -168,13 +168,12 @@ impl Game {
         let (id, at, hp) = (k.id, k.tile(), k.hp / k.max_hp());
         let snug = self.snug(i);
         let biome = self.world.biome_at(at.0, at.1);
-        let air = self.comfort(at, k.body.wet, k.gear.garb.is_some());
         let muted = k.muted > 0.0;
         let tough = self.build_of(k).constitution.max(0.6);
+        let closet = self.ext.life.own(id).map_or(0, |o| o.closet);
+        self.weather(id, self.dressed(k), closet);
         let mut dice = self.ext.life.dice.unwrap_or_default();
         let o = self.ext.life.own_mut(id);
-        let chill = if snug { -1.2 } else { -0.25 } + air.cold;
-        dice.nudge(&mut o.chill, chill, 100);
         dice.nudge(&mut o.spores, if biome == BiomeId::Glowmoss { 0.22 } else { -0.2 }, 100);
         // A rescue leaves a wound that wants seeing to: rest at home closes it.
         if o.fell {

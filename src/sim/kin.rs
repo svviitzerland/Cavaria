@@ -240,7 +240,7 @@ impl Kin {
         self.work = 0.0;
         self.task = task;
     }
-    pub(super) fn arrived(&self) -> bool {
+    pub fn arrived(&self) -> bool {
         self.step >= self.route.len()
     }
 }
@@ -830,6 +830,7 @@ impl Game {
             return false;
         }
         if !self.help_player(i, from) && !self.wade_out(i, from) {
+            self.plead(i);
             let k = &mut self.kin[i];
             k.wait = k.wait.max(0.4);
         }
@@ -886,8 +887,9 @@ impl Game {
         if (rest < 20.0 || s.night && rest < 75.0 && self.tide.is_none()) && self.go_to_bed(i, from) {
             return true;
         }
-        // life: the ill go to bed, and somebody looks in on them.
-        if self.tide.is_none() && (self.sick_bed(i, from) || self.tend(i, from)) {
+        // life: the ill go to bed, somebody looks in on them, and the cold and the hot see to
+        // themselves.
+        if self.tide.is_none() && (self.sick_bed(i, from) || self.tend(i, from)) || self.take_cover(i, from) {
             return true;
         }
         self.kin[i].carried() >= self.load_max(i)
@@ -1472,7 +1474,7 @@ impl Game {
                 Some(r) => (p.0 - from.0).abs() <= r && (p.1 - from.1).abs() <= r,
                 None => (p.0 - hx).abs() < 120 && (p.1 - hy).abs() < 60,
             })
-            .filter(|p| !taken.contains(p) && !skip.iter().any(|s| s.0 == *p))
+            .filter(|p| !taken.contains(p) && !skip.iter().any(|s| s.0 == *p) && !self.wild(*p))
             .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
         let Some(p) = spot else { return false };
         let w = &self.world;
@@ -2003,8 +2005,11 @@ impl Game {
                 }
             }
             Task::Rest => {
-                for s in std::mem::take(&mut self.kin[i].carry) {
-                    self.stores.add(s.id, s.n);
+                // In the shade of a tree somewhere they keep what they carry.
+                if !self.kin[i].carry.is_empty() && self.at_home(i, self.kin[i].tile()) {
+                    for s in std::mem::take(&mut self.kin[i].carry) {
+                        self.stores.add(s.id, s.n);
+                    }
                 }
                 self.kin[i].spirits = (self.kin[i].spirits + DT * 0.8).min(100.0);
                 if self.kin[i].muted > 0.0 {
@@ -2012,16 +2017,15 @@ impl Game {
                 }
                 // A daytime rest is a short one: there is work to see to.
                 let day = self.time < self.night_start() - 0.06 && self.tide.is_none();
-                // life: the ill take a longer one.
-                if work
-                    > if self.poorly(i) {
-                        40.0
-                    } else if day {
-                        8.0
-                    } else {
-                        14.0
-                    }
-                {
+                // life: the ill take a longer one, and the cold and the hot stay until it is better.
+                let long = if self.poorly(i) {
+                    40.0
+                } else if day {
+                    8.0
+                } else {
+                    14.0
+                };
+                if work > long && !self.still_mending(i, work) {
                     self.kin[i].reset_task();
                 }
             }

@@ -39,6 +39,7 @@ The camera (`gfx/camera.rs`) is one rule, worked out exactly for the length of e
 ## The year
 - `sim/season.rs` works out `World::now` every 10 ticks: the season, the length of the day, the odds of rain, how fast things grow, and for each land the warmth of the air and the frost in its water. It is a pure function of the seed and the time, so guests work it out themselves and nothing of it is saved. The curves are data (`assets/data/seasons.ron`): twelve values a year with a smooth line between them.
 - `sim/clime.rs` answers how warm a spot is and what the sky brings there. `sim/growth.rs` says what grows, how fast, and what the frost takes.
+- `sim/feel.rs` says what that does to people: how cold or hot everybody is, what they wear against it, and when Kin go to a fire or into the shade. Each person is looked at once a second, and only the tiles round about them.
 - `sim/waters.rs` finds the place of each water from the seed alone and shapes its banks into the ground line, before anything else is dug.
 - `sim/ice.rs` looks at two columns of every region in memory each tick and moves each one step towards the ice it should have. Ground that comes into memory is brought up to the day at once.
 

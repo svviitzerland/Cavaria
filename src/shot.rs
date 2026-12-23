@@ -881,6 +881,16 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
                 keys.mouse = vec2(win.x - 90.0 * s, 136.0 * s);
             }
         }
+        "hud_cold" | "hud_hot" => {
+            // The sign under the day, and what it says when asked.
+            c.feed.alerts.clear();
+            if let Some(id) = c.game.ext.me.as_ref().map(|m| m.id) {
+                let o = c.game.ext.life.own_mut(id);
+                (o.chill, o.heat) = if screen == "hud_cold" { (48, 0) } else { (0, 72) };
+            }
+            let s = crate::ui::pen::Pen::scale_for(win);
+            keys.mouse = vec2(win.x - 60.0 * s, 60.0 * s);
+        }
         "toasts" => {
             let f = &mut c.feed;
             f.alerts.clear();

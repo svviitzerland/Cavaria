@@ -15,6 +15,7 @@ use crate::sim::ails::{Cause, SHOWS, ails};
 use crate::sim::body::DT;
 use crate::sim::db::item::ROD_WOOD;
 use crate::sim::db::{BiomeId, ItemId};
+use crate::sim::feel::{BITES, Felt};
 use crate::sim::game::{Fx, Game};
 use crate::sim::kin::{Kin, Task};
 use crate::sim::life::Tired;
@@ -79,6 +80,10 @@ pub struct More {
     pub dark: bool,
     /// Something worn over the clothes, drawn last by `wear`.
     pub wear: Option<Wear>,
+    /// Clothes for the weather, as bits of `sim::feel::CLOTHES` (gfx/clothes.rs).
+    pub worn: u8,
+    /// How far through a breath, and how well it shows in the air.
+    pub breath: (f32, f32),
     /// What makes them ill, and how bad it is: worn on the body, so it shows before any word.
     pub ail: Option<(Cause, f32)>,
     /// How the rod in their hands is bent and where its line goes.
@@ -100,13 +105,16 @@ impl Default for More {
             slide: 0.0,
             dark: false,
             wear: None,
+            worn: 0,
+            breath: (0.0, 0.0),
             ail: None,
             rod: Rod::default(),
         }
     }
 }
 
-/// Layers over the clothes. A coat or a straw hat would be another row here and in `wear`.
+/// Layers over the clothes. Coats and hats are parts of the figure and not here, for they go
+/// under the arms and in place of the usual hat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wear {
     Scarf,
@@ -170,7 +178,16 @@ struct Body {
     count: u32,
     limp: bool,
     awake: bool,
+    /// The one steered here: their hands are their own.
+    you: bool,
+    /// How far the cold and the heat have got to them, 0..1 (sim/feel.rs).
+    cold: f32,
+    hot: f32,
+    /// What they are changing into, and seconds until it is on.
+    into: (u8, f32),
 }
+/// Seconds into `Do::Dress` at which a coat is on.
+const DRESSED: f32 = 0.55;
 
 /// Something somebody says: one line each, on a plate that goes where they go (ui/say.rs).
 pub struct Said {
@@ -184,6 +201,8 @@ pub struct Said {
     /// How far others have pushed the plate aside, and when that was: eased as it is drawn.
     pub off: Cell<(Vec2, f32)>,
 }
+/// Cold or heat from which people carry themselves differently, of 1.
+const STRONG: f32 = BITES as f32 / 100.0;
 /// How high a head is over the feet, standing and sitting, in tiles.
 const TALL: f32 = 1.95;
 const SITS: f32 = 1.4;
@@ -917,6 +936,52 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
                 if wave(0.9) > 0.3 { Face::Shut } else { Face::Open },
             )
         }
+        Do::Stamp => {
+            // One foot after the other, hands under the arms.
+            let beat = c * 2.6;
+            let up = (beat.fract() * std::f32::consts::PI).sin();
+            let legs = if beat as i32 % 2 == 0 { [up, -0.05] } else { [0.05, up * 0.9] };
+            (Pose { arms: [-0.9, -1.15], legs, lift: up * 0.7, sink: 0.4, nod: 0.12, ..stand }, Face::Open)
+        }
+        Do::BlowHands => {
+            // Both hands before the mouth, a breath into them and a rub.
+            let blow = (c * 0.7).fract() < 0.55;
+            let w = if blow { 0.0 } else { wave(20.0) * 0.16 };
+            m.talk = blow;
+            (Pose { arms: [-2.1 + w, -2.28 - w], nod: 0.2, tilt: 0.05, sink: 0.5, ..stand }, Face::Shut)
+        }
+        Do::Fan => {
+            a.sweat = Some((c * 0.8).fract());
+            (Pose { arms: [0.15, -2.2 + wave(15.0) * 0.34], nod: -0.16, tilt: -0.04, ..stand }, Face::Shut)
+        }
+        Do::Pant => {
+            // Hands on the knees, breathing hard.
+            let h = wave(6.5);
+            a.sweat = Some((c * 1.1).fract());
+            m.talk = h > 0.0;
+            let p = Pose {
+                arms: [-0.45, -0.6],
+                legs: [0.28, -0.3],
+                sink: 1.5,
+                tilt: 0.3 + 0.03 * h,
+                nod: 0.08 + 0.07 * h,
+                ..stand
+            };
+            (p, Face::Shut)
+        }
+        Do::Dress => {
+            // Arms up and into it, a shake of the shoulders, and down.
+            let k = 1.0 - smooth((t - DRESSED) / 0.3);
+            let p = Pose {
+                arms: [0.1 - 2.8 * k, -0.15 - 2.9 * k],
+                sink: 0.7 * k,
+                nod: 0.18 * k,
+                squash: 1.0 - 0.06 * arc(t - DRESSED, 0.3),
+                tilt: if t > DRESSED { wave(24.0) * 0.03 * (1.0 - (t - DRESSED)).max(0.0) } else { 0.0 },
+                ..stand
+            };
+            (p, if k > 0.4 { Face::Shut } else { Face::Open })
+        }
         Do::Wave => {
             (Pose { arms: [0.1, -2.9 + wave(13.0) * 0.42], squash: 1.02, nod: -0.08, ..stand }, Face::Grin)
         }
@@ -1176,7 +1241,7 @@ impl Effects {
             Do::Shout | Do::Cheer | Do::Wave => Cue::Call,
             Do::Mourn | Do::Hug => Cue::Hum,
             Do::Fall | Do::Stumble | Do::Shove => Cue::Thud,
-            Do::Sweep => Cue::Brush,
+            Do::Sweep | Do::Stamp | Do::Dress => Cue::Brush,
             Do::Whistle => Cue::Whistle,
             Do::Eat => Cue::Munch,
             Do::Drink => Cue::Sip,
@@ -1213,6 +1278,7 @@ impl Effects {
             Do::Sweep if (t * 1.7 + own(id, 3)).fract() < DT * 1.7 => {
                 self.dust(w, at + vec2(face * 0.9, 0.0), 3, 1.4);
             }
+            Do::Stamp if (t * 2.6).fract() < DT * 2.6 && t > 0.2 => self.dust(w, at, 2, 0.9),
             Do::HighFive if when(0.36) => {
                 self.burst(at + vec2(face * 0.5, -1.35), [255, 236, 160], 5, 1.0, 0.6, 2.6);
             }
@@ -1325,7 +1391,7 @@ impl Effects {
                     self.life.bodies.push(Body {
                         id: k.id,
                         seen: true,
-                        more: More::default(),
+                        more: More { breath: (own(k.id, 46), 0.0), ..More::default() },
                         droop: 0.0,
                         signs: &[],
                         every: 0.0,
@@ -1333,6 +1399,10 @@ impl Effects {
                         count: 0,
                         limp: false,
                         awake: true,
+                        you: false,
+                        cold: 0.0,
+                        hot: 0.0,
+                        into: (u8::MAX, 0.0),
                     });
                     self.life.bodies.len() - 1
                 });
@@ -1343,6 +1413,21 @@ impl Effects {
         // A sign now and then, in anyone who has the time to show it.
         let mut bodies = std::mem::take(&mut self.life.bodies);
         for b in &mut bodies {
+            let pace = if self.fig(b.id).is_some_and(|f| f.busy > 2.0) { 0.75 } else { 0.42 };
+            b.more.breath.0 = (b.more.breath.0 + DT * pace * (0.85 + own(b.id, 45) * 0.3)).fract();
+            if b.into.0 != b.more.worn {
+                if b.into.1 >= DRESSED && b.awake {
+                    self.life.ones.retain(|o| o.id != b.id);
+                    self.life.ones.push(One { id: b.id, act: Do::Dress, secs: 1.1, t: 0.0 });
+                    if let Some(at) = self.fig(b.id).map(|f| f.pos) {
+                        self.begins(Do::Dress, b.id, at);
+                    }
+                }
+                b.into.1 -= DT;
+                if b.into.1 <= 0.0 {
+                    b.more.worn = b.into.0;
+                }
+            }
             if b.signs.is_empty() || !b.awake || self.life.busy(b.id) {
                 continue;
             }
@@ -1372,7 +1457,7 @@ impl Effects {
         let base = body.map_or_else(More::default, |b| b.more);
         let keep = |mut m: More| {
             (m.tint, m.girth, m.tall, m.gait) = (base.tint, base.girth, base.tall, base.gait);
-            (m.wear, m.ail) = (base.wear, base.ail);
+            (m.wear, m.ail, m.worn, m.breath) = (base.wear, base.ail, base.worn, base.breath);
             m
         };
         a.more = keep(a.more);
@@ -1419,6 +1504,24 @@ impl Effects {
             n.more = keep(n.more);
             n.load = a.load;
             return if c.moving { upper(n) } else { n };
+        }
+        if let Some(b) = body
+            && b.cold.max(b.hot) >= STRONG
+        {
+            let now = |rate: f32| (c.time * rate + own(c.id, 44)).fract();
+            if b.hot > b.cold && now(0.5) < 0.6 {
+                a.sweat = a.sweat.or(Some(now(0.5) / 0.6));
+            } else if b.cold > b.hot && !c.moving {
+                if now(0.4) < 0.4 {
+                    a.jitter = shake(c.time, 0.35 + b.cold * 0.2);
+                }
+                // Hands under the arms, unless they are needed.
+                if !b.you && a.load.is_none() && matches!(c.task, Task::Idle | Task::Walk) {
+                    let p = a.pose.unwrap_or(STAND);
+                    a.pose = Some(Pose { arms: [-0.95, -1.22], limbs: 1.0, squash: 0.98, ..p });
+                    a.more.busy = true;
+                }
+            }
         }
         if let Some(b) = body
             && b.droop > 0.0
@@ -1470,10 +1573,37 @@ impl Body {
         self.more.wear = ill.filter(|q| q.def().cause == Cause::Cold).map(|_| Wear::Scarf);
         let low = if k.spirits < 20.0 { 0.55 } else { 0.0 };
         let worn = [0.0, 0.0, 0.35, 0.65, 1.0][tired as usize];
-        self.droop = f32::max(low, worn).max((sev * 1.3).min(1.0));
+        let own = g.ext.life.own(k.id);
+        let (felt, hot) = own.map_or((Felt::Fine, false), crate::sim::life::Own::felt);
+        self.you = g.ext.me.as_ref().is_some_and(|m| m.id == k.id);
+        (self.cold, self.hot) =
+            own.map_or((0.0, 0.0), |o| (f32::from(o.chill) / 100.0, f32::from(o.heat) / 100.0));
+        self.more.breath.1 = g.frosty(k);
+        self.changes(own.map_or(0, |o| o.worn));
+        if ill.is_none() && felt > Felt::Fine {
+            // Red cheeks first. Bitter cold takes the colour out of them, heat puts more in.
+            self.more.tint = match (felt, hot) {
+                (Felt::Severe, false) => ([164, 188, 232], 0.42),
+                (_, false) => ([244, 142, 146], 0.10 + self.cold * 0.35),
+                (_, true) => ([238, 104, 84], 0.08 + self.hot * 0.5),
+            };
+        }
+        let bowed = [0.0, 0.0, 0.25, 0.5][felt as usize];
+        self.droop = f32::max(low, worn).max((sev * 1.3).min(1.0)).max(bowed);
         self.limp = ill.is_some_and(|q| q.def().signs.contains(&Do::Limp));
         (self.signs, self.every) = if let Some(q) = ill {
             (&ails()[(q.ail as usize).min(ails().len() - 1)].signs[..], 8.0 - sev * 5.0)
+        } else if felt > Felt::Fine && felt as usize >= tired as usize {
+            // Seeing to it, by a fire or in the shade, or feeling it at their work.
+            let (v, every): (&'static [Do], f32) = match (k.task == Task::Rest && k.arrived(), hot) {
+                (true, false) => (&[Do::WarmHands, Do::WarmHands, Do::RubArms], 2.2),
+                (true, true) => (&[Do::Fan, Do::WipeBrow, Do::Fan], 2.6),
+                (_, false) if felt == Felt::Mild => (&[Do::BlowHands, Do::RubArms, Do::Stamp], 20.0),
+                (_, false) => (&[Do::Shiver, Do::Stamp, Do::RubArms, Do::BlowHands], 9.0 - self.cold * 5.0),
+                (_, true) if felt == Felt::Mild => (&[Do::WipeBrow, Do::Fan], 20.0),
+                (_, true) => (&[Do::Fan, Do::WipeBrow, Do::Pant, Do::WipeBrow], 10.0 - self.hot * 5.0),
+            };
+            (v, every)
         } else {
             let (v, every): (&'static [Do], f32) = match tired {
                 Tired::Fresh | Tired::Steady => (&[], 0.0),
@@ -1485,6 +1615,15 @@ impl Body {
         };
         if k.task == Task::Sleep && k.asleep {
             self.wait = self.wait.max(2.0);
+        }
+    }
+
+    /// Notices other clothes than before. The first look at someone takes them as they are.
+    fn changes(&mut self, worn: u8) {
+        if self.into.0 == u8::MAX {
+            (self.into, self.more.worn) = ((worn, 0.0), worn);
+        } else if self.into.0 != worn {
+            self.into = (worn, DRESSED);
         }
     }
 }

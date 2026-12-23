@@ -387,6 +387,10 @@ impl Now {
             ..Now::default()
         }
     }
+    /// How warm a land usually is so many days from now, without the odd days.
+    pub fn usual(&self, land: usize, days: f64) -> f32 {
+        air(land, along(&table().warm, turn_of(self.t + days)), 0.5)
+    }
     /// "Early spring", "Summer", "Late autumn".
     pub fn title(&self) -> String {
         let name = &self.season.def().name;

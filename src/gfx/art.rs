@@ -837,6 +837,7 @@ pub fn icon(id: ItemId) -> Canvas {
         ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. } => tool(id, &d.kind, t),
         ItemKind::Rod(_) => rod(id),
         ItemKind::Auger => super::season::auger_icon(),
+        ItemKind::Clothes { .. } => super::clothes::icon(id),
         ItemKind::Use(_) => usable(id),
         ItemKind::Blade { .. } => blade(id, t),
         ItemKind::Bow { .. } => bow(id, t),
@@ -2028,7 +2029,7 @@ fn egg(name: &str) -> Canvas {
 }
 
 /// Clips a hat's crown so it sits on the brow instead of covering the face.
-fn clip_below(c: &mut Canvas, y0: i32) {
+pub(super) fn clip_below(c: &mut Canvas, y0: i32) {
     for y in y0..c.h {
         for x in 0..c.w {
             c.erase(x, y);

@@ -84,6 +84,8 @@ They have a name, look, two traits, skills that grow, hunger, rest, spirits, fri
 Everything here is decided by the sim and seen by every player.
 - **Bodies** (`sim/life.rs`): strength, stamina and constitution from who they are, trained by use. They touch harm, digging, load, pace, tiring and illness.
 - **Tired**, five stages from rest. The worst of tired, sad and ill counts for pace, never all three.
+- **Cold and heat** (`sim/feel.rs`): everybody, player or Kin, has a chill and a heat from 0 to 100. From 15 it shows, from 35 work is slower and rest runs out faster. A Kin left above 60 in the cold for long falls ill. Heat only tires. A fire, a room, shade, water, work and clothes help. Kin see to themselves, a third at a time.
+- **Clothes for the weather**: a warm coat and a warm hat (hide, or more grass), a straw hat (grass), made at a Workbench. The colony makes them when the season nears, takes them from the Stores and puts them back after.
 - **Illness** (`sim/ails.rs`, `ails.ron`): six ailments with a cause, a course, signs worn on the body, and care: a warm bed, a remedy, someone at the bedside.
 - **Feelings** (`sim/social.rs`, `social.ron`): grudges grow from remembered events, cool by themselves, and end in making up. Players can step in with E.
 - **The stage** (`sim/stage.rs`, `scenes.ron`): antics, kindness, squabbles and mourning as short scripts of beats. One scheduler decides when, by quiet, danger and what was shown lately.

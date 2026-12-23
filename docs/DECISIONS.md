@@ -167,11 +167,23 @@ Before building, we looked at what players praise and dislike in colony and fish
 - **People cross water, nobody stops in it.** Whoever follows, hauls or idles beside an angler stands on dry ground (`path::beside`), and someone left in the water walks out. They swim along only when the one they follow swims.
 - **The rod is drawn, not a picture.** One pixel wide along a curve that turns from the hand towards whatever pulls, the same for players and Kin (`gfx/angling.rs`). A stiff picture of a rod looked like a sword and could not show how hard the fish pulls.
 - **Losing a big fish costs only the fish.** No broken rods, no lost bait beyond the one used.
-- **Ready for seasons.** `Game::feel` alone says how cold or hot it is where someone stands. Scenes and ailments take conditions from data (`when`), clothes have an extra layer (`Wear`), and a line can be cast, fought and landed through a one tile hole in ice.
+- **Ready for seasons.** `Game::comfort` alone says how cold or hot it is where someone stands. Scenes and ailments take conditions from data (`when`), and a line can be cast, fought and landed through a one tile hole in ice.
 - **Creatures react on screen only** (`gfx/beasts.rs`): a start when they notice someone, a sniff, sleep at night. What sleeps in its hollow or stands there as a stump gives nothing away.
 - **Illnesses are spaced out.** About every third day at most in a colony of five, more often in a large one. Without this a cold land gave one colony ten in twelve days. The ill rest instead of standing about, which also mends them sooner.
 - **Balance tests measure, they do not roll once.** The same colony with one throw of the dice changed is idle for 36 to 43% of the day, and the fourth seal was won 28 times in 48 before any of this. So the close seals are fought 48 times, and a colony over the idle limit is judged by the mean of three histories. The limits are the same as before.
 - **Protocol 2.** New effects, one new command and new shared state.
+
+## Cold and heat
+- **One function for everybody.** `Game::comfort` (`src/sim/feel.rs`) takes a spot and what someone wears and does there: land, height, hour, depth, fire, walls, shade, rain, a blizzard, wet skin, clothes and hard work. Bodies, illness, scenes and the shivering on screen all ask it, for players and Kin alike.
+- **The air says how far, not only how fast.** Chill and heat are two bytes in `Ext::life` that drift to what the air makes of someone and stop there. So a mild winter noon is felt and does no harm however long it lasts, and only bitter weather, ignored for many minutes, gets as far as an illness. A plain sum over time would make every day in the cold end in bed.
+- **Minutes to get cold, a minute at a fire to get warm.** Going in is worth it, and work goes on after.
+- **It never wounds a player.** Cold or hot, they dig up to a sixth slower and heal slowly. A sign under the day appears only while it matters, and a few words come before it slows anyone down much. Dying of the weather would make the calendar an enemy.
+- **Kin take turns.** At most a third of the colony warms itself or sits in the shade at once, unless it is bad for someone. After a break nobody takes another for a while, so work does not end in winter. When nothing near would help, deep in the Emberworks say, they work on.
+- **No blizzard for a berry.** Food, wood, grass and things lying about more than 12 tiles from a fire are left alone while a blizzard blows. Marks from a player still count.
+- **Clothes are things, wearing them is not a chore.** A coat, a hat with ear flaps and a straw hat lie in the Stores or in a pack. Kin take theirs when it is time and hang them back two days after they last needed them. Players just carry them. No slot, no click, no armour to give up for a coat.
+- **Two ways to make each warm thing,** from hide or stuffed with grass, because nobody hunts for a colony and a land without hide has winters too. Grass has to be cut before the snow, one of them at a time, and torches come first.
+- **They sew for what the season usually brings** some days ahead. Going by the day's own warmth, a new colony spent its first days in early spring cutting grass for coats against the last cold of winter, and had a third less wood by summer. After one wet or bitter day they make do with what lies in the Stores.
+- **A coat is part of the figure,** with thick sleeves, mittens and a hem that is tucked in when someone sits. It keeps each person's own colour, so friends are still told apart in a row of coats.
 
 ## Arrivals and animation
 - **Each arrival has its own moment.** You drop from the sky as an ember with a flip and a hero landing. A guest does the same with a trail in their colour. A newcomer drops in a pod that cracks open. Someone cut from a Silk Cocoon bursts out. Taking the Lantern is a small hop.
