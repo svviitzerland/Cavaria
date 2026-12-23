@@ -1508,6 +1508,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
         n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("ice:") => water::series(&n["ice:".len()..], out, &mut g, &mut s),
         n if n.starts_with("grove") => grove::series(n.trim_start_matches("grove:"), out, &mut g, &mut s),
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.

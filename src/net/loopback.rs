@@ -469,6 +469,19 @@ mod tests {
         }
         assert!(l.client.player.body.wet && l.server.ext.guests[i].player.body.wet);
         assert_eq!(top(&l.client, &k), top(&l.server, &k));
+        // It looks the same to both, the hole that begins to close too.
+        let looks = |g: &Game| {
+            (k.x - k.half..=k.x + k.half).map(|x| g.ice_looks(x).expect("water")).collect::<Vec<_>>()
+        };
+        let (a, b) = (looks(&l.client), looks(&l.server));
+        assert!(b.iter().any(|l| l.hole), "{b:?}");
+        for (a, b) in a.iter().zip(&b) {
+            let near = [(a.thick, b.thick), (a.skin, b.skin), (a.old, b.old), (a.rot, b.rot)];
+            assert!(
+                (a.y, a.hole) == (b.y, b.hole) && near.iter().all(|v| (v.0 - v.1).abs() < 0.05),
+                "{a:?} {b:?}"
+            );
+        }
     }
 
     #[test]

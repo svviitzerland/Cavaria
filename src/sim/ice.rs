@@ -17,7 +17,7 @@ use super::kin::Task;
 use super::path;
 use super::player::Input;
 use super::rng::hash2;
-use super::season::{Frost, LANDS, table};
+use super::season::{Frost, LANDS, ease, table};
 use super::waters::Kind;
 use super::world::{FULL, R, World};
 use glam::{Vec2, vec2};
@@ -92,6 +92,13 @@ fn rows(thick: f32, deep: i32) -> (i32, bool) {
     (((thick + 0.5) as i32).clamp(1, most), thick < 0.5)
 }
 
+/// Something that differs from place to place, 0 to 1, but little between neighbours. Columns between two values of it.
+fn soft(x: i32, every: i32, salt: i32) -> f32 {
+    let c = x.div_euclid(every);
+    let at = |c: i32| (hash2(c, salt) % 100) as f32 * 0.01;
+    at(c) + (at(c + 1) - at(c)) * ease(x.rem_euclid(every) as f32 / every as f32)
+}
+
 impl World {
     /// Open water or ice.
     pub(super) fn wet(&self, x: i32, y: i32) -> bool {
@@ -137,16 +144,13 @@ impl World {
         Some((Shore { y, west: bank(-1)?, east: bank(1)?, deep }, sky))
     }
 
-    /// How thick the calendar wants the ice of a column, in tiles.
-    pub fn ice_due(&self, x: i32, s: &Shore) -> f32 {
-        let f = self.frost_at(x);
-        if f.none() {
-            return 0.0;
-        }
+    /// How much cold the water of a column takes before it freezes, how much later than that it does, and how early it
+    /// comes apart in a thaw. `None` where it never freezes.
+    fn ice_need(&self, x: i32, s: &Shore) -> Option<[f32; 3]> {
         let kind = self.water_at(x).filter(|w| (w.level - s.y).abs() < 3).map(|w| w.kind);
         // Drifting water takes longer, a sea longest, and a warm spring never freezes.
         let late = match kind {
-            Some(Kind::Spring) => return 0.0,
+            Some(Kind::Spring) => return None,
             Some(Kind::River) => 0.35,
             Some(Kind::Sea) => 0.50,
             _ => 0.0,
@@ -156,10 +160,9 @@ impl World {
         // Along the banks first, then across: the wider and deeper, the later in the middle.
         let middle = 0.09 + 0.10 * (1.0 + wide / 8.0).ln() + 0.012 * s.deep as f32 + late;
         let reach = (2.0 + wide * 0.22).clamp(3.0, 14.0);
-        let k = (edge as f32 / reach).min(1.0);
-        let k = k * k * (3.0 - 2.0 * k);
-        let speck = (hash2(x, s.y ^ 0x31) % 100) as f32 * 0.0004;
-        let need = 0.03 + (middle - 0.03) * k + speck;
+        let need = 0.03 + (middle - 0.03) * ease(edge as f32 / reach);
+        // Out in the middle it begins in patches, which grow together.
+        let patch = soft(x, 7, 0x31) * 0.035 + soft(x, 3, 0x32) * 0.010;
         // It breaks up along lines a few tiles apart, and lets go of the bank early.
         let cell = x.div_euclid(5);
         let line = cell * 5 + 1 + (hash2(cell, self.seed as i32) % 3) as i32;
@@ -168,9 +171,21 @@ impl World {
         } else if edge == 0 {
             0.8
         } else {
-            (hash2(x, 0x77) % 100) as f32 * 0.0045
+            soft(x, 6, 0x77) * 0.45
         };
-        f.thick(need, crack)
+        Some([need, patch, crack])
+    }
+    /// How thick the calendar wants the ice of a column, in tiles.
+    pub fn ice_due(&self, x: i32, s: &Shore) -> f32 {
+        let f = self.frost_at(x);
+        if f.none() {
+            return 0.0;
+        }
+        // A column that freezes late catches up at once, or the underside would be all teeth.
+        match self.ice_need(x, s) {
+            Some([need, patch, crack]) if f.grown > need + patch => f.thick(need, crack),
+            _ => 0.0,
+        }
     }
 
     /// The first row of ice in a column, from the top of its water down.
@@ -288,6 +303,29 @@ pub struct Opening {
     pub closes: Option<f32>,
 }
 
+/// What there is to see of the ice in a column of water. See `Game::ice_looks`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct IceLooks {
+    /// The row it begins in.
+    pub y: i32,
+    /// How thick it should be, in tiles.
+    pub thick: f32,
+    /// How near open water is to its first skin, 0 to 1.
+    pub skin: f32,
+    /// 0 for clear young ice, 1 for ice that has seen half a winter.
+    pub old: f32,
+    /// How much of it the thaw has taken, 0 to 1.
+    pub rot: f32,
+    /// Somebody, or a fire, has made an opening here, and it is not one with the rest yet.
+    pub hole: bool,
+}
+/// Cold short of the first skin at which needles of ice begin to reach out over the water.
+const AHEAD: f32 = 0.03;
+/// How old ice looks after this much cold.
+fn age(cold: f32) -> f32 {
+    ease((cold - 0.06) / 1.0)
+}
+
 /// How strongly a tile warms ice, and how far.
 fn heat_of(t: TileId) -> Option<(f32, i32)> {
     Some(match t {
@@ -396,6 +434,36 @@ impl Game {
         let lone = (1..6).find(|d| [-d, *d].iter().any(|d| is_ice(self.world.get(h.x + d, y)))).unwrap_or(6);
         let grown = self.world.chill(h.x, h.since, HOLE_SKIN + 3.0);
         Frost { grown, melted: 0.0 }.thick(HOLE_SKIN + 0.02 * (lone - 1) as f32, 0.0)
+    }
+
+    /// What there is to see of the ice in a column, or of the water that waits for it. Only pictures ask for this.
+    pub fn ice_looks(&self, x: i32) -> Option<IceLooks> {
+        let w = &self.world;
+        let (s, sky) = w.shore(x)?;
+        let f = w.frost_at(x);
+        let mut l = IceLooks { y: s.y, ..Default::default() };
+        if let Some(h) = self.hole_at(x, s.y).map(|i| &self.ext.year.holes[i]) {
+            l.hole = true;
+            let grown = w.chill(x, h.since, 1.0);
+            (l.thick, l.skin) = (self.hole_thick(h, s.y), (grown / HOLE_SKIN).min(1.0));
+            l.old = age(grown);
+        } else if let Some([need, patch, crack]) =
+            w.ice_need(x, &s).filter(|_| !f.none() && (sky || f.melted > 0.0))
+        {
+            l.thick = w.ice_due(x, &s);
+            l.skin = 1.0 - ((need + patch - f.grown) / AHEAD).clamp(0.0, 1.0);
+            l.old = age(f.grown - need);
+            l.rot =
+                1.0 - (f.thick(need, crack) / Frost { melted: 0.0, ..f }.thick(need, 0.0).max(0.1)).min(1.0);
+        }
+        if self.line_in(x) || self.ice_warm(x, s.y) {
+            l.skin = 0.0;
+        }
+        Some(l)
+    }
+    /// Is a fire near enough to melt what is in this tile?
+    pub fn ice_warm(&self, x: i32, y: i32) -> bool {
+        self.heat_at(x, y) > WARM
     }
 
     /// Brings the ice of ground that just came into memory up to today, all at once.
@@ -658,15 +726,21 @@ impl Game {
             self.note_hole(x, y);
         }
     }
-    /// Cracks nobody stands on close again, but not beside a fire.
+    /// Cracks nobody stands on close again and what a fire has melted freezes, but not beside a fire. A skin takes
+    /// seconds, solid ice a minute, and that only when nobody is at work on it.
     fn ice_rests(&mut self) {
-        let w = &self.world;
-        let thin = w.damage.keys().filter(|p| w.get(p.0, p.1) == tile::THIN_ICE);
-        let cold: Vec<P> = thin.filter(|p| self.heat_at(p.0, p.1) <= WARM).copied().collect();
+        let (w, folk) = (&self.world, Folk::new(self));
+        let busy = |p: &P| folk.boxes.iter().any(|b| b.0.distance(tile_center(p.0, p.1)) < 3.5);
+        let hurt = w.damage.keys().filter(|p| match w.get(p.0, p.1) {
+            tile::LAKE_ICE => !busy(p),
+            t => t == tile::THIN_ICE,
+        });
+        let cold: Vec<P> = hurt.filter(|p| self.heat_at(p.0, p.1) <= WARM).copied().collect();
         let w = &mut self.world;
         for p in cold {
+            let t = w.get(p.0, p.1);
             if let Some(d) = w.damage.get_mut(&p) {
-                *d -= tile_def(tile::THIN_ICE).hard * 0.05;
+                *d -= tile_def(t).hard * if t == tile::THIN_ICE { 0.05 } else { 0.008 };
                 if *d <= 0.0 {
                     w.damage.remove(&p);
                 }
@@ -754,6 +828,23 @@ impl Game {
         let thin = if t == tile::THIN_ICE { 2.5 } else { 1.0 };
         let below = if self.player.body.wet { 2.0 } else { 1.0 };
         (p * thin * below, true)
+    }
+    /// The ice somebody points at, if they can reach the top of it: nobody means the piece they stand on when they
+    /// point at the one beside it.
+    pub(super) fn ice_meant(&self, eye: Vec2, aim: Vec2) -> Option<P> {
+        let p = (aim.x.floor() as i32, aim.y.floor() as i32);
+        let to = vec2(p.0 as f32 + 0.5, p.1 as f32 - 0.01) - eye;
+        let near = to.length() <= super::player::REACH && to.y > 0.0;
+        let ice = near && is_ice(self.world.get(p.0, p.1)) && !self.world.solid(p.0, p.1 - 1);
+        (ice && self.first_solid(eye, to.normalize(), to.length()).is_none()).then_some(p)
+    }
+    /// Is this the ice under their own feet while they point at something beside it? A hole is open sooner than one lets
+    /// go of the button.
+    pub(super) fn ice_spared(&self, p: P, aim: Vec2) -> bool {
+        let b = &self.player.body;
+        let under =
+            (b.pos.y + 0.05).floor() as i32 == p.1 && (b.pos.x - p.0 as f32 - 0.5).abs() < 0.5 + b.w * 0.5;
+        under && aim.x.floor() as i32 != p.0 && is_ice(self.world.get(p.0, p.1))
     }
     /// A hammer blow runs on into the ice beside it.
     pub(super) fn ice_struck(&mut self, x: i32, y: i32) {
@@ -1212,8 +1303,7 @@ mod tests {
             let (x, was) = (k.x, [-1, 0, 1].map(|d| thick(&g, &k, k.x + d)));
             hold(&mut g, id);
             g.player.teleport(vec2(x as f32 - 0.4, k.level as f32));
-            // At the near edge of its top, so the blow does not land on the tile before it.
-            let aim = vec2(x as f32 + 0.5, k.level as f32 + 0.05);
+            let aim = vec2(x as f32 + 0.5, k.level as f32 + 0.5);
             let dig = |g: &Game| Input {
                 main: true,
                 main_hit: g.tick.is_multiple_of(30),
@@ -1264,6 +1354,66 @@ mod tests {
                 run(&mut g, 1.0, &Input::default());
                 assert!(!g.player.body.wet && holes(&g).len() == 1, "from {from} {side}: {:?}", holes(&g));
             }
+        }
+    }
+
+    #[test]
+    fn a_pick_opens_the_ice_one_points_at_and_never_the_floor_one_stands_on() {
+        let (mut g, k) = iced(GREEN, 0.7);
+        hold(&mut g, Some(item::PICK_COPPER));
+        g.player.teleport(vec2(k.x as f32 - 0.5, k.level as f32));
+        // The middle of the ice beside them. The straight way there leads through the ice under their feet.
+        let at =
+            Input { main: true, aim: vec2(k.x as f32 + 0.5, k.level as f32 + 0.5), ..Default::default() };
+        assert_eq!(g.dig_target(at.aim), Some((k.x, k.level)));
+        let took = until(&mut g, 6.0, |_| at.clone(), |g| g.opening(k.x, k.level).is_some());
+        assert!(took < 4.0, "not through after {took} s");
+        // They hold the button a while longer, and stay dry.
+        run(&mut g, 3.0, &at);
+        assert!(!g.player.body.wet && is_ice(g.world.get(k.x - 1, k.level)), "{:?}", ice(&g, &k));
+        // Whoever points at their own feet means it.
+        let own =
+            Input { main: true, aim: vec2(k.x as f32 - 0.5, k.level as f32 + 0.5), ..Default::default() };
+        assert!(until(&mut g, 6.0, |_| own.clone(), |g| g.player.body.wet) < 5.0);
+    }
+
+    #[test]
+    fn what_a_fire_began_to_melt_freezes_again() {
+        let (mut g, k) = iced(GREEN, 0.7);
+        g.player.teleport(ashore(&k));
+        g.world.put(k.x, k.level - 1, tile::CAMPFIRE);
+        run(&mut g, 12.0, &Input::default());
+        let melted = |g: &Game| g.world.damage.iter().filter(|d| is_ice(g.world.get(d.0.0, d.0.1))).count();
+        assert!(melted(&g) >= 5, "a bowl around the fire: {}", melted(&g));
+        g.world.put(k.x, k.level - 1, tile::AIR);
+        run(&mut g, 20.0, &Input::default());
+        assert!(melted(&g) > 0, "not in a moment");
+        run(&mut g, 60.0, &Input::default());
+        assert_eq!((melted(&g), frozen(&g, &k)), (0, all_of(&k)));
+    }
+
+    #[test]
+    fn the_underside_runs_on_from_bank_to_bank() {
+        // No teeth at any moment while it grows: thickest at the banks, and thinner towards the middle by a row at a
+        // time, never up and down. Water that is still open may lie between.
+        for country in [GREEN, SNOW] {
+            let (mut g, k) = pond_in(country, 9.0);
+            let shores = (k.x - k.half..=k.x + k.half).map(|x| (x, g.world.shore(x).expect("water").0));
+            let shores: Vec<_> = shores.filter(|(_, s)| s.deep > THICKEST).collect();
+            let (long, mut most) = (g.world.omen == Omen::LongNights, 0);
+            for t in (1700..2400).step_by(2).map(|t| f64::from(t) / 100.0) {
+                g.world.now = Now::at(&g.world.now, g.world.seed, long, t);
+                if g.world.frost_at(k.x).melted > 0.0 {
+                    continue;
+                }
+                let deep: Vec<i32> =
+                    shores.iter().map(|(x, s)| rows(g.world.ice_due(*x, s), s.deep).0).collect();
+                let ice = deep.windows(2).filter(|w| w[0] > 0 && w[1] > 0);
+                let steps: Vec<i32> = ice.map(|w| (w[0] - w[1]).abs()).filter(|d| *d > 0).collect();
+                assert!(steps.len() <= 4 && steps.iter().all(|d| *d == 1), "{country} {t}: {deep:?}");
+                most = most.max(deep.into_iter().max().unwrap_or(0));
+            }
+            assert!(most > 1, "{country}: {most} rows at most");
         }
     }
 

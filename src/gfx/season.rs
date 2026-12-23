@@ -130,7 +130,7 @@ impl Boring {
         let s: Spr = at.parts[PARTS[self.picture]];
         let over = (f32::from(s.h) - self.sunk).round();
         let (x, y) = ((self.at.x - f32::from(s.w) * 0.5).round(), self.at.y - over);
-        for (from, h, alpha) in [(0.0, over, 255), (over, f32::from(s.h) - over, 110)] {
+        for (from, h, alpha) in [(0.0, over, 255), (over, f32::from(s.h) - over, 255)] {
             let part = s.sub(0, from as u16, s.w, h as u16);
             let look = Look { flip: dir < 0.0, color: [255, 255, 255, alpha], ..Default::default() };
             out.rect(part, x, y + from, f32::from(s.w), h, look);

@@ -261,7 +261,8 @@ impl Frame {
     pub(super) fn fishing_line(&mut self, g: &Game, at: &Atlas, pos: Vec2) {
         let Some(l) = g.ext.nature.line else { return };
         let tip = self.rod_tip.unwrap_or(pos * PX + vec2(f32::from(g.player.facing) * 12.0, -18.0));
-        let end = (l.bobber * PX).round();
+        let low = if g.ext.nature.floating { super::ice::dip(&g.world, l.bobber) } else { 0.0 };
+        let end = (l.bobber * PX + vec2(0.0, low)).round();
         let t = g.tick as f32 / 60.0;
         let Some(f) = l.fight else {
             let sag = if g.ext.nature.floating { 10.0 } else { 2.0 };
