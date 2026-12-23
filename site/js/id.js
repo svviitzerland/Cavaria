@@ -570,7 +570,7 @@ window.ID_TEXT = {
 "step.torch.h": "Obor",
 "step.torch.p": "1 Wood dan 1 Resin jadi 3 Torch. 1 Wood dan 1 Coal jadi 4. Pohon yang roboh kadang menjatuhkan Resin.",
 "stir.p": "Suara di bawah tanah menaikkan bar Stir. Jika tinggi, makhluk datang mencari, dan The Listener berburu lewat suara. Diam saja dan ia akan lewat. Sepi membuat Stir turun.",
-"stocks.a.h": "Kebutuhan untuk {stock_crew()} Kin",
+"stocks.a.h": "Kebutuhan untuk 8 Kin",
 "stocks.a.p": "Kalau anggotanya dua kali lipat, kebutuhannya naik setengahnya. Bijih baru dihitung setelah ada yang punya pickaxe yang cocok, anak panah setelah ada yang memanah, dan jumlahnya dobel di hari serangan.",
 "stocks.b.h": "Makanan dihitung per hari",
 "stocks.b.p": "Kalau makanan tinggal kurang dari 6 hari, itu didahulukan. Kurang dari 12 hari, didahulukan dari membangun dan menggali.",
