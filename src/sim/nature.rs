@@ -1612,6 +1612,25 @@ mod tests {
     }
 
     #[test]
+    fn rain_does_not_lift_a_lake_over_its_banks() {
+        let mut g = Game::new(5);
+        let h = g.world.hearth.0;
+        let k = g.world.waters_near(h - 130, h + 130).remove(0);
+        // In summer, so that it is rain.
+        g.set_date(8.5);
+        g.player.teleport(vec2(k.x as f32, k.level as f32 - 3.0));
+        (0..30).for_each(|_| g.step(&Input::default()));
+        let (from, to) = ((k.x - k.half - 12, k.level - 12), (k.x + k.half + 12, k.level + k.deep + 8));
+        let water = g.world.water_in(from, to);
+        for _ in 0..4000 {
+            g.tick += 1;
+            g.rain_falls();
+        }
+        assert_eq!(g.world.falls(k.x), Falls::Rain);
+        assert_eq!(g.world.water_in(from, to), water, "what falls on a full lake runs off");
+    }
+
+    #[test]
     fn every_season_has_its_own_weather() {
         let mut g = Game::new(3);
         g.stand_in(0);

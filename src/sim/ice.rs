@@ -1004,11 +1004,21 @@ mod tests {
     #[test]
     fn it_closes_from_the_banks_and_goes_in_gaps() {
         let (mut g, k) = pond(17.9);
-        let mut first = None;
+        let (mut first, mut half) = (None, false);
         while frozen(&g, &k) < all_of(&k) {
             wait(&mut g, 0.02, 1, &k);
             assert!(g.world.now.t < 22.0, "it never closed");
             let c = ice(&g, &k);
+            // Half way it is closed along the banks and open in the middle.
+            if !half && c.iter().filter(|c| c[0] != 0).count() * 2 >= c.len() {
+                half = true;
+                let edge = |shut: bool| {
+                    let v = (0..c.len()).filter(|i| (c[*i][0] != 0) == shut).map(|i| i.min(c.len() - 1 - i));
+                    let v: Vec<_> = v.collect();
+                    v.iter().sum::<usize>() as f32 / v.len().max(1) as f32
+                };
+                assert!(edge(true) * 1.6 < edge(false), "{} and {} from the bank", edge(true), edge(false));
+            }
             if first.is_none() && c.iter().any(|c| c[0] != 0) {
                 first = Some(g.world.now.t);
                 assert!(c[0][0] != 0 || c[c.len() - 1][0] != 0, "it begins at a bank");
@@ -1067,7 +1077,13 @@ mod tests {
         }
         run(&mut g, 1.5, &Input { jump: true, ..Default::default() });
         for _ in 0..40 {
+            // Up at the top each time the ice comes on.
+            g.player.teleport(vec2(k.x as f32 + 0.5, k.level as f32 + 1.2));
             wait(&mut g, 0.1, 1, &k);
+            for d in &g.drops {
+                let (x, y) = (d.body.pos.x.floor() as i32, (d.body.pos.y - 0.05).floor() as i32);
+                assert!(!is_ice(g.world.get(x, y)), "shut in the ice at {:?}", d.body.pos);
+            }
             let b = &g.player.body;
             let boxed = |x: i32, y: i32| {
                 is_ice(g.world.get(x, y))
@@ -1082,10 +1098,7 @@ mod tests {
             run(&mut g, 0.3, &Input { jump: true, ..Default::default() });
         }
         assert!(frozen(&g, &k) > k.half, "it froze round them");
-        for d in &g.drops {
-            let (x, y) = (d.body.pos.x.floor() as i32, (d.body.pos.y - 0.05).floor() as i32);
-            assert!(!is_ice(g.world.get(x, y)), "shut in the ice at {:?}", d.body.pos);
-        }
+        assert!(!is_ice(g.world.get(k.x, k.level)), "and left them their hole");
         assert!(g.drops.iter().any(|d| (d.body.pos.y - k.level as f32).abs() < 0.05), "one lies on the ice");
         // And they climb out onto the edge.
         let out = until(
@@ -1402,16 +1415,17 @@ mod tests {
         let on = |g: &Game, r: &[P], t: TileId| r.iter().filter(|p| g.world.get(p.0, p.1 + 1) == t).count();
         let r = way(&g, &k, 6000).expect("over the ice");
         assert!(on(&g, &r, tile::LAKE_ICE) as i32 > k.half, "solid ice is ground: {r:?}");
-        // Half of it is thin: over planks laid on it if there are any, else quickly across.
+        // Half of it is thin: over a bridge if there is one, else quickly across.
         let (mut g, k) = iced(GREEN, 0.12);
         let r = way(&g, &k, 1500).expect("thin ice is no wall to them");
         assert!(on(&g, &r, tile::THIN_ICE) > 2);
-        for x in k.x - k.half..=k.x + k.half {
-            if g.world.get(x, k.level) == tile::THIN_ICE {
-                g.world.put(x, k.level - 1, tile::PLANKS);
-            }
+        let (deck, ends) = (k.level - 4, [k.x - k.half - 2, k.x + k.half + 2].map(|x| (x, foot(&g, x))));
+        (ends[0].0 + 1..ends[1].0).for_each(|x| g.world.put(x, deck, tile::PLATFORM));
+        for (x, y) in ends {
+            (deck..=y).for_each(|y| g.world.put(x, y, tile::LADDER));
         }
-        assert_eq!(on(&g, &way(&g, &k, 1500).expect("over the planks"), tile::THIN_ICE), 0);
+        let r = path::find(&g.world, ends[0], ends[1], 6000, |p| p == ends[1]).expect("over the bridge");
+        assert_eq!(on(&g, &r, tile::THIN_ICE), 0, "{r:?}");
     }
 
     #[test]
