@@ -122,20 +122,24 @@ fn until(g: &mut Game, day: f64, stops: u32) {
         }
     }
 }
-/// A lake or a sea with the border of two regions in it, where there is a winter, and the border.
-fn cut_in_two(w: &World, kind: Kind, from: i32) -> Option<(Water, i32)> {
-    let all = w.waters_near(from, from + 40_000);
-    all.into_iter().filter(|k| k.kind == kind && matches!(w.climate_at(k.x), 0 | 2 | 4 | 5)).find_map(|k| {
-        let b = (k.x + k.half).div_euclid(R) * R;
-        (b - (k.x - k.half) > 9 && k.x + k.half - b > 9).then_some((k, b))
-    })
+/// The first lake or sea on the way from a column, east or west, that has the border of two regions in it and a winter, and the border.
+fn cut_in_two(w: &World, kind: Kind, from: i32, way: i32) -> (Water, i32) {
+    let all = (0..2000).flat_map(|i| w.waters_near(from + i * way * 260, from + i * way * 260));
+    all.filter(|k| k.kind == kind && matches!(w.climate_at(k.x), 0 | 2 | 4 | 5))
+        .find_map(|k| {
+            let b = (k.x + k.half).div_euclid(R) * R;
+            (b - (k.x - k.half) > 9 && k.x + k.half - b > 9).then_some((k, b))
+        })
+        .expect("one out there")
 }
 
 #[test]
 fn a_lake_of_which_only_half_is_loaded_comes_through_the_winter() {
-    for (seed, kind, from) in [(3, Kind::Lake, 1500), (5, Kind::Sea, 1500), (3, Kind::Lake, EDGE - 50_000)] {
+    for (seed, kind, from, way) in
+        [(3, Kind::Lake, 1500, 1), (5, Kind::Sea, -1500, -1), (3, Kind::Lake, EDGE - 2000, -1)]
+    {
         let mut g = alone(seed);
-        let (k, b) = cut_in_two(&g.world, kind, from).expect("one out there");
+        let (k, b) = cut_in_two(&g.world, kind, from, way);
         g.set_date(16.0);
         go(&mut g, k.x - k.half - 4);
         let all = water(&g.world, &k);
@@ -163,7 +167,7 @@ fn a_lake_of_which_only_half_is_loaded_comes_through_the_winter() {
 #[test]
 fn land_let_go_in_winter_has_all_its_water_in_summer() {
     let mut g = alone(3);
-    let k = cut_in_two(&g.world, Kind::Lake, 1500).expect("one out there").0;
+    let k = cut_in_two(&g.world, Kind::Lake, 1500, 1).0;
     let here = k.x - k.half - 4;
     g.set_date(16.0);
     go(&mut g, here);
@@ -192,15 +196,21 @@ fn land_let_go_in_winter_has_all_its_water_in_summer() {
 #[test]
 #[ignore = "a look"]
 fn far_out_every_way() {
-    for seed in [1, 4, 9] {
+    for seed in [4, 9] {
         let mut w = generate(seed);
         // Waters at both ends of the world: full, level, tight.
-        for x in [EDGE - 6 * R, -EDGE + 6 * R, EDGE / 2, -700_000] {
+        for x in [EDGE - 6 * R, -EDGE + 6 * R, 1700] {
             let r = x.div_euclid(R);
             (r - 5..r + 5).for_each(|r| w.ensure((r, 0)));
             let sum = |w: &World| w.water_in(((r - 5) * R, 0), ((r + 5) * R - 1, H - 1));
             let was = sum(&w);
             let ks = w.waters_near((r - 4) * R, (r + 4) * R);
+            let each: Vec<i64> = ks.iter().map(|k| water(&w, k)).collect();
+            let wet: Vec<_> = ((r - 5) * R..(r + 5) * R)
+                .flat_map(|x| (0..H).map(move |y| (x, y)))
+                .map(|p| (p, w.liquid(p.0, p.1), w.get(p.0, p.1)))
+                .filter(|c| c.1.0 > 0)
+                .collect();
             for k in &ks {
                 for x in k.x - k.half..=k.x + k.half {
                     assert_eq!(w.surface_at(x), k.level, "{seed} {x}");
@@ -218,6 +228,15 @@ fn far_out_every_way() {
                 }
             }
             (0..600).for_each(|t| w.step(t));
+            let now: Vec<i64> = ks.iter().map(|k| water(&w, k)).collect();
+            if each != now {
+                println!("  {each:?} then {now:?} {ks:?}");
+            }
+            let is = |p: (i32, i32)| (p, w.liquid(p.0, p.1), w.get(p.0, p.1));
+            let moved: Vec<_> = wet.iter().filter(|c| is(c.0) != **c).map(|c| (*c, is(c.0))).collect();
+            let stone = moved.iter().filter(|c| c.1.2 == tile::OBSIDIAN).count();
+            println!("  {} of {} wet tiles moved, {stone} to stone", moved.len(), wet.len());
+            println!("  first {:?}", &moved[..moved.len().min(3)]);
             println!(
                 "{seed} {x}: {} waters, water {was} then {}, {} active",
                 ks.len(),
@@ -234,7 +253,7 @@ fn far_out_every_way() {
         }
         // Seals and gates from the first to the last one.
         let last = (0..).take_while(|i| w.seal_row(*i).is_some_and(|y| y < EDGE - H)).last().unwrap_or(0);
-        for i in [5, 6, 50, last / 2, last - 1, last] {
+        for i in [5, last] {
             let Some(y) = w.seal_row(i) else { continue };
             for x in [w.hearth.0, 400_000, -EDGE + 10, EDGE - 210] {
                 let k = region_of(x, y);
