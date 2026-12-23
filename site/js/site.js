@@ -70,6 +70,13 @@
   const PAGES = [
     ["start", "Mulai: 10 menit pertama", "Start: the first 10 minutes", "i_workbench"],
     ["controls", "Kontrol", "Controls", "i_torch"],
+    ["chat", "Chat dan perintah", "Chat and commands", "i_horn_bone"],
+    ["chat#keeper", "Perintah untuk keeper", "Commands for keepers", "i_key_deep"],
+    ["year#cold", "Dingin, panas dan pakaian hangat", "Cold, heat and warm clothes", "i_warm_coat"],
+    ["year#winter", "Bersiap menghadapi musim dingin", "Getting ready for winter", "i_snow"],
+    ["year#icefishing", "Memancing lewat lubang es", "Fishing through the ice", "i_ice_auger"],
+    ["colony#stocks", "Persediaan koloni", "Colony stocks", "i_wood"],
+    ["kin#ill", "Penyakit dan tempat tidur", "Illness and beds", "i_tea"],
     ["colony#lantern", "Lantern: kendalikan Kin lain", "Lantern: steer another Kin", "i_lantern"],
     ["colony#roles", "Peran dan tugas Kin", "Kin roles and jobs", "i_garb_miner"],
     ["colony#people", "Anggota baru", "Newcomers", "i_bed"],
@@ -100,15 +107,16 @@
   async function load() {
     if (index) return index;
     const get = (f) => fetch(`data/${f}.json`).then((r) => r.json());
-    const [items, tiles, mobs] = await Promise.all([get("items"), get("tiles"), get("creatures")]);
+    const [items, tiles, mobs, commands] = await Promise.all([get("items"), get("tiles"), get("creatures"), get("commands")]);
     index = [];
     for (const [href, id, en, ic] of PAGES) index.push({ href: `${href.replace("#", ".html#")}${href.includes("#") ? "" : ".html"}`, name: { id, en }, kind: "page", icon: ic });
     for (const i of items) index.push({ href: `items.html#${i.id}`, name: i.name, kind: "item", icon: `i_${i.id}` });
     for (const t of tiles) index.push({ href: `blocks.html#${t.id}`, name: t.name, kind: "tile", icon: `t_${t.id}` });
     for (const c of mobs) index.push({ href: `creatures.html#${c.id}`, name: c.name, kind: "mob", icon: `c_${c.id}` });
+    for (const c of commands) index.push({ href: `chat.html#cmd-${c.word}`, name: `/${c.word}`, kind: "cmd", icon: "i_horn_bone" });
     return index;
   }
-  const KIND = { page: ["Halaman", "Page"], item: ["Item", "Item"], tile: ["Blok", "Block"], mob: ["Makhluk", "Creature"] };
+  const KIND = { page: ["Halaman", "Page"], item: ["Item", "Item"], tile: ["Blok", "Block"], mob: ["Makhluk", "Creature"], cmd: ["Perintah", "Command"] };
   const fold = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   function score(q, name) {
     const n = fold(name);

@@ -5,6 +5,7 @@
 use super::{Studio, far, go_climate};
 use crate::sim::body::DT;
 use crate::sim::db::{BiomeId, creature, db, item, tile};
+use crate::sim::feel::{COAT, WARM_HAT};
 use crate::sim::fishing::{Fight, Mood};
 use crate::sim::game::Game;
 use crate::sim::kin::{Kin, Role, Task};
@@ -300,7 +301,9 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
         "angler" => fishing(g, s, extra, true),
         "fireside" => fireside(g, s, extra),
         "farewell" => farewell(g, s, extra),
-        "lake" => lake(g, s),
+        "lake" => lake(g, s, false),
+        "icefish" => lake(g, s, true),
+        "coats" => coats(g, s),
         n if n.starts_with("cave_") => cavern(g, s, &n[5..], extra),
         n if n.starts_with("land") => match n[4..].parse() {
             Ok(climate) => land(g, s, climate, extra),
@@ -1155,6 +1158,25 @@ fn land(g: &mut Game, s: &mut Studio, climate: u8, hour: f32) {
     roll(g, s, 3.0, &actors, &idle);
 }
 
+/// The green woods in winter, everybody in a warm coat and hat.
+fn coats(g: &mut Game, s: &mut Studio) {
+    land(g, s, 0, 0.0);
+    for i in 0..g.kin.len() {
+        let id = g.kin[i].id;
+        g.ext.life.own_mut(id).worn = COAT | WARM_HAT;
+    }
+    for it in [item::WARM_COAT, item::WARM_HAT] {
+        g.player.bag.add(it, 1);
+    }
+    s.cam.zoom = 6.0;
+    s.cam.pos += vec2(-1.8, 1.2);
+    let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    for _ in 0..90 {
+        g.player.facing = 1;
+        s.run(g, DT * 1.01, &idle);
+    }
+}
+
 /// The roomiest cavern of a biome that is not far from home, and three who have stopped there for
 /// a rest by a fire.
 fn cavern(g: &mut Game, s: &mut Studio, biome: &str, extra: f32) {
@@ -1195,7 +1217,8 @@ fn cavern(g: &mut Game, s: &mut Studio, biome: &str, extra: f32) {
 
 /// The nearest lake or pond in the green woods, with a camp on its bank. In summer somebody swims, and with
 /// `day=21` they cross the ice and drill it.
-fn lake(g: &mut Game, s: &mut Studio) {
+/// `angling`: with `day=21` the player fishes through a hole in the ice instead of drilling.
+fn lake(g: &mut Game, s: &mut Studio, angling: bool) {
     let home = g.world.hearth.0;
     let woods = |x: i32| g.world.climate_at(x) == 0;
     let near = g.world.waters_near(home - 20_000, home + 20_000).into_iter();
@@ -1228,6 +1251,26 @@ fn lake(g: &mut Game, s: &mut Studio) {
     sky(g, 0.0, 0.1, 0.0);
     s.cam.zoom = 5.0;
     s.cam.pos = vec2(fx + 4.5, ice as f32 - 2.6);
+    if frozen && angling {
+        let hole = x0 + 7;
+        for x in hole..hole + 2 {
+            for y in ice..ice + 3 {
+                if crate::sim::ice::is_ice(g.world.get(x, y)) {
+                    g.break_tile(x, y, 0, true);
+                }
+            }
+        }
+        g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_WOOD, n: 1 });
+        g.player.sel = 0;
+        g.player.teleport(vec2(fx + 4.5, ice as f32));
+        g.player.facing = 1;
+        s.cam.zoom = 6.0;
+        let water = vec2(hole as f32 + 1.0, ice as f32 + 1.5);
+        let look = Input { aim: water, ..Default::default() };
+        roll(g, s, 0.4, &actors, &look);
+        roll(g, s, DT * 1.01, &actors, &Input { aim: water, main: true, main_hit: true, ..Default::default() });
+        return roll(g, s, 2.0, &actors, &look);
+    }
     if frozen {
         g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ICE_AUGER, n: 1 });
         g.player.sel = 0;

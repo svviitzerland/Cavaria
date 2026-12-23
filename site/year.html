@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-idv="1a029b28">
+<html lang="en" data-idv="cf8ffb66">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -22,7 +22,7 @@
 <link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/site.css?v=f2441be8">
 <script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
-<script src="js/site.js?v=e890a931" defer></script>
+<script src="js/site.js?v=04734dbb" defer></script>
 </head>
 <body data-page="year">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -32,6 +32,7 @@
     <nav class="links" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
       <a href="start.html"><span data-i18n="nav.start">Start</span></a>
       <a href="controls.html"><span data-i18n="nav.controls">Controls</span></a>
+      <a href="chat.html"><span data-i18n="nav.chat">Chat</span></a>
       <a href="items.html"><span data-i18n="nav.items">Items</span></a>
       <a href="blocks.html"><span data-i18n="nav.blocks">Blocks</span></a>
       <a href="creatures.html"><span data-i18n="nav.creatures">Creatures</span></a>
@@ -58,6 +59,7 @@
   <nav class="menu-grid" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
     <a href="start.html"><span class="ico"><img class="px fit" src="img/icons/i_workbench.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.start">Start</b><small data-i18n="sub.start">The first 10 minutes</small></span></a>
     <a href="controls.html"><span class="ico"><img class="px fit" src="img/icons/i_torch.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.controls">Controls</b><small data-i18n="sub.controls">Keys and mouse</small></span></a>
+    <a href="chat.html"><span class="ico"><img class="px fit" src="img/icons/i_horn_bone.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.chat">Chat</b><small data-i18n="sub.chat">Talk and commands</small></span></a>
     <a href="items.html"><span class="ico"><img class="px fit" src="img/icons/i_pick_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.items">Items</b><small data-i18n="sub.items">Tools, gear, food</small></span></a>
     <a href="blocks.html"><span class="ico"><img class="px fit" src="img/icons/t_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.blocks">Blocks</b><small data-i18n="sub.blocks">Stone, ore, plants</small></span></a>
     <a href="creatures.html"><span class="ico"><img class="px fit" src="img/icons/c_woolback.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.creatures">Creatures</b><small data-i18n="sub.creatures">Beasts and thieves</small></span></a>
@@ -85,7 +87,7 @@
 </section>
 <main id="main" class="wrap">
   <nav class="toc" aria-label="On this page" data-i18n-a="aria-label:toc">
-    <a href="#seasons" data-i18n="toc.seasons">The seasons</a><a href="#stores" data-i18n="toc.stores">Harvest and stores</a><a href="#water" data-i18n="toc.water">Lakes, rivers and seas</a><a href="#ice" data-i18n="toc.ice">On the ice</a><a href="#fishing" data-i18n="toc.fishing">Fishing</a>
+    <a href="#seasons" data-i18n="toc.seasons">The seasons</a><a href="#stores" data-i18n="toc.stores">Harvest and stores</a><a href="#cold" data-i18n="toc.cold">Cold and heat</a><a href="#winter" data-i18n="toc.winter">Before winter</a><a href="#water" data-i18n="toc.water">Lakes, rivers and seas</a><a href="#ice" data-i18n="toc.ice">On the ice</a><a href="#fishing" data-i18n="toc.fishing">Fishing</a><a href="#icefishing" data-i18n="toc.icefishing">Through the ice</a>
   </nav>
 
   <h2 id="seasons" data-i18n="seasons.h">The same hill, four times</h2>
@@ -108,6 +110,7 @@
 </figure>
   </div>
   <p class="dim" style="margin-top:20px" data-i18n="seasons.p">Each season lasts six days and slides into the next. One day in six is out of character: a cold snap, a mild spell or a heat wave.</p>
+  <p class="dim" data-i18n="turf.p">The grass on top of the ground turns with the year, and every land grows its own.</p>
   <div class="card scroll"><table class="plain year"><thead><tr><th colspan="2"></th><th data-i18n="cal.spring">Spring</th><th data-i18n="cal.summer">Summer</th><th data-i18n="cal.autumn">Autumn</th><th data-i18n="cal.winter">Winter</th></tr></thead><tbody>
 <tr><td><img class="px fit" src="img/icons/i_barley.png" alt="" data-box="24" width="24" height="24" loading="lazy" decoding="async"></td><td><b data-i18n="cal.crops">Crops outside</b></td><td><span class="cells" role="img" aria-label="2 / 3"><i class="l2"></i><i class="l2"></i><i></i></span></td><td><span class="cells" role="img" aria-label="3 / 3"><i class="l3"></i><i class="l3"></i><i class="l3"></i></span></td><td><span class="cells" role="img" aria-label="2 / 3"><i class="l2"></i><i class="l2"></i><i></i></span></td><td><span class="cells" role="img" aria-label="0 / 3"><i></i><i></i><i></i></span></td></tr>
 <tr><td><img class="px fit" src="img/icons/i_berry.png" alt="" data-box="24" width="24" height="24" loading="lazy" decoding="async"></td><td><b data-i18n="cal.berries">Berries</b></td><td><span class="cells" role="img" aria-label="1 / 3"><i class="l1"></i><i></i><i></i></span></td><td><span class="cells" role="img" aria-label="3 / 3"><i class="l3"></i><i class="l3"></i><i class="l3"></i></span></td><td><span class="cells" role="img" aria-label="2 / 3"><i class="l2"></i><i class="l2"></i><i></i></span></td><td><span class="cells" role="img" aria-label="0 / 3"><i></i><i></i><i></i></span></td></tr>
@@ -139,6 +142,35 @@
     <div class="card"><h3><img class="px fit" src="img/icons/i_ice.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="stores.d.h">Frost and ice</span></h3><p data-i18n="stores.d.p">In the frost fresh food keeps. In the warm months a block of ice in the Stores keeps 20 pieces for a night, and melts.</p></div>
   </div>
 
+  <h2 id="cold" data-i18n="cold.h">Cold, heat and warm clothes</h2>
+  <p class="dim" data-i18n="cold.p">Everybody feels the weather, you as well. A sign under the day tells you when you are cold or hot.</p>
+  <div class="grid two">
+    <figure class="shot">
+  <picture><source type="image/webp" srcset="img/shots/coats-600.webp 600w, img/shots/coats.webp 1200w" sizes="(max-width: 760px) 100vw, 580px"><img src="img/shots/coats-600.webp" width="600" height="338" alt="Kin in warm coats and hats standing in the snow" data-i18n-a="alt:alt.coats" loading="lazy" decoding="async"></picture>
+  <figcaption><span data-i18n="cap.coats">Coats in the snow</span></figcaption>
+</figure>
+    <div class="card">
+      <h3 data-i18n="cold.a.h">What it does</h3><p data-i18n="cold.a.p">A little cold only shows: breath in the air, stamping feet. Really cold or hot, people work slower and tire sooner. Kin left out in the cold for long fall ill. It never takes your health.</p>
+      <h3 data-i18n="cold.b.h">What helps</h3><p data-i18n="cold.b.p">A fire or a room warms. Shade and water cool. Hard work keeps you warm.</p>
+    </div>
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><h3><img class="px fit" src="img/icons/i_warm_coat.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span>Warm Coat</span></h3><p data-i18n="cold.coat.p">3 Hide and 4 Fibre at a Workbench. Or 14 Fibre.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/i_warm_hat.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span>Warm Hat</span></h3><p data-i18n="cold.hat.p">1 Hide and 2 Fibre at a Workbench. Or 6 Fibre.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/i_straw_hat.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span>Straw Hat</span></h3><p data-i18n="cold.straw.p">6 Fibre at a Workbench. It helps against the heat.</p></div>
+  </div>
+  <p class="dim" style="margin-top:14px" data-i18n="cold.wear.p">Keep them in your pack and you put them on when it is time. Kin take theirs from the Stores and make some before winter if they have hide or fibre.</p>
+
+  <h2 id="winter" data-i18n="winter.h">Getting ready for winter</h2>
+  <p class="dim" data-i18n="winter.p">Your Kin see it coming and get ready by themselves.</p>
+  <div class="grid">
+    <div class="card"><h3><img class="px fit" src="img/icons/i_wood.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="winter.a.h">Lay in</span></h3><p data-i18n="winter.a.p">From the end of summer they want more food, wood, coal and torches in the Stores.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/i_barley.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="winter.b.h">Bring it in</span></h3><p data-i18n="winter.b.p">In the last two days of autumn everything ripe outside comes in. Nobody sows in frozen ground.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/i_warm_coat.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="winter.c.h">Coats and roofs</span></h3><p data-i18n="winter.c.p">Whoever has no coat gets one, and holes in the roofs people sleep under are closed.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/i_glowpot.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="winter.d.h">How you stand</span></h3><p data-i18n="winter.d.p">Three days and one day before winter you hear how many days of food there are and who has no coat. The Colony panel says it too.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/i_glowcap.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="winter.e.h">Where you help</span></h3><p data-i18n="winter.e.p">A cellar or a lit room where crops grow all year, a roof for everyone, and a hunt before the snow.</p></div>
+  </div>
+
   <h2 id="water" data-i18n="water.h">Lakes, rivers and seas</h2>
   <div class="grid two">
     <figure class="shot">
@@ -153,13 +185,14 @@
   <div class="grid" style="margin-top:12px">
     <div class="card"><h3 data-i18n="water.a.h">Where they lie</h3><p data-i18n="water.a.p">Every new world has a pond near home and a lake within a walk. Further out lie rivers, warm springs, the pools of the fens and a sea.</p></div>
     <div class="card"><h3 data-i18n="water.b.h">From the top down</h3><p data-i18n="water.b.p">In the cold, water freezes from the banks and from the top. First comes a thin skin, then one to three tiles of ice. There is always water left below.</p></div>
+    <div class="card"><h3 data-i18n="water.d.h">Clear and white</h3><p data-i18n="water.d.p">Young ice is clear and dark, and you see weeds and fish under it. White ice is old and thick.</p></div>
     <div class="card"><h3 data-i18n="water.c.h">What freezes</h3><p data-i18n="water.c.p">Ponds and lakes do, rivers later. A sea hardly ever, a warm spring never.</p></div>
   </div>
 
   <h2 id="ice" data-i18n="ice.h">On the ice</h2>
   <div class="grid">
     <div class="card"><h3><img class="px fit" src="img/icons/t_lake_ice.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="ice.a.h">Solid ice</span></h3><p data-i18n="ice.a.p">It carries anyone, and it is slippery.</p></div>
-    <div class="card"><h3><img class="px fit" src="img/icons/t_thin_ice.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="ice.b.h">Thin ice</span></h3><p data-i18n="ice.b.p">It creaks and cracks, and gives way under whoever stands still. In spring all ice turns grey and thin.</p></div>
+    <div class="card"><h3><img class="px fit" src="img/icons/t_thin_ice.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="ice.b.h">Thin ice</span></h3><p data-i18n="ice.b.p">It creaks and gives way under whoever stands still. A crack runs out first, so there is a second to step back. In spring all ice turns grey and thin.</p></div>
     <div class="card"><h3><img class="px fit" src="img/icons/i_ice_auger.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="ice.c.h">Holes</span></h3><p data-i18n="ice.c.p">Any tool makes one, each at its own pace. An Ice Auger drills a clean hole in two seconds, however thick the ice is. It freezes shut again unless a line or a fire keeps it open.</p></div>
     <div class="card"><h3><img class="px fit" src="img/icons/t_reed.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="ice.d.h">Under the ice</span></h3><p data-i18n="ice.d.p">If you fall in, swim up. Your head breaks through from below.</p></div>
   </div>
@@ -181,12 +214,33 @@
     <div class="card"><h3 data-i18n="fishing.e.h">Friends help</h3><p data-i18n="fishing.e.p">Kin close to you grab hold and pull with you.</p></div>
     <div class="card"><h3 data-i18n="fishing.f.h">Bait</h3><p data-i18n="fishing.f.p">What lies in the slot after the rod is your bait. The hour, the rain and the depth count too.</p></div>
   </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><h3 data-i18n="fishing.g.h">How a catch ends</h3><p data-i18n="fishing.g.p">The fight decides it. The fish may land in your arms, slap you with its tail, slip out of wet hands, drop on your head or fly over you. A heavy one knocks anybody over.</p></div>
+  </div>
   <div class="card scroll" style="margin-top:12px"><table class="plain"><thead><tr><th colspan="2" data-i18n="fish.h.name">Fish</th><th data-i18n="fish.h.where">Lives in</th><th data-i18n="fish.h.likes">Likes</th><th data-i18n="fish.h.most">Up to</th></tr></thead><tbody>
 <tr><td><img class="px fit" src="img/icons/i_trout.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Hill Trout</b></td><td data-i18n="fish.trout">Green woods and red woods</td><td>Berries</td><td>11 kg</td></tr>
 <tr><td><img class="px fit" src="img/icons/i_mudcat.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Mudcat</b></td><td data-i18n="fish.mudcat">Any water</td><td>Bread, Mushroom</td><td>24 kg</td></tr>
 <tr><td><img class="px fit" src="img/icons/i_glowfin.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Glowfin</b></td><td data-i18n="fish.glowfin">Glowmoss Gardens, Chime Caves, Drowned Halls</td><td>Glowcap</td><td>9 kg</td></tr>
 <tr><td><img class="px fit" src="img/icons/i_deepfish.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Deepfish</b></td><td data-i18n="fish.deepfish">The deep layers</td><td>Raw Meat, Glowdust</td><td>34 kg</td></tr>
 <tr><td><img class="px fit" src="img/icons/i_emberling.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Emberling</b></td><td data-i18n="fish.emberling">Lava, with an Emberglass Rod</td><td>Coal</td><td>15 kg</td></tr>
+  </tbody></table></div>
+
+  <h2 id="icefishing" data-i18n="icefish.h">Fishing through the ice</h2>
+  <div class="grid two beside">
+    <figure class="shot">
+  <picture><source type="image/webp" srcset="img/shots/icefish-600.webp 600w, img/shots/icefish.webp 1200w" sizes="(max-width: 760px) 100vw, 580px"><img src="img/shots/icefish-600.webp" width="600" height="338" alt="Fishing through a hole in a frozen lake" data-i18n-a="alt:alt.icefish" loading="lazy" decoding="async"></picture>
+  <figcaption><span data-i18n="cap.icefish">At the hole</span></figcaption>
+</figure>
+    <div class="card">
+      <h3 data-i18n="icefish.a.h">Make a hole</h3><p data-i18n="icefish.a.p">Any tool does it, an Ice Auger in two seconds. The line goes through a hole and nowhere else. A cast on closed ice only slides.</p>
+      <h3 data-i18n="icefish.b.h">Watch the float</h3><p data-i18n="icefish.b.p">Bites are slow and quiet. The float trembles, lies too still or goes down. A shadow in the hole comes before the bite.</p>
+      <h3 data-i18n="icefish.c.h">A big one</h3><p data-i18n="icefish.c.p">The edge of the hole wears a tight line. A big fish needs a wider hole: hold the right mouse button, or let a friend widen it. When the hole freezes over, click to break it.</p>
+    </div>
+  </div>
+  <div class="card scroll" style="margin-top:12px"><table class="plain"><thead><tr><th colspan="2" data-i18n="fish.h.name">Fish</th><th data-i18n="fish.h.when">When</th><th data-i18n="fish.h.water">Where</th><th data-i18n="fish.h.most">Up to</th></tr></thead><tbody>
+<tr><td><img class="px fit" src="img/icons/i_smelt.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Tinsel Smelt</b></td><td data-i18n="fish.smelt.when">By day</td><td data-i18n="fish.smelt">Near the bank, in schools</td><td>2.6 kg</td></tr>
+<tr><td><img class="px fit" src="img/icons/i_burbot.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Night Burbot</b></td><td data-i18n="fish.burbot.when">In the dark</td><td data-i18n="fish.burbot">Over deep water</td><td>17 kg</td></tr>
+<tr><td><img class="px fit" src="img/icons/i_rime_pike.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></td><td><b>Rime Pike</b></td><td data-i18n="fish.rime_pike.when">Dawn and dusk</td><td data-i18n="fish.rime_pike">Far out</td><td>22 kg</td></tr>
   </tbody></table></div>
 </main>
 <footer class="foot">
@@ -196,7 +250,7 @@
       <p data-i18n="foot.what">A 2D mining and colony game.</p>
       <p class="dim" data-i18n="foot.data">Every number here comes from the game's own data.</p>
     </div>
-    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
+    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="chat.html" data-i18n="nav.chat">Chat</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
     <nav aria-label="Wiki" data-i18n-a="aria-label:foot.wiki"><h2 class="ft" data-i18n="foot.wiki">Wiki</h2><ul><li><a href="items.html" data-i18n="nav.items">Items</a></li><li><a href="blocks.html" data-i18n="nav.blocks">Blocks</a></li><li><a href="creatures.html" data-i18n="nav.creatures">Creatures</a></li><li><a href="recipes.html" data-i18n="nav.recipes">Recipes</a></li></ul></nav>
     <nav aria-label="Project" data-i18n-a="aria-label:foot.project"><h2 class="ft" data-i18n="foot.project">Project</h2><ul>
       <li><a href="https://github.com/svviitzerland/Cavaria">GitHub</a></li>
