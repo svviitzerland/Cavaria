@@ -40,6 +40,14 @@ pub struct Shape {
     pub asleep: bool,
 }
 
+/// How somebody huge breathes in its sleep: how full it is, 0 to 1, and how much of the breath is out already. In, a moment
+/// full, slowly out, and a rest.
+pub(super) fn breath(t: f32) -> (f32, f32) {
+    let t = (t / 6.0).fract();
+    let out = (t - 0.42) / 0.40;
+    (smooth(t / 0.34) * (1.0 - smooth(out)), out)
+}
+
 impl Effects {
     pub(super) fn watch_beasts(&mut self, g: &Game) {
         let v = &mut self.life.beasts;
@@ -121,6 +129,23 @@ impl Effects {
 }
 
 impl super::scene::Frame {
+    /// What a breath stirs up before the nose of a big sleeper. `out`: how much of the breath is out.
+    pub(super) fn puffs(&mut self, at: &super::atlas::Atlas, nose: Vec2, facing: i8, out: f32) {
+        for k in 0..5 {
+            let u = (out - k as f32 * 0.12) / 0.62;
+            if !(0.0..1.0).contains(&u) {
+                continue;
+            }
+            let size = (2.0 + u * 4.0).round();
+            let x = nose.x + f32::from(facing) * (u * (2.0 - u) * 15.0);
+            let y = nose.y + (k % 3) as f32 - u * u * 5.0;
+            let look = super::renderer::Look {
+                color: [206, 200, 214, ((1.0 - u) * 120.0) as u8],
+                ..Default::default()
+            };
+            self.world.rect(at.white, (x - size * 0.5).round(), (y - size * 0.5).round(), size, size, look);
+        }
+    }
     /// A mark over a creature that only now saw someone, or the breath of one asleep.
     pub(super) fn beast_marks(&mut self, at: &super::atlas::Atlas, top: Vec2, b: Shape, time: f32, id: u32) {
         let mut dot = |x: f32, y: f32, w: f32, h: f32, c: [u8; 3]| {
@@ -148,6 +173,15 @@ mod tests {
     use super::*;
     use crate::sim::db::creature;
     use glam::vec2;
+
+    #[test]
+    fn a_big_sleeper_breathes_slowly_and_all_the_way() {
+        let full: Vec<f32> = (0..600).map(|i| breath(i as f32 * 0.02).0).collect();
+        // Two breaths in twelve seconds, from empty to full and back, and never a jump.
+        let tops = full.windows(2).filter(|p| p[0] < 0.5 && p[1] >= 0.5).count();
+        assert_eq!((tops, full.iter().any(|f| *f < 0.01), full.iter().any(|f| *f > 0.99)), (2, true, true));
+        assert!(full.windows(2).all(|p| (p[0] - p[1]).abs() < 0.03));
+    }
 
     #[test]
     fn a_stump_stays_a_stump_whoever_comes_by() {

@@ -2,6 +2,7 @@
 """Cuts, filters and layers the CC0 recordings listed in assets/CREDITS.md into assets/sounds/*.wav (IMA ADPCM, mono).
 
 Usage: build-sounds.py <folder with the unpacked packs>. Needs numpy and ffmpeg.
+       build-sounds.py --fire   makes only amb_fire.wav, which is no recording: `fire` works it out.
 
 Folders in that source tree, and the OpenGameArt pack each holds (authors and licences in assets/CREDITS.md):
   sfx1/ 100 CC0 SFX, sfx2/ 100 CC0 SFX 2, brk/ 75 CC0 breaking/falling/hit sfx, rpg80/ 80 CC0 RPG SFX,
@@ -54,7 +55,28 @@ def loop(name, s, level, cross=2.0, rate=22050):
     s = s * level / (np.sqrt((s ** 2).mean()) + 1e-9)
     save(name, np.clip(s, -0.95, 0.95), np.sqrt(np.convolve(np.clip(s, -0.95, 0.95) ** 2, np.ones(2205) / 2205, "same").max()), rate)
 
+def fire(secs=16.0):
+    """A small wood fire: the air it draws, which flutters, the embers, and the cells of the wood that burst. Most bursts are tiny, a few are deep, and one often sets off others."""
+    rnd = np.random.default_rng(11); n = int(secs * R)
+    def slow(hz):
+        s = band(rnd.standard_normal(n), 0, hz); return s / s.std()
+    air = norm(band(rnd.standard_normal(n), 60, 230) * np.clip(1 + .4 * slow(4) + .25 * slow(.6), .15, None))
+    embers = norm(band(rnd.standard_normal(n), 500, 1500) * np.clip(1 + .6 * slow(7), .1, None))
+    wood, at, lively = np.zeros(n + R), 0.0, slow(.35)
+    def burst(at, size):
+        u = np.arange(int(R * .12)) / R; hz = rnd.uniform(700, 2200) * (1 - .72 * size); die = .0022 + .009 * size * rnd.uniform(.6, 1.4)
+        tone = np.sin(2 * np.pi * hz * u) + .5 * size * np.sin(2 * np.pi * hz * .43 * u) * np.exp(-u / .02)
+        i = int(at * R); wood[i:i + len(u)] += size ** .8 * np.exp(-u / die) * (tone + 2 * rnd.standard_normal(len(u))) * np.minimum(1, u / .0003)
+    while (at := at + rnd.exponential(1 / (26 + 14 * np.clip(lively[min(n - 1, int(at * R))], -1.4, 2)))) < secs - .2:
+        size = min(1.0, .03 * (1 + rnd.pareto(1.2))); burst(at, size); then = at
+        for _ in range(rnd.integers(2, 7) if rnd.random() < .4 else 0):
+            then += rnd.exponential(.018); burst(then, size * rnd.uniform(.2, .8))
+    return air * .25 + embers * .12 + norm(band(wood[:n], 180, 4200)) * .9
+
 os.makedirs(OUT, exist_ok=True)
+if SRC == "--fire":
+    loop("amb_fire", fire(), .04)
+    sys.exit()
 [os.remove(f) for f in glob.glob(OUT + "/*.wav")]
 dig = load("single/dig_underground_1.mp3")
 thud = trim(load("sfx1/x/hit_03.ogg"))
@@ -121,4 +143,4 @@ for i in (1, 2, 4): save(f"bite_{[1, 2, 4].index(i)}", fade(band(w(f"rustle/x/ru
 loop("amb_day", band(load("single/park_ambience_birds.wav", 6, 38), 450), .045); loop("amb_night", load("crickets/a.bin")[: 22 * R], .035)
 loop("amb_rain", load("single/amb_rain_loop_1.ogg", 4, 28), .07); loop("amb_wind", load("wind/x/Wind.ogg")[: 26 * R], .05)
 loop("amb_cave", band(load("single/dungeon_ambient_1.ogg", 5, 39), 30, 900), .045); loop("amb_drip", load("single/atmo.mp3")[: 24 * R], .03)
-loop("amb_water", load("water/x/loop_water_01.ogg"), .05, .3)
+loop("amb_water", load("water/x/loop_water_01.ogg"), .05, .3); loop("amb_fire", fire(), .04)

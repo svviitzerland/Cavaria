@@ -7,6 +7,7 @@ use crate::gfx::camera::Camera;
 use crate::sim::db::{
     Ai, ItemId, ItemKind, Station, TileId, Tool, db, find_item, find_tile, item_def, tile, tile_def,
 };
+use crate::sim::feel::{BITES, SHOWS};
 use crate::sim::game::Game;
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::{Role, Task};
@@ -74,6 +75,9 @@ pub enum Cond {
     SickKin,
     /// Someone got well again.
     Mended,
+    /// The one you steer is cold enough to be slowed down, or warm again.
+    Cold,
+    Warm,
     KinCount(usize),
     Drops,
     Chopping,
@@ -140,6 +144,8 @@ pub struct Ctx {
     pub idle_kin: Option<Vec2>,
     pub sick: bool,
     pub mended: bool,
+    /// How far the cold has got to the one you steer, of 100.
+    pub cold: u8,
     pub kin: usize,
     pub player: Vec2,
     pub hearth: Vec2,
@@ -201,6 +207,8 @@ impl Cond {
             Cond::IdleKin => c.idle_kin.is_some(),
             Cond::SickKin => c.sick,
             Cond::Mended => c.mended,
+            Cond::Cold => c.cold >= BITES,
+            Cond::Warm => c.cold < SHOWS,
             Cond::KinCount(n) => c.kin >= *n,
             Cond::Drops => c.drop.is_some(),
             Cond::Chopping => c.chopping,
@@ -320,6 +328,7 @@ impl Ctx {
             idle_kin,
             sick: g.kin.iter().any(|k| g.illness(k.id) >= crate::sim::ails::SHOWS),
             mended: g.ext.life.mended > 0,
+            cold: g.ext.me.as_ref().and_then(|m| g.ext.life.own(m.id)).map_or(0, |o| o.chill),
             kin: g.kin.len(),
             player: pl.body.pos - vec2(0.0, pl.body.h + 0.6),
             hearth: vec2(hx as f32 + 0.5, hy as f32 - 0.5),

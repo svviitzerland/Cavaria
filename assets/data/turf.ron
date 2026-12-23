@@ -1,0 +1,184 @@
+// The top of the ground and what grows on it, by land. Colours go from old and shaded over grown to young and sunny.
+// Lengths are art pixels, 16 to a tile. How it is painted: src/gfx/flora/sod.rs and herbs.rs.
+(
+    // Plain earth, into which the dark soil under the turf runs out, and the pebbles in it.
+    earth: (118, 84, 62),
+    stone: (146, 132, 120),
+    // Loose ground. skin: its colour from the bright top to the shade below. lift: how high drifts lie over the tile. fade: how
+    // fast it darkens. waves: how strong the soft shapes in it are. deep: from where on it gives way to the plain ground.
+    snow: (skin: ((250, 251, 255), (226, 235, 249), (190, 207, 238), (150, 173, 216)), lift: 4.4, fade: 13.0, waves: 0.40, deep: 56),
+    sand: (skin: ((246, 226, 176), (226, 200, 142), (204, 173, 114), (172, 140, 90)), lift: 1.6, fade: 6.0, waves: 0.30, deep: 7),
+    ash: (skin: ((150, 143, 146), (122, 115, 120), (98, 91, 98), (74, 68, 77)), lift: 1.8, fade: 5.5, waves: 0.40, deep: 8),
+    lands: [
+        // green woods
+        (
+            green: ((40, 68, 30), (76, 114, 44), (134, 162, 68)),
+            dry: ((98, 84, 48), (148, 128, 74), (196, 178, 112)),
+            mossy: (92, 108, 44),
+            soil: (56, 41, 31),
+            withered: 0.05, short: (1.6, 5.2), thick: 0.95, hang: (2.4, 6.5), moss: 0.7, roots: 0.6, pebbles: 0.4,
+            meadow: (low: 4, high: 11, share: 0.42, tuft: 16),
+            plants: [
+                (what: Fern, every: 17, share: 0.8, drift: 170, size: (10, 15)),
+                (what: Bush, every: 46, share: 0.7, drift: 130, size: (6, 9), hue: Some(((34, 60, 32), (62, 98, 42), (112, 142, 62)))),
+                (what: Leaves, every: 12, share: 0.7, drift: 90, size: (4, 6)),
+                (what: Stone, every: 58, share: 0.6, drift: 200, size: (3.4, 6), hue: Some(((90, 88, 84), (126, 122, 114), (150, 146, 136)))),
+                (what: Twig, every: 90, share: 0.7, drift: 230, size: (6, 10), hue: Some(((66, 52, 42), (104, 84, 64), (140, 116, 88)))),
+            ],
+            flowers: [
+                (form: Daisy, petal: (238, 236, 226), eye: (236, 192, 70), high: (6, 10), share: 0.30, drift: 120),
+                (form: Nod, petal: (124, 128, 212), eye: (92, 92, 178), high: (8, 13), share: 0.26, drift: 140),
+                (form: Cup, petal: (226, 184, 54), eye: (250, 222, 110), high: (6, 9), share: 0.24, drift: 110),
+                (form: Plate, petal: (226, 226, 210), eye: (150, 160, 110), high: (10, 15), share: 0.14, drift: 150),
+            ],
+            wild: [(196, 150, 236), (240, 150, 178), (250, 214, 110)],
+        ),
+        // snowfields: what sticks out of the snow is dry
+        (
+            green: ((78, 80, 54), (118, 116, 78), (164, 154, 108)),
+            dry: ((104, 86, 62), (156, 134, 96), (204, 184, 140)),
+            mossy: (104, 108, 72),
+            soil: (60, 48, 40),
+            withered: 0.75, short: (1.0, 3.0), thick: 0.4, hang: (2.0, 4.0), moss: 0.0, roots: 0.4, pebbles: 0.4,
+            meadow: (low: 3, high: 9, share: 0.16, tuft: 15),
+            plants: [
+                (what: Stalk, every: 26, share: 0.7, drift: 120, size: (8, 12), hue: Some(((96, 78, 58), (138, 116, 84), (178, 156, 118)))),
+                (what: Briar, every: 44, share: 0.7, drift: 150, size: (7, 11), hue: Some(((74, 58, 52), (104, 82, 70), (132, 108, 92)))),
+                (what: Stone, every: 74, share: 0.6, drift: 190, size: (4, 7), hue: Some(((92, 96, 106), (124, 128, 138), (150, 154, 164)))),
+                (what: Twig, every: 110, share: 0.6, drift: 200, size: (6, 9), hue: Some(((66, 54, 48), (98, 82, 70), (130, 110, 92)))),
+            ],
+            wild: [(170, 176, 246), (236, 226, 250)],
+        ),
+        // red woods: straw and gold, and ferns that rust
+        (
+            green: ((80, 66, 32), (138, 110, 50), (196, 162, 80)),
+            dry: ((112, 72, 38), (170, 114, 56), (218, 168, 92)),
+            mossy: (110, 104, 46),
+            soil: (58, 40, 30),
+            withered: 0.30, short: (1.6, 5.0), thick: 0.92, hang: (2.4, 6.5), moss: 0.45, roots: 0.6, pebbles: 0.4,
+            meadow: (low: 4, high: 11, share: 0.40, tuft: 16),
+            plants: [
+                (what: Fern, every: 17, share: 0.85, drift: 150, size: (10, 15), hue: Some(((94, 54, 28), (156, 92, 44), (206, 142, 70)))),
+                (what: Bush, every: 44, share: 0.75, drift: 130, size: (6, 9), hue: Some(((92, 38, 32), (146, 62, 42), (196, 108, 62)))),
+                (what: Leaves, every: 13, share: 0.7, drift: 90, size: (4, 6), hue: Some(((100, 44, 34), (160, 78, 44), (212, 138, 66)))),
+                (what: Stone, every: 60, share: 0.6, drift: 200, size: (3.4, 6), hue: Some(((92, 86, 80), (128, 120, 110), (152, 144, 132)))),
+                (what: Twig, every: 74, share: 0.8, drift: 210, size: (6, 10), hue: Some(((66, 50, 42), (104, 82, 66), (140, 114, 90)))),
+            ],
+            flowers: [
+                (form: Daisy, petal: (176, 138, 204), eye: (232, 188, 84), high: (6, 10), share: 0.20, drift: 140),
+            ],
+            wild: [(196, 150, 236), (232, 120, 120)],
+        ),
+        // dunes: sparse, in tufts
+        (
+            green: ((98, 98, 54), (146, 142, 80), (196, 184, 118)),
+            dry: ((130, 106, 64), (182, 154, 98), (222, 200, 146)),
+            mossy: (140, 132, 78),
+            soil: (120, 92, 60),
+            withered: 0.45, short: (0.6, 2.4), thick: 0.25, hang: (1.5, 3.0), moss: 0.0, roots: 0.3, pebbles: 0.3,
+            meadow: (low: 3, high: 7, share: 0.10, tuft: 15),
+            plants: [
+                (what: Tuft, every: 22, share: 0.85, drift: 120, size: (8, 13)),
+                (what: Stalk, every: 48, share: 0.5, drift: 160, size: (7, 11), hue: Some(((120, 96, 62), (166, 138, 92), (206, 182, 130)))),
+                (what: Briar, every: 70, share: 0.6, drift: 180, size: (6, 10), hue: Some(((122, 100, 76), (162, 138, 108), (196, 174, 142)))),
+                (what: Stone, every: 52, share: 0.7, drift: 170, size: (3, 6), hue: Some(((158, 122, 84), (188, 152, 108), (212, 180, 136)))),
+                (what: Twig, every: 120, share: 0.6, drift: 220, size: (6, 10), hue: Some(((146, 124, 96), (184, 162, 130), (212, 194, 162)))),
+            ],
+            flowers: [
+                (form: Cup, petal: (232, 186, 70), eye: (250, 226, 130), high: (2, 4), share: 0.08, drift: 100),
+            ],
+            wild: [(244, 170, 90), (238, 130, 150)],
+        ),
+        // heath
+        (
+            green: ((72, 74, 40), (116, 114, 60), (170, 160, 96)),
+            dry: ((108, 88, 52), (160, 136, 84), (206, 184, 126)),
+            mossy: (136, 82, 126),
+            soil: (46, 36, 34),
+            withered: 0.25, short: (1.4, 4.4), thick: 0.9, hang: (2.4, 6.0), moss: 0.8, roots: 0.7, pebbles: 0.5,
+            meadow: (low: 4, high: 10, share: 0.30, tuft: 15),
+            plants: [
+                (what: Heather, every: 8, share: 1.0, drift: 120, size: (6, 10), hue: Some(((92, 52, 88), (146, 84, 134), (198, 134, 180)))),
+                (what: Heather, every: 12, share: 0.9, drift: 150, size: (5, 9), hue: Some(((104, 46, 74), (164, 78, 110), (212, 130, 156)))),
+                (what: Bush, every: 60, share: 0.6, drift: 170, size: (6, 9), hue: Some(((60, 72, 42), (92, 102, 54), (138, 140, 76)))),
+                (what: Stone, every: 50, share: 0.7, drift: 160, size: (3.6, 7), hue: Some(((96, 94, 98), (130, 128, 130), (156, 154, 152)))),
+                (what: Twig, every: 110, share: 0.5, drift: 200, size: (6, 9), hue: Some(((84, 74, 66), (122, 110, 98), (156, 144, 128)))),
+            ],
+            flowers: [
+                (form: Nod, petal: (150, 140, 214), eye: (112, 104, 180), high: (5, 9), share: 0.16, drift: 130),
+            ],
+            wild: [(230, 140, 220), (196, 150, 246)],
+        ),
+        // fens
+        (
+            green: ((38, 62, 34), (78, 104, 48), (142, 156, 78)),
+            dry: ((100, 86, 48), (152, 134, 76), (198, 180, 116)),
+            mossy: (98, 118, 48),
+            soil: (42, 34, 30),
+            withered: 0.14, short: (2.0, 5.6), thick: 0.95, hang: (3.0, 7.5), moss: 1.0, roots: 0.8, pebbles: 0.1,
+            meadow: (low: 6, high: 14, share: 0.52, tuft: 18),
+            plants: [
+                (what: Tuft, every: 18, share: 0.9, drift: 130, size: (9, 14)),
+                (what: Leaves, every: 13, share: 0.8, drift: 100, size: (4, 7), hue: Some(((36, 70, 40), (66, 110, 52), (118, 150, 72)))),
+                (what: Fern, every: 17, share: 0.6, drift: 190, size: (7, 11)),
+                (what: Twig, every: 80, share: 0.7, drift: 210, size: (6, 11), hue: Some(((58, 52, 44), (92, 84, 68), (126, 118, 94)))),
+            ],
+            flowers: [
+                (form: Cup, petal: (236, 190, 40), eye: (252, 226, 96), high: (6, 9), share: 0.26, drift: 110),
+                (form: Wool, petal: (236, 236, 228), eye: (200, 200, 190), high: (7, 12), share: 0.24, drift: 140),
+            ],
+            wild: [(150, 160, 246), (250, 206, 90)],
+        ),
+        // high peaks: short and hard
+        (
+            green: ((52, 70, 46), (94, 112, 68), (150, 156, 104)),
+            dry: ((102, 92, 62), (150, 136, 94), (196, 182, 134)),
+            mossy: (112, 118, 72),
+            soil: (62, 52, 46),
+            withered: 0.22, short: (1.2, 3.4), thick: 0.85, hang: (2.0, 5.0), moss: 0.5, roots: 0.5, pebbles: 0.9,
+            meadow: (low: 3, high: 6, share: 0.18, tuft: 12),
+            plants: [
+                (what: Stone, every: 30, share: 0.85, drift: 120, size: (3, 7), hue: Some(((96, 98, 104), (130, 132, 136), (158, 160, 160)))),
+                (what: Heather, every: 26, share: 0.7, drift: 130, size: (3, 5), hue: Some(((150, 96, 116), (204, 146, 160), (238, 200, 204)))),
+                (what: Stalk, every: 50, share: 0.5, drift: 150, size: (6, 9), hue: Some(((100, 84, 62), (142, 122, 90), (182, 162, 122)))),
+            ],
+            flowers: [
+                (form: Daisy, petal: (240, 240, 236), eye: (236, 200, 90), high: (4, 7), share: 0.24, drift: 90),
+            ],
+            wild: [(130, 150, 250), (244, 236, 250)],
+        ),
+        // ash: what the fire has left, and the first that comes back
+        (
+            green: ((60, 72, 44), (96, 110, 60), (150, 156, 94)),
+            dry: ((70, 62, 62), (108, 96, 94), (150, 138, 132)),
+            mossy: (96, 100, 70),
+            soil: (48, 42, 46),
+            withered: 0.55, short: (0.8, 3.0), thick: 0.3, hang: (1.5, 3.5), moss: 0.1, roots: 0.3, pebbles: 0.5,
+            meadow: (low: 3, high: 8, share: 0.12, tuft: 14),
+            plants: [
+                (what: Briar, every: 40, share: 0.75, drift: 130, size: (7, 12), hue: Some(((40, 34, 38), (62, 54, 58), (92, 82, 84)))),
+                (what: Twig, every: 52, share: 0.75, drift: 150, size: (6, 11), hue: Some(((38, 32, 36), (60, 52, 56), (92, 82, 82)))),
+                (what: Stone, every: 46, share: 0.7, drift: 140, size: (3, 7), hue: Some(((56, 52, 62), (80, 76, 86), (108, 102, 110)))),
+                (what: Tuft, every: 44, share: 0.6, drift: 160, size: (6, 10)),
+            ],
+            flowers: [
+                (form: Spike, petal: (206, 110, 168), eye: (150, 64, 120), high: (8, 13), share: 0.14, drift: 120),
+            ],
+            wild: [(240, 130, 180), (250, 170, 90)],
+        ),
+        // deep down, where glowing caves let grass grow
+        (
+            green: ((20, 62, 54), (42, 112, 92), (104, 182, 142)),
+            dry: ((40, 74, 66), (66, 112, 98), (120, 166, 144)),
+            mossy: (60, 134, 108),
+            soil: (40, 38, 42),
+            withered: 0.1, short: (1.4, 4.4), thick: 0.9, hang: (3.0, 8.0), moss: 1.0, roots: 0.8, pebbles: 0.3,
+            meadow: (low: 3, high: 8, share: 0.25, tuft: 14),
+            plants: [
+                (what: Fern, every: 18, share: 0.8, drift: 130, size: (6, 10)),
+                (what: Leaves, every: 14, share: 0.7, drift: 90, size: (3, 5)),
+            ],
+            wild: [(150, 230, 220), (190, 170, 250)],
+        ),
+    ],
+)

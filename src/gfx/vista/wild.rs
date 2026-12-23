@@ -85,7 +85,7 @@ fn mean(all: &[Sprite]) -> Dab {
         west: light,
         east: light,
         snow: of(&|d| d.snow),
-        leaf: of(&|d| d.leaf),
+        leaf: of(&|d| d.leaf.min(1.0)),
     }
 }
 
@@ -129,7 +129,7 @@ impl Canvas {
         for (i, (near, d)) in s.px.iter().enumerate() {
             let (i, w) = (i as i32, s.w);
             let row = at.1 + i / w - s.foot.1;
-            if *near == f32::MIN || !(0..H as i32).contains(&row) {
+            if !(0..H as i32).contains(&row) {
                 continue;
             }
             let side = i % w - s.foot.0;
@@ -137,7 +137,7 @@ impl Canvas {
                 row as usize * W + (at.0 + if flip { -side } else { side }).rem_euclid(W as i32) as usize;
             if self.deep[to] >= z {
                 let d = if flip { Dab { west: d.east, east: d.west, ..*d } } else { *d };
-                self.set(to, z, paint(d));
+                self.lay(to, z, *near, paint(d));
             }
         }
     }

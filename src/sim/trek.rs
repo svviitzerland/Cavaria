@@ -202,13 +202,14 @@ impl Game {
         (body * tidy * (1.0 + self.boons.of(Boon::Carry))).round() as u32
     }
 
-    /// A good morning to set out: nothing due today, food to spare, and some days since the last
-    /// time. With nothing left to raise or dig at home they go every day.
+    /// A good morning to set out: nothing due today, no blizzard, food to spare, and some days since
+    /// the last time. With nothing left to raise or dig at home they go every day.
     fn trek_morning(&self) -> bool {
         let m = &self.ext.mind;
         let every = if m.site.is_none() && m.mine.is_none() { 1 } else { EVERY };
         self.next_tide != self.day
             && self.ext.next_raid != self.day
+            && !self.blizzard(self.world.hearth.0)
             && self.time > 0.02
             && self.time < 0.22
             && self.day >= m.trek_day + every

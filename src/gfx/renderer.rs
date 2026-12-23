@@ -1,7 +1,7 @@
 //! GPU side: pipelines, targets and the frame graph. Works with or without a window.
 use super::atlas::{Atlas, SIZE, Spr};
 use super::backdrop::Backdrop;
-use super::flora::grove::{Grove, ROWS};
+use super::flora::{grove, grove::Grove, turf};
 use super::layers::Layers;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
@@ -52,6 +52,11 @@ pub struct Globals {
     pub year: [[f32; 4]; 2],
     /// How much of what falls is snow, west and east, and how much is in flower.
     pub fall: [f32; 4],
+    /// Trembling air, how far a blizzard has closed in and lights in the northern sky, each 0 to 1 (gfx/moments.rs), and
+    /// how bright it is under the open sky.
+    pub moment: [f32; 4],
+    /// Where the player is in the picture, in art pixels.
+    pub eye: [f32; 4],
     pub rings: [[f32; 4]; MAX_RINGS],
     pub ring_c: [[f32; 4]; MAX_RINGS],
 }
@@ -63,7 +68,8 @@ pub struct Quad {
     uv: [f32; 4],
     color: [u8; 4],
     misc: [f32; 4],
-    /// How a tree stands in the wind: its lean, its own beat, and the row of its foot on the sheet. 0: no tree.
+    /// How a tree stands in the wind: its lean, its own beat, and the row of its foot on the sheet. 0: no tree, below 0:
+    /// the top of the ground.
     tree: [f32; 3],
 }
 
@@ -77,11 +83,15 @@ pub struct Look {
     pub rot: f32,
     pub flip: bool,
     pub glow: f32,
+    /// How far it is bleached. In the glow layer: how far it covers what is behind it, 0 for
+    /// plain light. A dark colour that covers takes light away.
     pub white: f32,
+    /// For ground only: what lies around it, see ground.rs.
+    pub ground: u32,
 }
 impl Default for Look {
     fn default() -> Self {
-        Look { color: [255; 4], rot: 0.0, flip: false, glow: 0.0, white: 0.0 }
+        Look { color: [255; 4], rot: 0.0, flip: false, glow: 0.0, white: 0.0, ground: 0 }
     }
 }
 impl Look {
@@ -103,7 +113,7 @@ impl Batch {
                 f32::from(s.h),
             ],
             color: l.color,
-            misc: [l.rot, l.glow, 1.0, l.white],
+            misc: [l.rot, l.glow, if l.ground == 0 { 1.0 } else { -(l.ground as f32) }, l.white],
             tree: [0.0; 3],
         });
     }
@@ -118,10 +128,34 @@ impl Batch {
             tree,
         });
     }
+    /// A part of the picture of a tile of ground, from its upper left corner. `wind`: how hard it blows, where in its waves
+    /// the tile stands, and the row of the sheet the ground begins with.
+    pub fn turf(&mut self, s: Spr, at: (f32, f32), [lean, beat, foot]: [f32; 3], l: Look) {
+        let (w, h) = (f32::from(s.w), f32::from(s.h));
+        self.0.push(Quad {
+            rect: [at.0 + w * 0.5, at.1 + h * 0.5, w, h],
+            uv: [f32::from(s.x), f32::from(s.y), w, h],
+            color: l.color,
+            misc: [0.0, 0.0, 1.0, 0.0],
+            tree: [lean, beat, -foot],
+        });
+    }
     /// Sprite at native size centred on a point.
     pub fn at(&mut self, s: Spr, c: Vec2, l: Look) {
         let (w, h) = (f32::from(s.w), f32::from(s.h));
         self.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, l);
+    }
+}
+
+#[cfg(test)]
+impl Batch {
+    /// The corners of all that is drawn, nothing of it being turned.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        self.0.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), q| {
+            let [x, y, w, h] = q.rect;
+            let (c, half) = (Vec2::new(x, y), Vec2::new(w, h) * 0.5);
+            (lo.min(c - half), hi.max(c + half))
+        })
     }
 }
 
@@ -283,12 +317,7 @@ impl Gpu {
                     targets: &[(TextureFormat, Option<BlendState>)]| {
             let targets: Vec<_> = targets
                 .iter()
-                .map(|(f, b)| {
-                    // Light that is added lets as much through as before.
-                    let write_mask =
-                        if fs == "fs_add" && b.is_none() { ColorWrites::empty() } else { ColorWrites::ALL };
-                    Some(ColorTargetState { format: *f, blend: *b, write_mask })
-                })
+                .map(|(f, b)| Some(ColorTargetState { format: *f, blend: *b, write_mask: ColorWrites::ALL }))
                 .collect();
             device.create_render_pipeline(&RenderPipelineDescriptor {
                 label: Some(fs),
@@ -319,14 +348,18 @@ impl Gpu {
                 cache: None,
             })
         };
-        let one = BlendComponent {
-            src_factor: BlendFactor::One,
-            dst_factor: BlendFactor::One,
+        // Light adds up, and what covers takes away from what was there first and from the far land behind it.
+        let blend = |src_factor, dst_factor| BlendComponent {
+            src_factor,
+            dst_factor,
             operation: BlendOperation::Add,
         };
+        let over = blend(BlendFactor::One, BlendFactor::OneMinusSrcAlpha);
         let gbuf = pipe(&sprite, "vs_world", "fs_gbuf", true, &[(ALBEDO, None), (NORMAL, None)]);
-        let glow = Some(BlendState { color: one, alpha: one });
-        let add = pipe(&sprite, "vs_world", "fs_add", true, &[(HDR, glow), (HDR, None)]);
+        let glow = Some(BlendState { color: over, alpha: over });
+        // Which far land it is, open or below, stays as it was.
+        let held = Some(BlendState { color: over, alpha: blend(BlendFactor::Zero, BlendFactor::One) });
+        let add = pipe(&sprite, "vs_world", "fs_add", true, &[(HDR, glow), (HDR, held)]);
         let ui = pipe(&sprite, "vs_ui", "fs_ui", true, &[(format, Some(BlendState::ALPHA_BLENDING))]);
         let composite = pipe(&comp, "vs", "fs", false, &[(HDR, None), (HDR, None)]);
         let far_open = pipe(&far, "vs", "fs_open", false, &[(HDR, None)]);
@@ -343,10 +376,12 @@ impl Gpu {
         });
         let layers = Layers::new(&device, &globals, far_open, far_deep);
         let (s, rows) = (SIZE as u32, atlas.rows() as u32);
+        // Below the sprites lie the pictures of the trees and then those of the ground.
+        let all = rows + (grove::ROWS + turf::ROWS) as u32;
         let bind = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
-        let at = tex(&device, s, rows + ROWS as u32, ALBEDO, bind);
+        let at = tex(&device, s, all, ALBEDO, bind);
         upload(&queue, &at, s, rows, 4, &atlas.color);
-        let nt = tex(&device, s, rows + ROWS as u32, NORMAL, bind);
+        let nt = tex(&device, s, all, NORMAL, bind);
         upload(&queue, &nt, s, rows, 4, &atlas.normal);
         let (av, nv) = (view(&at), view(&nt));
         let sprite_bg = [

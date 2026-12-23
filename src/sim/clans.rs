@@ -290,6 +290,7 @@ fn fallback(id: ItemId) -> u32 {
         ItemKind::Throw(_) => 14.0,
         ItemKind::Rod(p) => p * 50.0,
         ItemKind::Auger => 24.0,
+        ItemKind::Clothes { .. } => 30.0,
         ItemKind::Use(Trick::Lure(..)) => 140.0,
         ItemKind::Use(_) => 40.0,
     };

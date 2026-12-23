@@ -9,13 +9,10 @@
 //! Life rolls its own dice. The rest of the world draws from `Game::rng`, and a yawn must never
 //! change which ore a mine holds.
 use super::brain::{Aid, Situation};
-use super::clime::Falls;
-use super::db::BiomeId;
 use super::game::Game;
 use super::kin::{Kin, Task, Trait};
 use super::path::{self, P};
 use super::rng::hash2;
-use glam::vec2;
 use serde::{Deserialize, Serialize};
 
 /// Ticks between looks at each Kin's body.
@@ -162,6 +159,14 @@ pub struct Own {
     pub spores: u8,
     pub sore: u8,
     pub owed: u8,
+    /// Too hot, as `chill` is too cold (feel.rs), 0..=100.
+    pub heat: u8,
+    /// Clothes for the weather, as bits of `feel::CLOTHES`: what they have on, and what they took
+    /// from the Stores for themselves. Whoever carries the Lantern has theirs in the pack instead.
+    pub worn: u8,
+    pub closet: u8,
+    /// The last day they wore something warm, and a straw hat.
+    pub used: [u32; 2],
     pub grief: Vec<Grief>,
     /// A small habit taken up from someone who is gone: the name of a scene.
     pub habit: String,
@@ -192,6 +197,17 @@ pub struct Own {
     /// When they were last on stage, so the same person is not always at it.
     #[serde(skip)]
     pub staged: u64,
+    /// When they last changed clothes and last came back from a break for the weather, and what
+    /// they were told of the weather.
+    #[serde(skip)]
+    pub dressed: u64,
+    #[serde(skip)]
+    pub aired: u64,
+    /// On such a break right now, whatever calls them away in between.
+    #[serde(skip)]
+    pub airing: bool,
+    #[serde(skip)]
+    pub told: super::feel::Felt,
 }
 
 /// Everything about Kin life the world keeps.
@@ -220,6 +236,9 @@ pub struct Life {
     pub well: u64,
     pub sick: u32,
     pub mended: u32,
+    /// While a blizzard blows: the fires people may stay near.
+    #[serde(skip)]
+    pub fires: Vec<(i32, i32)>,
 }
 impl Life {
     pub fn own(&self, id: u32) -> Option<&Own> {
@@ -235,16 +254,6 @@ impl Life {
     pub fn dice(&mut self) -> &mut Dice {
         self.dice.get_or_insert(Dice(0))
     }
-}
-
-/// How the air feels to someone (`Game::comfort`). 0 is nothing to speak of, 0.15 makes people
-/// shiver or wipe their brow, 0.4 is hard weather, and wet skin adds 0.9.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Comfort {
-    pub cold: f32,
-    pub hot: f32,
-    /// Behind walls and a roof.
-    pub snug: bool,
 }
 
 /// What someone was born with: a little from chance, a little from their traits. Read from who
@@ -298,33 +307,6 @@ impl Game {
         }
     }
 
-    /// How cold or hot someone feels at `at`: the air there (clime.rs), the room, what they wear
-    /// and whether they are wet. Ailments, scenes and the shivering all ask here.
-    pub fn comfort(&self, at: P, wet: bool, garb: bool) -> Comfort {
-        let w = &self.world;
-        let snug = self.ext.rooms.at(at).is_some();
-        let open = !snug && at.1 < w.surface_at(at.0) + 4;
-        let air = self.warmth(vec2(at.0 as f32 + 0.5, at.1 as f32 + 0.5));
-        let mut cold = (-0.25 - air).max(0.0) * 0.77;
-        let rain = self.ext.nature.weather.rain;
-        if open && rain > 0.3 && w.falls(at.0) == Falls::Rain {
-            cold = cold.max(if rain > 0.45 { 0.42 } else { 0.12 });
-        }
-        if snug {
-            cold *= 0.35;
-        }
-        if garb {
-            cold *= 0.75;
-        }
-        if wet {
-            cold += 0.9;
-        }
-        // Only the land or the deep makes anyone sweat. A fire is welcome at any hour.
-        let hot = if open { w.land_warmth(at.0) > 0.3 } else { w.biome_at(at.0, at.1) == BiomeId::Ember };
-        let hot = if hot { (air - 0.3).max(0.0) * 0.84 } else { 0.0 };
-        Comfort { cold, hot, snug }
-    }
-
     /// How hard Kin `i` hits and digs beside an ordinary body, tired and ill counted. The Strong
     /// trait is left out: the rules that use this already count it.
     pub fn brawn(&self, i: usize) -> f32 {
@@ -335,11 +317,14 @@ impl Game {
         (1.0 + (b - 1.0) * 0.8) * (1.0 - ill * 0.35).max(0.6)
     }
 
-    /// How fast someone goes about their work: tired, ill, near a friend or beside someone they
-    /// are not speaking to.
+    /// How fast someone goes about their work: tired, ill, cold or hot, near a friend or beside
+    /// someone they are not speaking to.
     pub fn zeal(&self, i: usize) -> f32 {
         let k = &self.kin[i];
-        self.brawn(i) * [1.0, 1.0, 0.95, 0.85, 0.72][self.tired(k) as usize] * self.company(i)
+        self.brawn(i)
+            * [1.0, 1.0, 0.95, 0.85, 0.72][self.tired(k) as usize]
+            * self.company(i)
+            * self.weathered(k.id)
     }
 
     pub fn tired(&self, k: &Kin) -> Tired {
@@ -355,7 +340,11 @@ impl Game {
         let ill = f32::from(self.illness(k.id)) / 100.0;
         // Running for their life or standing up for it, nobody feels their feet.
         let heat = matches!(k.gear.stance, Some((_, at, _)) if self.tick < at + 60);
-        let slow = if heat { sad } else { self.tired(k).pace().min(sad).min(1.0 - ill * 0.45) };
+        let slow = if heat {
+            sad
+        } else {
+            self.tired(k).pace().min(sad).min(1.0 - ill * 0.45).min(self.weathered(k.id))
+        };
         b * slow * if self.racing(k.id) { 1.5 } else { 1.0 }
     }
 
@@ -366,7 +355,7 @@ impl Game {
             Task::Rest | Task::Eat if k.arrived() => 0.7,
             _ => 1.0,
         };
-        toil / self.build_of(k).stamina.max(0.6)
+        toil * self.wears(k.id) / self.build_of(k).stamina.max(0.6)
     }
 
     /// How likely someone with nothing to do is to go and sit by the fire.
@@ -471,7 +460,11 @@ impl Game {
             }
         }
         if self.tick.is_multiple_of(LOOK) {
+            self.note_fires();
             self.steered_mend();
+            for who in self.persons() {
+                self.as_person(who, Game::weather_me);
+            }
         }
         self.fears();
         self.stage_tick();
@@ -533,6 +526,7 @@ impl Game {
         life.dice = Some(dice);
         if !down {
             self.ail(i);
+            self.wardrobe(i);
         }
         self.notice(i);
     }
@@ -543,6 +537,9 @@ impl Game {
             let label = &q.def().label;
             let resting = k.asleep || matches!(k.task, Task::Rest | Task::Sleep | Task::Idle);
             return resting.then(|| (format!("{label}: {}", q.words()), "ill"));
+        }
+        if let Some(w) = self.weather_words(k) {
+            return Some(w);
         }
         if k.task == Task::Idle && self.on_stage(k.id) {
             return Some(("Taking a moment".into(), "chat"));
@@ -571,6 +568,7 @@ impl Game {
 mod tests {
     use super::*;
     use crate::sim::player::Input;
+    use glam::vec2;
 
     #[test]
     fn bodies_differ_and_are_read_the_same_everywhere() {

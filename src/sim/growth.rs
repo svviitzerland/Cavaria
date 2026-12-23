@@ -56,7 +56,7 @@ impl Game {
         hash2(x.div_euclid(6), year).is_multiple_of(3) && hash2(x, !year).is_multiple_of(2)
     }
     /// Leaves or a trunk close by overhead.
-    fn shaded(&self, x: i32, y: i32) -> bool {
+    pub(super) fn shaded(&self, x: i32, y: i32) -> bool {
         (1..9).any(|d| matches!(self.world.get(x, y - d), tile::LEAVES))
             || [-2, -1, 1, 2].iter().any(|d| self.world.get(x + d, y - 1) == tile::TRUNK)
     }

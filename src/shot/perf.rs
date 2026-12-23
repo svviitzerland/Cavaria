@@ -4,6 +4,7 @@
 use super::{Studio, quiet_client};
 use crate::client::Keys;
 use crate::gfx::flora::grove::Grove;
+use crate::gfx::flora::turf::Turf;
 use crate::sim::body::DT;
 use crate::sim::db::{item, tile};
 use crate::sim::game::{Game, MarkKind};
@@ -355,11 +356,11 @@ fn parts(s: &mut Studio, base: &[u8]) {
 }
 
 /// Through the woods faster than anybody runs, in real time: what the trees cost a frame while they are painted ahead
-/// on their thread, and how many came into the picture before they were ready.
+/// on their thread, and how many came into the picture before they were ready. And what the ground costs.
 fn stroll() {
     const PACE: f32 = 14.0;
     let mut g = Game::new(3);
-    let mut grove = Grove::default();
+    let (mut grove, mut turf, mut ground, mut tiles) = (Grove::default(), Turf::default(), vec![], vec![]);
     let from = g.world.hearth.0 as f32;
     let (mut spent, mut seen, mut late) = (vec![], BTreeSet::new(), 0);
     let start = Instant::now();
@@ -373,6 +374,9 @@ fn stroll() {
         grove.tend(&g.world, &[], view, 1024);
         spent.push(ms(t.elapsed()));
         grove.fresh.clear();
+        let t = Instant::now();
+        turf.tend(&g.world, view, 1024, &mut tiles);
+        ground.push(ms(t.elapsed()));
         for at in grove.stand.keys().filter(|at| at.0 >= view[0] && at.0 < view[2]) {
             late += u32::from(seen.insert(*at) && grove.plot(*at).is_none());
         }
@@ -386,6 +390,12 @@ fn stroll() {
         "trees: {} seen on a run of {:.0} tiles, {late} not painted in time, {m:.3} / {p:.3} ms a frame, worst {worst:.2}",
         seen.len(),
         1200.0 / 60.0 * PACE
+    );
+    let worst = ground[1..].iter().copied().fold(0.0, f32::max);
+    let (first, (m, p)) = (ground[0], spread(ground));
+    println!(
+        "ground: {} tiles painted, {m:.3} / {p:.3} ms a frame, worst {worst:.2}, the first picture {first:.2}",
+        tiles.len()
     );
 }
 

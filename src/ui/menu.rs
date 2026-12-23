@@ -24,6 +24,9 @@ pub struct Settings {
     pub player: String,
     /// Key prompts that teach while playing.
     pub hints: bool,
+    /// Say what to do about a big fish, whatever the number of fights so far. The first few always do.
+    pub fishing_tips: bool,
+    pub fights: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -39,6 +42,8 @@ impl Default for Settings {
             fps: false,
             player: String::new(),
             hints: true,
+            fishing_tips: false,
+            fights: 0,
         }
     }
 }
@@ -80,8 +85,9 @@ pub struct SlotInfo {
     pub name: String,
     pub detail: String,
     pub broken: bool,
-    /// The surface around home, for the little picture.
+    /// The surface around home and the days since the world began, for the little picture.
     pub land: Option<Preview>,
+    pub date: u32,
     /// When it was last saved, in seconds; the newest is the one Continue opens.
     pub stamp: u64,
 }
@@ -363,8 +369,8 @@ fn country(c: u8) -> ([u8; 4], [u8; 4], Rgb, Option<Rgb>) {
 }
 
 /// The surface around home as a little painted strip: sky, hills, woods and the hearth's glow.
-/// `part` is how much of the land around home to show, 0 to 1.
-fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32, far: &mut Glimpses) {
+/// `part` is how much of the land around home to show, 0 to 1, `day` the days since the world began.
+fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32, day: u32, far: &mut Glimpses) {
     p.solid(r, [16, 10, 18]);
     let r = r.inset(2.0);
     let (top, bottom, _, _) = country(v.climate);
@@ -382,13 +388,15 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32, far: &mut Glimpses) {
         })
         .collect();
     let lo = h.iter().copied().fold(f32::MAX, f32::min);
+    let mean = h.iter().sum::<f32>() / n as f32;
     let cw = r.w / n as f32;
     let deep = (r.y + r.h * 0.84).round();
     // The ground lies low, so that one sees the land behind it.
     let k = r.h * 0.34 / 70.0;
     let sy = |g: f32| (r.y + r.h * 0.60 + (g - lo) * k).round();
     // The far land first, as it will be seen from home. Until it is painted there is only haze.
-    if let Some((blocks, up)) = far.of(Home { seed: v.seed, land: v.climate, x: v.home }, p.time) {
+    let home = Home { seed: v.seed, land: v.climate, x: v.home, day };
+    if let Some((blocks, up)) = far.of(home, p.time) {
         let horizon = sy(h[n / 2]) - cw * 3.0;
         behind(p, Rect { h: deep - r.y, ..r }, (blocks, up), n, horizon);
     }
@@ -398,7 +406,8 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32, far: &mut Glimpses) {
         let y = sy(h[i]);
         let wet = v.wet[first + i];
         let (_, _, cap, tree) = country(ground[i].1);
-        let (cap, tree) = if wet { ([74, 142, 186], None) } else { (cap, tree) };
+        let high = ((mean - h[i]) / 24.0).clamp(0.0, 1.0);
+        let (cap, tree) = if wet { ([74, 142, 186], None) } else { (far.grass(home, cap, high), tree) };
         // A wood is a scatter of dark spires; the pattern comes from the seed, so it is stable.
         let hsh = ((first + i) as u32 ^ (v.name.len() as u32 * 7)).wrapping_mul(2_654_435_761) >> 26;
         if let Some(t) = tree
@@ -551,7 +560,7 @@ pub fn draw(
                 if let Some(s) = &slot {
                     let thumb = rect(r.x + 10.0, r.y + 10.0, 120.0, 60.0);
                     match &s.land {
-                        Some(v) => land(p, thumb, v, 0.4, &mut st.glimpses),
+                        Some(v) => land(p, thumb, v, 0.4, s.date, &mut st.glimpses),
                         None => p.solid(thumb, [24, 17, 30]),
                     }
                     p.text(r.x + 148.0, r.y + 10.0, 30.0, &s.name, if s.broken { BAD } else { INK });
@@ -629,7 +638,7 @@ pub fn draw(
             let strip = rect(f.x + 30.0, f.y + 72.0, f.w - 60.0, 150.0);
             let pv = st.preview().cloned();
             if let Some(v) = &pv {
-                land(p, strip, v, 1.0, &mut st.glimpses);
+                land(p, strip, v, 1.0, 0, &mut st.glimpses);
             } else {
                 p.solid(strip, [16, 10, 18]);
                 p.gradient(strip.inset(2.0), [40, 30, 52, 255], [24, 17, 30, 255]);
@@ -748,7 +757,7 @@ pub fn draw(
             if !title {
                 p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
             }
-            let f = rect((cx - 320.0).round(), (p.h * 0.5 - 280.0).round(), 640.0, 560.0);
+            let f = rect((cx - 320.0).round(), (p.h * 0.5 - 296.0).round(), 640.0, 592.0);
             p.frame(f);
             p.centered(cx, f.y + 18.0, 40.0, "Settings", [255, 214, 130, 255]);
             let mut ch = false;
@@ -784,6 +793,7 @@ pub fn draw(
                 ("Fullscreen", &mut set.fullscreen),
                 ("Frame rate", &mut set.fps),
                 ("Hints while playing", &mut set.hints),
+                ("Always show fishing tips", &mut set.fishing_tips),
             ] {
                 ch |= p.toggle(rect(x, y, w, 26.0), l, v);
                 y += 32.0;

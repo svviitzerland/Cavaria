@@ -378,6 +378,21 @@ fn the_almanac_opens_with_l_and_every_page_draws() {
 }
 
 #[test]
+fn the_title_has_the_season_of_the_world_played_last() {
+    let mut c = client();
+    let slot = |date: u32, stamp: u64, broken: bool| {
+        let (name, detail) = (String::new(), String::new());
+        Some(crate::ui::menu::SlotInfo { name, detail, broken, land: None, date, stamp })
+    };
+    c.state.slots = vec![slot(9, 5, false), slot(21, 8, false), slot(15, 9, true), None];
+    c.dress_title();
+    assert_eq!(c.game.world.now.season, crate::sim::season::Season::Winter);
+    // Nobody has played yet: spring.
+    let new = crate::client::title_world(3);
+    assert_eq!((new.world.now.season, new.world.now.part), (crate::sim::season::Season::Spring, 1));
+}
+
+#[test]
 fn searching_the_almanac_does_not_trigger_hotkeys() {
     let (mut c, mut k) = (client(), Keys::default());
     press(&mut c, &mut k, KeyCode::KeyL);
@@ -679,4 +694,31 @@ fn a_fall_looks_the_same_at_any_number_of_pictures_a_second() {
             assert!(off < 0.55, "platform {platform}, after {} sixths of a second: {a} {b} {c}", i + 1);
         }
     }
+}
+
+/// Words say what to do in the first three fights with a big fish, and after that only for those
+/// who ask for them.
+#[test]
+fn words_about_a_big_fish_stop_after_three_fights() {
+    use crate::sim::fishing::Fight;
+    use crate::sim::nature::Line;
+    let (mut c, mut k) = (client(), Keys::default());
+    c.game.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_WOOD, n: 1 });
+    c.game.player.sel = 0;
+    run(&mut c, &mut k, 2);
+    let mut told = vec![];
+    for n in 0..5 {
+        c.settings.fishing_tips = n == 4;
+        let hook = c.game.player.body.center() + vec2(4.0, 0.0);
+        let fight = Some(Fight::new(0, 3.0, 4.0, hook, n + 1));
+        c.game.ext.nature.line = Some(Line { bobber: hook, vel: Vec2::ZERO, wait: 0.0, lava: false, fight });
+        c.game.ext.nature.floating = true;
+        run(&mut c, &mut k, 4);
+        assert!(c.game.ext.nature.line.is_some_and(|l| l.fight.is_some()), "still on");
+        told.push(c.fx.life.tips);
+        c.game.ext.nature.line = None;
+        run(&mut c, &mut k, 2);
+    }
+    assert_eq!(told, [true, true, true, false, true]);
+    assert_eq!(c.settings.fights, 5);
 }

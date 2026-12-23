@@ -1,0 +1,97 @@
+#![enable(implicit_some)]
+// What becomes of someone who dies, by the ground they go back into (sim/passing.rs).
+//
+// at:    the countries of the surface, by number, and the layers below this row is for.
+// light: what the white of the soul leans to.
+// way:   how it comes down once it has come apart. Petal rocks, Flake sinks, Spark leaps up
+//        first, Drift wanders.
+// motes: what its light turns into on the way down.
+// first: what stands nearest to where they lay, if there is something.
+// stays: what else takes root and stays, and how often against the others.
+// opens: small things that only open for a while, a letter a pixel. The colours are in `ink`,
+//        and a capital shines by itself.
+(
+ ink: {
+  'w':(250,250,255), 'y':(250,212,96), 'p':(240,150,184), 'v':(190,144,232), 'r':(214,86,66), 'o':(242,150,62),
+  'b':(132,164,240), 'g':(96,152,80), 'd':(58,104,70), 'k':(112,80,62), 'n':(214,180,140), 's':(168,164,176),
+  'i':(196,222,246), 't':(212,184,112), 'm':(214,84,150), 'e':(74,62,70), 'l':(150,168,96),
+  'C':(110,246,210), 'O':(255,150,70), 'Y':(255,222,140), 'W':(255,252,240), 'I':(176,206,255), 'V':(214,180,255),
+ },
+ grounds: [
+  // The green woods.
+  (at:[Land(0)], light:(246,255,240), way:Petal, motes:[(206,170,240),(252,246,255),(150,200,104)],
+   stays:[("flower",5),("tallgrass",3),("berrybush",1)],
+   opens:[[".w.","wyw",".w.",".g.",".g."], ["v.","vv",".g","gg",".g"], ["g..",".gg",".g.",".g."], [".y.","yoy",".g.",".g."], ["w.w","gwg",".g."]]),
+  // Snow: white winter flowers, and a young fir.
+  (at:[Land(1)], light:(230,242,255), way:Flake, motes:[(255,255,255),(214,232,255)], first:"sapling",
+   stays:[("flower",6),("tallgrass",1)],
+   opens:[["gg.","w.g","w.g","..g"], [".gg","g.w","g.w","g.."], ["i.i",".w.","i.i",".d."], [".g.","ggg",".k."]]),
+  // The red woods.
+  (at:[Land(2)], light:(255,246,232), way:Petal, motes:[(236,146,60),(208,78,52),(250,206,110)],
+   stays:[("flower",5),("tallgrass",3),("mushroom",2)],
+   opens:[[".o.","oyo",".o.",".g.",".g."], ["rr.","nnr",".n.",".n."], ["..o",".o.",".g.",".g."], [".y.","yry",".g."]]),
+  // Dunes: what waits under the sand for one rain.
+  (at:[Land(3)], light:(255,248,226), way:Drift, motes:[(240,208,132),(255,236,190),(244,164,150)],
+   stays:[("flower",5),("cactus",1)],
+   opens:[["p.p",".y.","p.p",".l."], [".m.","mym","lll"], ["l.l",".l.",".l."], [".o.","oyo",".l."]]),
+  // Heath.
+  (at:[Land(4)], light:(255,240,250), way:Petal, motes:[(220,130,184),(250,206,232),(160,120,200)],
+   stays:[("flower",5),("tallgrass",3),("berrybush",1)],
+   opens:[["m..","mm.","mg.",".g."], ["..p",".pp",".gp",".g."], [".v.","vyv",".g."], ["l.l",".l.",".l."]]),
+  // Fens: lights over the water, and down on thin stalks.
+  (at:[Land(5)], light:(244,255,226), way:Drift, motes:[(220,250,140),(255,240,170),(186,236,170)],
+   stays:[("flower",4),("reed",4)],
+   opens:[["ww","ww",".g",".g",".g"], [".y.","yyy",".g.",".g."], ["k.","k.","l.","l."], ["w.w","gwg",".g."]]),
+  // The high peaks.
+  (at:[Land(6)], light:(238,244,255), way:Flake, motes:[(255,255,255),(200,216,250),(170,190,236)],
+   stays:[("flower",5),("tallgrass",1),("sapling",1)],
+   opens:[["w.w",".y.","w.w",".d."], [".b.","bwb",".d."], ["b.b",".b.",".d."], ["dd.",".dd",".s."]]),
+  // Ash: fireweed is the first to come back.
+  (at:[Land(7)], light:(255,240,228), way:Spark, motes:[(255,150,70),(255,210,130),(226,90,130)],
+   stays:[("flower",5),("emberbloom",3)],
+   opens:[["m..","mm.","mg.",".g.",".g."], [".O.","OYO",".e."], ["g.g",".g.",".e."]]),
+
+  // Over water: lilies, and reeds on the shore.
+  (at:[Water], light:(232,250,255), way:Drift, motes:[(255,255,255),(210,240,250),(250,206,226)],
+   stays:[("reed",4),("flower",2)],
+   opens:[[".pWp.","gpppg","ggggg"], [".w.","wyw","ggg"], [".v.","vpv","ggg"], ["ggg"], ["gg.g"]]),
+
+  (at:[Under(Rootways)], light:(255,246,226), way:Drift, motes:[(244,214,150),(176,206,120)],
+   stays:[("mushroom",4),("tallgrass",3),("glowcap",1)],
+   opens:[["nnn","n.n",".w.",".w."], ["rr.","nnr",".w."], ["g.g",".g.",".g."], [".w.","wyw",".g."]]),
+  (at:[Under(Chime)], light:(238,232,255), way:Flake, motes:[(170,190,255),(226,206,255)],
+   stays:[("crystal",3),("mushroom",3),("glowcap",1)],
+   opens:[[".I.",".I.","II.","II."], ["..V","V.V","VVV"], ["bbb","n.n",".n."], [".I.","IWI",".I."]]),
+  (at:[Under(Glowmoss)], light:(226,255,244), way:Drift, motes:[(120,246,206),(214,255,190)],
+   stays:[("glowcap",4),("mushroom",3),("tallgrass",3)],
+   opens:[["CCC",".w.",".w."], [".C.","CWC",".g.",".g."], ["g.g",".g.",".g."], ["C..",".g.",".gC",".g."]]),
+  (at:[Under(Drowned)], light:(226,250,255), way:Drift, motes:[(140,220,240),(210,250,240)],
+   stays:[("glowcap",4),("mushroom",2)],
+   opens:[["CCC",".w.",".w."], [".b.","bWb",".d.",".d."], ["d.d",".d.",".d."]]),
+  (at:[Under(Frost)], light:(232,244,255), way:Flake, motes:[(255,255,255),(190,220,255)],
+   stays:[("crystal",3),("glowcap",2)],
+   opens:[["i.i",".W.","i.i",".i."], [".I.",".I.","II."], ["w.w",".i.","w.w",".d."]]),
+  (at:[Under(Ember)], light:(255,240,222), way:Spark, motes:[(255,140,60),(255,206,110)],
+   stays:[("emberbloom",4),("mushroom",2)],
+   opens:[[".O.","OYO",".e.",".e."], ["O..",".e.",".eO",".e."], ["rrr","n.n",".n."]]),
+  (at:[Under(Ossuary)], light:(255,244,220), way:Drift, motes:[(255,206,110),(250,234,190)],
+   stays:[("mushroom",4),("glowcap",3)],
+   opens:[["ttt","n.n",".n."], [".Y.","YWY",".k."], ["w.w",".y.","w.w",".k."]]),
+  // Nothing grows in the Hush. Except here.
+  (at:[Under(Hush)], light:(244,244,255), way:Drift, motes:[(236,236,255),(200,196,230)],
+   stays:[("glowcap",3),("mushroom",2)],
+   opens:[[".W.","WWW",".W.",".s."], ["W..",".s.",".sW",".s."], [".W.",".s."]]),
+  (at:[Under(Weft)], light:(248,236,255), way:Petal, motes:[(230,206,246),(255,246,255)],
+   stays:[("mushroom",3),("glowcap",3)],
+   opens:[["vvv","w.w",".w."], [".V.","VWV",".s.",".s."], ["w.w",".w.",".s."]]),
+  (at:[Under(Salt)], light:(255,242,242), way:Flake, motes:[(255,236,232),(244,206,214)],
+   stays:[("saltspire",3),("crystal",1),("mushroom",2)],
+   opens:[["p.p",".W.","p.p",".n."], [".w.",".w.","ww."], ["..p","p.w","www"]]),
+  (at:[Under(Stonewood)], light:(252,250,228), way:Petal, motes:[(196,190,110),(236,222,150)],
+   stays:[("stonefern",4),("mushroom",3)],
+   opens:[["l.l","lll",".l.",".k."], [".y.","ytk",".k."], ["nnn","n.n",".n."]]),
+  (at:[Under(Rust)], light:(255,244,228), way:Drift, motes:[(236,150,84),(214,206,120)],
+   stays:[("reed",4),("mushroom",3)],
+   opens:[["o..",".o.",".l.",".l."], ["k.","k.","l.","l."], ["ttt","n.n",".n."]]),
+ ],
+)
