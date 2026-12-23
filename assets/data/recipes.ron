@@ -142,4 +142,10 @@
  (out:"trout_roast", n:1, at:Kitchen, needs:[("trout",1)]),
  (out:"salt_meat", n:2, at:Kitchen, needs:[("raw_meat",2), ("salt",1)]),
  (out:"ice_auger", n:1, at:Workbench, needs:[("wood",4), ("stone",6), ("fiber",2)]),
+ // against the weather: from hide, or stuffed with grass
+ (out:"warm_coat", n:1, at:Workbench, needs:[("hide",3), ("fiber",4)]),
+ (out:"warm_coat", n:1, at:Workbench, needs:[("fiber",14)]),
+ (out:"warm_hat", n:1, at:Workbench, needs:[("hide",1), ("fiber",2)]),
+ (out:"warm_hat", n:1, at:Workbench, needs:[("fiber",6)]),
+ (out:"straw_hat", n:1, at:Workbench, needs:[("fiber",6)]),
 ]

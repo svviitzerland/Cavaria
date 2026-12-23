@@ -1,7 +1,7 @@
 //! Packs every generated sprite and glyph into one texture pair.
 use super::canvas::Canvas;
 use super::{art, terrain};
-use crate::sim::db::{ItemId, TileId, db, item, tile, tile_def};
+use crate::sim::db::{ItemId, TileId, db, item, tile};
 use std::collections::HashMap;
 
 pub const SIZE: usize = 2048;
@@ -39,16 +39,20 @@ pub struct Atlas {
     shelf: (usize, usize, usize),
     pub white: Spr,
     pub soft: Spr,
+    /// The picture of each ground tile, and its mean colour for the walls behind.
     pub sheets: Vec<Spr>,
+    pub means: Vec<[u8; 4]>,
     pub ores: Vec<[Spr; 4]>,
-    pub fringe: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
     pub leaves: [[Spr; 4]; 3],
+    pub beds: super::flowers::Beds,
     pub cracks: [Spr; 4],
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
     /// The same creatures shut, asleep or in disguise, for those that do that.
-    pub rests: Vec<Option<[Spr; 4]>>,
+    pub rests: Vec<Vec<Spr>>,
+    /// Some change their coat for the winter: halfway through, and all of it.
+    pub coats: Vec<Option<[[Spr; 4]; 2]>>,
     pub parts: HashMap<&'static str, Spr>,
     /// Tools and weapons as held in hand, by item; empty where the icon is used instead.
     pub held: Vec<Option<Spr>>,
@@ -65,7 +69,7 @@ pub const FONT_SIZES: [f32; 4] = [20.0, 30.0, 40.0, 70.0];
 const GREEN: u8 = 230;
 const PETAL: u8 = 204;
 /// Marks the green of herbs and bushes, and the petals of flowers.
-fn living(t: TileId, mut c: Canvas) -> Canvas {
+pub(super) fn living(t: TileId, mut c: Canvas) -> Canvas {
     if matches!(t, tile::TALLGRASS | tile::FLOWER | tile::BERRYBUSH | tile::SAPLING | tile::REED) {
         for p in c.rgba.iter_mut().filter(|p| p[3] == 255) {
             let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
@@ -88,20 +92,29 @@ impl Atlas {
             white: Spr::default(),
             soft: Spr::default(),
             sheets: vec![],
+            means: vec![],
             ores: vec![],
-            fringe: vec![],
             objects: vec![],
             leaves: Default::default(),
+            beds: super::flowers::Beds::default(),
             cracks: Default::default(),
             items: vec![],
             mobs: vec![],
             rests: vec![],
+            coats: vec![],
             parts: HashMap::new(),
             held: vec![],
             beam: Spr::default(),
             logo: Spr::default(),
             fonts: vec![],
         };
+        // First of all, so that the shader knows where it lies: noise in place of slopes (sprite.wgsl).
+        let grain = super::stones::grain();
+        let (ox, oy) = a.alloc(256, grain.len() / 256);
+        for (y, row) in grain.chunks(256).enumerate() {
+            let o = ((oy + y) * SIZE + ox) * 4;
+            a.normal[o..o + 1024].copy_from_slice(row.as_flattened());
+        }
         let mut w = Canvas::new(4, 4);
         w.rect(0, 0, 4, 4, [255, 255, 255]);
         a.white = a.add(&w).sub(1, 1, 2, 2);
@@ -115,11 +128,14 @@ impl Atlas {
         }
         a.soft = a.add(&soft);
         a.logo = a.add(&super::logo::wordmark());
+        let mut stones = super::stones::all();
         for (i, d) in db().tiles.iter().enumerate() {
             let t = i as TileId;
             let terrain = d.solid && !d.ore && t != tile::DOOR;
-            let s = if terrain { a.add(&terrain::sheet(t)) } else { Spr::default() };
-            a.sheets.push(s);
+            let ground = terrain.then(|| stones[i].take().unwrap_or_else(|| terrain::sheet(t)));
+            let sheet = ground.as_ref().map_or(Spr::default(), |c| a.add(c));
+            a.sheets.push(sheet);
+            a.means.push(ground.map_or([0; 4], |c| c.mean()));
             let o = if d.ore {
                 std::array::from_fn(|v| a.add(&terrain::ore(t, v as i32)))
             } else {
@@ -136,19 +152,8 @@ impl Atlas {
             }
             a.objects.push(v);
         }
-        // One for each country, and a last one for the glowing moss underground.
-        for set in 0..=terrain::LANDS {
-            let f = std::array::from_fn(|v| {
-                let mut c = terrain::fringe(v as i32, set, set == terrain::LANDS);
-                // Moss below the ground and the white grass of snow country know no year.
-                if set != terrain::LANDS && set != 1 {
-                    c.rgba.iter_mut().filter(|p| p[3] == 255).for_each(|p| p[3] = GREEN);
-                }
-                a.add(&c)
-            });
-            a.fringe.push(f);
-        }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
+        a.beds = super::flowers::Beds::build(&mut |c| a.add(c));
         for s in 0..4usize {
             let mut c = Canvas::new(16, 16);
             for k in 0..(s + 1) * 2 {
@@ -173,9 +178,15 @@ impl Atlas {
         for d in &db().creatures {
             let f = std::array::from_fn(|f| a.add(&art::mob(&d.name, f as i32)));
             a.mobs.push(f);
-            let r = super::far_art::rests(&d.name)
-                .then(|| std::array::from_fn(|f| a.add(&art::mob(&d.name, f as i32 + 4))));
+            let r = (0..super::far_art::rests(&d.name)).map(|f| a.add(&art::mob(&d.name, f + 4)));
+            let r = r.collect();
             a.rests.push(r);
+            let coat = d.coat.map(|coat| {
+                [0.5, 1.0].map(|k| {
+                    std::array::from_fn(|f| a.add(&super::season::coat(art::mob(&d.name, f as i32), coat, k)))
+                })
+            });
+            a.coats.push(coat);
         }
         for p in art::PARTS {
             let s = a.add(&art::part(p));
@@ -183,6 +194,10 @@ impl Atlas {
         }
         for p in super::cover::ICICLES {
             let s = super::cover::icicles(p).map(|c| a.add(&c)).unwrap_or_default();
+            a.parts.insert(p, s);
+        }
+        for p in super::clothes::PARTS {
+            let s = super::clothes::part(p).map(|c| a.add(&c)).unwrap_or_default();
             a.parts.insert(p, s);
         }
         for p in super::season::PARTS {
@@ -268,10 +283,6 @@ impl Atlas {
     pub fn release_pixels(&mut self) {
         self.color = Vec::new();
         self.normal = Vec::new();
-    }
-    /// Material whose sheet a tile should use; ores borrow their host rock.
-    pub fn sheet_of(&self, t: TileId, host: TileId) -> Spr {
-        if tile_def(t).ore { self.sheets[host as usize] } else { self.sheets[t as usize] }
     }
 }
 

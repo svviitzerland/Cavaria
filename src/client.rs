@@ -9,7 +9,7 @@ use crate::gfx::scene::{Frame, Overlay, RoomShow};
 use crate::net::remote::{self, JoinError, Joining, Link, Remote, Session};
 use crate::sim::body::DT;
 use crate::sim::clime::Falls;
-use crate::sim::db::{Ai, item_def, tile_def};
+use crate::sim::db::{Ai, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
 use crate::sim::inv::HOTBAR;
 use crate::sim::mobs::Mob;
@@ -64,6 +64,8 @@ struct Prep {
 
 /// The loading screen stays at least this long, so it reads as a moment and not a flicker.
 const LOAD_MIN: f32 = 0.9;
+/// In so many fights with big fish words say what to do.
+const TOLD: u32 = 3;
 
 pub struct Client {
     /// Presses seen on frames where the world did not step yet; kept for the next step.
@@ -119,10 +121,10 @@ pub struct Client {
     pub shown_net: Option<(Option<u32>, bool)>,
 }
 
-/// The living world behind the title screen.
+/// The living world behind the title screen: an afternoon in full spring.
 pub fn title_world(seed: u64) -> Game {
     let mut g = Game::new(seed);
-    g.time = 0.60;
+    g.set_date(3.60);
     g.next_tide = u32::MAX;
     g
 }
@@ -235,6 +237,7 @@ impl Client {
         c.state.player = c.settings.player.clone();
         c.apply_settings();
         c.refresh_slots();
+        c.dress_title();
         c
     }
     fn apply_settings(&mut self) {
@@ -242,6 +245,13 @@ impl Client {
         self.audio.volumes(s.master, s.sfx, s.music);
         self.fx.shake_scale = s.shake;
         self.fx.flashes = s.flashes;
+    }
+    /// The world behind the title has the season of the one played last.
+    pub fn dress_title(&mut self) {
+        let last = self.state.slots.iter().flatten().filter(|s| !s.broken).max_by_key(|s| s.stamp);
+        if let Some(date) = last.map(|s| s.date) {
+            self.game.set_date(date as f32 + 0.60);
+        }
     }
     fn refresh_slots(&mut self) {
         self.state.slots = (0..SLOTS)
@@ -266,6 +276,7 @@ impl Client {
                         ),
                         broken: false,
                         land: Some(crate::sim::worldgen::preview_of(&g.world)),
+                        date: g.world.now.t as u32,
                         stamp,
                     },
                     Err(e) => SlotInfo {
@@ -273,6 +284,7 @@ impl Client {
                         detail: e,
                         broken: true,
                         land: None,
+                        date: 0,
                         stamp,
                     },
                 })
@@ -787,6 +799,14 @@ impl Client {
                 self.audio.pose(c, at, id);
             }
         }
+        // The first big fish are told in words, after that they speak for themselves.
+        if std::mem::take(&mut self.fx.life.hooked.fresh) {
+            self.settings.fights += 1;
+            if self.save_enabled {
+                self.settings.save();
+            }
+        }
+        self.fx.life.tips = self.settings.fishing_tips || self.settings.fights <= TOLD;
         for f in std::mem::take(&mut self.game.fx) {
             if self.menus.is_empty() {
                 self.audio.handle(&f);
@@ -895,12 +915,21 @@ impl Client {
             self.last_layer = Some(l);
         }
         let hunted = g.mobs.iter().any(|m| m.def().boss || m.def().ai == Ai::Listener);
-        // Water within a few tiles feeds the water ambience.
-        let mut wet = 0;
-        for y in ty - 4..=ty + 4 {
-            for x in tx - 6..=tx + 6 {
-                let (l, lava) = g.world.liquid(x, y);
-                wet += u32::from(l > 0 && !lava);
+        // Water within a few tiles feeds the water ambience, and the nearest fire is heard from its place.
+        let (mut wet, mut fire) = (0, (0.0, 0.0));
+        for y in ty - 5..=ty + 5 {
+            for x in tx - 10..=tx + 10 {
+                if (x - tx).abs() <= 6 && (y - ty).abs() <= 4 {
+                    let (l, lava) = g.world.liquid(x, y);
+                    wet += u32::from(l > 0 && !lava);
+                }
+                if matches!(g.world.get(x, y), tile::HEARTH | tile::CAMPFIRE) {
+                    let d = vec2(x as f32 + 0.5, y as f32 + 0.5) - c;
+                    let near = 1.0 - d.length() / 11.0;
+                    if near > fire.0 {
+                        fire = (near, d.x / 12.0);
+                    }
+                }
             }
         }
         let (hx, hy) = g.world.hearth;
@@ -919,6 +948,7 @@ impl Client {
             weather: g.ext.nature.weather,
             depth: c.y - g.world.surface_at(tx) as f32,
             water: (wet as f32 / 14.0).min(1.0),
+            fire,
             home: c.distance(vec2(hx as f32, hy as f32)) < 14.0,
             biome: g.world.biome_def_at(tx, ty),
             stir: g.stir,
@@ -1074,7 +1104,7 @@ impl Client {
         let m = crate::gfx::light::MARGIN;
         let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
         if self.menus.is_empty() && self.panels.open.is_none() || self.menus.first() == Some(&Menu::Title) {
-            self.fx.ambient(&self.game.world, view);
+            self.fx.ambient(&self.game, view);
         }
     }
 
@@ -1211,6 +1241,7 @@ impl Client {
                 self.feed = Feed::default();
                 self.menus = vec![Menu::Title];
                 self.refresh_slots();
+                self.dress_title();
             }
             Act::Quit => {
                 self.leave_server();

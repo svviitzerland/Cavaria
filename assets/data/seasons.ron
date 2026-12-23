@@ -26,6 +26,9 @@
     // Young green, and blossom on trees and ground.
     fresh:  ( 0.8,  1.0,  0.5,    0.15, 0.0,  0.0,    0.0,  0.0,  0.0,    0.0,  0.0,  0.4),
     bloom:  ( 0.30, 1.0,  0.55,   0.10, 0.0,  0.0,    0.0,  0.0,  0.0,    0.0,  0.0,  0.0),
+    // A new world begins in a spring that came early. How much snow still lies where the first day thaws (it is gone
+    // by the next), by how many days leaves and young green are ahead, and the day the year has caught up with them.
+    first: (snow: 0.35, ahead: 2.0, until: 3.0),
     // One day in this many is out of character, by up to this much warmth.
     odd: (one_in: 6, by: 0.28),
     // What people are told when a season begins.
@@ -33,29 +36,29 @@
         (
             name: "Spring",
             news: "The ice breaks up and the woods flower. Frost can still come back for a night.",
-            good: "Blossom, showers and the first berries.",
+            good: "Blossom, showers, hares everywhere and the first berries.",
             risk: "Old ice is thin and grey. Stay off it.",
             color: (168, 220, 130),
         ),
         (
             name: "Summer",
             news: "Long days and full berry bushes. Storms build fast in the heat.",
-            good: "Berries come twice as fast and the evenings are long.",
+            good: "Berries come twice as fast, the evenings are long and fireflies are out.",
             risk: "Storms, and heat that dries the fields.",
             color: (255, 214, 110),
         ),
         (
             name: "Autumn",
             news: "Mushrooms are up and dead wood lies about. Fill the stores before the cold.",
-            good: "Mushrooms, nuts of dead wood and a good harvest.",
-            risk: "Mist, wind and a first frost.",
+            good: "Mushrooms, dead wood for the fire and a good harvest.",
+            risk: "Mist, wind, a first frost, and rootboars in every wood.",
             color: (240, 150, 80),
         ),
         (
             name: "Winter",
             news: "Nothing grows under the open sky now. The lakes freeze, thin at first.",
-            good: "Ice to walk on, to cut and to fish through.",
-            risk: "Little to eat outside, thin ice and blizzards.",
+            good: "Ice to walk on, to cut and to fish through, and lights in the northern sky.",
+            risk: "Little to eat outside, thin ice, blizzards, and frost wolves far from the snowfields.",
             color: (170, 210, 250),
         ),
     ),
@@ -72,4 +75,9 @@
         (base: -0.20, up: 0.8,  down: 0.9,  noon: 0.15, night: -0.20, sheds: 0.0, grass: 0.8, bloom: 0.5, fog: 0.8),
         (base:  0.55, up: 0.5,  down: 0.5,  noon: 0.15, night: -0.10, sheds: 0.0, grass: 0.25, bloom: 0.0, fog: 0.3),
     ),
+    // What people call the air, each up to so much warmth.
+    air: [
+        (-0.55, "bitter cold"), (-0.20, "freezing"), (0.02, "cold"), (0.20, "cool"),
+        (0.45, "mild"), (0.72, "warm"), (0.92, "hot"), (9.0, "scorching"),
+    ],
 )

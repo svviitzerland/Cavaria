@@ -41,7 +41,7 @@ pub fn category(id: ItemId) -> usize {
         | ItemKind::Horn { .. }
         | ItemKind::Ammo
         | ItemKind::Throw(_) => 2,
-        ItemKind::Garb(_) => 3,
+        ItemKind::Garb(_) | ItemKind::Clothes { .. } => 3,
         ItemKind::Block(_) => 4,
         ItemKind::Place(_) => {
             let t = d.tile.map(tile_def);
@@ -62,10 +62,7 @@ pub fn category(id: ItemId) -> usize {
 }
 
 pub fn climate_name(c: u8) -> &'static str {
-    ["green woods", "snowfields", "red woods", "dunes", "heath", "fens", "high peaks", "ash fields"]
-        .get(c as usize)
-        .copied()
-        .unwrap_or("open sky")
+    crate::sim::clime::land_name(c)
 }
 
 fn station_name(s: Station) -> String {

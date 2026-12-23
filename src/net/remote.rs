@@ -21,6 +21,7 @@ use crate::sim::arrive::Arriving;
 use crate::sim::body::DT;
 use crate::sim::game::{Cmd, Fx, Game, Sfx};
 use crate::sim::inv::Stores;
+use crate::sim::nature::Line;
 use crate::sim::player::{Input, Motion};
 use crate::sim::save;
 use glam::Vec2;
@@ -492,6 +493,7 @@ impl Remote {
             }
         }
         g.trees_sway();
+        g.guess_casts();
         if self.seq.is_multiple_of(20) {
             g.rooms_now();
         }
@@ -501,7 +503,7 @@ impl Remote {
         g.ext.arrivals.retain(|a| !a.done());
         // Things that fly or animate on their own keep going between updates.
         for s in &mut g.shots {
-            s.pos += s.vel * DT;
+            s.fly(1.0);
         }
         for m in &mut g.mobs {
             m.t += DT;
@@ -801,14 +803,24 @@ impl Remote {
                 })
                 .collect();
         }
-        if let Some((mut line, floating)) = t.line {
-            if let (Some(new), Some(old)) = (&mut line, g.ext.nature.line)
+        // A fight shown here goes on from where it is.
+        let settle = |line: &mut Option<Line>, old: Option<Line>| {
+            if let (Some(new), Some(old)) = (line, old)
                 && let (Some(f), Some(mine)) = (&mut new.fight, old.fight)
             {
                 f.settle(&mine);
                 new.bobber = old.bobber;
             }
+        };
+        if let Some((mut line, floating)) = t.line {
+            settle(&mut line, g.ext.nature.line);
             (g.ext.nature.line, g.ext.nature.floating) = (line, floating);
+        }
+        if let Some(mut casts) = t.casts {
+            for c in &mut casts {
+                settle(&mut c.line, g.ext.casts.iter().find(|o| o.who == c.who).and_then(|o| o.line));
+            }
+            g.ext.casts = casts;
         }
         g.tick = t.tick;
         // Our own landing holds the controls there, so the guess here holds them too.
@@ -889,6 +901,7 @@ impl Remote {
         fresh.ext.trees = std::mem::take(&mut g.ext.trees);
         fresh.ext.hints = std::mem::take(&mut g.ext.hints);
         (fresh.ext.nature.line, fresh.ext.nature.floating) = (g.ext.nature.line, g.ext.nature.floating);
+        fresh.ext.casts = std::mem::take(&mut g.ext.casts);
         fresh.player = g.player.clone();
         fresh.tick = g.tick;
         (fresh.mobs, fresh.drops, fresh.shots) =

@@ -7,7 +7,7 @@ use super::mobs::{Shot, ShotKind};
 use super::renown::Boon;
 use super::rooms::Kind;
 use super::tales::{Tale, Tone};
-use super::world::{PlaceKind, World};
+use super::world::{PlaceKind, World, exists, region_of};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -593,6 +593,7 @@ impl Game {
         let depth_food = self.player.buff(Buff::Depth);
         let vigor = self.player.charm(Charm::Vigor);
         let ward = self.player.charm(Charm::LavaWard);
+        let numb = self.numb();
         let p = &mut self.player;
         p.invuln -= DT;
         p.since_hurt += DT;
@@ -603,7 +604,8 @@ impl Game {
         let rate = if p.since_hurt > 6.0 { 2.0 } else { 0.3 }
             * (1.0 + hearth)
             * if vigor { 1.8 } else { 1.0 }
-            * if near_fire { 4.0 } else { 1.0 };
+            * if near_fire { 4.0 } else { 1.0 }
+            * numb.powi(4);
         p.hp = (p.hp + rate * DT).min(max);
         if under && !gills {
             p.breath -= DT / if depth_food { 45.0 } else { 14.0 };
@@ -871,6 +873,9 @@ impl Game {
     /// stops the line too.
     pub fn dig_target(&self, aim: Vec2) -> Option<(i32, i32)> {
         let eye = self.player.body.center();
+        if let Some(p) = self.ice_meant(eye, aim) {
+            return Some(p);
+        }
         let diggable = |c: (i32, i32)| {
             self.world.get(c.0, c.1) != tile::AIR && tile_def(self.world.get(c.0, c.1)).hard >= 0.0
         };
@@ -886,7 +891,7 @@ impl Game {
         if to.length() <= REACH && diggable(a) && !self.world.solid(a.0, a.1) && wall.is_none() {
             return Some(a);
         }
-        wall.filter(|c| diggable(*c))
+        wall.filter(|c| diggable(*c) && !self.ice_spared(*c, aim))
     }
 
     /// Walks the grid cell by cell (DDA) from `from` along `dir` for `max` tiles and returns the
@@ -942,6 +947,11 @@ impl Game {
             + self.boons.of(Boon::Dig)
             + if p.buff(Buff::Swift) { 0.1 } else { 0.0 })
             * if p.charm(Charm::Delver) { 1.2 } else { 1.0 }
+            * self.numb()
+    }
+    /// What cold hands or a hot day leave of the usual pace (feel.rs).
+    fn numb(&self) -> f32 {
+        self.ext.me.as_ref().map_or(1.0, |m| self.weathered(m.id))
     }
     fn damage_scale(&self) -> f32 {
         1.0 + self.boons.of(Boon::Might) + if self.player.buff(Buff::Might) { 0.25 } else { 0.0 }
@@ -986,7 +996,7 @@ impl Game {
                 }
             }
             ItemKind::Rod(_) => self.fish(input),
-            ItemKind::Auger => self.drill(input),
+            ItemKind::Auger => self.bore(input),
             ItemKind::Use(t) => {
                 if input.main_hit {
                     self.player.cooldown = 0.4;
@@ -1061,7 +1071,7 @@ impl Game {
                     self.command(super::game::Cmd::Equip(self.player.sel));
                 }
             }
-            ItemKind::Material | ItemKind::Ammo => {
+            ItemKind::Material | ItemKind::Ammo | ItemKind::Clothes { .. } => {
                 self.player.cooldown = 1.0 / (SWINGS * self.dig_speed());
                 self.player.swing = 1.0;
                 self.work_tile(input.aim, None, 0.3);
@@ -1073,7 +1083,16 @@ impl Game {
     fn work_tile(&mut self, aim: Vec2, tool: Option<(Tool, f32, u8)>, noise: f32) {
         let at = self.player.body.center();
         let Some((x, y)) = self.dig_target(aim) else {
-            self.fx_at(Sfx::Swing, at);
+            let end = self.first_solid(at, (aim - at).normalize_or_zero(), REACH);
+            if let Some((x, y)) = end.filter(|c| !exists(region_of(c.0, c.1))) {
+                let c = tile_center(x, y);
+                self.fx.push(Fx::Strike { at: c, tile: tile::STILLSTONE, flow: 0, mine: true });
+                if self.tick % 40 < 12 {
+                    self.say(c - vec2(0.0, 1.0), "The world ends here".to_string(), [206, 190, 250]);
+                }
+            } else {
+                self.fx_at(Sfx::Swing, at);
+            }
             return;
         };
         let t = self.world.get(x, y);

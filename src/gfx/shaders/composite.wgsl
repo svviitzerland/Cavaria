@@ -4,6 +4,7 @@
 @group(0) @binding(3) var light: texture_2d<f32>;   // rgb light, a solidity, one texel per tile
 @group(0) @binding(4) var tiles: texture_2d<f32>;   // r liquid level, g lava or snow (cover.rs), b open sky, a room around
 @group(0) @binding(5) var samp: sampler;
+// 6: the ice (ice.wgsl)
 
 // The near picture: its own light, and how much of what lies far behind comes through, colour by colour.
 struct Near { c: vec3f, thru: vec3f };
@@ -41,6 +42,11 @@ fn tile_at(t: vec2i) -> vec4f {
 }
 fn steps(v: f32, n: f32) -> f32 { return floor(v * n) / n; }
 
+// What lies behind water, seen through it.
+fn watery(o: Near, l: vec3f, k: f32) -> Near {
+  let tint = vec3f(0.42, 0.74, 0.86);
+  return Near(o.c * tint + l * vec3f(0.018, 0.085, 0.115) * k, o.thru * tint);
+}
 // How much of the ground around a spot is open, smoothed over the tiles.
 fn room_at(tile: vec2f) -> f32 {
   return textureSampleLevel(tiles, samp, (tile - g.light_at) / g.light_n, 0.0).a;
@@ -72,13 +78,29 @@ fn room_at(tile: vec2f) -> f32 {
   let cell = tile_at(ti);
   let above = tile_at(ti - vec2i(0, 1));
   let fy = fract(tile.y) * 16.0;
+  let own = ice_in(world.x, world.y);
+  let ice = ice_at(own, world);
+  let frozen = icy(own, ice.d);
+  let lidded = icy(own, ice.d - 16.0);
   var level = cell.r;
   var wave = 0.0;
-  if (above.r <= 0.02) { wave = sin(world.x * 0.22 + g.time * 2.4) * 0.7 + sin(world.x * 0.09 - g.time * 1.3) * 0.7; }
-  else { level = 1.0; }
-  let top = 16.0 * (1.0 - level) + wave;
-  let wet = cell.r > 0.02 && fy >= top && level > 0.0;
+  var free = above.r <= 0.02;
+  if (cell.r > 0.8 && lidded) { free = false; } // it touches the ice over it
+  if (free) {
+    wave = sin(world.x * 0.22 + g.time * 2.4) * 0.7 + sin(world.x * 0.09 - g.time * 1.3) * 0.7;
+    if (ice.on && ice.d < 16.0) { wave = wave * (1.0 - 0.27 * ice.dip) + ice.dip; }
+  } else { level = 1.0; }
+  var top = 16.0 * (1.0 - level) + wave;
+  var wet = cell.r > 0.02 && fy >= top && level > 0.0;
   let lava = cell.g > 0.5;
+  // The part of a tile under the smooth underside of the ice is water, and so is what melted on top of it.
+  var solid = ice.on && ice.d >= ice.top && ice.d < ice.low && (frozen || wet && (lidded || icy(ice, ice.d)));
+  if (frozen && !solid) {
+    let below = tile_at(ti + vec2i(0, 1)).r > 0.02 || icy(own, ice.d + 16.0);
+    if (ice.d >= ice.low && ice.rows != 0u) { wet = below; solid = !below; top = -99.0; }
+    else { wet = ice.d >= ice.dip; top = ice.dip; }
+  }
+  if (solid) { wet = false; bend += vec2f(floor((vnoise(vec2f(world.x / 9.0, world.y / 5.0)) - 0.5) * 4.0), 0.0); }
   if (wet && !lava) { bend += vec2f(sin(world.y * 0.35 + g.time * 2.6) * 1.1, 0.0); }
 
   let q = clamp(p + round(bend), vec2f(0.0), g.res - 1.0);
@@ -96,9 +118,14 @@ fn room_at(tile: vec2f) -> f32 {
   let nn = (n.xy * 2.0 - 1.0) * step(0.004, n.x + n.y);
   let shade = clamp(1.0 + dot(nn, dir) * 1.15 - nn.y * 0.16, 0.25, 2.2);
 
-  let sky = cell.b > 0.5;
+  var sky = cell.b > 0.5;
   var o = Near(vec3f(0.0), vec3f(1.0));
-  if (a.a < 0.25) {
+  // Between the waves, and over the water in a hole, one looks out over the lake and not at the earth behind it.
+  let over = !wet && !solid && a.a < 0.75 && above.b > 0.5 && (cell.r > 0.02 || frozen);
+  sky = sky || over;
+  if (over) {
+    if (frozen || ice.on && ice.rows == 0u && ice.old > 0.5) { o = far_rim(ice, world, l + ring_light); }
+  } else if (a.a < 0.25) {
     if (!sky) {
       // It lies in the shadow of the tiles around it, as the walls do.
       let s = light_at(tile - vec2f(0.22, 0.34)).a;
@@ -116,7 +143,7 @@ fn room_at(tile: vec2f) -> f32 {
     let c = a.rgb * lit * shade + a.rgb * n.w * 1.5 * shown;
     o = Near(c + a.rgb * n.z * glint * 2.6 + vec3f(n.z * glint * 0.10), vec3f(0.0));
   }
-  if (max(g.year[0].w, g.year[1].w) > 0.01 && !wet) { o = snowed(o, a, q, world, ti, l + ring_light); }
+  if (max(g.year[0].w, g.year[1].w) > 0.01 && !wet && !solid && !over) { o = snowed(o, a, q, world, ti, l + ring_light); }
   if (wet) {
     if (lava) {
       let f = fbm(vec2f(world.x * 0.05 + g.time * 0.12, world.y * 0.07 - g.time * 0.05));
@@ -125,16 +152,25 @@ fn room_at(tile: vec2f) -> f32 {
       if (fy < top + 1.2 && above.r <= 0.02) { o.c = vec3f(2.8, 1.7, 0.6); }
     } else {
       let caustic = steps(vnoise(vec2f(world.x * 0.10 + g.time * 0.5, world.y * 0.16 - g.time * 0.3)), 5.0);
-      let tint = vec3f(0.42, 0.74, 0.86);
-      o = Near(o.c * tint + (l + ring_light) * vec3f(0.018, 0.085, 0.115) * (0.8 + caustic * 0.7), o.thru * tint);
-      if (fy < top + 1.0 && above.r <= 0.02) { o.c += l * vec3f(0.30, 0.46, 0.50) + vec3f(0.004, 0.010, 0.014); }
+      var day = l;
+      if (ice.on) {
+        let k = lids(world, ice.d - ice.low);
+        day *= mix(vec3f(1.0), vec3f(0.30, 0.47, 0.46), k);
+        o.c *= mix(vec3f(1.0), vec3f(0.44, 0.60, 0.58), k);
+      }
+      o = watery(o, day + ring_light, 0.8 + caustic * 0.7);
+      if (fy < top + 1.0 && (free || frozen)) { o.c += l * vec3f(0.30, 0.46, 0.50) + vec3f(0.004, 0.010, 0.014); }
     }
   }
+  if (solid) { o = in_ice(o, ice, world, l + ring_light); }
+  else if (ice.on && ice.rows == 0u && own.rows == 0u) { o = slush(o, ice, world, l + ring_light); }
+  if (ice.on && ice.d < ice.top && ice.top < 6.0) { o = on_ice(o, ice, world, l + ring_light); }
   if (sky) {
     // Weather is in the air. Over the ground it thins out within a tile, or one would see where it stops.
     let n = weather_over(fen_mist(o, world, l), p, world, l);
     let air = 1.0 - smoothstep(0.45, 0.95, l4.a);
     o = Near(mix(o.c, n.c, air), mix(o.thru, n.thru, air));
+    if (g.moment.y > 0.01) { o = blizzard(o, p, world, air); }
   }
   return Out(vec4f(o.c + ring_glow, 1.0), vec4f(o.thru, select(1.0, 0.0, sky)));
 }

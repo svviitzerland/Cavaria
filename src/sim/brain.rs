@@ -17,12 +17,6 @@ use glam::vec2;
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 
-/// Days of food the colony gathers and grows towards.
-pub const LARDER_DAYS: f32 = 30.0;
-/// Days of food past which building and digging come before the harvest.
-pub const ENOUGH_DAYS: f32 = 12.0;
-/// Below this many days of food, feeding everyone comes before any other chore.
-const HUNGRY_DAYS: f32 = 6.0;
 /// Trees worth keeping near home before saplings go in.
 const GROVE: usize = 30;
 /// Barley kept back as seed.
@@ -88,6 +82,16 @@ pub enum Aid {
     Haul,
     /// A few minutes off after a good stint.
     Break,
+    /// On the way to where a cliff wants a path (ways.rs).
+    Way,
+    /// Practicing with what they fight with.
+    Drill,
+}
+impl Aid {
+    /// At ease on purpose: free to be called away at any moment.
+    pub fn light(self) -> bool {
+        matches!(self, Aid::Break | Aid::Drill)
+    }
 }
 impl Aid {
     /// Walking for no reason but to pass the time.
@@ -106,6 +110,7 @@ enum Chore {
     Site,
     Beds,
     Light,
+    Clothes,
     Haul,
     Tend,
     Preserve,
@@ -115,6 +120,7 @@ enum Chore {
     Farm,
     Replant,
     Furnish,
+    Way,
 }
 
 /// What is going on, worked out once per think: it decides which chores come first.
@@ -187,8 +193,8 @@ pub struct Brain {
     pub mine_look: usize,
     /// The way the party that is away is taking, home first.
     pub trek_path: Vec<P>,
-    /// Where expeditions have been lately, newest last.
-    pub looked: Vec<P>,
+    /// The last map of the reach that was looked at for land shut in by a cliff.
+    pub way_map: u32,
     /// The creature someone struck last, and when: the others help with that one.
     pub focus: Option<(u32, u64)>,
 }
@@ -201,12 +207,6 @@ impl Brain {
             self.strikes.remove(0);
         }
         self.strikes.push((p, t, tick));
-    }
-    pub fn note_looked(&mut self, p: P) {
-        if self.looked.len() >= 24 {
-            self.looked.remove(0);
-        }
-        self.looked.push(p);
     }
     /// Is a player working this very block?
     pub fn striking(&self, p: P, tick: u64) -> bool {
@@ -421,9 +421,9 @@ impl Game {
         };
         self.ext.brain.ripe.retain(ready);
         let ripe = self.ext.brain.ripe.clone();
-        let hungry = self.food_days() < ENOUGH_DAYS;
+        let hungry = self.food_days() < self.food_want().enough;
         ripe.into_iter()
-            .filter(|p| !self.taken(i, *p) && !self.shunned(*p))
+            .filter(|p| !self.taken(i, *p) && !self.shunned(*p) && !self.wild(*p))
             // Nobody crosses the hills for one berry while the larder is stocked.
             .filter(|p| hungry || (p.0 - from.0).abs() < 45)
             .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs())
@@ -502,7 +502,7 @@ impl Game {
             evening: self.time > n - 0.06 && !self.is_night(),
             night: self.is_night(),
             raid: self.ext.raid.is_some(),
-            hungry: self.food_days() < HUNGRY_DAYS,
+            hungry: self.food_days() < self.food_want().hungry,
         }
     }
 
@@ -528,6 +528,8 @@ impl Game {
             (64 + good(1) + if k.role == Role::Builder { 20 } else { 0 }, Chore::Site),
             (72, Chore::Beds),
             (if s.dusk { 150 } else { 70 }, Chore::Light),
+            (if self.on_way(i, from) { 160 } else { 66 }, Chore::Way),
+            (65, Chore::Clothes),
             (62 + fond(Trait::Tidy, 25), Chore::Haul),
             (60 + fond(Trait::Kindhearted, 45), Chore::Tend),
             (58 + good(3) + fond(Trait::Glutton, 10), Chore::Preserve),
@@ -547,6 +549,8 @@ impl Game {
             Chore::Site => self.site_chore(i, from),
             Chore::Beds => self.make_beds(i, from),
             Chore::Light => self.light_up(i, from),
+            Chore::Way => self.lay_way(i, from, s),
+            Chore::Clothes => self.make_clothes(i, from),
             Chore::Haul => self.haul(i, from),
             Chore::Tend => self.go_bandage(i, from),
             Chore::Preserve => self.preserve(i, from),
@@ -564,7 +568,7 @@ impl Game {
     }
 
     /// Nothing asked and nothing short: something useful anyway, close to where they are and
-    /// in the light. Raw things up to four times their usual stock, then torches for the dark
+    /// in the light. Raw things until there is plenty (stock.rs), then torches for the dark
     /// nearby, then whatever was dropped about. Guards too, on a quiet day: a raid or a tide
     /// calls them away at once.
     pub(super) fn busy_work(&mut self, i: usize, from: P) -> bool {
@@ -572,15 +576,7 @@ impl Game {
             return false;
         }
         self.survey();
-        let data = kin_data();
-        let line = |it: ItemId| data.stock.iter().find(|s| s.0 == it).map_or(40, |s| s.1);
-        // What is shortest against its line goes first.
-        let mut raw = [item::WOOD, item::FIBER, item::STONE, item::COAL, item::CLAY, item::COPPER_ORE];
-        raw.sort_by_key(|it| self.stores.get(*it) * 100 / line(*it).max(1));
-        for it in raw {
-            if self.stores.get(it) >= line(it) * 4 {
-                continue;
-            }
+        for it in self.room_for() {
             let done = match it {
                 item::WOOD => self.fell_for(i, from, true),
                 item::FIBER => {
@@ -743,7 +739,7 @@ impl Game {
 
     /// Crafts recipe `r` if the Stores can spare it, else goes after the first missing thing it
     /// can get. Only the floor the player keeps (`kin.ron`) is never touched.
-    fn craft_or_gather(&mut self, i: usize, from: P, r: usize, hands: bool, depth: u8) -> bool {
+    pub(super) fn craft_or_gather(&mut self, i: usize, from: P, r: usize, hands: bool, depth: u8) -> bool {
         let rec = &db().recipes[r];
         if self.may_spend(&rec.needs, 1) {
             return self.kin_craft(i, from, r);
@@ -897,6 +893,7 @@ impl Game {
             if self.world.get(p.0, p.1) != tile::TRUNK
                 || self.taken(i, p)
                 || self.skipped(p)
+                || self.wild(p)
                 || self.may_chop(p, false).is_err()
             {
                 continue;
@@ -947,7 +944,7 @@ impl Game {
         self.mine_first(i, from, &mut c);
         let mut far = vec![];
         for p in c {
-            if !kind(self.world.get(p.0, p.1)) || self.taken(i, p) || self.shunned(p) {
+            if !kind(self.world.get(p.0, p.1)) || self.taken(i, p) || self.shunned(p) || self.wild(p) {
                 continue;
             }
             if self.may_dig(p, None, false).is_err() {
@@ -1115,7 +1112,7 @@ impl Game {
 
     /// Fresh food is cooked before it goes off, and surplus barley baked, at a Kitchen.
     fn preserve(&mut self, i: usize, from: P) -> bool {
-        if !self.station_near_home(Station::Kitchen) || self.food_days() > 40.0 {
+        if !self.station_near_home(Station::Kitchen) || self.food_days() > self.food_want().most {
             return false;
         }
         let keep = |it: ItemId| if it == item::BARLEY { SEED } else { 0 };
@@ -1145,23 +1142,15 @@ impl Game {
         self.stock(i, from, true)
     }
     fn stock(&mut self, i: usize, from: P, craft: bool) -> bool {
-        let data = kin_data();
-        let shooters = !self.ext.turrets.is_empty()
-            || self.kin.iter().any(|k| {
-                k.gear.weapon.is_some_and(|w| matches!(item_def(w).kind, super::db::ItemKind::Bow { .. }))
-            });
-        let arrows = shooters.then_some((item::ARROW, data.arrows * if self.trouble_due() { 2 } else { 1 }));
         // Each thing gets its share of hands: nobody joins a job that has enough already, unless
         // there is nothing else.
         let crowd = (self.kin.len() / 3).max(1);
-        let mut lines: Vec<(bool, ItemId, u32)> = data
+        let mut lines: Vec<(bool, ItemId, u32)> = kin_data()
             .stock
             .iter()
-            .copied()
-            .chain(arrows)
-            .map(|(it, want)| {
-                let on = self.kin.iter().filter(|k| k.gear.duty == Some(it) && k.task != Task::Idle).count();
-                (on >= crowd, it, want)
+            .map(|s| {
+                let on = |k: &&super::kin::Kin| k.gear.duty == Some(s.item) && k.task != Task::Idle;
+                (self.kin.iter().filter(on).count() >= crowd, s.item, self.want(s.item).line)
             })
             .collect();
         lines.sort_by_key(|l| l.0);
@@ -1175,7 +1164,7 @@ impl Game {
             let spare = |g: &Game, r: usize| {
                 g.may_spend(&db().recipes[r].needs, 1)
                     && db().recipes[r].needs.iter().all(|(n, k)| {
-                        let line = data.stock.iter().find(|s| s.0 == *n).map_or(0, |s| s.1);
+                        let line = g.want(*n).line;
                         let left = g.stores.get(*n).saturating_sub(*k);
                         left * want >= line * (have + db().recipes[r].n)
                     })
@@ -1204,7 +1193,11 @@ impl Game {
     fn extend_farm(&mut self, i: usize, from: P) -> bool {
         let want = (self.kin.len() * PLOTS_PER_KIN).min(PLOTS_MAX);
         let b = &self.ext.brain;
-        if b.plots == 0 || b.plots >= want || self.food_days() > LARDER_DAYS || b.farm_ends.is_empty() {
+        if b.plots == 0
+            || b.plots >= want
+            || self.food_days() > self.food_want().full
+            || b.farm_ends.is_empty()
+        {
             return false;
         }
         let id = self.kin[i].id;
@@ -1270,7 +1263,7 @@ impl Game {
 
     /// Platforms the Kin could lay: those in the Stores, and those they could knock up by hand
     /// from the wood there.
-    fn platforms(&self) -> u32 {
+    pub(super) fn platforms(&self) -> u32 {
         let made = db()
             .recipes
             .iter()

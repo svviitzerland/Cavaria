@@ -186,6 +186,9 @@ pub struct Ext {
     /// People landing right now (arrive.rs); never saved.
     #[serde(skip)]
     pub arrivals: Vec<super::arrive::Arriving>,
+    /// The rods and lines of the other players on this screen (`view_as` and the net fill it).
+    #[serde(skip)]
+    pub casts: Vec<super::guests::Cast>,
     /// The guest (by peer) whose turn the world is running right now, if any (`as_person`).
     #[serde(skip)]
     pub acting: Option<u32>,
@@ -679,6 +682,8 @@ impl Game {
                 super::brain::Aid::Tend => return ("Going to help someone hurt".into(), "!"),
                 super::brain::Aid::Haul => return ("Taking a load off someone".into(), "carry"),
                 super::brain::Aid::Break => return ("Taking a breather".into(), "idle"),
+                super::brain::Aid::Drill => return ("Practicing their swing".into(), "guard"),
+                super::brain::Aid::Way => return ("Off to lay a path over a cliff".into(), "build"),
                 _ => {}
             }
         }

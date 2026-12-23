@@ -323,6 +323,74 @@ mod tests {
         assert!(l.client.ext.mind.no_build, "the host's choice shows");
     }
 
+    /// Somebody else fishing is seen: the rod in their hands, the float, and a fight that goes on here as it
+    /// does there, for a few words a second.
+    #[test]
+    fn the_rod_and_line_of_another_player_are_seen() {
+        use crate::sim::fishing::{Fight, Turned, data};
+        use crate::sim::nature::Line;
+        let mut l = Loopback::new(7);
+        l.lag = 8;
+        let i = l.guest();
+        // Both on the bank of the pond near home, in early summer.
+        l.server.keep_world();
+        l.server.set_date(9.4);
+        let h = l.server.world.hearth.0;
+        let k = l.server.world.waters_near(h - 130, h + 130)[0];
+        let bank = vec2((k.x - k.half - 2) as f32 + 0.5, k.level as f32 - 1.0);
+        l.server.player.teleport(bank);
+        l.server.ext.guests[i].player.teleport(bank - vec2(1.0, 0.0));
+        l.server.player.bag.0[0] = Some(Stack { id: item::ROD_SILVER, n: 1 });
+        l.server.player.sel = 0;
+        let who = l.server.ext.me.as_ref().expect("the first player").id;
+        for _ in 0..90 {
+            l.tick(&Input::default(), 0);
+        }
+        let casts = &l.client.ext.casts;
+        assert!(casts.len() == 1 && casts[0].who == who && casts[0].rod == item::ROD_SILVER, "{casts:?}");
+        assert!(casts[0].line.is_none() && l.server.ext.casts.is_empty());
+        let hook = vec2(k.x as f32 + 0.5, k.level as f32 + 0.1);
+        let wait = Line { bobber: hook, vel: Vec2::ZERO, wait: 5.0, lava: false, fight: None };
+        // A fish that stays on for six seconds although nobody reels.
+        let fight = (1..99).map(|s| Fight::new(0, data().fish[0].big * 1.4, 6.0, hook, s)).find(|f| {
+            let mut f = *f;
+            (0..370).all(|_| f.step(1.0).is_none_or(|e| matches!(e, Turned::Mood | Turned::Bolt)))
+        });
+        // Where the float or the fish was there over the last quarter of a second.
+        let mut there = VecDeque::new();
+        let (mut far, mut told, mut bytes) = (0.0f32, 0, 0);
+        for t in 0..60 * 9 {
+            if t < 180 {
+                // Nothing bites, and there is nothing to say about it.
+                (l.server.ext.nature.line, l.server.ext.nature.floating) = (Some(wait), true);
+            } else if t == 180 {
+                l.server.ext.nature.line = Some(Line { fight, ..wait });
+            }
+            let was = l.down.len();
+            l.tick(&Input::default(), 0);
+            if l.down.len() > was
+                && let Some((_, Down::Tick(d))) = l.down.iter().rev().find(|d| matches!(d.1, Down::Tick(_)))
+            {
+                told += usize::from(d.casts.is_some());
+                bytes += d.casts.as_ref().and_then(|c| postcard::to_stdvec(c).ok()).map_or(0, |v| v.len());
+            }
+            there.push_front(l.server.ext.nature.line.expect("the line is out").bobber);
+            there.truncate(15);
+            if t > 30 {
+                let here = l.client.ext.casts.first().and_then(|c| c.line).expect("the line is seen");
+                assert!(t < 200 || here.fight.is_some(), "the fight is seen");
+                far = far.max(there.iter().map(|p| p.distance(here.bobber)).fold(9.0, f32::min));
+            }
+        }
+        println!("{told} words in 9 s, {bytes} bytes, at most {far:.2} tiles off");
+        assert!(told < 30 && far < 0.5, "{told} words, {far} tiles off");
+        l.server.player.sel = 1;
+        for _ in 0..30 {
+            l.tick(&Input::default(), 0);
+        }
+        assert!(l.client.ext.casts.is_empty(), "the rod is put away");
+    }
+
     #[test]
     fn a_guest_fights_a_big_fish_smoothly_over_a_slow_line() {
         use crate::sim::fishing::{Fight, Mood, data};
@@ -510,6 +578,19 @@ mod tests {
         }
         assert!(l.client.player.body.wet && l.server.ext.guests[i].player.body.wet);
         assert_eq!(top(&l.client, &k), top(&l.server, &k));
+        // It looks the same to both, the hole that begins to close too.
+        let looks = |g: &Game| {
+            (k.x - k.half..=k.x + k.half).map(|x| g.ice_looks(x).expect("water")).collect::<Vec<_>>()
+        };
+        let (a, b) = (looks(&l.client), looks(&l.server));
+        assert!(b.iter().any(|l| l.hole), "{b:?}");
+        for (a, b) in a.iter().zip(&b) {
+            let near = [(a.thick, b.thick), (a.skin, b.skin), (a.old, b.old), (a.rot, b.rot)];
+            assert!(
+                (a.y, a.hole) == (b.y, b.hole) && near.iter().all(|v| (v.0 - v.1).abs() < 0.05),
+                "{a:?} {b:?}"
+            );
+        }
     }
 
     #[test]

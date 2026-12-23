@@ -510,17 +510,18 @@ impl Gen {
     }
 
     /// Shallow pools all over the fens, brim full. Each lies within one region and level with its
-    /// lowest bank, on a bed that holds it. Reeds come up in their edges with the rest that grows.
+    /// lowest bank, on a bed that holds it. Higher banks come down to it by steps, and a wide one has
+    /// a tussock in it. Reeds come up in their edges with the rest that grows.
     pub fn fens(&mut self) {
         let rng = &mut rolls(self.w.seed, (self.r, self.band), 0xfe2);
         let mut x = self.x0 + 6;
         while x < self.x1 - 24 {
-            let (w, deepest) = (rng.int(5, 15), rng.int(1, 4));
+            let (w, deepest, salt) = (rng.int(5, 17), rng.int(1, 4), rng.int(0, 1 << 16));
             // Where one does not fit, the next try is a step further on.
-            x += if self.fen_pool(x, w, deepest) { w + rng.int(3, 9) } else { 2 };
+            x += if self.fen_pool(x, w, deepest, salt) { w + rng.int(3, 9) } else { 2 };
         }
     }
-    fn fen_pool(&mut self, x: i32, w: i32, deepest: i32) -> bool {
+    fn fen_pool(&mut self, x: i32, w: i32, deepest: i32, salt: i32) -> bool {
         // The banks belong to it too: they have to be there and stand no lower than the water.
         let span = x - 2..x + w + 2;
         // Lakes and rivers keep the banks they were made with.
@@ -538,10 +539,26 @@ impl Gen {
         if low - high > 2 || self.w.places.iter().any(built) || !whole(self) {
             return false;
         }
+        let (left, right) = (low - tops[1], low - tops[w as usize + 2]);
+        let step = |i: i32| (left - 1 - i).max(right - w + i).max(0);
+        let tussock =
+            if w < 9 { w..w } else { w / 3 + salt % (w / 3)..w / 3 + salt % (w / 3) + 1 + salt / 64 % 2 };
+        let dry = |i: i32| !(0..w).contains(&i) || step(i) > 0 || tussock.contains(&i);
         for i in 0..w {
-            let edge = i.min(w - 1 - i);
-            let deep = (1 + edge / 2).min(deepest);
             let px = x + i;
+            if dry(i) {
+                let was = tops[i as usize + 2];
+                let (top, turf) = ((low - step(i)).max(was), self.w.get(px, was));
+                for y in was..top {
+                    self.w.put(px, y, tile::AIR);
+                    self.w.put_wall(px, y, 0);
+                }
+                self.w.put(px, top, turf);
+                self.w.set_surface(px, top);
+                continue;
+            }
+            let edge = (0..w).find(|d| dry(i - d - 1) || dry(i + d + 1)).unwrap_or(0);
+            let deep = (1 + edge / 2 + (salt >> (i % 16) & edge & 1)).min(deepest);
             for y in high..low + deep {
                 self.w.put(px, y, tile::AIR);
                 self.w.put_wall(px, y, 0);

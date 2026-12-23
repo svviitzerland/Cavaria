@@ -2,7 +2,8 @@
 //! colony has not been, light the way, bring back what they can carry and tell what they found.
 //! They never pass a closed seal or go deeper than their tools and arms are good for, and they
 //! turn round when hurt, hungry, full, outmatched or late. A Kin left underground by a player
-//! looks around there in the same way.
+//! looks around there in the same way. What they go out for and what they tell is in aims.rs.
+use super::aims::Aim;
 use super::brain::{Aid, Situation};
 use super::db::{ItemId, ItemKind, Tool, item, item_def, tile, tile_def};
 use super::game::{DAY_SECS, Game, tile_center};
@@ -30,9 +31,8 @@ const LONGEST: f32 = DAY_SECS * 0.5;
 /// Torches and meals each takes along.
 const TORCHES: u32 = 6;
 const MEALS: u32 = 2;
-/// Longest way to a goal, and how far sideways a journey over the hills goes.
-const WAY: usize = 420;
-const FAR: i32 = 420;
+/// Longest way to a goal.
+pub(super) const WAY: usize = 420;
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Stage {
@@ -63,9 +63,16 @@ pub struct Trek {
     pub places: Vec<String>,
     /// Why they turned back.
     pub why: String,
+    /// What they went out for (aims.rs).
+    pub aim: Aim,
+    /// They got to where they were going, and found whom they were looking for.
+    pub seen: bool,
+    pub found: bool,
+    /// Ore they came upon that nobody has the pick for.
+    pub saw: Option<(ItemId, P)>,
 }
 
-fn far(a: P, b: P) -> i32 {
+pub(super) fn far(a: P, b: P) -> i32 {
     (a.0 - b.0).abs() + (a.1 - b.1).abs()
 }
 
@@ -143,7 +150,9 @@ impl Game {
         let party: Vec<_> = t.who.iter().filter_map(here).collect();
         let secs = |from: u64| (self.tick - from.min(self.tick)) as f32 / 60.0;
         let n = self.night_start();
-        let more = 1.0 + self.boons.of(Boon::Trek);
+        // A seam takes longer than a look around.
+        let look = if matches!(t.aim, Aim::Ore(_)) { LOOK * 2.0 } else { LOOK };
+        let look = look * (1.0 + self.boons.of(Boon::Trek));
         let turn = if t.stage == Stage::Back {
             None
         } else if self.ext.rally {
@@ -158,9 +167,11 @@ impl Game {
             Some("We ate the last of it. Home.")
         } else if party.iter().any(|k| k.carried() >= self.pockets(k)) {
             Some("Pockets full. Home.")
+        } else if matches!(t.aim, Aim::Lost(id) if !t.found && here(&id).is_none_or(|k| k.gear.lost == 0)) {
+            Some("They found the way without us. Home.")
         } else if self.time > n - 0.17 || secs(t.left) > LONGEST {
             Some("It is getting late. Home.")
-        } else if t.stage == Stage::Look && secs(t.since) > LOOK * more {
+        } else if t.stage == Stage::Look && secs(t.since) > look {
             Some("That will do. Home.")
         } else if t.stage == Stage::Out && self.ext.brain.trek_path.is_empty() && !t.far {
             Some("We lost the way there. Home.")
@@ -191,57 +202,54 @@ impl Game {
         (body * tidy * (1.0 + self.boons.of(Boon::Carry))).round() as u32
     }
 
-    fn start_trek(&mut self) {
+    /// A good morning to set out: nothing due today, no blizzard, food to spare, and some days since
+    /// the last time. With nothing left to raise or dig at home they go every day.
+    fn trek_morning(&self) -> bool {
         let m = &self.ext.mind;
-        let quiet = self.tide.is_none()
-            && self.siege.is_none()
-            && self.ext.raid.is_none()
-            && !self.ext.rally
-            && self.next_tide != self.day
-            && self.ext.next_raid != self.day;
-        let hour = self.time > 0.02 && self.time < 0.22;
-        // With nothing left to raise or dig at home, there is all the more reason to go and look.
         let every = if m.site.is_none() && m.mine.is_none() { 1 } else { EVERY };
-        if m.no_trek || !quiet || !hour || self.day < m.trek_day + every || !self.ext.brain.reach.ready {
-            return;
-        }
-        if self.kin.len() < LEAST || self.food_days() < FOOD || self.stores.get(item::TORCH) < TORCHES {
-            return;
-        }
-        // Whoever is fit, the keen ones first. Those who hate the idea stay at home.
+        self.next_tide != self.day
+            && self.ext.next_raid != self.day
+            && !self.blizzard(self.world.hearth.0)
+            && self.time > 0.02
+            && self.time < 0.22
+            && self.day >= m.trek_day + every
+            && self.kin.len() >= LEAST
+            && self.food_days() >= FOOD
+    }
+    /// Could two or more go and fetch someone who is lost, and be back before dark?
+    pub(super) fn can_seek(&self) -> bool {
+        !self.ext.mind.no_trek
+            && !self.tense()
+            && self.time < self.night_start() - 0.3
+            && self.trek_party(true).len() >= 2
+    }
+
+    /// Who goes: whoever is fit, the keen ones first. Those who hate the idea stay at home, unless
+    /// somebody is lost.
+    fn trek_party(&self, urgent: bool) -> Vec<u32> {
         let mut fit: Vec<(i32, u32)> = self
             .kin
             .iter()
             .filter(|k| {
+                let well = k.hp > k.max_hp() * 0.8 && k.food > 45.0 && k.rest > 55.0 && k.spirits > 25.0;
+                let some = k.hp > k.max_hp() * 0.6 && k.food > 30.0 && k.rest > 30.0;
                 k.downed <= 0.0
                     && !k.follow
-                    && k.hp > k.max_hp() * 0.8
-                    && k.food > 45.0
-                    && k.rest > 55.0
-                    && k.spirits > 25.0
-                    && !k.has(Trait::Timid)
-                    && !k.has(Trait::Homebody)
+                    && k.gear.lost == 0
+                    && if urgent { some } else { well && !k.has(Trait::Timid) && !k.has(Trait::Homebody) }
             })
             .map(|k| {
                 let keen =
                     if k.has(Trait::Explorer) { 60 } else { 0 } + if k.has(Trait::Brave) { 25 } else { 0 };
                 let work = if k.role == Role::Digger { 10 } else { 0 };
-                (
-                    -(keen
-                        + work
-                        + (k.skills[4] * 8.0 + k.skills[5] * 8.0 + k.skills[0] * 3.0 + k.might() * 10.0)
-                            as i32),
-                    k.id,
-                )
+                let able = k.skills[4] * 8.0 + k.skills[5] * 8.0 + k.skills[0] * 3.0 + k.might() * 10.0;
+                (-(keen + work + able as i32), k.id)
             })
             .collect();
         fit.sort_unstable();
         // Never more than two in five away, and always a guard left if there was one.
         let most = (self.kin.len() * 2 / 5).clamp(2, 3 + self.boons.of(Boon::Trek) as usize);
         fit.truncate(most);
-        if fit.len() < 2 {
-            return;
-        }
         let guards = |on: bool| {
             self.kin.iter().filter(|k| k.role == Role::Guard && fit.iter().any(|f| f.1 == k.id) == on).count()
         };
@@ -249,11 +257,28 @@ impl Game {
             let g = self.kin.iter().find(|k| k.role == Role::Guard).map(|k| k.id);
             fit.retain(|f| Some(f.1) != g);
         }
-        let sideways = self.ext.mind.treks % 3 == 2;
-        let goal = if sideways { Some(self.trek_far()) } else { self.trek_goal() };
-        let Some((goal, over)) = goal else { return };
+        fit.into_iter().map(|f| f.1).collect()
+    }
+
+    /// Sends a party out if there is something to go out for: someone lost at any hour that leaves
+    /// time for it, everything else on a good morning.
+    fn start_trek(&mut self) {
+        if self.ext.mind.no_trek || self.tense() || !self.ext.brain.reach.ready {
+            return;
+        }
+        let lost = self.aim_lost().filter(|_| self.can_seek());
+        if lost.is_none() && !self.trek_morning() {
+            return;
+        }
+        let who = self.trek_party(lost.is_some());
+        if who.len() < 2 {
+            return;
+        }
+        // By day nobody needs a light on the hills. Down below they do.
+        let light = self.stores.get(item::TORCH) >= TORCHES;
+        let aim = lost.or_else(|| if light { self.trek_aim() } else { self.aim_hills() });
+        let Some((aim, goal, over)) = aim else { return };
         self.ext.brain.trek_path = if over { vec![] } else { self.ext.brain.reach.path(goal) };
-        let who: Vec<u32> = fit.iter().map(|f| f.1).collect();
         for k in self.kin.iter_mut().filter(|k| who.contains(&k.id)) {
             k.reset_task();
         }
@@ -268,71 +293,23 @@ impl Game {
         } else {
             format!("{} fathoms down", self.world.depth_m(goal.1 as f32).max(1))
         };
-        self.toast("An expedition sets out", format!("{} are going {to}.", list(&names)), [170, 220, 200]);
+        let words = aim.words(self);
+        self.toast(
+            "An expedition sets out",
+            format!("{} are going {to} {words}.", list(&names)),
+            [170, 220, 200],
+        );
         let tick = self.tick;
-        self.ext.mind.trek_day = self.day;
-        self.ext.mind.trek =
-            Some(Trek { who, goal, far: over, since: tick, left: tick, ..Default::default() });
-    }
-
-    /// The best place within reach to go and look at: near something unknown or remembered, deep,
-    /// not looked at lately, and nowhere that went badly.
-    fn trek_goal(&mut self) -> Option<(P, bool)> {
-        let floor = self.trek_floor();
-        let pick = self.best_owned(Tool::Pick);
-        let (hx, hy) = self.world.hearth;
-        let bases = self.bases();
-        let mut good: Vec<(Reverse<i32>, P)> = vec![];
-        let spots = self.ext.brain.reach.spots().to_vec();
-        for p in spots {
-            let away = bases.iter().map(|b| far(*b, p)).min().unwrap_or(0);
-            let deep = p.1 > self.world.surface_at(p.0) + 8;
-            if p.1 > floor || away < 44 || !deep || self.scarred(p).is_some() || self.in_lair(p, 10) {
-                continue;
-            }
-            let place = self.world.places.iter().any(|q| !q.found && far((q.x, q.y), p) < q.r + 14);
-            let find = self.ext.mind.finds.iter().any(|f| far(f.at, p) < 20 && self.can_win(f.item));
-            let seen = self.ext.brain.looked.iter().filter(|q| far(**q, p) < 26).count() as i32;
-            // Ore that shows, and that we have the tools for, is worth the walk.
-            let ore = (p.1 - 7..=p.1 + 7)
-                .flat_map(|y| (p.0 - 10..=p.0 + 10).map(move |x| (x, y)))
-                .filter(|q| {
-                    let d = tile_def(self.world.get(q.0, q.1));
-                    d.ore && pick.is_some_and(|t| t >= d.tier) && self.exposed(q.0, q.1)
-                })
-                .take(8)
-                .count() as i32;
-            let score = ore * 6 + i32::from(place) * 70 + i32::from(find) * 50 + (p.1 - hy).min(120)
-                - seen * 60
-                - (p.0 - hx).abs() / 4
-                + self.rng.int(0, 12);
-            good.push((Reverse(score), p));
+        // Fetching someone is no outing: the next one goes when it would have gone.
+        if !matches!(aim, Aim::Lost(_)) {
+            self.ext.mind.trek_day = self.day;
         }
-        good.sort_unstable();
-        let near = |p: &P| (2..=WAY).contains(&self.ext.brain.reach.path(*p).len());
-        good.into_iter().map(|g| g.1).take(24).find(near).map(|p| (p, false))
+        self.ext.mind.trek =
+            Some(Trek { who, goal, far: over, since: tick, left: tick, aim, ..Default::default() });
     }
 
-    /// Over the hills, to the side the colony knows least of.
-    fn trek_far(&self) -> (P, bool) {
-        let hx = self.world.hearth.0;
-        let known = |s: i32| self.world.places.iter().filter(|p| p.found && (p.x - hx) * s > 60).count();
-        let side = if known(1) <= known(-1) { 1 } else { -1 };
-        let out = 160 + 40 * (self.ext.mind.treks as i32 / 3);
-        let x = hx + side * out.min(FAR);
-        ((x, self.world.surface_at(x) - 1), true)
-    }
-
-    /// Could the Kin take this ore with what they have?
-    fn can_win(&self, it: ItemId) -> bool {
-        super::db::db()
-            .tiles
-            .iter()
-            .filter(|t| t.ore && t.item == Some(it))
-            .any(|t| self.best_owned(t.tool).is_some_and(|b| b >= t.tier))
-    }
     /// A warren, or the hollow of something huge that sleeps.
-    fn in_lair(&self, p: P, r: i32) -> bool {
+    pub(super) fn in_lair(&self, p: P, r: i32) -> bool {
         self.world.places.iter().any(|q| {
             let lair = q.kind == PlaceKind::Warren
                 || q.kind == PlaceKind::Sleeper && !self.ext.giants_down.contains(&(q.x, q.y));
@@ -362,7 +339,9 @@ impl Game {
             Stage::Out => self.trek_out(i, from, &t),
             Stage::Look => {
                 self.kin_discover(i);
-                if !self.explore(i, from) {
+                if let Aim::Lost(id) = t.aim {
+                    self.find_lost(i, id);
+                } else if !self.explore(i, from) {
                     self.kin[i].wait = 0.5;
                 }
             }
@@ -413,8 +392,9 @@ impl Game {
         self.kin_discover(i);
         if far(from, t.goal) <= 4 || t.far && (from.0 - t.goal.0).abs() <= 6 {
             let tick = self.tick;
-            self.ext.brain.note_looked(t.goal);
+            self.went(t.goal);
             if let Some(t) = &mut self.ext.mind.trek {
+                t.seen = true;
                 t.stage = Stage::Look;
                 t.since = tick;
             }
@@ -429,6 +409,7 @@ impl Game {
             } else if !self.leg_over(i, from, dir, "What is over that hill?") {
                 self.trek_home("No way on from here. Home.");
                 self.scar(from, Woe::DeadEnd);
+                self.went(t.goal);
             }
             return;
         }
@@ -441,6 +422,7 @@ impl Game {
             self.kin[i].think("Wait for the others.");
         } else if !self.leg(i, from, &way, at, "Down we go. Stay close.") {
             self.scar(from, Woe::DeadEnd);
+            self.went(t.goal);
             self.trek_home("No way on from here. Home.");
         }
         self.ext.brain.trek_path = way;
@@ -471,12 +453,16 @@ impl Game {
                 None => return false,
             }
         };
+        let why = self.trek_reason();
         let k = &mut self.kin[i];
         k.think(line);
         k.go(route, Task::Walk);
         k.gear.aid = Aid::Trek;
-        k.gear.why = "they are on an expedition".into();
+        k.gear.why = why;
         true
+    }
+    fn trek_reason(&self) -> String {
+        self.ext.mind.trek.as_ref().map_or_else(String::new, |t| t.aim.why(self))
     }
     /// The next stretch over the hills to one side.
     fn leg_over(&mut self, i: usize, from: P, dir: i32, line: &str) -> bool {
@@ -486,11 +472,12 @@ impl Game {
             (p.0 - to.0) * dir >= -4 && path::stands(w, p.0, p.1, true) && p.1 <= w.surface_at(p.0) + 6
         });
         let Some(r) = r.filter(|r| r.len() > 1) else { return false };
+        let why = self.trek_reason();
         let k = &mut self.kin[i];
         k.think(line);
         k.go(r, Task::Walk);
         k.gear.aid = Aid::Trek;
-        k.gear.why = "they are on an expedition".into();
+        k.gear.why = why;
         true
     }
 
@@ -538,24 +525,23 @@ impl Game {
     fn trek_report(&mut self) {
         let Some(mut t) = self.ext.mind.trek.take() else { return };
         self.ext.brain.trek_path.clear();
-        self.ext.mind.treks += 1;
         let hx = self.world.hearth.0;
+        match t.aim {
+            // Looked for in vain once: nobody goes again, and home calls them back.
+            Aim::Lost(id) if !t.found => {
+                if let Some(k) = self.kin.iter_mut().find(|k| k.id == id && k.gear.lost > 0) {
+                    k.gear.lost = super::aims::WAITS;
+                }
+            }
+            _ => self.ext.mind.treks += 1,
+        }
         if t.far {
             self.ext.mind.far = self.ext.mind.far.max((t.goal.0 - hx).abs());
         }
         let names: Vec<String> =
             self.kin.iter().filter(|k| t.who.contains(&k.id)).map(|k| short(&k.name).to_string()).collect();
         t.got.sort_by_key(|g| Reverse(g.1));
-        let things: Vec<String> =
-            t.got.iter().take(3).map(|(it, n)| format!("{n} {}", item_def(*it).label)).collect();
-        t.places.truncate(2);
-        let brought = (!things.is_empty()).then(|| format!("They brought {}.", list(&things)));
-        let found = (!t.places.is_empty()).then(|| format!("They found {}.", list(&t.places)));
-        let told = match (brought, found) {
-            (Some(b), Some(f)) => format!("{b} {f}"),
-            (Some(one), None) | (None, Some(one)) => one,
-            (None, None) => format!("Nothing new this time. {}", t.why),
-        };
+        let told = self.trek_news(&t);
         self.toast(format!("{} are home", list(&names)), told.clone(), [170, 220, 200]);
         self.chronicle.push((self.day, format!("{} came home. {told}", list(&names)), Tone::Work));
         let day = self.day;
@@ -622,6 +608,11 @@ impl Game {
     /// somewhere new.
     pub(super) fn explore(&mut self, i: usize, from: P) -> bool {
         self.trail_torch(i);
+        let why = if self.on_trek(self.kin[i].id) {
+            self.trek_reason()
+        } else {
+            "they are looking around underground".into()
+        };
         if self.fetch(i, from, Some(8)) {
             return true;
         }
@@ -645,10 +636,16 @@ impl Game {
         if let Some(p) = not.first()
             && let Some(it) = tile_def(self.world.get(p.0, p.1)).item
         {
-            self.note_find(*p, it);
+            let p = *p;
+            self.note_find(p, it);
+            if self.on_trek(self.kin[i].id)
+                && let Some(t) = &mut self.ext.mind.trek
+            {
+                t.saw = Some((it, p));
+            }
         }
         if self.go_dig(i, from, &can, |t| tile_def(t).ore, "Look at that seam. Mine.") {
-            self.kin[i].gear.why = "they are looking around underground".into();
+            self.kin[i].gear.why = why;
             return true;
         }
         pick.retain(|p| !self.taken(i, *p) && !self.skipped(*p));
@@ -683,7 +680,7 @@ impl Game {
                 );
                 k.go(r, Task::Walk);
                 k.gear.aid = Aid::Trek;
-                k.gear.why = "they are looking around underground".into();
+                k.gear.why = why;
                 return true;
             }
         }
@@ -718,7 +715,7 @@ fn nearest(way: &[P], p: P) -> usize {
     (0..way.len()).min_by_key(|k| far(way[*k], p)).unwrap_or(0)
 }
 /// "a, b and c".
-pub(super) fn list(v: &[String]) -> String {
+pub fn list(v: &[String]) -> String {
     match v {
         [] => String::new(),
         [a] => a.clone(),

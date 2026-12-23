@@ -11,6 +11,8 @@ pub const DIM: Rgb = [172, 154, 132];
 pub const FAINT: Rgb = [116, 101, 86];
 /// Hearth gold: titles, the chosen thing, primary buttons.
 pub const GOLD: Rgb = [250, 200, 110];
+/// Something to look out for.
+pub const WARN: Rgb = [255, 190, 130];
 pub const GOOD: Rgb = [160, 210, 122];
 pub const BAD: Rgb = [226, 106, 88];
 /// The Kin and other friendly people.

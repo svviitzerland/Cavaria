@@ -23,9 +23,11 @@ use winit::keyboard::KeyCode;
 mod anim;
 mod arrive;
 mod far;
+mod film;
 mod grove;
 mod life;
 mod listen;
+mod moment;
 mod perf;
 mod settle;
 mod show;
@@ -68,7 +70,7 @@ impl Studio {
             let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
             self.fx.weather(&g.world, &g.ext.nature.weather, view);
             if view.2 > 0 && g.tick.is_multiple_of(2) {
-                self.fx.ambient(&g.world, view);
+                self.fx.ambient(g, view);
             }
             let at = g.player.body.center();
             self.cam.follow(g, at, input.aim - at, DT);
@@ -572,7 +574,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             s.run(g, 2.5, &aim(g, vec2(4.0, -1.0)));
         }
         "shaft" | "helpers" | "bridge" => kin_scene(name, g, s),
-        n if n.starts_with("built") || n.starts_with("trek") => settle::stage(n, g, s),
+        n if ["built", "trek", "way_"].iter().any(|k| n.starts_with(k)) => settle::stage(n, g, s),
         n if far::stage(n, g, s) => {}
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "seal4", "camp0", "vault1", "shrine1"
@@ -839,9 +841,9 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
                 c.update(DT, &keys, win);
             }
         }
-        "almanac" | "items" | "creatures" | "places" | "dangers" | "controls" => {
+        "almanac" | "items" | "creatures" | "places" | "dangers" | "the_year" | "controls" => {
             c.panels.show(Screen::Almanac);
-            c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "controls"]
+            c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "the_year", "controls"]
                 .iter()
                 .position(|n| *n == screen)
                 .unwrap_or(0);
@@ -903,6 +905,16 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
                 let s = crate::ui::pen::Pen::scale_for(win);
                 keys.mouse = vec2(win.x - 90.0 * s, 136.0 * s);
             }
+        }
+        "hud_cold" | "hud_hot" => {
+            // The sign under the day, and what it says when asked.
+            c.feed.alerts.clear();
+            if let Some(id) = c.game.ext.me.as_ref().map(|m| m.id) {
+                let o = c.game.ext.life.own_mut(id);
+                (o.chill, o.heat) = if screen == "hud_cold" { (48, 0) } else { (0, 72) };
+            }
+            let s = crate::ui::pen::Pen::scale_for(win);
+            keys.mouse = vec2(win.x - 60.0 * s, 60.0 * s);
         }
         "toasts" => {
             let f = &mut c.feed;
@@ -1172,6 +1184,7 @@ fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
             detail: format!("Day {day}  ·  {kin} Kin  ·  {seals} of 5 seals"),
             broken: false,
             land: Some(land),
+            date: day - 1,
             stamp: seed,
         })
     };
@@ -1181,6 +1194,7 @@ fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
         detail: crate::sim::save::NEWER.into(),
         broken: true,
         land: None,
+        date: 0,
         stamp: 0,
     });
     let mut v = vec![one(11, 14, 7, 2), one(4242, 3, 4, 0), newer, None];
@@ -1363,13 +1377,8 @@ fn contact_sheets(stem: &str) {
             let top = y0 + 28;
             if *kind == 2 {
                 let sp = sprs[0];
-                for k in 0..2usize {
-                    for j in 0..2usize {
-                        s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 6 + k * 64, top + j * 64, 1);
-                    }
-                }
-                s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 140, top, 2);
-                s.blit(&at, sp.sub(64, 0, 256, 64), x0 + 272, top, 1);
+                s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 6, top, 2);
+                s.blit(&at, sp, x0 + 140, top, 1);
                 // The item icon for the block, if there is one.
                 if let Some(i) = item::NAMES.iter().position(|n| n.eq_ignore_ascii_case(name)) {
                     s.blit(&at, at.items[i], x0 + 272, top + 70, 3);
@@ -1547,8 +1556,10 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32), date: Option<f32>)
             }
         }
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("moment:") => moment::series(&n["moment:".len()..], out, &mut g, &mut s),
         n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("ice:") => water::series(&n["ice:".len()..], out, &mut g, &mut s),
         n if n.starts_with("grove") => grove::series(n.trim_start_matches("grove:"), out, &mut g, &mut s),
         n if n.starts_with("year") => {
             // The same place on twelve days of the year, one for each third of a season: `year` near the Hearth, or
@@ -1586,6 +1597,12 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32), date: Option<f32>)
     true
 }
 
+/// `1280x720` as two numbers.
+fn size_of(arg: Option<&String>) -> (u32, u32) {
+    let two = arg.and_then(|s| s.split_once('x'));
+    two.and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1280, 720))
+}
+
 pub fn main(args: &[String]) {
     // `day=21.4` anywhere among the others: the day of the year, with the hour as its fraction.
     let (dates, args): (Vec<String>, Vec<String>) = args.iter().cloned().partition(|a| a.starts_with("day="));
@@ -1610,16 +1627,23 @@ pub fn main(args: &[String]) {
         listen::run(scene, &out, n(2).map_or(7, |v| v as u64), n(3).unwrap_or(60.0));
         return;
     }
+    if let Some(dir) = name.strip_prefix("sounds:") {
+        listen::sounds(std::path::Path::new(dir));
+        return;
+    }
+    if let Some(film) = name.strip_prefix("film:") {
+        let n = |i: usize| args.get(i).and_then(|s| s.parse::<u64>().ok());
+        let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{film}.mp4"));
+        film::run(film, &out, n(2).unwrap_or(7), size_of(args.get(3)));
+        return;
+    }
     if let Some(file) = name.strip_prefix("page:") {
         listen::page(file, args.get(1).map_or("shots/page.wav", |s| s));
         return;
     }
     let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{name}.png"));
     let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
-    let size = args
-        .get(3)
-        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
-        .unwrap_or((1280, 720));
+    let size = size_of(args.get(3));
     if name == "icon" {
         icon(&out);
         return;

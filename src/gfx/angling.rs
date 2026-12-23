@@ -1,15 +1,19 @@
 //! Fishing on screen: how the angler stands, the line under tension, and the fish itself, a dark
 //! shape under the water that shows its mood before anything is written about it.
-use super::acts::More;
+use super::acts::{Hands, More};
 use super::anim::{Act, Face};
 use super::arrive::{Pose, STAND, smooth};
 use super::atlas::Atlas;
 use super::camera::PX;
+use super::fish::{Swim, fish};
 use super::renderer::{Batch, Look};
 use super::scene::{Frame, Rig};
+use super::signs::{Hooked, Pool, Sign};
 use crate::sim::db::{ItemId, item};
-use crate::sim::fishing::Mood;
+use crate::sim::fishing::{Mood, surface};
 use crate::sim::game::Game;
+use crate::sim::guests::Cast;
+use crate::sim::world::World;
 use glam::{Vec2, vec2};
 use std::f32::consts::PI;
 
@@ -136,6 +140,35 @@ pub(super) fn rod(r: &mut Rig, at: &Atlas, hand: Vec2, dir: f32, rod: Rod, it: (
     tip
 }
 
+/// Where a line cast from the bank lies: on open water some steps ahead, or closer by when that is all there is.
+pub(super) fn ahead(w: &World, feet: Vec2, dir: f32) -> Option<Vec2> {
+    [4.4, 3.4, 2.4].into_iter().find_map(|far| {
+        let x = feet.x + dir * far;
+        let top = surface(w, vec2(x, feet.y - 0.5))?;
+        let open = (feet.y.floor() as i32 - 1..top.floor() as i32).all(|y| !w.solid(x.floor() as i32, y));
+        open.then_some(vec2(x, top) * PX)
+    })
+}
+
+/// The rod and line of one of the Kin at the water. Something on the hook drags the float about
+/// and beats the water white.
+pub(super) fn cast(r: &mut Rig, at: &Atlas, h: &Hands, bend: f32) {
+    let float = h.float.unwrap_or_else(|| r.world(vec2(30.0, 7.0)));
+    let on = smooth((bend - 0.3) / 0.2);
+    let drag = vec2((h.time * 3.1).sin() * 5.0 - r.dir * 4.0, (h.time * 21.0).sin() * 0.8 + 1.0) * on;
+    let end = float + drag + vec2(0.0, (h.time * 2.0).sin() * 0.6);
+    let line = Rod { bend, to: Some(end), out: true };
+    let tip = rod(r, at, h.hand, h.arm + PI * 0.5 - 1.15, line, (item::ROD_WOOD, h.time * 9.0 * on));
+    cord(r.out, at, tip, end, 10.0 * (1.0 - bend * 1.6).max(0.0), [214, 218, 212]);
+    bobber(r.out, at, end.round(), false);
+    if on > 0.0 {
+        let s = Sign { foam: 0.45 * on, ..Sign::default() };
+        let pool =
+            Pool { fish: end + vec2(0.0, 4.0), long: 18.0, top: float.y, bed: float.y + 40.0, lid: false };
+        super::signs::water(r.out, at, &s, &pool, h.time);
+    }
+}
+
 /// With no line out a short end of it hangs from the tip, float and all, and swings along.
 pub(super) fn dangle(out: &mut Batch, at: &Atlas, tip: Vec2, swing: f32) {
     let end = tip + Vec2::from_angle(PI * 0.5 + swing) * 9.0;
@@ -195,13 +228,9 @@ fn throw(t: f32) -> Option<Act> {
     Some(a)
 }
 
-/// How the person with the rod stands while the line is out, `since` seconds after the throw.
-pub fn stance(g: &Game, since: f32) -> Option<Act> {
-    let l = g.ext.nature.line?;
-    if g.player.dead > 0.0 {
-        return None;
-    }
-    let t = g.tick as f32 / 60.0;
+/// How somebody with a rod stands while the line is out, `since` seconds after the throw. `t` is the clock.
+pub(super) fn stance(c: &Cast, facing: i8, t: f32, since: f32, s: &Sign) -> Option<Act> {
+    let l = c.line?;
     let to = Some(l.bobber * PX);
     let mut a = Act { more: More::default(), ..Act::default() };
     let Some(f) = l.fight else {
@@ -209,7 +238,7 @@ pub fn stance(g: &Game, since: f32) -> Option<Act> {
             return Some(a);
         }
         // Waiting, weight on one leg. A bite pulls the tip down.
-        let bite = g.ext.nature.floating && l.wait < 0.0;
+        let bite = c.floats && l.wait < 0.0;
         a.arms = Some(([-0.75, -1.0 + (t * 1.1).sin() * 0.04], 1.0));
         a.pose = Some(Pose { nod: 0.05, limbs: 0.0, lean: if bite { 1.4 } else { 0.0 }, ..STAND });
         a.face = if bite { Face::Big } else { Face::Open };
@@ -219,34 +248,37 @@ pub fn stance(g: &Game, since: f32) -> Option<Act> {
     };
     let pull = f.ten.min(1.0);
     let crank = if f.reel { (t * 17.0).sin() * 0.3 } else { 0.0 };
-    let shake = if pull > 0.85 { (t * 41.0).sin() * 0.05 } else { 0.0 };
-    // Leaning on the rod shows in the whole body.
-    let lean = f32::from(f.lean) * f32::from(g.player.facing);
+    let shake = if pull > 0.85 { (t * 41.0).sin() * 0.05 } else { 0.0 } + (t * 37.0).sin() * 0.07 * s.shake;
+    // Leaning on the rod shows in the whole body. A fish going down drags it along, and with a
+    // loose line it comes up to take that in.
+    let lean = f32::from(f.lean) * f32::from(facing);
+    let low = s.dig * 0.42 - s.loose * 0.5;
     a.pose = Some(Pose {
-        arms: [-1.1 + crank, -1.05 - pull * 0.55 + shake],
-        tilt: -0.05 - 0.24 * pull + lean * 0.14 + shake * 0.4,
-        lean: lean * 1.2,
+        arms: [-1.1 + crank, -1.05 - pull * 0.55 + low + shake],
+        tilt: -0.05 - 0.24 * pull + lean * 0.14 + s.dig * 0.14 + shake * 0.4,
+        lean: lean * 1.2 + s.dig * 1.4,
         legs: [0.3 + pull * 0.2, -0.35 - pull * 0.35],
-        sink: 0.6 + pull * 1.6,
+        sink: 0.6 + pull * 1.6 + s.dig * 0.6,
         limbs: 1.0,
         ..STAND
     });
     a.sweat = (f.arms < 0.55).then(|| (t * (1.6 - f.arms)).fract());
     a.face = if f.arms < 0.2 {
         Face::Pain
+    } else if s.swell > 0.4 || f.mood == Mood::Jump {
+        Face::Big
     } else if pull > 0.8 {
         Face::Shut
-    } else if matches!(f.mood, Mood::Jump) {
-        Face::Big
     } else {
         Face::Open
     };
-    a.more.rod = Rod { bend: 0.1 + 0.85 * pull + shake * 1.5, to, out: true };
+    let bend = (0.1 + 0.85 * pull) * (1.0 - s.loose * 0.75) + s.dig * 0.14 + shake * 1.6;
+    a.more.rod = Rod { bend: bend.clamp(0.02, 1.0), to, out: true };
     Some(a)
 }
 
 /// `a` at 0, `b` at 1.
-fn shade(a: [u8; 3], b: [u8; 3], k: f32) -> [u8; 3] {
+pub(super) fn shade(a: [u8; 3], b: [u8; 3], k: f32) -> [u8; 3] {
     std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * k.clamp(0.0, 1.0)) as u8)
 }
 
@@ -257,91 +289,70 @@ pub fn strain(ten: f32) -> [u8; 3] {
 }
 
 impl Frame {
-    /// The line from the rod tip, and what is at the other end (sim/fishing.rs).
-    pub(super) fn fishing_line(&mut self, g: &Game, at: &Atlas, pos: Vec2) {
-        let Some(l) = g.ext.nature.line else { return };
-        let tip = self.rod_tip.unwrap_or(pos * PX + vec2(f32::from(g.player.facing) * 12.0, -18.0));
-        let end = (l.bobber * PX).round();
+    /// The line of somebody whose feet are at `pos`, from the tip of the rod that was just drawn, and what is at
+    /// the other end (sim/fishing.rs).
+    pub(super) fn fishing_line(&mut self, g: &Game, at: &Atlas, c: &Cast, pos: Vec2, h: &Hooked) {
+        let Some(l) = c.line else { return };
+        let ahead = if l.bobber.x < pos.x { -12.0 } else { 12.0 };
+        let tip = self.rod_tip.take().unwrap_or(pos * PX + vec2(ahead, -18.0));
+        // Beside ice the water stands lower, and so does what floats on it.
+        let low = if c.floats { super::ice::dip(&g.world, l.bobber) } else { 0.0 };
+        let end = l.bobber * PX + vec2(0.0, low);
         let t = g.tick as f32 / 60.0;
         let Some(f) = l.fight else {
-            let sag = if g.ext.nature.floating { 10.0 } else { 2.0 };
+            let sag = if c.floats { 10.0 } else { 2.0 };
+            let bite = l.wait < 0.0 && c.floats;
+            // Something noses at the bait before it bites.
+            let nose =
+                if (0.0..1.8).contains(&l.wait) { (l.wait * 9.0).sin().max(0.6) * 2.0 - 1.2 } else { 0.0 };
+            let end = (end + vec2(0.0, nose)).round();
             cord(&mut self.world, at, tip, end, sag, [220, 220, 210]);
-            let bite = l.wait < 0.0 && g.ext.nature.floating;
             if bite {
                 self.halo(at.soft, end, 24.0, [255, 120, 90, 110]);
             }
             bobber(&mut self.world, at, end, bite);
             return;
         };
-        let hum = if f.ten > 0.8 { ((t * 60.0).sin() * 1.2).round() } else { 0.0 };
-        let sag = (1.0 - f.ten / 0.4).max(0.0) * 9.0 + f.slack * 12.0;
-        if f.lid && f.mood != Mood::Jump {
-            // Down through the opening, then along under the lid.
-            let edge = (f.hook * PX).round();
-            cord(&mut self.world, at, tip, edge, sag, strain(f.ten));
-            cord(&mut self.world, at, edge, end + vec2(0.0, hum), 0.0, strain(f.ten));
-        } else {
-            cord(&mut self.world, at, tip, end + vec2(0.0, hum), sag, strain(f.ten));
-        }
-        // The fish: bigger the heavier, a shadow while it is under and itself when it leaps.
-        let d = f.def();
-        let len = 10.0 + 16.0 * ((f.kg - d.min) / (d.max - d.min)).clamp(0.0, 1.0).sqrt();
-        let air = f.mood == Mood::Jump;
-        let away = if air || f.mood == Mood::Run { f32::from(f.side) } else { (tip.x - end.x).signum() };
-        let tail = (t * if f.mood == Mood::Rest { 4.0 } else { 15.0 }).sin();
-        let (color, glow) = if air { ([255; 4], 0.25) } else { ([44, 66, 96, 190], 0.0) };
-        let mut c = end + vec2(0.0, if air { 0.0 } else { 3.0 });
-        if f.mood == Mood::Thrash {
-            c += vec2((t * 47.0).sin() * 1.6, (t * 39.0).cos()).round();
-        }
-        let rot = match f.mood {
-            Mood::Jump => {
-                let (_, b) = (0.0, 0.95);
-                (0.5 - (f.left / b).clamp(0.0, 1.0)) * 1.9 * away
-            }
-            Mood::Dive => 0.9 * away,
-            _ => tail * 0.12,
+        let s = &h.sign;
+        let top = surface(&g.world, l.bobber).unwrap_or(l.bobber.y);
+        let x = l.bobber.x.floor() as i32;
+        let bed =
+            (top as i32..top as i32 + 40).find(|y| g.world.liquid(x, *y).0 == 0).unwrap_or(top as i32 + 40);
+        let (top, bed) = (top * PX + low, bed as f32 * PX);
+        // Lava hides whatever lies in it, so there the fish is a shape of light.
+        let out = if l.lava { &mut self.glow } else { &mut self.world };
+        let long = f.long();
+        super::signs::water(out, at, s, &Pool { fish: end, long, top, bed, lid: f.lid }, t);
+        let deep = ((end.y - top) / PX).max(0.0);
+        let swim = Swim {
+            at: end,
+            nose: s.nose.to_angle(),
+            long,
+            beat: h.beat,
+            wag: s.wag,
+            curl: s.coil * 0.6 + s.shake * (t * 43.0).sin() * 0.8,
+            roll: s.roll,
+            murk: if end.y < top - 2.0 { 0.0 } else { ((0.5 + deep * 0.12) * (1.0 - s.roll * 0.8)).min(0.8) },
+            deep: if l.lava { [255, 226, 160] } else { [26, 48, 76] },
         };
-        let s = len * (1.0 + tail * 0.04);
-        self.world.rect(
-            at.items[d.id as usize],
-            (c.x - s * 0.5).round(),
-            (c.y - len * 0.5).round(),
-            s,
-            len,
-            Look { rot, flip: away < 0.0, color, glow, white: 0.0 },
-        );
-        let white = [226, 240, 250];
-        match f.mood {
-            Mood::Run | Mood::Turn => {
-                // A wake behind it.
-                for i in 1..7 {
-                    let x = c.x - away * (len * 0.4 + i as f32 * 3.0);
-                    let y = end.y - 2.0 + ((t * 12.0 - i as f32).sin() * 0.8).round();
-                    let a = 210 - i as u8 * 28;
-                    let look = Look { color: [white[0], white[1], white[2], a], ..Default::default() };
-                    self.world.rect(at.white, x.round(), y, 2.0, 1.0, look);
-                }
-            }
-            Mood::Sulk => {
-                for i in 0..3 {
-                    let u = (t * 0.8 + i as f32 * 0.34).fract();
-                    let p = c + vec2((i as f32 - 1.0) * 3.0, -u * 14.0);
-                    let look =
-                        Look { color: [200, 226, 246, (200.0 * (1.0 - u)) as u8], ..Default::default() };
-                    self.world.rect(at.white, p.x.round(), p.y.round(), 1.0, 1.0, look);
-                }
-            }
-            _ => {}
+        // Tight it runs straight, and loose it hangs in a belly down to the water.
+        let sag = (1.0 - f.ten / 0.4).max(0.0) * 7.0 + (f.slack * 8.0).max(s.loose * 16.0);
+        let hum = (t * 71.0).sin() * (s.hum * 1.3 + f32::from(f.ten > 0.8));
+        let c = strain(f.ten);
+        let mut from = tip;
+        if f.lid && l.bobber.y > f.hook.y + 0.2 {
+            // Down through the opening, then along under the lid.
+            from = (f.hook * PX).round();
+            cord(&mut self.world, at, tip, from, sag, c);
         }
-        // A hint of what comes next: a flick of light on its flank.
-        if f.warns().is_some() {
-            let k = smooth(f.left / 0.6);
-            self.halo(at.soft, c, len * 2.2, [255, 230, 150, (90.0 * (1.0 - k) + 40.0) as u8]);
-        }
-        if !air {
-            bobber(&mut self.world, at, end - vec2(0.0, 1.0), f.ten > 0.85);
-        }
+        cord(&mut self.world, at, from, end, sag + hum, c);
+        // The float has slid up the line to where that enters the water.
+        let along = |k: f32| from.lerp(end, k) + vec2(0.0, (k * PI).sin() * sag);
+        let k = (5..=19).map(|k| 1.0 - k as f32 * 0.02).chain((0..30).map(|k| 0.6 - k as f32 * 0.02));
+        let float = k.map(along).find(|p| p.y < top + 1.0).unwrap_or(from.lerp(end, 0.9));
+        bobber(&mut self.world, at, float.round(), f.ten > 0.85);
+        let out = if l.lava { &mut self.glow } else { &mut self.world };
+        fish(out, at, f.def().id, &swim);
     }
 }
 

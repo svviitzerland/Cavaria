@@ -42,6 +42,8 @@ pub struct Season {
     /// How much of the afternoon the evening takes.
     pub evening: f32,
     mist: f32,
+    /// How much of the sky high thin cloud makes pale on a common day.
+    veil: f32,
 }
 impl Season {
     /// A world without a year.
@@ -53,6 +55,7 @@ impl Season {
         climbs: 1.0,
         evening: 0.0,
         mist: 1.0,
+        veil: 0.0,
     };
     /// The light at a part of the year, 0 to 1. None: every day is like every other.
     pub fn at(turn: Option<f32>) -> Season {
@@ -68,6 +71,7 @@ impl Season {
             climbs: lerp(a.climbs, b.climbs, t),
             evening: lerp(a.evening, b.evening, t),
             mist: lerp(a.mist, b.mist, t),
+            veil: lerp(a.veil, b.veil, t),
         }
     }
 }
@@ -92,7 +96,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     std::array::from_fn(|i| lerp(a[i], b[i], t))
 }
-fn lum(c: [f32; 3]) -> f32 {
+pub(super) fn lum(c: [f32; 3]) -> f32 {
     c[0] * 0.26 + c[1] * 0.60 + c[2] * 0.14
 }
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -169,6 +173,8 @@ pub struct Now {
     pub rain: f32,
     pub storm: f32,
     pub fog: f32,
+    /// How bright the northern sky is lit.
+    pub north: f32,
     /// How much of the land around is dunes: there the wind brings sand instead of rain.
     pub dune: f32,
     /// Lightning: x as a share of the picture, seed, strength.
@@ -242,6 +248,13 @@ fn today(hour: Hour, at: f32, n: &Now) -> Hour {
     hour.tint(&mood, much)
 }
 
+/// How thick the high thin cloud of this hour is, 0 to 1, where a common day of the season has `veil` of it. Every day
+/// draws its own share, and over night one goes over into the next.
+fn thin(n: &Now, veil: f32) -> f32 {
+    let share = |day: u32| Rng::new(n.seed ^ (u64::from(day) << 20) ^ 0x7E11).range(0.3, 1.7);
+    (veil * lerp(share(n.day), share(n.day + 1), smooth(0.70, 0.95, n.clock))).min(1.0)
+}
+
 /// A place on the arch that sun and moon take across the picture, `way` of it gone.
 fn arch(way: f32, view: Vec2, horizon: f32, top: f32) -> Vec2 {
     let low = horizon + 8.0;
@@ -256,6 +269,15 @@ impl Air {
         let tint = Mood { high: year.high, low: year.low, beam: year.beam };
         let mut clear = today(Hour::of(at), at, n).tint(&tint, 1.0);
         clear.thick *= year.mist;
+        // High thin cloud takes the light of the horizon up over the whole sky and spreads the sunlight.
+        let veil = thin(n, year.veil);
+        let milk = mix(clear.sky[3], [lum(clear.sky[3]); 3], 0.5).map(|v| v * 0.8);
+        for (c, share) in clear.sky.iter_mut().zip([0.60, 0.52, 0.36, 0.15]) {
+            *c = mix(*c, milk, veil * share);
+        }
+        clear.even = std::array::from_fn(|i| clear.even[i] + 0.10 * veil * clear.beam[i]);
+        clear.beam = clear.beam.map(|v| v * (1.0 - 0.22 * veil));
+        clear.stars *= 1.0 - 0.5 * veil;
         // Rain takes the light of the hour with it. Over the dunes it is sand that flies.
         let bright = lum(clear.sky[3]) / lum(Hour::of(0.5).sky[3]);
         // Even a little rain falls from a covered sky.
@@ -271,6 +293,10 @@ impl Air {
         // Fog has no colour of its own.
         let pale = lum(a.mist);
         a.haze = mix(a.haze, mix([pale; 3], a.mist, 0.5), n.fog * 0.6);
+        // The land under the northern lights takes a breath of their green.
+        for (c, v) in a.even.iter_mut().zip([0.002, 0.018, 0.008]) {
+            *c += v * n.north;
+        }
         let flash = n.bolt[2] * n.bolt[2];
         let lit = |c: [f32; 3], w: f32| [c[0] + 0.30 * flash, c[1] + 0.32 * flash, c[2] + 0.42 * flash, w];
         let through = (1.0 - wet).powf(1.5) * (1.0 - sand * 0.7) * (1.0 - n.fog * 0.5);
@@ -372,6 +398,27 @@ mod tests {
             let near = |h: i32| Season::at(Some(h.rem_euclid(576) as f32 / 576.0)).near;
             assert!(near(hour).iter().zip(near(hour + 1)).all(|(a, b)| (a - b).abs() < 0.004), "hour {hour}");
         }
+    }
+
+    #[test]
+    fn a_winter_sky_is_pale_and_every_day_of_it_has_its_own_veil() {
+        let noon = |turn: f32, day: u32| {
+            let [r, _, b, _] = Air::new(&Now { turn: Some(turn), day, ..now(0.3) }).sky[0];
+            r / b
+        };
+        // Spring, summer, autumn and winter at their middle: how much red there is beside the blue overhead.
+        let mean = |turn: f32| (1..13).map(|d| noon(turn, d)).sum::<f32>() / 12.0;
+        let [summer, winter] = [mean(0.375), mean(0.875)];
+        assert!(winter > summer * 2.0, "blue overhead: {summer:.3} in summer, {winter:.3} in winter");
+        let days = (1..13).map(|d| noon(0.875, d));
+        let (least, most) = days.fold((f32::MAX, 0.0f32), |a, v| (a.0.min(v), a.1.max(v)));
+        assert!(most > least * 1.6, "one winter day is like the other: {least:.3} to {most:.3}");
+        // It comes and goes over night and is never there at once.
+        let at = |h: i32| {
+            let (day, clock) = (h.div_euclid(48) as u32, h.rem_euclid(48) as f32 / 48.0);
+            thin(&Now { day, clock, ..now(clock) }, 0.5)
+        };
+        assert!((48..480).all(|h| (at(h + 1) - at(h)).abs() < 0.12));
     }
 
     #[test]

@@ -2,12 +2,14 @@
 //! worked out for every picture, on the ground, on roofs and on whatever else the sky reaches, less under trees, none
 //! under a roof, near a fire or in water. `cover.wgsl` draws it from what `lay` writes into the tile map. Besides: the
 //! tracks people leave in it, and the icicles under the edges.
+use super::air::smooth;
 use super::atlas::{Atlas, Spr};
 use super::camera::PX;
 use super::canvas::{Canvas, mix};
 use super::light::Light;
 use super::renderer::Look;
 use super::scene::Frame;
+use crate::sim::clime::lapse;
 use crate::sim::db::{TileId, tile, tile_def};
 use crate::sim::game::Game;
 use crate::sim::rng::hash2;
@@ -27,6 +29,9 @@ const WARM: (f32, f32) = (1.6, 5.0);
 /// How much of it a crown keeps back, and a platform.
 const CROWN: f32 = 0.6;
 const PLANK: f32 = 0.3;
+/// The shade under a crown and on level ground, as `shade` counts it.
+const UNDER: f32 = 0.5;
+pub const LEVEL: f32 = -0.8;
 /// Art pixels of the deepest snow, as in `cover.wgsl`.
 const DEPTH: f32 = 6.5;
 
@@ -38,12 +43,24 @@ fn holds(t: TileId) -> bool {
 /// cold lands always has a soft top.
 fn takes(floor: TileId, left: f32) -> f32 {
     match floor {
-        tile::THIN_ICE => 0.0,
-        tile::LAKE_ICE => left * 0.35,
+        // The ice brings its own snow, see ice.rs.
+        tile::THIN_ICE | tile::LAKE_ICE => 0.0,
         tile::SNOW if left > 0.0 => left.max(0.75),
         t if tile_def(t).light != [0.0; 3] => 0.0,
         _ => left,
     }
+}
+
+/// How long the last snow holds out on the ground of a column, from -1 to 1: longest in a hollow, at the foot of a step
+/// and high up, where the air is colder.
+fn shade(w: &World, x: i32, ground: i32) -> f32 {
+    let deeper =
+        [-7, -4, -2, 2, 4, 7].map(|d| (ground - w.surface_at(x + d)) as f32).iter().sum::<f32>() / 6.0;
+    (LEVEL + deeper * 0.6 + lapse(ground) * 4.0).clamp(-1.0, 1.0)
+}
+/// How much snow lies at such a place when there is `all` of it on the whole. Deep snow lies everywhere alike.
+pub fn left_at(all: f32, shade: f32) -> f32 {
+    all.powf(2.0f32.powf(-shade * smooth(0.65, 0.35, all)))
 }
 
 /// Writes into the tile map where snow lies. `snow` tells for a column how much there is in the open, 0 to 1, and how
@@ -56,8 +73,9 @@ pub fn lay(l: &mut Light, w: &World, snow: impl Fn(i32) -> [f32; 2]) {
         if all < 0.01 {
             continue;
         }
-        // What is left of it on the way down.
-        let mut left = if l.y <= ground { all } else { 0.0 };
+        // What is left of it on the way down, and whether it gets any sun there.
+        let mut left = if l.y <= ground { 1.0f32 } else { 0.0 };
+        let mut dark = shade(w, x, ground);
         for y in l.y..(ground + DEEP).min(l.y + l.h - 1) {
             let t = w.get(x, y);
             if holds(t) {
@@ -66,7 +84,10 @@ pub fn lay(l: &mut Light, w: &World, snow: impl Fn(i32) -> [f32; 2]) {
             }
             match t {
                 tile::HEARTH | tile::CAMPFIRE | tile::FORGE | tile::KITCHEN => fires.push((x, y)),
-                tile::LEAVES => left = left.min(all * (CROWN + (1.0 - CROWN) * bare)),
+                tile::LEAVES => {
+                    left = left.min(CROWN + (1.0 - CROWN) * bare);
+                    dark = dark.max(UNDER);
+                }
                 _ => {}
             }
             let cell = &mut l.map.tiles[((y - l.y) * l.w + i) as usize];
@@ -76,7 +97,7 @@ pub fn lay(l: &mut Light, w: &World, snow: impl Fn(i32) -> [f32; 2]) {
             }
             let floor = w.get(x, y + 1);
             cell[1] = if holds(floor) {
-                FLOOR + (takes(floor, left) * MOST) as u8
+                FLOOR + (takes(floor, left * left_at(all, dark)) * MOST) as u8
             } else {
                 OPEN * u8::from(left > 0.0)
             };
@@ -89,7 +110,7 @@ pub fn lay(l: &mut Light, w: &World, snow: impl Fn(i32) -> [f32; 2]) {
                 let cell = &mut l.map.tiles[((y - l.y) * l.w + x - l.x) as usize][1];
                 if (FLOOR..=254).contains(cell) {
                     let d = ((x - fx) as f32).hypot((y - fy) as f32);
-                    let k = super::air::smooth(WARM.0, WARM.1, d);
+                    let k = smooth(WARM.0, WARM.1, d);
                     *cell = FLOOR + (f32::from(*cell - FLOOR) * k) as u8;
                 }
             }
@@ -288,6 +309,32 @@ mod tests {
         assert!((on(&l, x - 14, y) - CROWN).abs() < 0.01, "under a tree: {}", on(&l, x - 14, y));
         assert!(on(&l, x - 7, y) == 0.0 && on(&l, x - 9, y) < 0.7, "by the fire");
         assert_eq!(on(&l, x + 14, y), 0.0, "on thin ice");
+    }
+
+    #[test]
+    fn the_last_snow_holds_out_in_the_shade_and_on_the_heights() {
+        let (mut g, x, y) = plain();
+        g.world.put(x - 14, y - 5, tile::LEAVES);
+        // Level ground with a hollow in it, three tiles deep.
+        (-24..=24).for_each(|k| g.world.set_surface(x + k, y + 1));
+        for k in 10..=12 {
+            (1..=3).for_each(|j| g.world.put(x + k, y + j, tile::AIR));
+            g.world.put(x + k, y + 4, tile::DIRT);
+            g.world.set_surface(x + k, y + 4);
+        }
+        let lies = |all: f32| {
+            let mut l = Light::default();
+            l.compute(&g.world, (x - 24, y - 12, 48, 24), [1.0; 3], &[], 0.0);
+            lay(&mut l, &g.world, |_| [all, 1.0]);
+            [on(&l, x, y), on(&l, x - 14, y), on(&l, x + 11, y + 3)]
+        };
+        let [open, crown, hollow] = lies(0.3);
+        assert!(open < 0.15 && crown > open * 2.0 && hollow > open * 3.0, "{open} {crown} {hollow}");
+        assert!(lies(1.0).iter().all(|v| *v > 0.99), "deep snow lies everywhere alike: {:?}", lies(1.0));
+        // The same level ground on a mountain.
+        let low = shade(&g.world, x, y + 1);
+        (-24..=24).for_each(|k| g.world.set_surface(x + k, -10));
+        assert!(shade(&g.world, x, -10) > low + 1.0, "it is colder up there: {low}");
     }
 
     #[test]

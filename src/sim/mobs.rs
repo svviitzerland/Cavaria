@@ -1,12 +1,12 @@
 //! Creatures, projectiles and spawning.
-use super::body::{Body, DT, GRAVITY, Move};
+use super::body::{Body, DT, GRAVITY, Move, glide};
 use super::db::{Ai, BiomeId, CreatureDef, Pot, When, creature, db, item_def, tile, tile_def};
 use super::game::{Fx, Game, Sfx, tile_center};
 use super::renown::Boon;
 use super::strata::Trick;
 use super::tales::Tale;
 use super::world::Omen;
-use glam::{Vec2, vec2};
+use glam::{DVec2, Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -55,10 +55,17 @@ pub struct Shot {
     pub dmg: f32,
     pub friendly: bool,
     pub life: f32,
+    /// What rounding left out of the last step, as in a `Body`.
+    #[serde(skip)]
+    rest: DVec2,
 }
 impl Shot {
     pub fn new(kind: ShotKind, pos: Vec2, vel: Vec2, dmg: f32, friendly: bool) -> Self {
-        Shot { kind, pos, vel, dmg, friendly, life: 5.0 }
+        Shot { kind, pos, vel, dmg, friendly, life: 5.0, rest: DVec2::ZERO }
+    }
+    /// Goes on along its way for one tick, or one of so many parts of it.
+    pub fn fly(&mut self, parts: f32) {
+        glide(&mut self.pos, &mut self.rest, self.vel * DT / parts);
     }
 }
 
@@ -811,12 +818,14 @@ impl Game {
             let n = 3;
             let mut hit_wall = false;
             for _ in 0..n {
-                let p = s.pos + s.vel * DT / n as f32;
-                if self.world.solid(p.x.floor() as i32, p.y.floor() as i32) && s.kind != ShotKind::Note {
+                let from = s.pos;
+                s.fly(n as f32);
+                let (x, y) = (s.pos.x.floor() as i32, s.pos.y.floor() as i32);
+                if self.world.solid(x, y) && s.kind != ShotKind::Note {
+                    s.pos = from;
                     hit_wall = true;
                     break;
                 }
-                s.pos = p;
             }
             let (kind, pos, vel, dmg, friendly) = (s.kind, s.pos, s.vel, s.dmg, s.friendly);
             let mut hit = hit_wall;
@@ -924,12 +933,12 @@ impl Game {
             }
             let wet = self.world.liquid(x, y).0 > 50;
             let grounded = self.world.solid(x, y + 1);
+            let (now, land) = ((!self.ext.year.still).then_some(&self.world.now), self.world.climate_at(x));
             let pool: Vec<(u16, u32)> = db()
                 .creatures
                 .iter()
                 .enumerate()
                 .filter(|(_, d)| d.biomes.contains(&b))
-                .filter(|(_, d)| d.climates.is_empty() || d.climates.contains(&self.world.climate_at(x)))
                 .filter(|(_, d)| match d.when {
                     When::Any => true,
                     When::Day => !night,
@@ -942,7 +951,7 @@ impl Game {
                     Ai::Burrow => grounded && self.world.solid(x, y + 2),
                     _ => grounded && !wet,
                 })
-                .map(|(i, d)| (i as u16, d.weight))
+                .map(|(i, d)| (i as u16, d.weight(now, land)))
                 .collect();
             let total: u32 = pool.iter().map(|p| p.1).sum();
             if total == 0 {

@@ -58,6 +58,14 @@ fn disc(t: vec2f, of_sun: bool) -> vec4f {
   }
   return mix(mix(s[0], s[1], e.x), mix(s[2], s[3], e.x), e.y);
 }
+// Over hot ground the air trembles: what lies near the horizon wavers by about an art pixel.
+fn hot(art: vec2f) -> vec2f {
+  let k = g.moment.x * exp(-abs(far.air.beam.w - 2.0 - art.y) / 20.0);
+  if (k < 0.02) { return art; }
+  let wave = 0.9 * sin(art.y * 0.9 + g.time * 3.1 + 2.5 * sin(art.x * 0.045 + g.time * 0.7))
+           + 0.6 * sin(art.y * 0.37 - g.time * 1.9 + art.x * 0.02);
+  return art + vec2f(wave, 0.45 * sin(art.x * 0.11 + g.time * 2.3)) * k;
+}
 // What lies far behind a place of the picture: from the nearest layer to the farthest, until nothing more
 // comes through.
 fn far_at(art: vec2f, deep: bool) -> vec3f {
@@ -98,7 +106,10 @@ fn tone(x: vec3f) -> vec3f {
   let at = clamp(vec2i(floor(art)), vec2i(0), vec2i(g.res) - 1);
   var c = textureLoad(src, at, 0).rgb;
   let t = textureLoad(thru, at, 0);
-  if (max(t.r, max(t.g, t.b)) > 0.004) { c += t.rgb * far_at(f.pos.xy / g.zoom, t.a > 0.5); }
+  if (max(t.r, max(t.g, t.b)) > 0.004) {
+    let deep = t.a > 0.5;
+    c += t.rgb * far_at(select(hot(f.pos.xy / g.zoom), f.pos.xy / g.zoom, deep), deep);
+  }
   c += tent(b0, uv) * 0.20 + tent(b1, uv) * 0.24 + tent(b2, uv) * 0.26 + tent(b3, uv) * 0.26;
   let mid = f.uv - 0.5;
   // Darker towards the corners, most of all below the ground.

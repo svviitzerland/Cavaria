@@ -1441,7 +1441,7 @@ fn debug_colony_tasks() {
 #[ignore = "a manual benchmark"]
 fn bench_kin_thinking() {
     let var = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
-    for n in [15, 30] {
+    for n in [20, 40] {
         let n = var("KIN", 0).max(n) as usize;
         let mut g = village(var("SEED", 2));
         g.next_tide = 9999;

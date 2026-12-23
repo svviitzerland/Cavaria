@@ -181,11 +181,10 @@ impl Effects {
         }
         let day = g.daylight();
         let w = &g.world;
-        let mood = |p: Vec2| {
-            let x = p.x.floor() as i32;
-            let open = p.y < w.surface_at(x) as f32 + 6.0;
-            // life: how it feels, walls and clothes counted (sim/life.rs).
-            let f = g.comfort((x, (p.y - 0.5).floor() as i32), false, false);
+        let mood = |k: &crate::sim::kin::Kin, p: Vec2| {
+            let open = p.y < w.surface_at(p.x.floor() as i32) as f32 + 6.0;
+            // life: how it feels, walls and clothes counted (sim/feel.rs).
+            let f = g.feels(k);
             Mood { cold: f.cold > 0.15, hot: f.hot > 0.16, night: open && day < 0.3 }
         };
         let you = g.player.body.pos;
@@ -209,7 +208,7 @@ impl Effects {
                 still: b.ground && b.vel.x.abs() < 0.3 && p.swing <= 0.0 && !p.climbing && !b.wet,
                 downed: false,
                 fist,
-                mood: mood(b.pos),
+                mood: mood(me, b.pos),
                 near: None,
                 hard: HARD,
                 fight: false,
@@ -236,7 +235,7 @@ impl Effects {
                     && matches!(k.task, Task::Idle | Task::Walk | Task::Help(_)),
                 downed: k.downed > 0.0,
                 fist: None,
-                mood: mood(b.pos),
+                mood: mood(k, b.pos),
                 near: me.then(|| (b.pos.distance(you), if you.x < b.pos.x { -1 } else { 1 })),
                 hard: HARD_KIN,
                 fight: !matches!(
@@ -270,6 +269,7 @@ impl Effects {
         }
         self.watch_life(g);
         self.watch_fall(g);
+        self.settle_rites(g);
         self.tracks.tick(g, DT);
     }
 
@@ -632,7 +632,7 @@ pub fn strike(h: Hold, fist: bool, b: Blow, aim: f32) -> Option<Strike> {
 }
 
 /// Eyes and mouth.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 pub enum Face {
     #[default]
     Open,

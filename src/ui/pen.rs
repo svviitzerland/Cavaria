@@ -6,7 +6,7 @@ use glam::{Vec2, vec2};
 
 use super::theme as th;
 use super::theme::a;
-pub use super::theme::{BAD, DIM, FAINT, GOLD, GOOD, INK, Rgb, TEAL};
+pub use super::theme::{BAD, DIM, FAINT, GOLD, GOOD, INK, Rgb, TEAL, WARN};
 
 /// The HUD's small pictures: one shape language for alerts, the right column and prompts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +25,10 @@ pub enum Icon {
     Heart,
     Wave,
     Lantern,
+    Flake,
+    Heat,
+    Bud,
+    Leaf,
 }
 impl Icon {
     fn rows(self) -> &'static [&'static str] {
@@ -40,6 +44,39 @@ impl Icon {
                 ".#.....#.",
                 "....#....",
             ],
+            Icon::Flake => &[
+                "....#....",
+                ".#..#..#.",
+                "..#.#.#..",
+                "...###...",
+                "#########",
+                "...###...",
+                "..#.#.#..",
+                ".#..#..#.",
+                "....#....",
+            ],
+            Icon::Bud => &[
+                "...##....",
+                "..####.#.",
+                ".##..####",
+                ".##..##.#",
+                "#.####...",
+                "####.#...",
+                "..##.#...",
+                ".....#...",
+                "....##...",
+            ],
+            Icon::Leaf => &[
+                "......###",
+                "...####.#",
+                "..####.##",
+                ".####.##.",
+                ".###.###.",
+                ".##.####.",
+                ".#.####..",
+                ".#.......",
+                "#........",
+            ],
             Icon::Moon => &[
                 "..####...",
                 ".###.....",
@@ -50,6 +87,17 @@ impl Icon {
                 "###......",
                 ".###.....",
                 "..####...",
+            ],
+            Icon::Heat => &[
+                "...###...",
+                "...#.#...",
+                "...#.#...",
+                "...###...",
+                "...###...",
+                "..#####..",
+                "..#####..",
+                "..#####..",
+                "...###...",
             ],
             Icon::Warn => &[
                 "....#....",

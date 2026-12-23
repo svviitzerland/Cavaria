@@ -16,7 +16,7 @@ use super::path::P;
 use super::player::Input;
 use super::stage::{Do, roll};
 use super::tales::{Tone, short};
-use super::world::FULL;
+use super::world::{FULL, World};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -27,6 +27,8 @@ pub const WINDOW: f32 = 0.8;
 const PATIENCE: f32 = 7.0;
 /// Seconds at full tension before the line goes.
 const SNAP: f32 = 0.45;
+/// For so many seconds a fish shows what it will do next.
+pub const TELL: f32 = 0.6;
 
 /// What a hooked fish is up to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,8 +161,14 @@ pub struct Fight {
     pub next: Mood,
     /// Seconds of this mood left.
     pub left: f32,
-    /// Which way it pulls.
+    /// Which way it pulls, and which way it will after this.
     pub side: i8,
+    pub then: i8,
+    /// On which side of it the angler stands.
+    pub bank: i8,
+    /// How far it has swum aside, and how deep it is under the surface, in tiles.
+    pub off: f32,
+    pub deep: f32,
     /// Moods so far, runs from the bank, and the seed of all its choices.
     pub n: u16,
     pub bolts: u8,
@@ -224,7 +232,7 @@ impl Fight {
         // The strike itself: it is off before it knows why.
         f.mood = if f.of().kind == Temper::Dreamer { Mood::Rest } else { Mood::Run };
         f.left = 1.2;
-        f.next = f.choose();
+        f.plan();
         f
     }
     pub fn def(&self) -> &'static FishDef {
@@ -238,13 +246,18 @@ impl Fight {
         let d = self.def();
         u8::from(self.kg >= d.big) + u8::from(self.kg >= d.giant)
     }
+    /// Pixels from nose to tail, for whoever draws it.
+    pub fn long(&self) -> f32 {
+        let d = self.def();
+        15.0 + 30.0 * ((self.kg - d.min) / (d.max - d.min)).clamp(0.0, 1.0).sqrt()
+    }
     /// Strength beside a fish that is just big.
     pub fn power(&self) -> f32 {
         (self.kg / self.def().big).powf(0.5).clamp(0.55, 2.4) * 1.12
     }
     /// About to do something else: the moment to read it.
     pub fn warns(&self) -> Option<Mood> {
-        (self.left < 0.6 && self.next != self.mood).then_some(self.next)
+        (self.left < TELL && self.next != self.mood).then_some(self.next)
     }
     fn rnd(&self, salt: i32) -> f32 {
         roll(self.seed, i32::from(self.n) * 16 + salt)
@@ -270,15 +283,47 @@ impl Fight {
         }
         Mood::Rest
     }
+    /// Makes up its mind about what comes after this, so that it can show it.
+    fn plan(&mut self) {
+        self.next = self.choose();
+        self.then = if self.rnd(3) < 0.6 { -self.side } else { self.side };
+        // With the bank close by there is only one way to run.
+        if self.next == Mood::Run && self.then == self.bank && self.dist < 4.0 {
+            self.then = -self.bank;
+        }
+    }
     fn turn_to(&mut self, m: Mood) {
         self.n += 1;
         self.mood = m;
         let (a, b) = m.secs();
         self.left = (a + (b - a) * self.rnd(2)) / self.of().pace;
-        if self.rnd(3) < 0.6 {
-            self.side = -self.side;
+        self.side = self.then;
+        self.plan();
+    }
+    /// Where the mood takes it: aside, and up or down. What it is about to do begins early, so
+    /// a jump is seen coming.
+    fn swim(&mut self) {
+        let v = match self.mood {
+            Mood::Run => 3.0 * self.sta.max(0.3) * if self.lean == -self.side { 0.5 } else { 1.0 },
+            Mood::Jump => 1.4,
+            _ => 0.0,
+        };
+        self.off = (self.off + f32::from(self.side) * v * DT).clamp(-4.5, 4.5);
+        if self.lid && (self.mood == Mood::Jump || self.warns() == Some(Mood::Jump)) {
+            // Only the opening lets it out.
+            self.off -= self.off * DT * 8.0;
+        } else if v == 0.0 {
+            self.off -= self.off * DT * 0.5;
         }
-        self.next = self.choose();
+        let want = match self.warns().unwrap_or(self.mood) {
+            Mood::Jump => 0.15,
+            Mood::Thrash => 0.3,
+            Mood::Rest => 0.4,
+            Mood::Run | Mood::Turn => 0.7,
+            Mood::Dive => 3.4,
+            Mood::Sulk => 4.4,
+        };
+        self.deep += (want - self.deep).clamp(-3.4 * DT, 2.6 * DT);
     }
 
     /// The server's word on a fight this screen has been playing ahead of it. The same fish does
@@ -305,6 +350,7 @@ impl Fight {
     pub fn step(&mut self, rod: f32) -> Option<Turned> {
         self.t += DT;
         self.left -= DT;
+        self.swim();
         let p = self.power() / (1.0 + (rod - 1.0) * 0.12) / (1.0 + f32::from(self.help) * 0.12);
         let away = self.mood == Mood::Run && self.lean == -self.side;
         let with = self.mood == Mood::Run && self.lean == self.side;
@@ -349,6 +395,8 @@ impl Fight {
         // The line comes in, or goes out.
         let reel = if self.reel { 2.7 * grip * (1.0 - pull * 0.6).max(0.12) } else { 0.0 };
         let run = match self.mood {
+            // Towards the bank it takes no line.
+            Mood::Run if self.side == self.bank => 0.2,
             Mood::Run => 2.4 * p * self.sta * if away { 0.35 } else { 1.0 },
             Mood::Dive => 1.3 * p * self.sta,
             Mood::Turn => -2.0,
@@ -370,7 +418,8 @@ impl Fight {
         }
         self.sta = (self.sta - tire * DT).clamp(0.0, 1.0);
         if self.mood == Mood::Sulk && wiggle {
-            self.left -= 0.7;
+            // It stirs sooner, and still shows first what it will do.
+            self.left = (self.left - 0.7).max(self.left.min(TELL));
             self.sta = (self.sta - 0.03).max(0.0);
         }
         if !self.changed && self.sta < 0.5 {
@@ -385,7 +434,7 @@ impl Fight {
                 // Half way it thinks better of it, and may go about things quite differently.
                 self.sta = (self.sta + 0.12).min(1.0);
                 self.temper = (self.rnd(6) * data().tempers.len() as f32) as u8;
-                self.next = self.choose();
+                self.plan();
                 return Some(Turned::Second);
             }
         }
@@ -393,6 +442,7 @@ impl Fight {
             if self.sta > 0.35 && self.bolts < 2 {
                 self.bolts += 1;
                 self.dist += 2.5 + self.rnd(7) * 2.0;
+                self.then = -self.bank;
                 self.turn_to(Mood::Run);
                 return Some(Turned::Bolt);
             }
@@ -410,35 +460,25 @@ impl Fight {
         None
     }
 
-    /// Where the fish is, from where it was hooked: towards the angler as the line comes in, off
-    /// to a side on a run, down on a dive and up in the air on a jump.
-    pub fn place(&self, hand: Vec2) -> Vec2 {
-        let near = 1.0 - (self.dist / self.start).clamp(0.0, 1.6);
-        let x = self.hook.x + (hand.x - self.hook.x) * near * 0.8;
-        let sway = (self.t * 1.7).sin() * 0.35
-            + if self.mood == Mood::Run {
-                f32::from(self.side) * 0.5 * (self.t * 2.3).sin().abs()
-            } else {
-                0.0
-            };
-        let (a, b) = self.mood.secs();
-        let part = (self.left / ((a + b) * 0.5)).clamp(0.0, 1.0);
-        let y = match self.mood {
-            Mood::Jump => -4.0 * part * (1.0 - part) * 1.7,
-            Mood::Dive => 0.9,
-            Mood::Sulk => 1.1,
-            Mood::Rest => 0.2,
-            _ => 0.4,
+    /// Where the fish is, from where it was hooked: towards the angler as the line comes in, or
+    /// towards the opening in a lid, off to a side on a run, down on a dive and up in the air on a
+    /// jump. `top` is the surface or the underside of the lid.
+    fn place(&self, hand: Vec2, top: f32) -> Vec2 {
+        let out = (self.dist / self.start).clamp(0.0, 1.6);
+        let sway = (self.t * 1.7).sin() * 0.35;
+        let x = if self.lid {
+            self.hook.x + (sway * 0.4 + self.off) * out.min(1.0)
+        } else {
+            self.hook.x + (hand.x - self.hook.x) * (1.0 - out) * 0.8 + sway + self.off
         };
-        if self.lid {
-            // Under a lid it can only break the water in the opening.
-            return if self.mood == Mood::Jump {
-                vec2(self.hook.x, self.hook.y + y * 0.6)
-            } else {
-                vec2(x + sway, self.hook.y + f32::from(self.under) + y + 0.6)
-            };
+        if self.mood == Mood::Jump {
+            let (a, b) = Mood::Jump.secs();
+            let part = (self.left / ((a + b) * 0.5)).clamp(0.0, 1.0);
+            // Under a lid it comes up through the opening, and not far out of it.
+            let high = if self.lid { f32::from(self.under) + 1.5 } else { 1.7 };
+            return vec2(x, top - high * 4.0 * part * (1.0 - part));
         }
-        vec2(x + sway, self.hook.y + y)
+        vec2(x, top + self.deep)
     }
 }
 
@@ -465,6 +505,58 @@ pub struct Record {
 
 /// How fast a cast float falls, in tiles a second squared.
 const GRAVITY: f32 = 30.0;
+
+/// The surface of the water at or a little under `p`.
+pub fn surface(w: &World, p: Vec2) -> Option<f32> {
+    let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
+    let mut y = (y..y + 8).find(|y| w.liquid(x, *y).0 > 0)?;
+    for _ in 0..40 {
+        if w.liquid(x, y - 1).0 == 0 {
+            break;
+        }
+        y -= 1;
+    }
+    Some(y as f32 + 1.0 - f32::from(w.liquid(x, y).0) / f32::from(FULL))
+}
+
+/// Where a hooked fish is, between the banks and above the bed of its water.
+fn swims(w: &World, f: &mut Fight, hand: Vec2) -> Vec2 {
+    let wet = |x: f32, y: f32| w.liquid(x.floor() as i32, y.floor() as i32).0 >= 20;
+    // The surface where it was hooked, or the underside of the lid.
+    let top =
+        if f.lid { f.hook.y + f32::from(f.under) + 0.6 } else { surface(w, f.hook).unwrap_or(f.hook.y) };
+    let p = f.place(hand, top);
+    let row = top + 0.3;
+    let mut x = f.hook.x;
+    let on = (p.x - x).signum() * 0.25;
+    while (p.x - x).abs() > 0.25 && wet(x + on, row) {
+        x += on;
+    }
+    if (p.x - x).abs() <= 0.25 {
+        x = p.x;
+    }
+    if p.y <= row {
+        return vec2(x, p.y);
+    }
+    let mut y = row;
+    while y < p.y && wet(x, y + 0.25) {
+        y += 0.25;
+    }
+    // On the bed it lies, and does not sink any further into it.
+    f.deep -= (p.y - y).max(0.0);
+    vec2(x, y.min(p.y))
+}
+
+/// One tick of a fight on a screen that only follows it. How it ends, others say.
+fn play_on(w: &World, line: &mut Line, hand: Vec2, rod: f32) {
+    let Some(f) = &mut line.fight else { return };
+    let before = *f;
+    f.bank = if hand.x < f.hook.x { -1 } else { 1 };
+    if matches!(f.step(rod), Some(Turned::Landed | Turned::Snapped | Turned::Slipped | Turned::Left)) {
+        *f = before;
+    }
+    line.bobber = swims(w, f, hand);
+}
 
 /// Weights are told to the gram only when they are small.
 pub fn kilos(kg: f32) -> String {
@@ -496,15 +588,24 @@ impl Game {
     pub fn guess_fight(&mut self) {
         let rod = self.rod_power().map_or(1.0, |r| r.1);
         let hand = self.player.body.center();
-        if let Some(line) = &mut self.ext.nature.line
-            && let Some(f) = &mut line.fight
-        {
-            let before = *f;
-            if matches!(f.step(rod), Some(Turned::Landed | Turned::Snapped | Turned::Slipped | Turned::Left))
-            {
-                *f = before;
+        if let Some(line) = &mut self.ext.nature.line {
+            play_on(&self.world, line, hand, rod);
+        }
+    }
+    /// The lines of the other players go on as well until the next word about them.
+    pub fn guess_casts(&mut self) {
+        for c in &mut self.ext.casts {
+            let Some(line) = &mut c.line else { continue };
+            if line.fight.is_some() {
+                if let Some(k) = self.kin.iter().find(|k| k.id == c.who) {
+                    play_on(&self.world, line, k.body.center(), 1.0);
+                }
+            } else if c.floats {
+                line.wait -= DT;
+            } else {
+                line.vel.y += GRAVITY * DT;
+                line.bobber += line.vel * DT;
             }
-            line.bobber = f.place(hand);
         }
     }
 
@@ -686,7 +787,7 @@ impl Game {
     fn weigh(&mut self, d: &FishDef, line: Line, bait: f32) -> f32 {
         let (x, y) = (line.bobber.x.floor() as i32, line.bobber.y.floor() as i32);
         let pool = self.pool_size(x, y, line.lava, 160);
-        let deep = (1..=6).take_while(|d| self.world.liquid(x, y + d).0 > 100).count() as f32;
+        let deep = (1..=6).take_while(|d| self.world.liquid(x, y + d).0 >= FULL / 2).count() as f32;
         let power = self.rod_power().map_or(1.0, |r| r.1);
         let mut b = bait + deep * 0.04 + (power - 1.0) * 0.12;
         b += if self.twilight() { 0.15 } else { 0.0 };
@@ -1023,8 +1124,9 @@ impl Game {
             return;
         }
         self.player.facing = if line.bobber.x >= me.x { 1 } else { -1 };
+        f.bank = if me.x < f.hook.x { -1 } else { 1 };
         let out = f.step(rod);
-        line.bobber = f.place(me);
+        line.bobber = swims(&self.world, &mut f, me);
         line.fight = Some(f);
         self.ext.nature.line = Some(line);
         let Some(out) = out else { return };
@@ -1037,10 +1139,10 @@ impl Game {
                     self.fx.push(Fx::Burst { at: line.bobber, color: [190, 224, 246], n, up: 4.0 });
                 }
             }
-            Turned::Second => self.say(above - vec2(0.0, 0.8), "Second wind", [255, 214, 130]),
-            Turned::Bolt => {
-                self.say(above, "One more run", [255, 214, 130]);
+            // It has found its strength again, or bolts from the bank: the water says so.
+            Turned::Second | Turned::Bolt => {
                 self.fx_at(Sfx::Splash, line.bobber);
+                self.fx.push(Fx::Burst { at: line.bobber, color: [214, 236, 250], n: 18, up: 6.0 });
             }
             Turned::Snatched => {
                 self.say(above, "Something bigger took it", [255, 170, 120]);
@@ -1103,6 +1205,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::db::tile;
 
     /// How someone fishes: reads the fish and does what it asks, or just holds the button.
     fn fight(f: Fight, clever: bool, rod: f32) -> (Turned, Fight, Vec<Mood>, f32) {
@@ -1153,6 +1256,32 @@ mod tests {
             d.giant * 1.1
         };
         Fight::new(n, kg, 7.0, Vec2::ZERO, i * 7919 + 13)
+    }
+
+    /// Deep water holds bigger fish than shallow water. The dice are the same for both.
+    #[test]
+    fn deep_water_brings_bigger_fish() {
+        let mean = |deep: i32| {
+            let mut g = Game::new(5);
+            let (x0, top) = (g.world.hearth.0 + 20, 8);
+            for x in x0 - 1..=x0 + 40 {
+                for y in top - 2..=top + 8 {
+                    let wet = (x0..x0 + 40).contains(&x) && (top..top + deep).contains(&y);
+                    g.world.set(x, y, if wet || y < top { tile::AIR } else { tile::STONE });
+                    g.world.set_liquid(x, y, if wet { FULL } else { 0 }, false);
+                }
+            }
+            let at = vec2(x0 as f32 + 20.5, top as f32 + 0.1);
+            let line = Line { bobber: at, vel: Vec2::ZERO, wait: 0.0, lava: false, fight: None };
+            g.ext.life.dice = Some(Dice::new(9));
+            let d = &data().fish[0];
+            let kg: Vec<f32> = (0..4000).map(|_| g.weigh(d, line, 0.0)).collect();
+            let big = kg.iter().filter(|k| **k >= d.big).count();
+            (kg.iter().sum::<f32>() / 4000.0, big)
+        };
+        let (low, deep) = (mean(1), mean(7));
+        println!("one row deep {low:?}, seven rows deep {deep:?}: mean weight and big ones in 4000");
+        assert!(deep.0 > low.0 * 1.04 && deep.1 > low.1 + low.1 / 10, "{low:?} {deep:?}");
     }
 
     #[test]
@@ -1287,6 +1416,60 @@ mod tests {
                 nobody_wades(&g, &mut wet, &format!("seed {seed}, {} s", n / 60));
             }
         }
+    }
+
+    /// A run goes the way the fish has shown, and no fish leaves its water or sinks into the bed.
+    #[test]
+    fn a_hooked_fish_goes_where_it_shows_and_stays_in_its_water() {
+        let (mut g, x0, top) = at_the_pond(7);
+        g.kin.clear();
+        let aim = vec2(x0 as f32 + 6.0, top as f32);
+        let (mut runs, mut true_ones, mut deep) = (0, 0, 0.0f32);
+        for seed in 0..60u32 {
+            let hook = vec2(x0 as f32 + 6.0, top as f32 + 0.3);
+            let fight = Some(Fight::new(1, data().fish[1].big * 1.4, 6.5, hook, seed * 97 + 1));
+            g.ext.nature.line = Some(Line { bobber: hook, vel: Vec2::ZERO, wait: 0.0, lava: false, fight });
+            g.ext.nature.floating = true;
+            // The run it is on: which one, which way it showed before, and where it began.
+            let (mut run, mut shown) = (None, 0);
+            for _ in 0..60 * 40 {
+                let Some((f, p)) = g.ext.nature.line.and_then(|l| l.fight.map(|f| (f, l.bobber))) else {
+                    break;
+                };
+                let (l, r) = (x0 as f32, x0 as f32 + 12.0);
+                assert!(
+                    p.x > l - 0.5 && p.x < r + 0.5,
+                    "seed {seed}: {p} is out of {l} to {r}, {:?}",
+                    f.mood
+                );
+                assert!(p.y < top as f32 + 5.0, "seed {seed}: {p} is in the bed, {:?}", f.mood);
+                deep = deep.max(p.y - top as f32);
+                if f.mood != Mood::Run {
+                    shown = if f.warns() == Some(Mood::Run) { f.then } else { 0 };
+                }
+                match run {
+                    None if f.mood == Mood::Run => run = Some((f.n, shown, p.x)),
+                    Some((n, way, x)) if n != f.n => {
+                        // Against the bank there is nowhere to go.
+                        if way != 0 && x > l + 2.5 && x < r - 2.5 {
+                            runs += 1;
+                            true_ones += u32::from((p.x - x) * f32::from(way) > 0.5);
+                        }
+                        run = None;
+                    }
+                    _ => {}
+                }
+                // Nobody holds against a run, so it goes where it wants to. A bolt from the bank
+                // comes without a sign.
+                let main = f.ten < 0.8 && !matches!(f.mood, Mood::Jump | Mood::Run);
+                g.step(&Input { main, aim, ..Input::default() });
+                g.fx.clear();
+            }
+            g.ext.nature.line = None;
+        }
+        println!("{true_ones} of {runs} runs went the way they were shown, down to {deep:.1} tiles");
+        assert!(runs > 20 && true_ones * 10 >= runs * 9, "{true_ones} of {runs}");
+        assert!(deep > 3.0, "they go down to the bed: {deep}");
     }
 
     /// Those who follow swim when their leader swims, and come out of the water after them.

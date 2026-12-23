@@ -1,8 +1,37 @@
-//! The looks of the year. So far: the Ice Auger, in the hand and at work.
+//! The looks of the year: the winter coats of creatures, and the Ice Auger in the hand and at work.
 use super::atlas::{Atlas, Spr};
 use super::canvas::{Canvas, Rgb, mix};
 use super::renderer::{Batch, Look};
+use crate::sim::rng::hash2;
+use crate::sim::season::Now;
 use glam::{Vec2, vec2};
+
+/// A creature on the way into its winter coat, `k` of it there already, patch by patch. Outlines, eyes and hooves stay
+/// as dark as they are.
+pub fn coat(mut c: Canvas, winter: Rgb, k: f32) -> Canvas {
+    let lum = |p: &[u8; 4]| f32::from(p[0]) * 0.3 + f32::from(p[1]) * 0.59 + f32::from(p[2]) * 0.11;
+    let fur: Vec<f32> = c.rgba.iter().filter(|p| p[3] > 0).map(lum).filter(|l| *l > 70.0).collect();
+    let mean = fur.iter().sum::<f32>() / fur.len().max(1) as f32;
+    for (i, p) in c.rgba.iter_mut().enumerate().filter(|(_, p)| p[3] > 0) {
+        let (x, y) = (i as i32 % c.w, i as i32 / c.w);
+        let l = lum(p);
+        if l > 45.0 && hash2(x / 3, y / 2 + 40) % 100 < (k * 100.0) as u32 {
+            // Light and shade of the old coat, softer on the pale one.
+            let shade = 0.80 + 0.20 * (l / mean.max(1.0)).min(1.25);
+            let new = winter
+                .map(|v| (f32::from(v) * shade * (l / mean.max(1.0)).clamp(0.55, 1.0)).min(255.0) as u8);
+            p[..3].copy_from_slice(&new);
+        }
+    }
+    c
+}
+/// Which coat a creature wears at this moment of the year: 0 the one of summer, 1 patches of both, 2 the one of winter.
+/// None of them changes on the same day as its neighbour. Where snow lies all year it is always winter.
+pub fn wears(id: u32, now: &Now, snowland: bool) -> usize {
+    let own = (hash2(id.cast_signed(), 83) % 100) as f32 / 100.0;
+    let k = now.along(&[0.0, 0.0, 0.05, 1.0]) + (own - 0.5) * 0.3;
+    if snowland || k > 0.62 { 2 } else { usize::from(k > 0.38) }
+}
 
 const WOOD: Rgb = [158, 110, 66];
 const DARKWOOD: Rgb = [104, 70, 50];
@@ -130,10 +159,44 @@ impl Boring {
         let s: Spr = at.parts[PARTS[self.picture]];
         let over = (f32::from(s.h) - self.sunk).round();
         let (x, y) = ((self.at.x - f32::from(s.w) * 0.5).round(), self.at.y - over);
-        for (from, h, alpha) in [(0.0, over, 255), (over, f32::from(s.h) - over, 110)] {
+        for (from, h, alpha) in [(0.0, over, 255), (over, f32::from(s.h) - over, 255)] {
             let part = s.sub(0, from as u16, s.w, h as u16);
             let look = Look { flip: dir < 0.0, color: [255, 255, 255, alpha], ..Default::default() };
             out.rect(part, x, y + from, f32::from(s.w), h, look);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gfx::art;
+    use crate::sim::db::db;
+    use crate::sim::season::Now;
+
+    #[test]
+    fn coats_change_one_by_one_between_autumn_and_spring() {
+        let wear = |day: u32| (0..40).map(|id| wears(id, &Now::noon(7, day).0, false)).collect::<Vec<_>>();
+        assert!(wear(9).iter().all(|c| *c == 0), "nobody is white in summer");
+        assert!(wear(21).iter().all(|c| *c == 2), "everybody is in the depth of winter");
+        let mixed = (12..24).map(wear).filter(|v| v.iter().any(|c| *c != v[0])).count();
+        assert!(mixed >= 2, "they all change on one day");
+        assert_eq!(wears(1, &Now::noon(7, 9).0, true), 2, "in the snowfields it is always winter");
+    }
+
+    #[test]
+    fn a_winter_coat_is_pale_and_keeps_its_outline() {
+        for d in db().creatures.iter().filter(|d| d.coat.is_some()) {
+            let lum = |c: &Canvas, dark: bool| {
+                let l = |p: &[u8; 4]| f32::from(p[0]) * 0.3 + f32::from(p[1]) * 0.59 + f32::from(p[2]) * 0.11;
+                let all: Vec<f32> =
+                    c.rgba.iter().filter(|p| p[3] > 0).map(l).filter(|l| (*l < 45.0) == dark).collect();
+                all.iter().sum::<f32>() / all.len().max(1) as f32
+            };
+            let was = art::mob(&d.name, 0);
+            let new = coat(art::mob(&d.name, 0), d.coat.unwrap_or_default(), 1.0);
+            assert!(lum(&new, false) > 150.0, "{} is as dark as in summer", d.name);
+            assert!((lum(&new, true) - lum(&was, true)).abs() < 1.0, "{} has lost its outline", d.name);
         }
     }
 }

@@ -106,6 +106,26 @@ mod tests {
     }
 
     #[test]
+    fn a_stub_of_a_trunk_is_no_wider_than_a_tree() {
+        // What is left standing, or falls, when a tree is cut high up or its foot is dug away.
+        for (k, kind) in TREES.kinds.iter().enumerate() {
+            // The most wood in one row of the picture.
+            let wood = |h: i32| {
+                let most = |p: Picture| {
+                    p.color.chunks(p.w as usize).map(|row| row.iter().filter(|c| c[3] == 255).count()).max()
+                };
+                (0..6).filter_map(|n| most(paint(&tree(k, h, n * 77 + 1)))).max()
+            };
+            let (stub, grown) = ((1..5).filter_map(wood).max(), (5..=12).filter_map(wood).max());
+            assert!(
+                stub <= grown,
+                "{}: {stub:?} art pixels of wood in a row, a tree has {grown:?}",
+                kind.name
+            );
+        }
+    }
+
+    #[test]
     fn roots_only_run_out_over_level_ground() {
         for k in 0..TREES.kinds.len() {
             for seed in 0..8 {

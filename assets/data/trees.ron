@@ -26,8 +26,17 @@
             bark: (skin: Paper, low: ((206, 202, 192), (226, 222, 212)), high: ((206, 202, 192), (226, 222, 212)), moss: 0.15, wood: (214, 186, 140)),
             leaf: Some((green: ((66, 96, 42), (98, 130, 54), (146, 162, 78)), turned: Some(((160, 118, 40), (206, 164, 54), (232, 200, 96))), size: (2.8, 2.8), ragged: 0.55, hang: 9)),
         ),
-        // A tall bare stem, red on top, with needles in plates.
+        // White for a few days in spring, before its leaves are out.
         (
+            name: "wild cherry", form: Crown,
+            habit: (over: (3, 9), waist: 0.48, point: 0.55, boughs: (9, 12), bough: 0.44, clumps: 9, clump: 7.8, flat: 0.8,
+                cover: 0.8, leader: 0.6, low: 0.7, crook: 0.8, lean: 0.12, stem: (3.4, 4.8), thick: 0.55),
+            bark: (skin: Smooth, low: ((92, 72, 66), (128, 102, 92)), high: ((92, 72, 66), (128, 102, 92)), moss: 0.3, wood: (214, 150, 110)),
+            leaf: Some((green: ((44, 80, 38), (72, 114, 46), (116, 148, 62)), turned: Some(((140, 58, 34), (196, 96, 46), (228, 150, 74))),
+                blossom: Some(((190, 160, 176), (236, 214, 222), (255, 248, 248))), size: (3.2, 2.8), ragged: 0.5)),
+        ),
+        (
+            // A tall bare stem, red on top, with needles in plates.
             name: "pine", form: Crown,
             habit: (over: (6, 4), span: (-0.6, 0.9), waist: 0.6, point: 0.5, boughs: (8, 10), bough: 0.36, clumps: 6, clump: 7.4, flat: 0.5,
                 cover: 0.4, leader: 0.86, low: 1.0, crook: 0.9, lean: 0.15, stem: (3.8, 5.8), thick: 0.7),
@@ -182,7 +191,7 @@
     // By climate: the kinds that grow together, the first one leads. The year of a land: fresh, turned, bare, snow.
     lands: [
         // green woods
-        (groups: [["oak", "beech", "birch", "oak"], ["beech", "oak", "birch"], ["birch", "pine", "oak", "birch"], ["pine", "birch", "oak"], ["oak", "birch", "beech", "pine"]], year: (0, 0, 0, 0)),
+        (groups: [["oak", "beech", "birch", "oak"], ["beech", "oak", "birch"], ["birch", "pine", "oak", "birch"], ["pine", "birch", "oak"], ["oak", "birch", "beech", "pine"], ["wild cherry", "birch", "wild cherry", "oak"]], year: (0, 0, 0, 0)),
         // snowfields
         (groups: [["fir", "spruce", "bare birch", "fir"], ["spruce", "fir", "spruce", "bare birch"], ["spruce", "fir", "fir"]], year: (0, 0, 0, 1)),
         // red woods

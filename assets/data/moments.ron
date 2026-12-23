@@ -1,0 +1,23 @@
+// Moments one stops for (src/gfx/moments.rs). When they come follows from the year, the weather and the hour, so
+// everybody in a world has them at the same time. All of it is picture, nothing in here changes the game. Lists over
+// lands go by climate: green woods, snowfields, red woods, dunes, heath, fens, high peaks, ash fields.
+(
+    // What comes down from the crowns one by one and lies for a while where it came to rest. `rate` is how often a crown
+    // lets go of one, `gust` how many times more in a gust of wind. `sinks` and `swings` are tiles a second, `lies` seconds.
+    leaves: (rate: 0.0090, gust: 5.0, sinks: 1.15, swings: 1.25, lies: (14, 30)),
+    petals: (rate: 0.030, gust: 4.0, sinks: 0.70, swings: 0.85, lies: (9, 20)),
+    // Fireflies over the grass on warm nights without rain: how many at most in one picture, from what warmth on they
+    // come and where all of them are out, and how much each land has of them.
+    fireflies: (most: 18, warm: (0.10, 0.34), lands: (1, 0, 0.8, 0, 0.5, 1, 0, 0), color: (206, 255, 132)),
+    // Air that trembles over hot ground by day.
+    heat: (warm: (0.70, 0.95), lands: (0, 0, 0, 1, 0, 0, 0, 0.5)),
+    // Flocks of birds far off, in spring, summer, autumn and winter: the odds that one passes when it could, how many
+    // birds at most, and which way (1 east, -1 west, 0 now one and now the other). In autumn they leave and in spring
+    // they come back.
+    flocks: (
+        (odds: 0.80, most: 13, way: 1), (odds: 0.60, most: 8, way: 0),
+        (odds: 0.95, most: 16, way: -1), (odds: 0.20, most: 5, way: 0),
+    ),
+    // Lights in the northern sky, one clear night in so many while the nights are long.
+    lights: (one_in: 4, lands: (0.45, 1, 0.45, 0, 0.55, 0.45, 1, 0)),
+)

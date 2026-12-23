@@ -4,7 +4,7 @@ use super::kinds::{self, Crown, Year};
 use super::paint;
 use super::sheet::Picture;
 use crate::gfx::atlas::Spr;
-use crate::gfx::year::Dress;
+use crate::gfx::year::Wear;
 use crate::sim::db::tile;
 use crate::sim::rng::Rng;
 use crate::sim::season::LANDS;
@@ -87,7 +87,7 @@ pub struct Grove {
     /// First row of the sheet that is ours.
     top: usize,
     /// What the year has done to the woods of every land.
-    pub season: [Dress; LANDS],
+    pub season: [Wear; LANDS],
     /// Wait until every tree in the picture is painted.
     pub patient: bool,
     tick: u32,
@@ -222,7 +222,7 @@ impl Tree {
         if self.stump { (6, 4) } else { (12, self.h + 5) }
     }
     /// The tree or stump on a tile, as the world has it.
-    pub fn read(w: &World, x: i32, y: i32, season: &[Dress; LANDS]) -> Self {
+    pub fn read(w: &World, x: i32, y: i32, season: &[Wear; LANDS]) -> Self {
         let level = |dx: i32| w.solid(x + dx, y + 1) && !w.solid(x + dx, y);
         let sides = u8::from(level(-1)) | u8::from(level(1)) << 1;
         let seed = seed_at(w.seed, x);
@@ -254,7 +254,7 @@ impl Tree {
         Tree { kind, seed, h, crown, cold, stump: false, snag: false, sides, year }
     }
     /// A tree that was already falling when it came into view.
-    fn fallen(w: &World, t: &Falling, (x, y): Spot, season: &[Dress; LANDS]) -> Self {
+    fn fallen(w: &World, t: &Falling, (x, y): Spot, season: &[Wear; LANDS]) -> Self {
         let mut crown = Crown::default();
         t.leaves.iter().for_each(|(dx, up)| crown.add(t.h, *dx, *up));
         let (land, seed) = (t.climate, seed_at(w.seed, x));

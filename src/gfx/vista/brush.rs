@@ -15,6 +15,7 @@ pub struct Dab {
     pub west: f32,
     pub east: f32,
     pub snow: f32,
+    /// How much of it is leaf or grass that turns with the year, up to 1. More than that is a leaf that falls (`Falls`).
     pub leaf: f32,
 }
 
@@ -22,14 +23,95 @@ impl Dab {
     /// What is left of it behind so much air: paler, cooler, in even light.
     pub fn behind(self, air: f32) -> Self {
         const AIR: Rgb = rgb(150, 170, 176);
-        Self {
-            own: mix(self.own, AIR, air),
-            west: lerp(self.west, 0.42, air),
-            east: lerp(self.east, 0.42, air),
-            ..self
+        let mut d = self;
+        d.lost(AIR, 0.42, air);
+        d
+    }
+    /// Air or mist of this colour, with so much light in it, has taken `m` of what is seen here.
+    fn lost(&mut self, air: Rgb, light: f32, m: f32) {
+        self.own = mix(self.own, air, m);
+        self.west = lerp(self.west, light, m);
+        self.east = lerp(self.east, light, m);
+        if let Some(f) = Falls::read(self.leaf) {
+            let (own, light) = (lerp(f.own, grey(air), m), lerp(f.light, light, m));
+            self.leaf = Falls { own, light, ..f }.mark();
+        }
+    }
+    /// Mist hides the snow and the colours of the year besides.
+    pub fn fade(&mut self, mist: Rgb, light: f32, m: f32) {
+        self.lost(mist, light, m);
+        self.snow *= 1.0 - m;
+        if self.leaf <= 1.0 {
+            self.leaf *= 1.0 - m;
         }
     }
 }
+
+fn grey(c: Rgb) -> f32 {
+    c[0] * 0.26 + c[1] * 0.60 + c[2] * 0.14
+}
+
+// ---------------- Leaves that fall ----------------
+
+/// What stands behind a leaf.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Behind {
+    #[default]
+    Air,
+    Ground,
+    Wood,
+    /// Wood finer than an art pixel.
+    Twig,
+}
+
+/// A leaf that falls, and what one sees when it is gone: how bright that is, how much light it gets, how readily snow
+/// lies on it. Bare wood has to hang together, so every such leaf knows the wood it hides.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Falls {
+    /// It wears the colours of autumn all year and does not turn any further.
+    pub red: bool,
+    pub behind: Behind,
+    pub own: f32,
+    pub light: f32,
+    pub snow: f32,
+}
+impl Falls {
+    /// All of it in one number for `Dab::leaf`: 3 bits of what it is, 4 of snow, 4 of brightness, 7 of light.
+    pub fn mark(self) -> f32 {
+        let part = |v: f32, most: f32| (v * most + 0.5).clamp(0.0, most) as u32;
+        let what = u32::from(self.red) << 2 | self.behind as u32;
+        2.0 + (what | part(self.snow, 15.0) << 3 | part(self.own, 15.0) << 7 | part(self.light, 127.0) << 11)
+            as f32
+    }
+    fn bits(leaf: f32) -> Option<u32> {
+        (leaf >= 2.0).then_some((leaf - 2.0) as u32)
+    }
+    pub fn read(leaf: f32) -> Option<Self> {
+        let n = Self::bits(leaf)?;
+        let part = |from: u32, most: u32| (n >> from & most) as f32 / most as f32;
+        Some(Self {
+            red: n & 4 > 0,
+            behind: [Behind::Air, Behind::Ground, Behind::Wood, Behind::Twig][(n & 3) as usize],
+            snow: part(3, 15),
+            own: part(7, 15),
+            light: part(11, 127),
+        })
+    }
+    /// The same from the lanes of a strip, as `far.wgsl` reads them.
+    pub fn told(color: [u8; 4], form: [u8; 4]) -> Option<Self> {
+        let what = form[3].checked_sub(FALLS)?;
+        let light = color[3] & 127;
+        let n = u32::from(what) | u32::from(form[2]) << 3 | u32::from(light) << 11;
+        Self::read(2.0 + n as f32)
+    }
+    /// What one sees of a dot that stays.
+    pub fn of(d: Dab, behind: Behind) -> Self {
+        Self { red: false, behind, own: grey(d.own), light: (d.west + d.east) * 0.5, snow: d.snow }
+    }
+}
+
+/// The first of the eight marks of leaves that fall, in the last lane of a strip. Everything else stays below.
+const FALLS: u8 = 248;
 
 #[derive(Clone)]
 pub struct Canvas {
@@ -209,14 +291,55 @@ impl Canvas {
         for (i, (near, d)) in s.px.iter().enumerate() {
             let (i, w) = (i as i32, s.w);
             let row = at.1 + i / w - s.foot.1;
-            if *near == f32::MIN || !(0..H as i32).contains(&row) {
+            if !(0..H as i32).contains(&row) {
                 continue;
             }
             let to = row as usize * W + (at.0 + i % w - s.foot.0).rem_euclid(W as i32) as usize;
+            let d = Dab { west: d.west * on.0, east: d.east * on.1, ..*d }.behind(air);
             if self.deep[to] >= z {
-                self.set(to, z, Dab { west: d.west * on.0, east: d.east * on.1, ..*d }.behind(air));
+                self.lay(to, z, *near, d);
+            } else if *near > f32::MIN || Falls::read(d.leaf).is_some() {
+                self.under(to, d);
             }
         }
+    }
+    /// A dot behind what is there already. One sees it once the leaf before it is gone.
+    fn under(&mut self, i: usize, d: Dab) {
+        let Some(f) = Falls::read(self.dab[i].leaf) else { return };
+        let seen = Falls::read(d.leaf).unwrap_or_else(|| Falls::of(d, Behind::Ground));
+        self.dab[i].leaf = match (f.behind, seen.behind) {
+            (Behind::Air, _) => Falls { red: f.red, ..seen }.mark(),
+            // Twigs before something solid.
+            (Behind::Twig, Behind::Ground | Behind::Wood) => Falls { behind: Behind::Wood, ..f }.mark(),
+            _ => return,
+        };
+    }
+
+    /// Lays a dot of a sprite, `near` us in its own space, over what is there. A leaf before nothing but air takes on
+    /// what the picture had there. A twig in a gap of the crown shows in winter only, so it needs open sky behind it.
+    pub fn lay(&mut self, i: usize, z: f32, near: f32, mut d: Dab) {
+        let falls = Falls::read(d.leaf);
+        if near == f32::MIN {
+            if falls.is_some() && self.deep[i] == f32::MAX {
+                self.dab[i] = d;
+            }
+            return;
+        }
+        let back = self.bare(i);
+        match falls {
+            Some(f) if f.behind == Behind::Air => d.leaf = Falls { red: f.red, ..back }.mark(),
+            Some(f) if f.behind == Behind::Twig && matches!(back.behind, Behind::Ground | Behind::Wood) => {
+                d.leaf = Falls { behind: Behind::Wood, ..f }.mark();
+            }
+            _ => {}
+        }
+        self.set(i, z, d);
+    }
+    /// What one sees here when the leaves are gone.
+    fn bare(&self, i: usize) -> Falls {
+        let d = self.dab[i];
+        let open = self.deep[i] == f32::MAX;
+        Falls::read(d.leaf).unwrap_or(if open { Falls::default() } else { Falls::of(d, Behind::Ground) })
     }
 
     /// Lets mist pool in the hollows: `much` of it on the valley floor, gone `high` art pixels above.
@@ -231,26 +354,30 @@ impl Canvas {
             let up = (v.foot - z * v.rise - (i / W) as f32).max(0.0);
             let m =
                 much * (-up / high).exp() * (0.65 + 0.5 * drift.rough((i % W) as f32, z, 2)).clamp(0.0, 1.0);
-            let d = &mut self.dab[i];
-            d.own = mix(d.own, MIST, m);
-            d.west = lerp(d.west, 0.6, m);
-            d.east = lerp(d.east, 0.6, m);
-            d.snow *= 1.0 - m;
-            d.leaf *= 1.0 - m;
+            self.dab[i].fade(MIST, 0.6, m);
         }
     }
 
     pub fn strip(&self) -> Strip {
         let b = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
-        let there = |i: usize| self.deep[i] < f32::MAX;
-        let color = self
-            .dab
-            .iter()
-            .enumerate()
-            .map(|(i, d)| if there(i) { [b(d.own[0]), b(d.own[1]), b(d.own[2]), 255] } else { [0; 4] });
-        let form = self.dab.iter().enumerate().map(|(i, d)| {
-            if there(i) { [b(d.west), b(d.east), b(d.snow), b(d.leaf)] } else { [128, 128, 0, 0] }
-        });
-        Strip { color: color.collect(), form: form.collect() }
+        // A leaf that falls has the light behind it in the cover, which counts as full from half on and as nothing below:
+        // there are twigs that only winter shows.
+        let dot = |(d, z): (&Dab, &f32)| {
+            let own = d.own.map(b);
+            match (Falls::bits(d.leaf), *z < f32::MAX) {
+                (None, true) => (
+                    [own[0], own[1], own[2], 255],
+                    [b(d.west), b(d.east), b(d.snow), b(d.leaf).min(FALLS - 1)],
+                ),
+                (None, false) => ([0; 4], [128, 128, 0, 0]),
+                (Some(n), there) => {
+                    let (light, rest) = ((n >> 11) as u8, [(n >> 3) as u8, FALLS + (n & 7) as u8]);
+                    let color = if there { [own[0], own[1], own[2], 128 + light] } else { [0, 0, 0, light] };
+                    (color, [b(d.west), b(d.east), rest[0], rest[1]])
+                }
+            }
+        };
+        let (color, form) = self.dab.iter().zip(&self.deep).map(dot).unzip();
+        Strip { color, form }
     }
 }

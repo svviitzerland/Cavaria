@@ -2,15 +2,18 @@
 //! rules routes follow, a little each tick, and the finished map is kept until the next one is
 //! ready. Lists of work are cut down to what the map holds before anyone searches for a way, so
 //! nobody spends their thinking on ore in a sealed cave while a tree stands outside the door.
+use super::db::tile_def;
 use super::game::Game;
 use super::path::{self, Fast, P};
 use super::world::World;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Tiles flooded per tick, the most one map may hold, and how far from a home it goes sideways.
 const PER_TICK: usize = 120;
 const MOST: usize = 14_000;
 const WIDE: i32 = 205;
+/// Blocks of ore one map keeps in mind.
+const SEAMS: usize = 240;
 /// Ticks from one map's start to the next.
 const EVERY: u64 = 1200;
 
@@ -21,11 +24,16 @@ pub struct Reach {
     /// Each tile and the one before it on the way from home.
     seen: HashMap<P, P, Fast>,
     next: HashMap<P, P, Fast>,
+    /// Tiles of the map being made that one can also come back from.
+    safe: HashSet<P, Fast>,
     /// Floors spread over the map, one to a patch, in the order they were found. Only those one
     /// can also come back from.
     spots: Vec<P>,
     next_spots: Vec<P>,
     cells: BTreeSet<P>,
+    /// Ore that shows beside ground one can come back from: where to stand, and the block.
+    seams: Vec<(P, P)>,
+    next_seams: Vec<(P, P)>,
     /// Tiles still to spread from, their base's column, and whether the way there leads back.
     todo: VecDeque<(P, i32, bool)>,
     started: u64,
@@ -49,6 +57,10 @@ impl Reach {
     /// Floors here and there over the whole map: places someone could go and look at.
     pub fn spots(&self) -> &[P] {
         &self.spots
+    }
+    /// Ore that shows along the way: where to stand, and the block.
+    pub fn seams(&self) -> &[(P, P)] {
+        &self.seams
     }
     /// The way from home to `p`, home first. Empty when it is not on the map.
     pub fn path(&self, p: P) -> Vec<P> {
@@ -98,9 +110,12 @@ impl Game {
             let r = &mut self.ext.brain.reach;
             r.started = self.tick.max(1);
             r.next.clear();
+            r.safe.clear();
             r.next_spots.clear();
+            r.next_seams.clear();
             r.cells.clear();
             for b in bases {
+                r.safe.insert(b);
                 if r.next.insert(b, b).is_none() {
                     r.todo.push_back((b, b.0, true));
                 }
@@ -113,13 +128,29 @@ impl Game {
         for _ in 0..n {
             let r = &mut self.ext.brain.reach;
             let Some((p, base, safe)) = r.todo.pop_front() else { break };
+            if safe && r.next_seams.len() < SEAMS {
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (1, -1), (-1, -1), (0, -2)] {
+                    let q = (p.0 + dx, p.1 + dy);
+                    if tile_def(self.world.get(q.0, q.1)).ore && !r.next_seams.iter().any(|s| s.1 == q) {
+                        r.next_seams.push((p, q));
+                    }
+                }
+            }
             path::steps(&self.world, p, &mut out);
             for q in &out {
-                if (q.0 - base).abs() > WIDE || r.next.len() >= MOST || r.next.contains_key(q) {
+                let new = !r.next.contains_key(q);
+                if (q.0 - base).abs() > WIDE || r.safe.contains(q) || new && r.next.len() >= MOST {
+                    continue;
+                }
+                // Come upon by a drop before, and now by a way that leads back: that one counts.
+                let safe = safe && path::returns(&self.world, p, *q);
+                if !new && !safe {
                     continue;
                 }
                 r.next.insert(*q, p);
-                let safe = safe && path::returns(&self.world, p, *q);
+                if safe {
+                    r.safe.insert(*q);
+                }
                 r.todo.push_back((*q, base, safe));
                 if safe
                     && path::floor(&self.world, q.0, q.1)
@@ -134,6 +165,7 @@ impl Game {
             std::mem::swap(&mut r.seen, &mut r.next);
             r.next.clear();
             std::mem::swap(&mut r.spots, &mut r.next_spots);
+            std::mem::swap(&mut r.seams, &mut r.next_seams);
             r.ready = true;
             r.made += 1;
         }
@@ -170,6 +202,25 @@ mod tests {
         assert!(r.has((hx + 1, hy)) && r.has((sx + 5, sy + 2)), "the hill and the open cave");
         assert!(!r.has((x + 4, y + 2)), "the sealed one is out of reach");
         assert!(!r.near((x + 4, y + 2), 1));
+    }
+
+    /// Down a shaft the first way into a gallery is a step off the ladder and a fall. There is a way
+    /// back all the same, and what shows in there is known.
+    #[test]
+    fn a_drop_beside_a_ladder_does_not_hide_the_way_back() {
+        let mut g = Game::new(5);
+        let (x, y) = (g.world.hearth.0 + 14, g.world.hearth.1 + 40);
+        g.hollow(x, y - 4, x + 40, y);
+        for yy in g.world.surface_at(x)..=y {
+            g.world.put(x, yy, tile::LADDER);
+        }
+        g.world.put(x + 30, y + 1, tile::COPPER);
+        g.reach_now();
+        let r = &g.ext.brain.reach;
+        assert!(r.spots().iter().any(|p| p.0 > x + 24 && (y - 4..=y).contains(&p.1)), "{:?}", r.spots());
+        assert!(r.seams().iter().any(|s| s.1 == (x + 30, y + 1)), "{:?}", r.seams());
+        let way = r.path((x + 30, y));
+        assert!(way.windows(2).all(|s| path::returns(&g.world, s[0], s[1])), "{way:?}");
     }
 
     /// Whatever the map says can be reached, a route can be found to.
