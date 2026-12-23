@@ -367,7 +367,8 @@ pub struct Stage {
 
 /// Seconds of quiet between scheduled scenes on an ordinary day.
 const GAP: f32 = 29.0;
-/// And never fewer than this, however lively the evening and however many they are.
+/// And never fewer than this from one beginning to the next, however lively the evening, however
+/// many they are and however long the way was to where it happens.
 const CLOSEST: f32 = 16.0;
 /// Seconds of peace before anyone is in the mood.
 const SETTLE: u64 = 12 * 60;
@@ -643,6 +644,7 @@ impl Game {
         }
         let s = &mut self.ext.life.stage;
         if sc.kind != Kind::Direct {
+            s.next = s.next.max(tick + (CLOSEST * 60.0) as u64);
             s.shown += 1;
             s.recent.push((sc.name.clone(), tick));
             if s.recent.len() > 40 {
