@@ -633,6 +633,17 @@ RECIPES = catalog("recipes", "i_workbench", "recipes", "Wiki", "Wiki", "Resep", 
                   "Semua resep, dikelompokkan per stasiun. Cari dengan nama hasil atau bahan.",
                   "Every recipe, grouped by station. Search by result or by material.")
 
+def stock_crew():
+    return int(float(re.search(r"crew:\s*([\d.]+)", rules("kin"))[1]))
+
+
+def stock_chips():
+    """What the colony keeps in its Stores, from kin.ron."""
+    block = re.search(r"stock: \[(.*?)\]", rules("kin"), re.S)[1]
+    return "".join(f'<a class="mini" href="items.html#{i}"><img class="px" src="img/icons/i_{i}.png" alt="" width="22" height="22" loading="lazy">{n} {NAME[i]}</a>'
+                   for i, n in re.findall(r'\("(\w+)", (\d+)\)', block))
+
+
 COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Mengurus koloni", "Run a colony",
                    "Kin adalah orang-orangmu. Mereka menggali, membangun, bertani, memasak dan bertarung.",
                    "The Kin are your people. They dig, build, farm, cook and fight.") + """
@@ -679,11 +690,11 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Mengurus kolon
 
   <h2 id="stocks">[[stocks.h::Stocks::Persediaan]]</h2>
   <p class="dim">[[stocks.p::The colony knows how much of each thing it wants in the Stores. Free hands fill what is short, and the Colony panel names it.::Koloni tahu berapa banyak tiap barang yang perlu ada di Stores. Kin yang sedang senggang mengisi yang kurang, dan panel Koloni menyebutkannya.]]</p>
-  <div class="card"><h3>[[stocks.a.h::Wanted for a crew of {stock_crew()}::Kebutuhan untuk {stock_crew()} Kin]]</h3><p>{stock_chips()}</p>
+  <div class="card"><h3>[[stocks.a.h::Wanted for a crew of STOCK_CREW::Kebutuhan untuk STOCK_CREW Kin]]</h3><p>STOCK_CHIPS</p>
     <p class="dim">[[stocks.a.p::A crew twice as big wants half as much again. An ore counts once someone has the pick for it, arrows once someone shoots, and twice as many on the day of a raid.::Kalau anggotanya dua kali lipat, kebutuhannya naik setengahnya. Bijih baru dihitung setelah ada yang punya pickaxe yang cocok, anak panah setelah ada yang memanah, dan jumlahnya dobel di hari serangan.]]</p></div>
   <div class="grid two" style="margin-top:12px">
-    <div class="card"><h3>{icon("i_stew")} <span>[[stocks.b.h::Food counts in days::Makanan dihitung per hari]]</span></h3><p>[[stocks.b.p::Under 6 days of food it comes before everything, under 12 days before building and digging.::Kalau makanan tinggal kurang dari 6 hari, itu didahulukan. Kurang dari 12 hari, didahulukan dari membangun dan menggali.]]</p></div>
-    <div class="card"><h3>{icon("i_snow")} <span>[[stocks.c.h::Before winter::Menjelang musim dingin]]</span></h3><p>[[stocks.c.p::Every day ahead on which nothing grows adds a day of food, and some more wood, coal and torches.::Setiap hari ke depan tanpa panen menambah kebutuhan makanan satu hari, plus sedikit kayu, batu bara dan obor.]]</p></div>
+    <div class="card"><h3>ICON_STEW <span>[[stocks.b.h::Food counts in days::Makanan dihitung per hari]]</span></h3><p>[[stocks.b.p::Under 6 days of food it comes before everything, under 12 days before building and digging.::Kalau makanan tinggal kurang dari 6 hari, itu didahulukan. Kurang dari 12 hari, didahulukan dari membangun dan menggali.]]</p></div>
+    <div class="card"><h3>ICON_SNOW <span>[[stocks.c.h::Before winter::Menjelang musim dingin]]</span></h3><p>[[stocks.c.p::Every day ahead on which nothing grows adds a day of food, and some more wood, coal and torches.::Setiap hari ke depan tanpa panen menambah kebutuhan makanan satu hari, plus sedikit kayu, batu bara dan obor.]]</p></div>
   </div>
 
   <h2 id="people">[[people.h::Newcomers and needs::Anggota baru dan kebutuhan]]</h2>
@@ -754,6 +765,7 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Mengurus kolon
 for k, v in {
     "ICON_PACK": icon("i_barrel"), "ICON_PICK": icon("i_pick_copper"), "ICON_FOOD": icon("i_bread"),
     "ICON_GRAVE": icon("t_grave"), "ICON_BED": icon("i_bed"), "ICON_BREAD": icon("i_stew"), "ICON_SILK": icon("i_silk"),
+    "STOCK_CREW": str(stock_crew()), "STOCK_CHIPS": stock_chips(), "ICON_STEW": icon("i_stew"), "ICON_SNOW": icon("i_snow"),
     "ICON_SEAL": icon("t_seal_shrine"), "ICON_DIMMER": icon("c_dimmer"), "ICON_HUSH": icon("c_hushling"),
     "ICON_TURRET": icon("i_turret"), "ICON_THORNS": icon("i_thorns"), "ICON_BULWARK": icon("i_bulwark"),
     "ICON_HEARTHS": icon("t_hearth"), "ICON_BOW": icon("i_bow_wood"), "ARROW": ARROW_SVG,
@@ -924,17 +936,6 @@ def ice_fishes():
         rows.append(f"""<tr><td>{icon("i_" + f)}</td><td><b>{NAME[f]}</b></td><td>[[fish.{f}.when::{he}::{hi}]]</td><td>[[fish.{f}::{we}::{wi}]]</td><td>{float(most):g} kg</td></tr>""")
     assert len(rows) == len(water)
     return "\n".join(rows)
-
-
-def stock_crew():
-    return int(float(re.search(r"crew:\s*([\d.]+)", rules("kin"))[1]))
-
-
-def stock_chips():
-    """What the colony keeps in its Stores, from kin.ron."""
-    block = re.search(r"stock: \[(.*?)\]", rules("kin"), re.S)[1]
-    return "".join(f'<a class="mini" href="items.html#{i}"><img class="px" src="img/icons/i_{i}.png" alt="" width="22" height="22" loading="lazy">{n} {NAME[i]}</a>'
-                   for i, n in re.findall(r'\("(\w+)", (\d+)\)', block))
 
 
 YEAR = page_head("t_flower", "year", "Musim", "Seasons", "Empat musim", "Four seasons",
