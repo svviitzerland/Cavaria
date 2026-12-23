@@ -1268,7 +1268,13 @@ fn lake(g: &mut Game, s: &mut Studio, angling: bool) {
         let water = vec2(hole as f32 + 1.0, ice as f32 + 1.5);
         let look = Input { aim: water, ..Default::default() };
         roll(g, s, 0.4, &actors, &look);
-        roll(g, s, DT * 1.01, &actors, &Input { aim: water, main: true, main_hit: true, ..Default::default() });
+        roll(
+            g,
+            s,
+            DT * 1.01,
+            &actors,
+            &Input { aim: water, main: true, main_hit: true, ..Default::default() },
+        );
         return roll(g, s, 2.0, &actors, &look);
     }
     if frozen {
