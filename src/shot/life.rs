@@ -497,7 +497,9 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                 shot(g, s, at + vec2(look, -1.5));
             }
         }
-        "rod" | "mood" | "fish" | "told" | "both" => angle::series(kind, rest, g, s, &mut shot),
+        "rod" | "mood" | "fish" | "told" | "both" | "land" | "lands" | "sign" => {
+            angle::series(kind, rest, g, s, &mut shot)
+        }
         _ => {}
     }
 }

@@ -178,6 +178,10 @@ impl<'a> Rig<'a> {
     pub(super) fn world(&self, off: Vec2) -> Vec2 {
         self.feet + Vec2::from_angle(self.tilt).rotate(vec2(off.x * self.dir, off.y * self.squash))
     }
+    /// The angle in the world of a direction on the rig.
+    pub(super) fn turned(&self, a: f32) -> f32 {
+        Vec2::from_angle(self.tilt).rotate(vec2(a.cos() * self.dir, a.sin())).to_angle()
+    }
     /// The rig-space offset of a world pixel: the way back from `world`.
     pub(super) fn inside(&self, p: Vec2) -> Vec2 {
         let d = Vec2::from_angle(-self.tilt).rotate(p - self.feet);
@@ -909,6 +913,7 @@ impl Frame {
                 self.halo(at.soft, c, 30.0 + (time * 4.0).sin() * 4.0, [255, 220, 120, 70]);
             }
         }
+        fx.wakes(&mut self.world, &mut self.glow, at);
         for k in &g.kin {
             let moving = k.step < k.route.len();
             let pose = fx.visit(k.id).and_then(|v| arrival::pose(v, moving, fx.flashes));
@@ -1623,8 +1628,10 @@ impl Frame {
             time,
             hat: who.hat,
             float: matches!(life.prop, super::acts::Prop::Rod(_))
-                .then(|| super::angling::ahead(&g.world, feet / PX, f32::from(k.facing)))
-                .flatten(),
+                .then(|| crate::sim::fishing::floats(&g.world, feet / PX, f32::from(k.facing)))
+                .flatten()
+                .map(|p| p * PX),
+            tip: self.rod_tip,
         };
         super::acts::hold(&mut r, at, life.prop, &props);
         if act.food {

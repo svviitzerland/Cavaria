@@ -3,8 +3,9 @@
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::say;
 use crate::gfx::acts::Life;
-use crate::gfx::angling::{Banner, strain};
+use crate::gfx::angling::strain;
 use crate::gfx::camera::Camera;
+use crate::gfx::landing::Catch;
 use crate::gfx::renderer::Look;
 use crate::sim::asks::{Ask, At, Want};
 use crate::sim::db::{ItemId, item_def};
@@ -173,20 +174,18 @@ fn fight(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, tips: bool) {
     p.centered(at.x, r.y - 26.0, 20.0, tip, col);
 }
 
-/// What was landed, over the angler's head: the fish, its weight, and whether it is the best yet.
-fn catch(p: &mut Pen, b: &Banner, g: &Game, cam: &Camera, win: Vec2) {
-    let k = (b.t / 0.25).min(1.0);
-    let out = ((b.long() - b.t) / 0.4).clamp(0.0, 1.0);
-    let a = (out * 255.0) as u8;
-    let pop = 1.0 + (1.0 - k) * 0.7;
-    let at = cam.to_screen(g.player.body.pos - vec2(0.0, 2.2), win) / p.s;
-    let size = [26.0, 48.0, 76.0][usize::from(b.size.min(2))] * pop;
-    let y = (at.y - 30.0 - size - (1.0 - (1.0 - k) * (1.0 - k)) * 18.0).max(26.0);
-    let l = Look { color: [255, 255, 255, a], ..Default::default() };
-    p.sprite(p.at.items[b.it as usize], rect(at.x - size * 0.5, y, size, size), l);
-    let name = &item_def(b.it).label;
-    p.centered(at.x, y + size + 2.0, 20.0, &format!("{name}, {}", kilos(b.kg)), [250, 240, 214, a]);
-    if b.best {
+/// What was landed, over its catcher: its name, its weight, and whether it is the best yet.
+fn catch(p: &mut Pen, c: &Catch, g: &Game, cam: &Camera, win: Vec2) {
+    let a = (c.plate() * 255.0) as u8;
+    let own = g.ext.me.as_ref().map_or(0, |m| m.id) == c.who;
+    let feet = if own { Some(g.player.body.pos) } else { None };
+    let feet = feet.or_else(|| g.kin.iter().find(|k| k.id == c.who).map(|k| k.body.pos));
+    let Some(feet) = feet.filter(|_| a > 0) else { return };
+    let at = cam.to_screen(feet - vec2(0.0, if c.size > 0 { 3.1 } else { 2.2 }), win) / p.s;
+    let y = (at.y - 14.0 - c.plate() * 8.0).max(48.0);
+    let text = format!("{}, {}", item_def(c.it).label, kilos(c.kg));
+    p.centered(at.x, y, 20.0, &text, [250, 240, 214, a]);
+    if c.best {
         p.centered(at.x, y - 22.0, 20.0, "The biggest yet", [GOLD[0], GOLD[1], GOLD[2], a]);
     }
 }
@@ -197,8 +196,8 @@ pub fn overlay(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, life: &Life, take
         return;
     }
     fight(p, g, cam, win, life.tips);
-    if let Some(b) = &life.catch {
-        catch(p, b, g, cam, win);
+    for c in &life.catches {
+        catch(p, c, g, cam, win);
     }
     if g.ext.nature.line.is_none_or(|l| l.fight.is_none()) {
         ask(p, g, cam, win, taken);

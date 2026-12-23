@@ -397,7 +397,9 @@ impl Game {
             let heat = self.heat_at(x, s.y);
             match ice {
                 Some(y) if heat > WARM => return self.ice_melts(x, y, heat),
-                None if heat > WARM || self.line_in(x) => return self.keep_open(x, s.y),
+                None if heat > WARM || !self.lines_through((x, s.y)).is_empty() => {
+                    return self.keep_open(x, s.y);
+                }
                 _ => {}
             }
         }
@@ -456,7 +458,7 @@ impl Game {
             l.rot =
                 1.0 - (f.thick(need, crack) / Frost { melted: 0.0, ..f }.thick(need, 0.0).max(0.1)).min(1.0);
         }
-        if self.line_in(x) || self.ice_warm(x, s.y) {
+        if !self.lines_through((x, s.y)).is_empty() || self.ice_warm(x, s.y) {
             l.skin = 0.0;
         }
         Some(l)
@@ -597,7 +599,7 @@ impl Game {
         if thick == 0 || wide > HOLE_WIDE {
             return None;
         }
-        let kept = self.line_in(x) || self.heat_at(x, y) > WARM;
+        let kept = !self.lines_through((x, y)).is_empty() || self.heat_at(x, y) > WARM;
         let cold = table().freeze - self.world.now.air[usize::from(self.world.climate_at(x)) % LANDS];
         let grows = self.world.shore(x).is_some_and(|(s, sky)| sky && self.world.ice_due(x, &s) > 0.0);
         let closes = (!kept && grows && cold > 0.0).then(|| {

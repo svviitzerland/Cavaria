@@ -166,7 +166,7 @@ pub(super) enum When {
 
 /// What comes of a scene; numbers name people in the cast.
 #[derive(Clone, Debug, Deserialize)]
-enum End {
+pub(super) enum End {
     Spirits(usize, i32),
     Rest(usize, i32),
     Food(usize, i32),
@@ -223,7 +223,7 @@ pub struct Scene {
     #[serde(default = "two")]
     rest: f32,
     pub beats: Vec<Beat>,
-    end: Vec<(f32, End)>,
+    pub(super) end: Vec<(f32, End)>,
     /// Seconds from first to last.
     #[serde(skip)]
     pub len: f32,
@@ -523,6 +523,9 @@ impl Game {
         }
         let first = p.t;
         p.t += DT;
+        if sc.kind == Kind::Shore {
+            self.shore_catch(p, first);
+        }
         if p.t >= sc.len {
             return Go::Done;
         }
@@ -812,8 +815,7 @@ impl Game {
         let mut p = self.new_play(n, ids, feet, dir);
         p.by = self.tick + 6 * 60 + steps * 24;
         if sc.kind == Kind::Shore {
-            let big = sc.end.iter().find_map(|e| if let End::Fish(t) = e.1 { Some(t) } else { None });
-            p.it = self.shore_fish(at, dir, big.unwrap_or(0));
+            p.it = self.shore_fish(at, dir);
         }
         for (j, r) in cast.iter().zip(ways) {
             let k = &mut self.kin[*j];
@@ -965,8 +967,8 @@ impl Game {
         }
         for id in &p.cast {
             if let Some(k) = self.kin.iter_mut().find(|k| k.id == *id) {
-                // Straight back to whatever needs doing.
-                k.wait = 0.0;
+                // Straight back to whatever needs doing, but at the water nobody is in a hurry.
+                k.wait = if sc.kind == Kind::Shore { 1.5 } else { 0.0 };
             }
         }
     }
@@ -1038,11 +1040,8 @@ impl Game {
                     self.chronicle.push((self.day, line.clone(), super::tales::Tone::Wonder));
                 }
             }
-            End::Fish(_) => {
-                self.stores.add(p.it, 1);
-                self.ext.life.own_mut(two.0).deeds.caught += 1;
-                self.shore_tale(two.0, p.it, p.seed);
-            }
+            // It came ashore in the middle of the scene (landing.rs).
+            End::Fish(_) => {}
             End::Grudge(why) => {
                 self.grudge(two.1, two.0, why, 0);
             }

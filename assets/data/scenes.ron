@@ -367,9 +367,9 @@
    (w:0,t:5.5,s:1.8,d:Reel), (w:0,t:7.3,s:1.6,d:Cheer,prop:"@fish",say:["Look at you! Look at ME!","Supper!"])],
   end:[(1.0,Fish(0)),(1.0,Spirits(0,5))]),
  (name:"shore_big", kind:Shore, cast:2, when:[Water], w:1.4, rest:0.8, beats:[
-   (w:0,t:0.0,s:3.6,d:Fish), (w:1,t:0.0,s:3.4,d:Sit),
-   (w:0,t:3.6,s:2.4,d:Reel,say:["It is pulling ME!"]), (w:1,t:3.8,s:2.2,d:Tug,say:["Hold on! No, hold on to the ROD!"]),
-   (w:0,t:6.0,s:0.8,d:Fall), (w:1,t:6.0,s:0.8,d:Fall), (w:0,t:6.8,s:1.6,d:Cheer,prop:"@fish"), (w:1,t:6.8,s:1.6,d:Clap)],
+   (w:0,t:0.0,s:3.0,d:Fish), (w:1,t:0.0,s:2.9,d:Sit),
+   (w:0,t:3.0,s:2.0,d:Reel,say:["It is pulling ME!"]), (w:1,t:3.2,s:1.8,d:Tug,say:["Hold on! No, hold on to the ROD!"]),
+   (w:1,t:8.0,s:1.8,d:Clap), (w:0,t:9.4,s:1.4,d:WipeBrow,say:["That one had opinions.","Did you see its face?"])],
   end:[(1.0,Fish(2)),(1.0,Bond(7)),(1.0,Spirits(0,7)),(1.0,Spirits(1,5))]),
  (name:"shore_nothing", kind:Shore, cast:1, when:[Water], w:2.0, rest:0.6, beats:[
    (w:0,t:0.0,s:5.0,d:Fish,say:["Any moment now."]), (w:0,t:5.0,s:1.2,d:Reel),

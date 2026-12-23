@@ -31,4 +31,24 @@
     (item: "glowdust", wait: 0.75, size: 0.15, likes: "deepfish"),
     (item: "coal", wait: 0.90, size: 0.10, likes: "emberling"),
   ],
+  // How a big one comes ashore (src/sim/landing.rs). w: how likely for any fish. The fight adds to that, each
+  // measure from 0 to 1: heavy (it knocks anybody over at 1, so only rows with `fells` count then), lively
+  // (strength it has left), weary (tired arms), friends (who haul along), hot (out of lava).
+  // crowd: what those who stand by do. tales: how the chronicle ends "Ada caught a Trout of 3.4 kg ...".
+  landings: [
+    (how: Arms, w: 4.0, heavy: -5.0, lively: -2.0, weary: -1.0, crowd: [Cheer, Cheer, Clap],
+      tales: ["after a long argument", "and would not stop talking about it", "as if it were nothing"]),
+    (how: Slap, w: 1.0, heavy: -2.0, lively: 3.0, crowd: [Laugh, Laugh, Clap],
+      tales: ["and was slapped for it", "and has the print of a tail on one cheek"]),
+    (how: Slip, w: 1.0, heavy: -1.5, lively: 1.5, weary: 1.5, hot: 6.0, crowd: [Laugh, Startle, Clap],
+      tales: ["at the third try", "and nearly gave it back"]),
+    (how: Hat, w: 1.4, heavy: -2.0, lively: 0.5, crowd: [Laugh, Laugh, Point],
+      tales: ["with their head", "and wore it for a moment"]),
+    (how: Over, w: 1.0, heavy: -1.5, lively: 1.5, crowd: [Laugh, Startle, Cheer],
+      tales: ["on the second bounce", "once it had flown past them"]),
+    (how: Seat, w: 0.3, heavy: 1.2, weary: 2.0, friends: 2.5, fells: true, crowd: [Laugh, Cheer, Clap],
+      tales: ["and fell over", "sitting down, not by choice"]),
+    (how: Flat, w: -2.0, heavy: 4.5, weary: 1.0, fells: true, crowd: [Startle, Laugh, Cheer],
+      tales: ["and it nearly landed them", "and was found underneath it"]),
+  ],
 )

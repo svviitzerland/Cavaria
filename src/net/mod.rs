@@ -245,9 +245,7 @@ pub const HEARING: f32 = 90.0;
 pub fn heard_by(f: &Fx, owner: Option<Who>, me: Who, at: glam::Vec2) -> Option<Fx> {
     let own = owner == Some(me);
     match f {
-        Fx::Open(_) | Fx::Got { .. } | Fx::Caught { .. } | Fx::Stop(_) => {
-            (owner.unwrap_or(Who::Host) == me).then(|| f.clone())
-        }
+        Fx::Open(_) | Fx::Got { .. } | Fx::Stop(_) => (owner.unwrap_or(Who::Host) == me).then(|| f.clone()),
         Fx::Shake(_) => owner.is_none_or(|o| o == me).then(|| f.clone()),
         Fx::Say { .. } if owner.is_some() && !own => None,
         _ if fx_at(f).is_some_and(|p| p.distance(at) >= HEARING) => None,
