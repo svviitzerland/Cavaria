@@ -17,4 +17,4 @@ Every milestone runs, is playable, passes tests and clippy, and is committed.
 - People playing it by hand. So far it was tested by bots and pictures.
 - Signed builds for macOS and Windows.
 - On the server: results predicted as well as movement, and panels that do not stop at the host. See the server's DESIGN.md.
-- Gamepad.
+- Gamepad, after 1.0.
