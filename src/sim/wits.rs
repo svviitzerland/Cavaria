@@ -1,5 +1,6 @@
 //! Tests of Kin who think ahead: whole days watched for the big plans, and small staged moments
 //! for the rest.
+use super::aims::Aim;
 use super::balance::village;
 use super::body::DT;
 use super::brain::Aid;
@@ -10,7 +11,7 @@ use super::path::P;
 use super::player::Input;
 use super::renown::{Boon, Test, data, level_at, perk};
 use super::rooms::Kind;
-use super::trek::Stage;
+use super::trek::{Stage, Trek};
 use glam::vec2;
 
 fn run(g: &mut Game, secs: f32) {
@@ -214,6 +215,195 @@ fn a_party_sets_out_and_comes_home_with_something_to_tell() {
     assert!(lowest <= floor + 8, "{lowest} is below {floor}");
     assert!(g.kin.iter().all(|k| !t.who.contains(&k.id) || far(k.tile(), g.world.hearth) < 90));
     assert!(g.chronicle.iter().any(|c| c.1.contains("came home")), "and told of it");
+}
+
+/// Stores that lack nothing.
+fn brim(g: &mut Game) {
+    for s in &super::manners::kin_data().stock {
+        let n = g.want(s.item).full;
+        g.stores.add(s.item, n);
+    }
+    assert!(g.lacking().is_empty(), "{:?}", g.lacking());
+}
+
+/// The Stores lack copper and nothing else, and copper shows in the gallery: that is where they
+/// go, that is what the others hear, and that is what they bring.
+#[test]
+fn a_party_goes_for_what_the_stores_lack() {
+    let mut g = setting_out(5);
+    brim(&mut g);
+    let have = g.stores.get(item::COPPER_ORE);
+    g.stores.take(item::COPPER_ORE, have);
+    assert!(off(&mut g), "nobody went");
+    let t = g.ext.mind.trek.clone().unwrap();
+    assert_eq!(t.aim, Aim::Ore(item::COPPER_ORE));
+    let (hx, hy) = g.world.hearth;
+    assert!(far(t.goal, (hx + 66, hy + 40)) < 16, "to {:?}", t.goal);
+    assert!(t.aim.words(&g).contains("Copper"), "{}", t.aim.words(&g));
+    while g.ext.mind.trek.is_some() && g.day < 6 {
+        run(&mut g, 1.0);
+        g.mobs.clear();
+    }
+    let told = g.chronicle.iter().rfind(|c| c.1.contains("came home")).map(|c| c.1.clone());
+    assert!(told.as_ref().is_some_and(|s| s.contains("Copper")), "{told:?}");
+    assert!(g.stores.get(item::COPPER_ORE) > 0);
+}
+
+/// Marks every spot there is to look at as seen.
+fn seen_all(g: &mut Game) {
+    while let Some(p) = g.trek_spots().first().copied().or_else(|| g.aim_hills().map(|a| a.1)) {
+        g.ext.mind.been.push(p);
+        assert!(g.ext.mind.been.len() < 60, "no end of new ground");
+    }
+}
+
+/// Everything there and everywhere seen: they stay. One spot they do not know, and they go.
+#[test]
+fn nobody_sets_out_without_an_aim() {
+    let mut g = setting_out(5);
+    brim(&mut g);
+    seen_all(&mut g);
+    assert!(!off(&mut g), "went out for nothing: {:?}", g.ext.mind.trek);
+    g.ext.mind.been.remove(0);
+    assert!(off(&mut g), "there was something to see");
+    assert_eq!(g.ext.mind.trek.as_ref().unwrap().aim, Aim::Unseen);
+}
+
+/// In a hole under a ceiling nobody can climb out of, dig out of or build out of: the others come
+/// with a rope.
+#[test]
+fn someone_lost_is_fetched() {
+    let mut g = setting_out(5);
+    brim(&mut g);
+    seen_all(&mut g);
+    let (hx, hy) = g.world.hearth;
+    // At the end of the gallery the floor is gone, and below is a wide hole.
+    let (x, y) = (hx + 70, hy + 40);
+    for px in x - 5..=x + 5 {
+        for py in y + 1..=y + 12 {
+            let air = (px - x).abs() <= 1 || py > y + 3 && py < y + 12 && (px - x).abs() < 5;
+            g.world.put(px, py, if air && py < y + 12 { tile::AIR } else { tile::STILLSTONE });
+            g.world.put_wall(px, py, tile::AIR);
+        }
+    }
+    g.reach_now();
+    let i = g.kin.len() - 1;
+    let id = g.kin[i].id;
+    let there = |g: &Game| g.kin.iter().find(|k| k.id == id).map(super::kin::Kin::tile).unwrap();
+    stand(&mut g, i, (x, y + 11));
+    // Has tried and tried.
+    g.kin[i].gear.lost = 9;
+    let (mut sought, mut was) = (false, there(&g));
+    for _ in 0..400 {
+        for it in [item::WOOD, item::PLATFORM] {
+            let n = g.stores.get(it);
+            g.stores.take(it, n);
+        }
+        run(&mut g, 1.0);
+        g.mobs.clear();
+        sought |= g.ext.mind.trek.as_ref().is_some_and(|t| t.aim == Aim::Lost(id));
+        let now = there(&g);
+        assert!(far(now, was) < 45, "whisked from {was:?} to {now:?}");
+        was = now;
+        if sought && g.ext.mind.trek.is_none() {
+            break;
+        }
+    }
+    assert!(sought, "nobody went to look");
+    assert!(far(was, (hx, hy)) < 60, "still at {was:?}: {}", g.kin[i].thought);
+    let told = &g.chronicle.iter().rfind(|c| c.1.contains("came home")).unwrap().1;
+    assert!(told.contains("is back"), "{told}");
+}
+
+/// Down below they need light, over the hills by day they do not.
+#[test]
+fn without_torches_they_only_go_over_the_hills() {
+    let mut g = setting_out(5);
+    let n = g.stores.get(item::TORCH);
+    g.stores.take(item::TORCH, n);
+    assert!(off(&mut g), "nobody went");
+    let t = g.ext.mind.trek.clone().unwrap();
+    assert!(t.far, "down in the dark to {:?}", t.goal);
+}
+
+/// Whatever became of it, a party has something to say, in plain words and two sentences.
+#[test]
+fn a_party_always_has_something_to_tell() {
+    let g = setting_out(5);
+    let (hx, hy) = g.world.hearth;
+    let goal = (hx + 70, hy + 40);
+    let plain = || Trek { goal, seen: true, ..Default::default() };
+    let all = [
+        (Trek { got: vec![(item::COAL, 12)], ..plain() }, "They brought 12 Coal."),
+        (Trek { places: vec!["the Old Bridge".into()], ..plain() }, "They found the Old Bridge."),
+        (Trek { saw: Some((item::SILVER_ORE, goal)), ..plain() }, "too hard for our picks"),
+        (plain(), "the way there is lit now"),
+        (Trek { aim: Aim::Place("the Old Bridge".into()), ..plain() }, "the way to the Old Bridge"),
+        (Trek { seen: false, why: "We are hurt. Home.".into(), ..plain() }, "turned back"),
+        (Trek { far: true, goal: (hx + 300, hy), ..plain() }, "300 paces east there are"),
+        (Trek { aim: Aim::Lost(99), ..plain() }, "No sign of"),
+    ];
+    for (t, want) in all {
+        let told = g.trek_news(&t);
+        assert!(told.contains(want), "{told:?} has no {want:?}");
+        assert!(told.len() < 130, "{told}");
+    }
+}
+
+/// Under a ledge nobody can climb round, their land ends: they lay a way up, and it can be walked
+/// there and back.
+#[test]
+fn a_cliff_that_shuts_them_in_gets_a_way() {
+    let mut g = village(8);
+    calm(&mut g);
+    g.stores.add(item::WOOD, 200);
+    let (hx, hy) = g.world.hearth;
+    let x = hx + 40;
+    for px in hx + 16..x + 60 {
+        for py in hy - 40..=hy + 8 {
+            let rock = py > hy || px >= x && py >= hy - 9 || px >= x - 4 && py == hy - 9;
+            g.world.put(px, py, if rock { tile::STONE } else { tile::AIR });
+            g.world.put_wall(px, py, tile::AIR);
+        }
+    }
+    g.reach_now();
+    let up = (x + 20, hy - 10);
+    assert!(!g.ext.brain.reach.has(up), "no cliff at all");
+    for _ in 0..300 {
+        run(&mut g, 1.0);
+        g.mobs.clear();
+        if g.chronicle.iter().any(|c| c.1.contains("laid a way to the east")) {
+            break;
+        }
+    }
+    assert!(g.chronicle.iter().any(|c| c.1.contains("laid a way to the east")), "{:?}", g.ext.mind.way);
+    let foot = (x - 10, hy);
+    for (a, b) in [(foot, up), (up, foot)] {
+        assert!(super::path::find(&g.world, a, b, 9000, |p| p == b).is_some(), "no way {a:?} to {b:?}");
+    }
+    g.reach_now();
+    assert!(g.ext.brain.reach.has(up));
+}
+
+/// With nothing left to do they practice, and it makes them no more than fair.
+#[test]
+fn free_hands_practice() {
+    let mut g = village(8);
+    calm(&mut g);
+    let (hx, hy) = g.world.hearth;
+    stand(&mut g, 0, (hx + 3, hy));
+    g.kin[0].skills[4] = 1.0;
+    assert!(g.practice(0, (hx + 3, hy)));
+    let (mut swings, id) = (0, g.kin[0].id);
+    for _ in 0..30 * 60 {
+        g.step(&Input::default());
+        let k = g.kin.iter().find(|k| k.id == id).unwrap();
+        swings += i32::from(k.gear.aid == Aid::Drill && k.swing >= 1.0);
+    }
+    assert!(swings > 6, "{swings} swings");
+    assert!(g.kin[0].skills[4] > 1.0);
+    g.kin[0].skills[4] = 3.0;
+    assert!(!g.practice(0, (hx + 3, hy)), "that will do");
 }
 
 #[test]

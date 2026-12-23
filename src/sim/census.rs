@@ -69,7 +69,7 @@ pub fn map(g: &Game, cx: i32, cy: i32, rx: i32, ry: i32) -> String {
 /// good stint counts as rest.
 pub fn idle(k: &super::kin::Kin) -> bool {
     match k.task {
-        Task::Idle => k.gear.aid != super::brain::Aid::Break,
+        Task::Idle => !k.gear.aid.light(),
         Task::Chat(_) => true,
         Task::Walk => k.gear.aid.none(),
         _ => false,
@@ -98,6 +98,7 @@ fn bucket(g: &Game, k: &super::kin::Kin) -> &'static str {
     let there = k.arrived();
     match k.task {
         Task::Idle | Task::Walk if k.gear.aid == super::brain::Aid::Break => "breather",
+        Task::Idle | Task::Walk if k.gear.aid == super::brain::Aid::Drill => "practice",
         Task::Idle if k.role == Role::Guard => "guard-stand",
         Task::Walk if k.role == Role::Guard && k.gear.aid == super::brain::Aid::None => "guard-walk",
         Task::Idle if g.on_trek(k.id) => "trek-wait",

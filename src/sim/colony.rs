@@ -679,6 +679,8 @@ impl Game {
                 super::brain::Aid::Tend => return ("Going to help someone hurt".into(), "!"),
                 super::brain::Aid::Haul => return ("Taking a load off someone".into(), "carry"),
                 super::brain::Aid::Break => return ("Taking a breather".into(), "idle"),
+                super::brain::Aid::Drill => return ("Practicing their swing".into(), "guard"),
+                super::brain::Aid::Way => return ("Off to lay a path over a cliff".into(), "build"),
                 _ => {}
             }
         }
