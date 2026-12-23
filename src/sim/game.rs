@@ -174,13 +174,17 @@ pub enum Fx {
         visit: Option<Vec2>,
         grow: Vec<((i32, i32), TileId)>,
     },
-    /// A fish is ashore: how heavy, 0 small, 1 big or 2 a giant, and whether it is a record.
+    /// Something leaves the water `at` for the hands of `who` (landing.rs): what, how heavy (nothing for a
+    /// thing), 0 small, 1 big or 2 a giant, whether it is a record, and what becomes of the two.
     Caught {
+        who: u32,
         at: Vec2,
         it: ItemId,
         kg: f32,
         size: u8,
         best: bool,
+        how: super::landing::How,
+        seed: u32,
     },
 }
 

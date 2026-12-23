@@ -132,6 +132,8 @@ pub struct Hooked {
     pub fresh: bool,
     seed: u32,
     was: Option<(Mood, bool)>,
+    /// Something bigger is on its way up.
+    stalked: bool,
     /// Seconds to the next sound of the fish and of the reel.
     next: [f32; 2],
 }
@@ -147,6 +149,10 @@ impl Hooked {
         self.beat += self.sign.pace * DT;
         (self.fresh, self.seed) = (self.fresh || new, f.seed);
         let mut say = |c: Cue, p: Vec2| cues.push((c, p, f.seed));
+        if f.stalked && !self.stalked {
+            say(Cue::Loom, at);
+        }
+        self.stalked = f.stalked;
         let now = (f.mood, f.warns().is_some());
         if self.was != Some(now) {
             self.was = Some(now);

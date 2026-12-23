@@ -19,23 +19,6 @@ use crate::sim::world::World;
 use glam::{Vec2, vec2};
 use std::f32::consts::PI;
 
-/// A fish just landed, held up for all to see.
-pub struct Banner {
-    pub t: f32,
-    pub it: ItemId,
-    pub kg: f32,
-    pub size: u8,
-    pub best: bool,
-}
-impl Banner {
-    pub fn long(&self) -> f32 {
-        [1.8, 3.4, 4.6][usize::from(self.size.min(2))]
-    }
-    pub fn done(&self) -> bool {
-        self.t > self.long()
-    }
-}
-
 /// A rod in somebody's hands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rod {
@@ -140,16 +123,6 @@ pub(super) fn rod(r: &mut Rig, at: &Atlas, hand: Vec2, dir: f32, rod: Rod, it: (
         r.out.rect(at.white, p.x, p.y, 1.0, 1.0, Look { glow: glow * k, ..Look::tint(c) });
     }
     tip
-}
-
-/// Where a line cast from the bank lies: on open water some steps ahead, or closer by when that is all there is.
-pub(super) fn ahead(w: &World, feet: Vec2, dir: f32) -> Option<Vec2> {
-    [4.4, 3.4, 2.4].into_iter().find_map(|far| {
-        let x = feet.x + dir * far;
-        let top = surface(w, vec2(x, feet.y - 0.5))?;
-        let open = (feet.y.floor() as i32 - 1..top.floor() as i32).all(|y| !w.solid(x.floor() as i32, y));
-        open.then_some(vec2(x, top) * PX)
-    })
 }
 
 /// The rod and line of one of the Kin at the water. Something on the hook drags the float about
@@ -373,6 +346,23 @@ impl Frame {
         let float = k.map(along).find(|p| p.y < top + 1.0).unwrap_or(from.lerp(end, 0.9));
         bobber(&mut self.world, at, float.round(), f.ten > 0.85);
         let out = if l.lava { &mut self.glow } else { &mut self.world };
+        if let Some((near, long)) = f.shadow() {
+            // Far bigger, and only a shape: it comes up from the deep of the open water, its nose at the other.
+            let way = vec2(f32::from(f.bank), -1.4).normalize();
+            let far = long * 0.2 + (1.0 - smooth(near)) * 70.0;
+            let mouth = end - way * far;
+            let shape = Swim {
+                at: vec2(mouth.x, mouth.y.min(bed - long * 0.2)),
+                nose: way.to_angle(),
+                long,
+                beat: t * 13.0,
+                wag: 0.4,
+                murk: 0.97 - 0.25 * near,
+                deep: if l.lava { [255, 236, 190] } else { [14, 24, 42] },
+                ..Swim::default()
+            };
+            fish(out, at, f.def().id, &shape);
+        }
         fish(out, at, f.def().id, &swim);
     }
 }

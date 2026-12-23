@@ -20,6 +20,7 @@ pub mod glimpse;
 pub mod ground;
 pub mod ice;
 mod icefish;
+pub mod landing;
 pub mod layers;
 pub mod light;
 pub mod logo;

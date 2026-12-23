@@ -436,7 +436,16 @@ impl Frame {
             r.feet += vec2(HEAD_AT * l.dir, -5.0)
                 - Vec2::from_angle(r.tilt).rotate(vec2(on_feet.x * l.dir, on_feet.y));
             let hand = on_feet + vec2(3.0, 10.0);
-            let h = Hands { hand, back: hand, head: on_feet, arm: 0.0, time, hat: who.hat, float: None };
+            let h = Hands {
+                hand,
+                back: hand,
+                head: on_feet,
+                arm: 0.0,
+                time,
+                hat: who.hat,
+                float: None,
+                tip: None,
+            };
             if let Some(w) = more.wear {
                 acts::wear(&mut r, at, w, &h);
             }

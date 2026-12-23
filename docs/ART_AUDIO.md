@@ -37,6 +37,10 @@
 
 The fish is a drawn body with a spine that bends (`gfx/fish.rs`). The rod is one pixel thin and bends with the pull. With no line out the float dangles from its tip (`gfx/angling.rs`).
 
+A bigger one that will take the fish is a dark shape first. It comes up from the deep of the open water with a low swell.
+
+**A catch** (`gfx/landing.rs`): the rod heaves, the water lifts and breaks, and the fish flies in an arc that is true to its weight, its nose over the top first, water running off it. What follows is a row of moments, each a pose, a face and how the fish lies, with everything between eased. Seven endings for a big one: into the arms, a slap left and right, slipping from wet hands, on the head like a hat, over them on to the bank, sitting down hard, flat on the back with the fish on top. The seed changes pace and length, and how it is shown at the end: held up, rocked, or weighed in both hands. Name and weight stand over them as plain text.
+
 **People in the weather** show it before any number does. In the cold their breath hangs white in the air, each at their own pace, and they hug themselves, shiver, stamp and blow on their hands. In the heat they sweat, pant and fan themselves. Coat, flap hat and straw hat are parts of the same moving figure (`gfx/clothes.rs`), so they bend with every pose, and a coat keeps the colour of the person in it.
 
 **A farewell** is quiet and takes its time. The dead lie on their back with folded hands and closed eyes, the hat beside the head and their lantern at their feet. The soul is the same person in pale light, with face, beard and hat, a thin dark rim and no legs. It has to be known at a glance at noon, in snow and in the ember. It sits up, looks round, goes to a friend if one is near, waves or lifts the hat, rises and comes apart into motes. They drift down, and where they land something grows that belongs to the country and the time of year. Small plants stand in clumps of one kind, tall inside, never in a row. The lantern goes out last. Sleepers lie the same way, with the blanket up to the belt.

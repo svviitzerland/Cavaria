@@ -117,6 +117,12 @@ impl Audio {
                 );
                 self.at(at, Voice { freq: 250.0 * j, to: 480.0 * j, vol: 0.03, dec: 0.07, delay: 0.3, ..d });
             }
+            // Something far bigger comes up from below.
+            Cue::Loom => {
+                let v = Voice { wave: Wave::Tri, freq: 41.0, to: 74.0, atk: 0.9, dec: 0.45, vol: 0.2, ..d };
+                self.at(at, Voice { cut: 700.0, ..v });
+                self.at(at, breath(0.05, 0.95, 0.4, 260.0, 0.0));
+            }
             Cue::Lap => {
                 self.rec(p, G::Splash, Shot { rate: 0.72, cut: 1300.0, ..sh(0.16) });
             }

@@ -1,14 +1,19 @@
 //! Fishing frame by frame. `life:rod:<n>` is the rod from carrying it to a tight line, `life:mood:<name>` one
 //! mood of a hooked fish from just before it to its end, and `life:fish:<n>` a whole fight, played by someone
 //! who reads the fish. `life:told:<n>` is the same with the words of the first fights, and in `life:both:<n>`
-//! another player fishes beside them. A last word changes the place, as in `life:mood:run:night`: `night`, `ice`, `lava`, or `glow` for a cave.
-use super::{set, step};
+//! another player fishes beside them. `life:land:<way>` is a catch from its last moment in the water until it is
+//! in the pack, ending `hop`, `arms`, `slap`, `slip`, `hat`, `over`, `seat` or `flat`, and `life:sign:<bolt|snatch>`
+//! what comes before those two. `life:lands:<way>,<way>:<seed>` shows several catches side by side, each by one of
+//! the Kin at a pool of their own. A last word changes the place, as in `life:mood:run:night`: `night`, `ice`, `lava`,
+//! or `glow` for a cave.
+use super::{crowd, set, step};
 use crate::shot::Studio;
 use crate::sim::db::{item, tile};
-use crate::sim::fishing::{Fight, Mood, data};
-use crate::sim::game::Game;
+use crate::sim::fishing::{Fight, Mood, Twist, data};
+use crate::sim::game::{Fx, Game};
 use crate::sim::guests::Cast;
 use crate::sim::inv::Stack;
+use crate::sim::landing::How;
 use crate::sim::nature::Line;
 use crate::sim::player::Input;
 use glam::{Vec2, vec2};
@@ -51,6 +56,52 @@ fn answer(f: &Fight, aim: Vec2, k: u32) -> Input {
     i
 }
 
+/// Several catches at once.
+fn side_by_side(
+    ways: &str,
+    seed: u32,
+    g: &mut Game,
+    s: &mut Studio,
+    shot: &mut dyn FnMut(&mut Game, &mut Studio, Vec2),
+) {
+    let (x, y) = set(g, s, "surface");
+    let ways: Vec<&str> = ways.split(',').collect();
+    crowd(g, ways.len());
+    let still = Input { aim: g.player.body.center(), ..Input::default() };
+    let place = |n: usize| x - 12 + 7 * n as i32;
+    for n in 0..ways.len() {
+        for (dx, dy) in (2..=4).flat_map(|dx| (1..4).map(move |dy| (dx, dy))) {
+            g.world.set(place(n) + dx, y + dy, tile::AIR);
+            g.world.set_liquid(place(n) + dx, y + dy, 255, false);
+        }
+    }
+    let mut run = |g: &mut Game, s: &mut Studio, ticks: usize| {
+        for _ in 0..ticks {
+            for (n, k) in g.kin.iter_mut().enumerate().take(ways.len()) {
+                k.reset_task();
+                (k.wait, k.facing) = (9.0, 1);
+                k.body.pos = vec2(place(n) as f32 + 0.5, y as f32 + 1.0);
+            }
+            step(g, s, &still, 1);
+        }
+    };
+    run(g, s, 10);
+    for (n, way) in ways.iter().enumerate() {
+        let named = |h: &How| format!("{h:?}").to_lowercase() == *way;
+        let how = data().landings.iter().map(|l| l.how).find(named).unwrap_or(How::Hop);
+        let d = &data().fish[n % 4];
+        let size = u8::from(how != How::Hop) + u8::from(how == How::Flat);
+        let kg = [d.big * 0.6, d.big * 1.2, d.giant * 1.1][usize::from(size)];
+        let at = vec2(place(n) as f32 + 3.6, y as f32 + 1.1);
+        let who = g.kin[n].id;
+        g.fx.push(Fx::Caught { who, at, it: d.id, kg, size, best: n == 1, how, seed: seed + n as u32 });
+    }
+    for ticks in [5, 8, 9, 10, 12, 14, 8, 8, 10, 14, 18, 22, 28, 36, 44, 52] {
+        run(g, s, ticks);
+        shot(g, s, vec2(x as f32, y as f32 - 1.2));
+    }
+}
+
 pub fn series(
     kind: &str,
     rest: &str,
@@ -59,6 +110,9 @@ pub fn series(
     shot: &mut dyn FnMut(&mut Game, &mut Studio, Vec2),
 ) {
     let (rest, place) = rest.split_once(':').unwrap_or((rest, ""));
+    if kind == "lands" {
+        return side_by_side(rest, place.parse().unwrap_or(1), g, s, shot);
+    }
     let seed: u32 = rest.parse().unwrap_or(1);
     s.fx.life.tips = kind == "told";
     // Only the ember rod holds in lava.
@@ -112,7 +166,35 @@ pub fn series(
     if let Some(m) = Mood::ALL.iter().find(|m| format!("{m:?}").to_lowercase() == rest) {
         (f.mood, f.next, f.left) = (if *m == Mood::Rest { Mood::Dive } else { Mood::Rest }, *m, 1.1);
     }
+    if kind == "land" {
+        // The first seed that ends this way.
+        let ends = |kg: f32| {
+            let near = |seed| {
+                let mut f = Fight::new(row, kg, 7.0, line.bobber, seed);
+                (f.dist, f.sta) = (0.7, 0.1);
+                f
+            };
+            (0..9999).map(near).find(|f| format!("{:?}", f.lands(false)).to_lowercase() == rest)
+        };
+        let Some(end) = [d.big * 1.15, d.giant * 1.1, d.big * 0.7].into_iter().find_map(ends) else { return };
+        f = end;
+    } else if kind == "sign" {
+        (f.mood, f.left, f.sta) = (Mood::Rest, 3.0, 0.505);
+        if rest == "bolt" {
+            (f.dist, f.changed) = (1.1, true);
+        } else {
+            f.twist = Twist::Snatch;
+        }
+    }
     line.fight = Some(f);
+    if kind == "land" || kind == "sign" {
+        let hands = Input { main: kind == "sign", ..still };
+        for t in 0..36 {
+            step(g, s, &hands, if t < 14 { 6 } else { 12 });
+            shot(g, s, at + vec2(2.2, -0.9));
+        }
+        return;
+    }
     if kind == "both" {
         // With a big one of their own.
         let (who, hook) = (g.kin[0].id, line.bobber - vec2(2.5, 0.0));

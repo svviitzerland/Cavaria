@@ -46,7 +46,7 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 - **Build homes anywhere.** Close in a room with walls, a door and a light. A bed makes a bedroom, a chest a storeroom. Miners live where their beds are, so an outpost deep down works deep.
 - **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them. Left alone, they build their own rooms, dig for stone, lay paths over cliffs, and set out for ore, for new land or for one of their own who is lost.
 - **Know your crew.** Every miner has their own body and moods. They tire, fall ill, quarrel, make up, play jokes and come to you with requests.
-- **Fish.** Small ones are quick. Big ones fight back, each in its own way.
+- **Fish.** Small ones are quick. Big ones fight back, each in its own way, and a heavy one knocks you over when it lands.
 - **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose. Goals and levels never run out.
 - **Live through the year.** Four seasons, with long summer days and a hard winter. Cherries blossom, fireflies come out on warm nights, the woods turn and shed their leaves, and snow lies on the roofs and keeps your steps. In winter wolves come down at night, and with luck you see the northern lights. Crops outside rest in the cold, so store food or grow it below ground.
 - **Mind the cold and the heat.** You see your miners' breath in the frost and they stamp their feet. They warm up at the fire in turns, and sew coats and hats before winter. So can you.

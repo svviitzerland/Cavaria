@@ -92,6 +92,8 @@ pub struct Nature {
     pub floating: bool,
     /// Seconds the cast has been flying. Once it lies on ice or is fast in it, whether that was said.
     pub flight: f32,
+    /// What the line has just brought up, still in the air (landing.rs).
+    pub coming: Option<super::landing::Coming>,
     /// Weather spell: 0 clear, 1 rain, 2 storm; and seconds until the sky changes its mind.
     pub sky: u8,
     pub spell: f32,

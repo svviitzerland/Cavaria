@@ -7,6 +7,7 @@
 //! same code. What runs once a tick for the whole world (creatures, Kin, weather) still looks at
 //! the first Lantern only; see docs/DECISIONS.md.
 use super::db::{ItemId, ItemKind, db, item_def};
+use super::fishing::Fight;
 use super::game::{Cmd, Fx, Game, MarkKind, Sfx};
 use super::kin::{Kin, Task};
 use super::nature::Line;
@@ -29,6 +30,8 @@ pub struct Guest {
     pub floating: bool,
     #[serde(skip)]
     pub flight: f32,
+    #[serde(skip)]
+    pub coming: Option<super::landing::Coming>,
 }
 
 /// Whose effect something is: the first Lantern's, or a guest's by peer. Effects of nobody in
@@ -82,6 +85,7 @@ impl Game {
         std::mem::swap(&mut n.line, &mut g.line);
         std::mem::swap(&mut n.floating, &mut g.floating);
         std::mem::swap(&mut n.flight, &mut g.flight);
+        std::mem::swap(&mut n.coming, &mut g.coming);
     }
 
     /// Everyone playing who can be hurt or helped right now: `None` for the first Lantern,
@@ -199,7 +203,15 @@ impl Game {
         super::colony::unpack(&mut player, &mut me, &mut self.ext.packs, &mut self.stores, false);
         let at = player.body.center();
         let name = me.name.clone();
-        self.ext.guests.push(Guest { peer, me: Some(me), player, line: None, floating: false, flight: 0.0 });
+        self.ext.guests.push(Guest {
+            peer,
+            me: Some(me),
+            player,
+            line: None,
+            floating: false,
+            flight: 0.0,
+            coming: None,
+        });
         self.fx.push(Fx::Ring { at, r: 5.0, color: [1.0, 0.8, 0.45], ping: false });
         self.fx_at(Sfx::Pickup, at);
         self.toast(
@@ -215,6 +227,9 @@ impl Game {
         let g = self.ext.guests.remove(i);
         // Whoever kept up with them goes back to following the first Lantern.
         self.ext.leads.retain(|l| l.1 != g.peer);
+        if let Some((it, n)) = g.coming.map(|c| c.left()) {
+            self.stores.add(it, n);
+        }
         let mut p = g.player;
         if let Some(mut k) = g.me {
             super::colony::stow(&mut p, &mut k, &mut self.ext.packs, &mut self.stores);
@@ -391,7 +406,10 @@ impl Cast {
         let stage = |l: &Line| (l.wait < 0.0, l.wait < 1.8);
         let lines = match (&self.line, &o.line) {
             (Some(a), Some(b)) => match (&a.fight, &b.fight) {
-                (Some(x), Some(y)) => !old && (x.n, x.bolts, x.help) == (y.n, y.bolts, y.help),
+                (Some(x), Some(y)) => {
+                    let word = |f: &Fight| (f.n, f.bolts, f.help, f.bolting, f.stalked);
+                    !old && word(x) == word(y)
+                }
                 (None, None) if self.floats => (stage(a), a.who) == (stage(b), b.who),
                 // On ice it slides by itself.
                 (None, None) => a.vel.y == 0.0 && b.vel.y == 0.0,

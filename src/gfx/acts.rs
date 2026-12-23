@@ -55,6 +55,8 @@ pub enum Prop {
     Fly(Option<ItemId>, f32, f32),
     /// A fishing rod, and how far it bends.
     Rod(f32),
+    /// What they have just caught, on its way or in their arms.
+    Catch(super::landing::Held),
     /// A match, and how high it burns: 0 is out.
     Match(f32),
     /// A lantern on its ring, swinging with the steps.
@@ -169,6 +171,7 @@ pub enum Cue {
     Lap,
     Leap,
     Mutter,
+    Loom,
 }
 
 /// A scene being shown.
@@ -261,7 +264,8 @@ pub struct Life {
     pub lines: Vec<(u32, f32, Hooked)>,
     /// Say in words what to do about a fish.
     pub tips: bool,
-    pub catch: Option<super::angling::Banner>,
+    /// What has just come out of the water, for everybody near.
+    pub catches: Vec<super::landing::Catch>,
     /// What is remembered of each creature in sight (beasts.rs).
     pub beasts: Vec<super::beasts::Beast>,
     beat: u32,
@@ -1272,19 +1276,11 @@ impl Effects {
             Fx::Passing { who, garb, seed, quiet, visit, grow } => {
                 self.passing(super::passing::Rite::new(who, *garb, *seed, *quiet, *visit, grow));
             }
-            Fx::Caught { at, it, kg, size, best } => {
-                self.life.catch =
-                    Some(super::angling::Banner { t: 0.0, it: *it, kg: *kg, size: *size, best: *best });
-                if *size > 0 {
-                    self.burst(
-                        *at - vec2(0.0, 1.0),
-                        [255, 224, 140],
-                        10 + 8 * u32::from(*size),
-                        4.0,
-                        0.7,
-                        4.0,
-                    );
-                }
+            Fx::Caught { who, at, it, kg, size, best, how, seed } => {
+                let (who, it, how, seed) = (*who, *it, *how, *seed);
+                let n = super::landing::Tale { who, it, kg: *kg, size: *size, best: *best, how, seed };
+                self.life.catches.retain(|c| c.who != who);
+                self.life.catches.push(super::landing::Catch::new(*at, &n));
             }
             _ => {}
         }
@@ -1428,12 +1424,7 @@ impl Effects {
         }
         ones.retain(|o| o.t < o.secs + 0.25);
         self.life.ones = ones;
-        if let Some(b) = &mut self.life.catch {
-            b.t += DT;
-            if b.done() {
-                self.life.catch = None;
-            }
-        }
+        self.catches_tick(w);
         self.said_tick();
         self.rites_tick();
     }
@@ -1468,6 +1459,19 @@ impl Effects {
             hooked.tick(c.line.and_then(|l| l.fight), at(c.line), k.body.center(), &mut self.life.cues);
             let act = stance(c, k.facing, clock, *since, &hooked.sign);
             self.life.anglers.extend(act.map(|a| (c.who, a)));
+        }
+        // Hands full of what has just come ashore, until they cast again.
+        for c in own.iter().chain(&g.ext.casts).filter(|c| c.line.is_some()) {
+            self.drop_catch(c.who);
+        }
+        let theirs = |c: &super::landing::Catch| {
+            let staged = c.little() && self.life.busy(c.who);
+            let feet = self.fig(c.who).filter(|_| !staged)?.pos * PX;
+            Some((c.who, c.act(feet, clock)?))
+        };
+        for (who, act) in self.life.catches.iter().filter_map(theirs).collect::<Vec<_>>() {
+            self.life.anglers.retain(|a| a.0 != who);
+            self.life.anglers.push((who, act));
         }
     }
 
@@ -1564,7 +1568,8 @@ impl Effects {
             }
             return if c.moving { upper(act) } else { act };
         }
-        if let Some((_, act)) = self.life.anglers.iter().find(|a| a.0 == c.id) {
+        let angler = self.life.anglers.iter().find(|a| a.0 == c.id);
+        if let Some((_, act)) = angler.filter(|_| !c.asleep && !c.downed) {
             let mut act = *act;
             act.more = keep(act.more);
             return if c.moving { upper(act) } else { act };
@@ -1758,6 +1763,8 @@ pub(super) struct Hands {
     pub hat: (&'static str, [u8; 3]),
     /// Where a line cast ahead of them lies on the water, in world pixels.
     pub float: Option<Vec2>,
+    /// The tip of the rod in their hands, in world pixels.
+    pub tip: Option<Vec2>,
 }
 
 /// Tears running down, one after the other.
@@ -1876,6 +1883,7 @@ pub(super) fn hold(r: &mut Rig, at: &Atlas, p: Prop, h: &Hands) {
     let mid = (h.hand + h.back) * 0.5;
     match p {
         Prop::None => {}
+        Prop::Catch(c) => super::landing::held(r, at, &c, h),
         Prop::Hand(it, size) => r.icon(at.items[it as usize], h.hand + vec2(0.8, 0.4), size),
         Prop::Both(it, size) => r.icon(at.items[it as usize], h.head + vec2(0.0, -11.0), size),
         Prop::Head(it) => r.icon(at.items[it as usize], h.head + vec2(-0.6, -8.6), 9.0),
