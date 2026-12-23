@@ -1,5 +1,6 @@
 //! Rendering: procedural art, lighting and the GPU pipeline.
 pub mod acts;
+mod ailing;
 pub mod air;
 pub mod angling;
 pub mod anim;
@@ -27,6 +28,7 @@ pub mod logo;
 pub mod moments;
 pub mod passing;
 mod pool;
+pub mod props;
 pub mod renderer;
 mod rest;
 mod saplings;

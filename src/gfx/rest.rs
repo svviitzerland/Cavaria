@@ -4,7 +4,7 @@
 //! together on a small sheet before any of it is drawn, which gives all of it one outline.
 use super::acts::{self, Hands, More};
 use super::anim::{Act, Face};
-use super::arrive::Pose;
+use super::arrive::{Pose, smooth};
 use super::art::garb_look;
 use super::atlas::Atlas;
 use super::camera::PX;
@@ -20,7 +20,7 @@ use glam::{Vec2, vec2};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// A letter a pixel, `.` being nothing. What the letters are is in `Dyes::base`.
-type Pic = [&'static str];
+pub(super) type Pic = [&'static str];
 
 /// Somebody on their back, the head to the left. The middle of the lowest row is where they lie.
 const LAID: [&str; 9] = [
@@ -63,6 +63,8 @@ const ARMS: [[&str; 9]; 3] = [
         "",
     ],
 ];
+/// A wet cloth on a hot brow.
+const CLOTH: [&str; 9] = ["..WWV", ".WWWV", ".WV", ".V", "", "", "", "", ""];
 /// Beards, combed down over the chest.
 const LAID_BEARDS: [[&str; 9]; 3] = [
     ["", "", "........HH", ".........HHHH", ".......HHHHHHH", ".......hHHHHH", "........hhh", "", ""],
@@ -250,6 +252,8 @@ impl Dyes {
             b'R' => ([190, 66, 58], 2),
             b'I' => ([112, 116, 134], 2),
             b'Y' => (self.lamp, 2),
+            b'W' => ([214, 230, 242], 3),
+            b'V' => ([214, 230, 242], 1),
             _ => panic!("no colour for the letter {}", letter as char),
         }
     }
@@ -287,7 +291,15 @@ impl Sheet {
     }
     /// Lays a picture down as `part`, its point `own` at `to` in the world, turned about that by
     /// `rot`, mirrored if `dir` is below 0 and stretched downwards by `long`.
-    fn stamp(&mut self, part: u8, pic: &Pic, own: Vec2, (to, rot): (Vec2, f32), dir: f32, long: f32) {
+    pub(super) fn stamp(
+        &mut self,
+        part: u8,
+        pic: &Pic,
+        own: Vec2,
+        (to, rot): (Vec2, f32),
+        dir: f32,
+        long: f32,
+    ) {
         let to = to - self.zero;
         let (there, back) = (Vec2::from_angle(rot), Vec2::from_angle(-rot));
         // Only where the picture comes to lie.
@@ -327,6 +339,17 @@ impl Sheet {
             }
         }
     }
+    /// All of it as it is, in the colours of `dye`, with a dark line round it.
+    pub fn inked(&self, out: &mut Batch, at: &Atlas, look: Look, dye: impl Fn(u8) -> Rgb) {
+        self.draw(out, at, look, |(x, y)| {
+            let own = |c: Option<(u8, u8)>| c.map(|c| dye(c.1));
+            let c = own(self.get((x, y))).or_else(|| {
+                let next = BESIDE.iter().find_map(|d| own(self.get((x + d.0, y + d.1))));
+                next.map(|c| mix(c, OUTLINE, 0.78))
+            });
+            c.map(|c| [c[0], c[1], c[2], 255])
+        });
+    }
     /// Whether a pixel is still there when only `whole` of all are left.
     fn holds((x, y): (i32, i32), whole: f32) -> bool {
         whole >= 1.0 || (hash2(x, y) % 1000) as f32 / 1000.0 < whole
@@ -362,6 +385,10 @@ pub(super) struct Lying {
     /// lamp still burns, 0 to 1.
     pub hat: f32,
     pub lamp: f32,
+    /// The far arm is raised, at this angle.
+    pub calls: Option<f32>,
+    /// A cool cloth on the brow: somebody looks after them.
+    pub cloth: bool,
 }
 impl Default for Lying {
     fn default() -> Self {
@@ -375,6 +402,8 @@ impl Default for Lying {
             high: 0.0,
             hat: 1.0,
             lamp: 0.0,
+            calls: None,
+            cloth: false,
         }
     }
 }
@@ -386,7 +415,7 @@ impl Frame {
         let mut dyes = Dyes::of(k, &who);
         dyes.skin = mix(mix(who.skin, more.tint.0, more.tint.1), [206, 212, 232], l.pale);
         dyes.lamp = mix([104, 108, 126], dyes.lamp, l.lamp);
-        let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
+        let grey = if k.muted > 0.0 { 0.65 } else { super::ailing::faded(more) };
         let tone = |letter: u8| {
             let (c, step) = dyes.base(letter);
             mix(mix(ramp(c)[step], [120, 120, 134], grey), [208, 222, 255], 0.6 * l.light)
@@ -415,21 +444,26 @@ impl Frame {
 
         let floor = mid - vec2(0.0, l.high);
         let mut s = Sheet::new(floor);
+        let up = f32::from(u8::from(l.breath)) + f32::from(u8::from(more.girth > 0.12));
+        if let Some(a) = l.calls {
+            s.stamp(0, &ARM, vec2(1.5, 1.0), (floor + vec2(-2.5 * l.dir, -4.0 - up), a), l.dir, 1.0);
+        }
         let mut lay = |pic: &Pic, up: f32| {
             s.stamp(0, pic, vec2(14.0, 9.0), (floor - vec2(0.0, up), 0.0), l.dir, 1.0);
         };
-        let up = f32::from(u8::from(l.breath)) + f32::from(u8::from(more.girth > 0.12));
         lay(&LAID, 0.0);
         lay(&CHEST, up);
         if let Some(b) = who.beard_no() {
             lay(&LAID_BEARDS[b], 0.0);
         }
         lay(&ARMS[l.hands.min(2)], up);
+        if l.cloth {
+            lay(&CLOTH, 0.0);
+        }
         show(&s);
 
-        // Whatever an illness puts on a head or a hand belongs to somebody upright: the same,
-        // turned over.
-        if more.wear.is_some() || more.ail.is_some() {
+        // A scarf belongs to somebody upright: the same, turned over.
+        if let Some(w) = more.wear {
             let mut r = Rig::plain(&mut self.world, floor, l.dir);
             let on_feet = vec2(0.8, -15.2);
             r.tilt = -l.dir * FRAC_PI_2;
@@ -446,12 +480,11 @@ impl Frame {
                 float: None,
                 tip: None,
             };
-            if let Some(w) = more.wear {
-                acts::wear(&mut r, at, w, &h);
-            }
-            if let Some(a) = more.ail {
-                acts::ailing(&mut r, at, a, &h);
-            }
+            acts::wear(&mut r, at, w, &h);
+        }
+        if let Some((cause, _)) = more.ail {
+            let brow = floor + vec2(HEAD_AT * l.dir, -11.0);
+            super::ailing::about(&mut self.world, at, cause, (brow, l.dir), (time, k.id));
         }
     }
 
@@ -477,6 +510,23 @@ impl Frame {
         });
     }
 
+    /// Somebody who cannot get up. They raise an arm and wave, let it sink, and try again.
+    pub(super) fn fallen(&mut self, at: &Atlas, k: &Kin, more: &More, feet: Vec2, time: f32) {
+        let own = (hash2(k.id as i32, 29) % 100) as f32 / 100.0;
+        let t = (time * (0.9 + own * 0.2) + own * 7.0) % 3.6;
+        let raised = smooth(t / 0.45) * (1.0 - smooth((t - 2.3) / 0.6));
+        let wave = (t * 7.5).sin() * 0.32 * raised;
+        let l = Lying {
+            dir: f32::from(k.facing),
+            hands: 1,
+            breath: (time * 4.6 + own * TAU).sin() > 0.0,
+            calls: Some(-FRAC_PI_2 * (1.0 + raised) + wave),
+            pale: 0.25,
+            ..Default::default()
+        };
+        self.lying(at, k, more, feet, &l, time);
+    }
+
     /// Somebody asleep, in the bed at their feet or on the bare floor.
     pub(super) fn sleeper(&mut self, at: &Atlas, k: &Kin, act: &Act, feet: Vec2, bed: bool, time: f32) {
         // The pillow is on the left.
@@ -489,6 +539,7 @@ impl Frame {
             hands: (own * 3.0) as usize,
             breath: breath > 0.1,
             high: if bed { BED } else { 0.0 },
+            cloth: act.more.tended,
             ..Default::default()
         };
         let mid = feet + vec2(act.jitter, 0.0);
@@ -689,6 +740,28 @@ mod tests {
                 let (lo, hi) = f.glow.bounds();
                 assert!(hi.y - lo.y > 1.3 * (hi.x - lo.x), "{n}: a soul stands, {lo} to {hi}");
                 assert!(lamp.x * dir > 3.0 && lamp.y < lo.y + 8.0, "{n}: its lamp is at {lamp}");
+            }
+        }
+    }
+
+    /// Asleep in a bed the head is on the pillow, whichever way they came to it. On the ground they
+    /// lie the way they were facing from, and nobody lies on their face.
+    #[test]
+    fn a_head_belongs_on_the_pillow() {
+        let at = Atlas::build();
+        let mut k = people()[7].clone();
+        k.body.pos = vec2(0.5, 1.0);
+        for facing in [1, -1] {
+            k.facing = facing;
+            for bed in [true, false] {
+                let act = Act::default();
+                let mut f = Frame::default();
+                f.sleeper(&at, &k, &act, Vec2::ZERO, bed, 0.0);
+                // The hat stands behind the head, and is what reaches furthest.
+                let (lo, hi) = f.world.bounds();
+                let left = -lo.x > hi.x + 6.0;
+                assert_eq!(left, bed || facing > 0, "bed {bed}, facing {facing}: {lo} to {hi}");
+                assert!(-lo.y < if bed { 20.0 } else { 13.0 }, "they do not lie: {lo}");
             }
         }
     }

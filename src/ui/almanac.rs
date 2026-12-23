@@ -71,7 +71,7 @@ const START: [(&str, &str); 20] = [
     ),
     (
         "Bodies, sleep and illness",
-        "No two Kin are built alike. The Kin panel shows strength, stamina and health, and each grows with use. Tired Kin slow down, yawn and stumble, so let them sleep. Illness has a cause: cold and wet, doubtful food, spores, a wound left alone, the Hush, or no sleep. You can see it on them. Rest in a warm room, tea or soup, and a friend at the bedside mend it. Stand beside them with something that helps and press E to give it. Only long neglect can kill, and never without warning.",
+        "No two Kin are built alike. The Kin panel shows strength, stamina and health, and each grows with use. Tired Kin slow down, yawn and stumble, so let them sleep. Illness has a cause: cold and wet, doubtful food, spores, a wound left alone, the Hush, or no sleep. You can tell which it is by how they carry themselves: shaking, doubled over, coughing, on a stick, staring or drooping. Rest in a warm room, tea or soup, and a friend at the bedside mend it. Stand beside them with something that helps and press E to give it. Only long neglect can kill, and never without warning.",
     ),
     (
         "Cold and heat",

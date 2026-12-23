@@ -888,6 +888,24 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
                 c.panels.show(Screen::Kin);
             }
         }
+        // People talk among others with name tags, under the whole HUD.
+        "talk" => {
+            let at = c.game.player.body.pos;
+            c.game.next_tide = 99;
+            assert!(c.game.stage_now("staring_contest", at + vec2(3.0, 0.0), 1, 0));
+            for (n, k) in c.game.kin.iter_mut().enumerate().skip(2) {
+                k.body.pos = at + vec2([5.6, -2.6, -5.0][n % 3], 0.0);
+                (k.body.was, k.wait) = (k.body.pos, 9.0);
+                if n == 2 {
+                    let color = crate::sim::arrive::guest_color(k.id);
+                    let name = "Ada".into();
+                    c.game.ext.seats.push(crate::sim::guests::Seat { kin: k.id, name, color, host: false });
+                }
+            }
+            for _ in 0..60 * 4 {
+                c.update(DT, &keys, win);
+            }
+        }
         "raid" => {
             c.game.begin_raid();
             for _ in 0..60 * 12 {

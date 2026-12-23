@@ -448,6 +448,7 @@ impl Rite {
             high: self.place.as_ref().map_or(0.0, |p| p.bed),
             hat: if self.quiet { 1.0 } else { t / 0.4 },
             lamp: if self.home.is_some() { 1.0 } else { 1.0 - smooth((t - k.still + 0.3) / 0.3) },
+            ..Default::default()
         }
     }
 
@@ -789,7 +790,9 @@ impl Frame {
             let a = burns * (26.0 + 70.0 * dark);
             self.halo(at.soft, foot - vec2(0.0, 6.0), 34.0, [255, 190, 96, a as u8]);
         }
-        if (0.0..2.0).contains(&since) {
+        // Under water it never burned.
+        let smokes = r.place.as_ref().is_none_or(|p| !p.wet);
+        if smokes && (0.0..2.0).contains(&since) {
             for i in 0..7 {
                 let u = since - i as f32 * 0.12;
                 if u > 0.0 {

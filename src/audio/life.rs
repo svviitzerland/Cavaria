@@ -173,6 +173,7 @@ impl Audio {
                 self.at(at, hum(470.0, 400.0, 0.045, 0.16, 0.12));
             }
             Cue::Hum => self.at(at, Voice { atk: 0.1, ..hum(220.0, 196.0, 0.03, 0.5, 0.1) }),
+            Cue::Splash => self.rec(p, G::Splash, Shot { rate: 1.35, ..sh(0.5) }),
             Cue::Thud => self.rec(p, G::Land, Shot { rate: 1.25, delay: 0.12, ..sh(0.4) }),
             Cue::Brush => {
                 for i in 0..3 {

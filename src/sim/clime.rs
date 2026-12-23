@@ -2,6 +2,8 @@
 //! comes to change it changes it for everything at once. The time of year comes in here (season.rs).
 use super::db::{BiomeId, tile};
 use super::game::Game;
+use super::passing;
+use super::rng::hash2;
 use super::season::{LANDS, SLEET};
 use super::world::World;
 use glam::Vec2;
@@ -61,6 +63,47 @@ pub fn land_name(c: u8) -> &'static str {
         .unwrap_or("open sky")
 }
 
+/// Where rain gathers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Puddle {
+    /// Its middle, half of its width, and the floor it lies on.
+    pub x: f32,
+    pub half: f32,
+    pub y: i32,
+}
+/// Columns to a stretch of ground, which has one puddle at most.
+pub const STRETCH: i32 = 9;
+/// Rows of open air it takes over it.
+const OPEN: i32 = 12;
+
+impl World {
+    /// The puddle of the stretch of ground around a column, once it rains there: always in the same
+    /// place, on level ground of the land's own under the open sky.
+    pub fn puddle(&self, x: i32) -> Option<Puddle> {
+        let n = x.div_euclid(STRETCH);
+        let h = hash2(n, self.seed as i32 ^ 0x5eaf);
+        if h.is_multiple_of(5) {
+            return None;
+        }
+        let mid = n * STRETCH + 2 + (h >> 8) as i32 % (STRETCH - 4);
+        let y = self.surface_at(mid);
+        let bed = |x: i32| {
+            self.surface_at(x) == y
+                && passing::wild(self, x, y)
+                && !self.solid(x, y - 1)
+                && self.dry(x, y - 1)
+        };
+        let half = 1.05 + (h >> 16 & 3) as f32 * 0.2;
+        ((mid - 2..=mid + 2).all(bed)
+            && (2..OPEN).all(|d| !self.solid(mid, y - d))
+            && self.falls(mid) == Falls::Rain)
+            .then_some(Puddle { x: mid as f32 + 0.5, half, y })
+    }
+    fn dry(&self, x: i32, y: i32) -> bool {
+        self.liquid(x, y).0 == 0
+    }
+}
+
 impl Game {
     /// How warm a spot is, from the land, height or depth, hour, weather, and any fire or lava
     /// close by: -1 bitter, 0 mild, 1 scorching.
@@ -116,5 +159,29 @@ mod tests {
         g.stand_in(3);
         assert!(g.warmth(g.player.body.pos) > HOT);
         assert!(g.warmth(vec2(g.player.body.pos.x, -60.0)) < g.warmth(g.player.body.pos) - 0.5);
+    }
+
+    /// Rain gathers here and there on level ground under the open sky, always in the same places.
+    #[test]
+    fn puddles_lie_on_level_ground() {
+        let mut all = 0;
+        for seed in 1..=6 {
+            let mut g = Game::new(seed);
+            g.set_date(8.3);
+            let hx = g.world.hearth.0;
+            for n in -20..=20 {
+                let Some(p) = g.world.puddle(hx + n * STRETCH) else { continue };
+                all += 1;
+                let mid = p.x.floor() as i32;
+                let level = |x: i32| g.world.surface_at(x) == p.y && g.world.solid(x, p.y);
+                assert!((mid - 1..=mid + 1).all(level), "not level at {mid}");
+                let from = mid.div_euclid(STRETCH) * STRETCH;
+                assert!((from..from + STRETCH).all(|x| g.world.puddle(x) == Some(p)), "one to a stretch");
+                g.world.set(mid, p.y - 4, tile::PLANKS);
+                assert_eq!(g.world.puddle(mid), None, "no rain falls through a roof");
+            }
+        }
+        println!("{all} puddles on 246 stretches");
+        assert!((40..200).contains(&all), "{all} puddles");
     }
 }

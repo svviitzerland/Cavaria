@@ -55,6 +55,8 @@ pub struct Effects {
     pub bolt: [f32; 4],
     /// Wind the particles feel, -1..1.
     pub wind: f32,
+    /// How much rain has gathered on the ground, 0..1.
+    pub wet: f32,
     last_flash: f32,
     /// Seconds before the sky may flash again: storms stay rare flickers, never a strobe.
     bolt_rest: f32,
@@ -99,6 +101,7 @@ impl Default for Effects {
             shake_scale: 1.0,
             bolt: [0.0; 4],
             wind: 0.0,
+            wet: 0.0,
             last_flash: 0.0,
             bolt_rest: 0.0,
             arrivals: vec![],

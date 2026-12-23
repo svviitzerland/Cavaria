@@ -714,13 +714,7 @@ pub fn act(f: Option<&Fig>, c: &Ctx) -> Act {
     if (time + id * 0.37) % period < 0.11 {
         a.face = Face::Shut;
     }
-    if c.downed {
-        // Reaching out for help.
-        a.arms = Some(([0.3, 2.4 + (time * 2.5 + id).sin() * 0.3], 1.0));
-        a.face = Face::Shut;
-        return a;
-    }
-    if c.asleep {
+    if c.downed || c.asleep {
         a.face = Face::Shut;
         return a;
     }

@@ -118,7 +118,7 @@ pub fn ground_at(g: &Game, x: i32, y: i32) -> &'static Ground {
 }
 /// How much snow has to lie on a country to make it one of snow, 0 to 1. With less of it level ground is bare already
 /// (`gfx/cover.rs`), as on the first morning of a world.
-const SNOWED: f32 = 0.45;
+pub(super) const SNOWED: f32 = 0.45;
 /// Ground that things grow in by themselves, not what somebody laid or tends.
 pub fn wild(w: &World, x: i32, y: i32) -> bool {
     use tile::{ASH, CLAY, CLOUDSTONE, DIRT, GRASS, MOSSLOAM, SAND, SNOW, STONE};

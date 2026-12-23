@@ -435,12 +435,12 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     room_tags(p, v);
     // life: what lies over the world, and what is said, clear of the tags.
     super::life::overlay(p, g, v.cam, v.win, v.life, &mut taken);
+    if v.plan.is_none() && pl.dead <= 0.0 {
+        taken.extend(super::hints::draw(p, v.hints, g, v.cam, v.win));
+    }
     super::say::words(p, v.cam, v.win, v.words, &v.life.said, &taken);
     if v.plan.is_none() && pl.dead <= 0.0 && !p.over {
         dig_ring(p, v);
-    }
-    if v.plan.is_none() && pl.dead <= 0.0 {
-        super::hints::draw(p, v.hints, g, v.cam, v.win);
     }
 
     // Health, breath, flow and buffs down the left rail, the same way the right column is laid out.

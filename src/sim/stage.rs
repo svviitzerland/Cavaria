@@ -10,12 +10,14 @@
 //!   bodies and tells every screen with one `Fx::Scene`. Each screen reads the same data file
 //!   for the poses, the words and the things in hand (gfx/acts.rs).
 use super::body::DT;
-use super::clime::Falls;
-use super::db::{Ai, ItemId, find_item, item_def, tile};
+use super::clime::{Falls, STRETCH};
+use super::db::{Ai, ItemId, TileId, find_item, item_def, tile};
 use super::feel::Dress;
 use super::game::{Fx, Game, Sfx};
 use super::kin::{SKILLS, Task, Trait};
 use super::life::{Dice, Tired};
+use super::mobs::Mob;
+use super::passing::SNOWED;
 use super::path::{self, P};
 use super::rng::hash2;
 use super::world::FULL;
@@ -108,6 +110,10 @@ pub enum Do {
     Fan,
     Pant,
     Dress,
+    /// Hand against hand, over a stump.
+    Wrestle,
+    /// A hand over the shoulder, down the back and nearly there.
+    Scratch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -155,8 +161,12 @@ pub(super) enum When {
     Water,
     Player,
     PlayerJumps,
+    /// A harmless creature. It holds still for as long as somebody is busy with it.
     Critter,
+    /// `flower`, `mushroom` or `stump`, which is anything low and round to put an elbow on.
     Near(String),
+    /// Rain that has gathered on level ground (clime.rs).
+    Puddle,
     Stock(String),
     StockFood,
     Trait(Trait),
@@ -224,6 +234,12 @@ pub struct Scene {
     w: f32,
     #[serde(default = "two")]
     rest: f32,
+    /// Played beside the thing that `when` asks for, this many tiles ahead of person 0.
+    #[serde(default, deserialize_with = "some")]
+    pub by: Option<f32>,
+    /// Tiles from person 0 to the next.
+    #[serde(default = "arm")]
+    apart: f32,
     pub beats: Vec<Beat>,
     pub(super) end: Vec<(f32, End)>,
     /// Seconds from first to last.
@@ -232,6 +248,9 @@ pub struct Scene {
 }
 fn two() -> f32 {
     2.0
+}
+fn arm() -> f32 {
+    1.35
 }
 impl Scene {
     /// How far to each side anyone goes.
@@ -243,8 +262,19 @@ impl Scene {
     /// Where person `w` stands to begin with, from person 0. At the water everyone else keeps
     /// to the dry side.
     fn slot(&self, w: usize) -> f32 {
-        let s = [0.0, 1.35, -1.35][w.min(2)];
+        let s = [0.0, self.apart, -self.apart][w.min(2)];
         if self.kind == Kind::Shore { -s } else { s }
+    }
+    /// The thing it is played beside, and how many tiles ahead of person 0 that is.
+    pub fn about(&self) -> Option<(&str, f32)> {
+        let name = self.when.iter().find_map(|w| match w {
+            When::Fire => Some("campfire"),
+            When::Near(n) => Some(n.as_str()),
+            When::Critter => Some("critter"),
+            When::Puddle => Some("puddle"),
+            _ => None,
+        });
+        name.zip(self.by)
     }
     /// The beat person `w` is in at `t`, the last to have begun.
     pub fn beat(&self, w: usize, t: f32) -> Option<&Beat> {
@@ -299,6 +329,8 @@ pub struct Play {
     pub seed: u32,
     pub why: u8,
     pub it: ItemId,
+    /// The creature it is about.
+    beast: Option<u32>,
     text: String,
     /// Tick by which everyone must be there.
     by: u64,
@@ -345,11 +377,19 @@ const STROLL: i32 = 130;
 const WALK: usize = 2000;
 /// Tiles of water worth a line.
 const POOL: usize = 24;
+/// How far a thing may be from somebody who is to play with it, in tiles.
+const CLOSE: f32 = 7.0;
 
 impl Game {
     /// Is this person in a scene that has begun?
     pub fn on_stage(&self, id: u32) -> bool {
         self.ext.life.stage.plays.iter().any(|p| p.begun && p.cast.contains(&id))
+    }
+
+    /// The one person this creature has eyes for, and where they are: it holds still for them.
+    pub(super) fn plays_with(&self, beast: u32) -> Option<f32> {
+        let p = self.ext.life.stage.plays.iter().find(|p| p.beast == Some(beast))?;
+        self.kin.iter().find(|k| k.id == p.cast[0]).map(|k| k.body.pos.x)
     }
 
     /// Someone does one thing for a moment, seen on every screen.
@@ -495,6 +535,11 @@ impl Game {
         if self.tick.is_multiple_of(20) && (self.tense() || self.threatened(p.at)) {
             return Go::Cut;
         }
+        // Somebody else may have taken an interest in the creature.
+        let gone = |id| !self.mobs.iter().any(|m| m.id == id && m.hp > 0.0 && m.anger <= 0.0);
+        if p.beast.is_some_and(gone) {
+            return Go::Cut;
+        }
         if !p.begun {
             if self.tick > p.by {
                 return Go::Cut;
@@ -566,6 +611,17 @@ impl Game {
                 && let Some(say) = words(b, n, p.seed, p.why, p.it, &p.text)
             {
                 self.kin[*i].think(say);
+            }
+            // Whatever makes them jump is right in front of them, and jumps as well.
+            if b.t >= first
+                && b.t < p.t
+                && b.d == Do::Startle
+                && let Some(m) = self.mobs.iter_mut().find(|m| Some(m.id) == p.beast)
+            {
+                m.body.vel = vec2(-3.0 * f32::from(p.dir), -7.5);
+                m.facing = -p.dir;
+                let at = m.body.center();
+                self.fx_at(Sfx::Chatter, at);
             }
         }
         Go::On
@@ -663,7 +719,7 @@ impl Game {
         let (id, seed) = (d.u32(), d.u32());
         let (why, it) = cast.get(1).and_then(|b| self.between(cast[0], *b)).map_or((0, 0), |g| (g.why, g.it));
         let (by, text) = (self.tick + 14 * 60, String::new());
-        Play { id, scene, cast, t: 0.0, begun: false, at, dir, seed, why, it, text, by }
+        Play { id, scene, cast, t: 0.0, begun: false, at, dir, seed, why, it, beast: None, text, by }
     }
 
     /// Level, open floor for all of a scene.
@@ -672,9 +728,20 @@ impl Game {
         let y = (at.y - 0.1).floor() as i32;
         let d = f32::from(dir);
         let (x0, x1) = ((at.x + a * d).min(at.x + b * d), (at.x + a * d).max(at.x + b * d));
+        let snowy = sc.when.iter().any(|w| matches!(w, When::Snowy));
         (x0.floor() as i32..=x1.floor() as i32).all(|x| {
-            path::spot(&self.world, x, y) && self.world.get(x, y) != tile::DOOR && !self.world.solid(x, y)
+            path::spot(&self.world, x, y)
+                && self.world.get(x, y) != tile::DOOR
+                && !self.world.solid(x, y)
+                && (!snowy || self.snow_underfoot(x, y))
         })
+    }
+    /// Is there snow to scoop up where somebody stands: snow ground, or what lies on open ground in
+    /// winter?
+    fn snow_underfoot(&self, x: i32, y: i32) -> bool {
+        let w = &self.world;
+        let lies = || self.ext.year.snow[usize::from(w.climate_at(x))] > SNOWED;
+        w.get(x, y + 1) == tile::SNOW || y + 1 == w.surface_at(x) && lies()
     }
 
     /// Picks and starts a scene that fits someone's quiet moment. Everybody at ease is asked before it
@@ -784,6 +851,10 @@ impl Game {
             let Some(p) = self.stone_to_visit(a) else { return false };
             at = p;
         }
+        let thing = sc.when.iter().find_map(|w| self.thing(i, w)).zip(sc.by);
+        if sc.by.is_some() && thing.is_none() {
+            return false;
+        }
         let mut cast = vec![i];
         while cast.len() < sc.cast {
             let w = cast.len();
@@ -793,11 +864,18 @@ impl Game {
             };
             cast.push(j);
         }
-        let feet = vec2(at.0 as f32 + 0.5, at.1 as f32 + 1.0);
-        let side = cast.get(1).map_or(1, |j| if self.kin[*j].body.pos.x >= me.x { 1 } else { -1 });
+        // Beside what it is about, or right where they are.
+        let place = |d: i8| match thing {
+            Some(((foot, _), by)) => vec2(foot.x - by * f32::from(d), foot.y),
+            None => vec2(at.0 as f32 + 0.5, at.1 as f32 + 1.0),
+        };
+        let to = thing.map_or(cast.get(1).map_or(me.x, |j| self.kin[*j].body.pos.x), |t| t.0.0.x);
+        let side = if to >= me.x { 1 } else { -1 };
         let sides = if dir != 0 { vec![dir] } else { vec![side, -side] };
-        let Some(d) = sides.into_iter().find(|d| self.level(feet, *d, sc)) else { return false };
+        let Some(d) = sides.into_iter().find(|d| self.level(place(*d), *d, sc)) else { return false };
         dir = d;
+        let feet = place(d);
+        at.1 = (feet.y - 0.5).floor() as i32;
         let mut ways = vec![];
         for (w, j) in cast.iter().enumerate() {
             let from = self.kin[*j].tile();
@@ -816,6 +894,7 @@ impl Game {
         let ids: Vec<u32> = cast.iter().map(|j| self.kin[*j].id).collect();
         let mut p = self.new_play(n, ids, feet, dir);
         p.by = self.tick + 6 * 60 + steps * 24;
+        p.beast = thing.and_then(|t| t.0.1);
         if sc.kind == Kind::Shore {
             p.it = self.shore_fish(at, dir);
         }
@@ -865,9 +944,6 @@ impl Game {
         let (x, y) = k.tile();
         let nat = &self.ext.nature.weather;
         let top = y <= self.world.surface_at(x) + 3 && self.ext.rooms.at((x, y)).is_none();
-        let near = |r: i32, f: &dyn Fn(i32, i32) -> bool| {
-            (y - 2..=y + 2).any(|ty| (x - r..=x + r).any(|tx| f(tx, ty)))
-        };
         // What the weather is like, whatever they have put on against it.
         let bare = || self.comfort((x, y), Dress { wet: k.body.wet, ..Dress::default() });
         match w {
@@ -876,7 +952,7 @@ impl Game {
             When::Rain => nat.rain > 0.3 && self.world.falls(x) == Falls::Rain,
             When::Dry => nat.rain < 0.3 || !top,
             When::Windy => nat.wind.abs() > 0.35,
-            When::Snowy => near(4, &|a, b| self.world.get(a, b) == tile::SNOW),
+            When::Snowy => self.snow_underfoot(x, y),
             When::Cold | When::OrNightCold => bare().cold > 0.05 || self.is_night(),
             When::Hot => bare().hot > 0.12,
             When::Lean => self.before_winter(),
@@ -884,7 +960,7 @@ impl Game {
             When::Day => !self.is_night() && self.daylight() > 0.7,
             When::Dawn => self.time < 0.09,
             When::Evening => self.time > self.night_start() - 0.16 && self.time < self.night_start() + 0.08,
-            When::Fire => near(5, &|a, b| matches!(self.world.get(a, b), tile::CAMPFIRE | tile::HEARTH)),
+            When::Fire | When::Near(_) | When::Critter | When::Puddle => self.thing(i, w).is_some(),
             When::Room => self.ext.rooms.at((x, y)).is_some(),
             When::Fed => self
                 .ext
@@ -904,11 +980,6 @@ impl Game {
                 let h = self.ext.life.stage.hops;
                 h.0 >= 2 && self.tick < h.1 + 120 && self.person_near(k.body.center(), 10.0).is_some()
             }
-            When::Critter => self.critter(k.body.center()).is_some(),
-            When::Near(t) => match t.as_str() {
-                "flower" => near(5, &|a, b| self.world.get(a, b) == tile::FLOWER),
-                _ => near(6, &|a, b| matches!(self.world.get(a, b), tile::MUSHROOM | tile::GLOWCAP)),
-            },
             When::Stock(it) => self.stores.get(find_item(it)) > 0,
             When::StockFood => self.food_days() > 1.5 && self.best_food().is_some(),
             When::Trait(t) => k.has(*t),
@@ -916,11 +987,45 @@ impl Game {
         }
     }
 
-    /// A harmless creature close by.
-    fn critter(&self, at: Vec2) -> Option<usize> {
-        self.mobs
-            .iter()
-            .position(|m| m.def().ai == Ai::Graze && m.hp > 0.0 && m.body.center().distance(at) < 7.0)
+    /// The nearest thing that a condition is about, if it is about one: the middle of its foot, and
+    /// whose that is if it lives.
+    fn thing(&self, i: usize, want: &When) -> Option<(Vec2, Option<u32>)> {
+        let at = self.kin[i].body.pos;
+        let (x, y) = self.kin[i].tile();
+        let close = |p: Vec2| (p.x - at.x).abs() < CLOSE && (p.y - at.y).abs() < 2.5;
+        let near = |a: &Vec2, b: &Vec2| a.distance(at).total_cmp(&b.distance(at));
+        let of = |is: &dyn Fn(TileId) -> bool| {
+            let r = CLOSE as i32;
+            let around = (y - 2..=y + 2).flat_map(|b| (x - r..=x + r).map(move |a| (a, b)));
+            around
+                .filter(|p| is(self.world.get(p.0, p.1)))
+                .map(|p| vec2(p.0 as f32 + 0.5, p.1 as f32 + 1.0))
+                .min_by(near)
+                .map(|p| (p, None))
+        };
+        match want {
+            When::Fire => of(&|t| matches!(t, tile::CAMPFIRE | tile::HEARTH)),
+            When::Near(n) if n == "flower" => of(&|t| t == tile::FLOWER),
+            When::Near(n) if n == "stump" => of(&|t| matches!(t, tile::STUMP | tile::BARREL)),
+            When::Near(_) => of(&|t| matches!(t, tile::MUSHROOM | tile::GLOWCAP)),
+            When::Puddle => {
+                let all = [-1, 0, 1].into_iter().filter_map(|n| self.world.puddle(x + n * STRETCH));
+                let spots = all.map(|p| vec2(p.x, p.y as f32));
+                spots.filter(|p| close(*p)).min_by(near).map(|p| (p, None))
+            }
+            When::Critter => {
+                let calm = |m: &&Mob| {
+                    m.def().ai == Ai::Graze
+                        && m.hp > 0.0
+                        && m.anger <= 0.0
+                        && m.body.ground
+                        && close(m.body.pos)
+                };
+                let m = self.mobs.iter().filter(calm).min_by(|a, b| near(&a.body.pos, &b.body.pos))?;
+                Some((m.body.pos, Some(m.id)))
+            }
+            _ => None,
+        }
     }
 
     /// Where to fish from near home, looked up once a day, and again when the water there has frozen.
@@ -1029,8 +1134,7 @@ impl Game {
             }
             End::Bond(d) => self.bond_both(two.0, two.1, *d),
             End::Critter => {
-                if let Some(m) = self.critter(p.at) {
-                    let m = &mut self.mobs[m];
+                if let Some(m) = self.mobs.iter_mut().find(|m| Some(m.id) == p.beast) {
                     m.body.vel = vec2(f32::from(p.dir) * 5.0, -7.0);
                     m.facing = p.dir;
                     let at = m.body.center();
@@ -1159,6 +1263,7 @@ impl Game {
         if it != 0 {
             p.it = it;
         }
+        p.beast = sc.when.iter().find_map(|w| self.thing(0, w)).and_then(|t| t.1);
         self.begin(&mut p);
         self.ext.life.stage.plays.push(p);
         true
@@ -1168,7 +1273,8 @@ impl Game {
 /// Names of things in hand that are not items of the pack.
 pub fn prop_item(name: &str, it: ItemId) -> Option<ItemId> {
     match name {
-        "" | "hat" | "broom" | "book" | "flower" => None,
+        "" | "hat" | "broom" | "book" | "flower" | "stick" | "blanket" | "echo" | "friend" | "boulder"
+        | "boot" | "own_pick" => None,
         "@fish" => Some(it),
         n => Some(find_item(n)),
     }
@@ -1374,5 +1480,72 @@ mod tests {
         g.step(&Input::default());
         assert!(!g.on_stage(g.kin[0].id));
         assert!(g.fx.iter().any(|f| matches!(f, Fx::Cut(_))));
+    }
+
+    /// A scene about a thing is played right beside it, and where there is no such thing it does not
+    /// begin. A creature waits for them, and snow is only thrown where it lies.
+    #[test]
+    fn a_scene_about_a_thing_is_played_beside_it() {
+        let named = |s: &Scene| {
+            s.when.iter().any(|w| matches!(w, When::Fire | When::Near(_) | When::Critter | When::Puddle))
+        };
+        for s in scenes() {
+            assert_eq!(named(s), s.by.is_some(), "{}: by goes with the thing in when", s.name);
+        }
+        let mut g = super::super::balance::village(4);
+        g.kin.truncate(3);
+        g.ext.arrivals.clear();
+        let (hx, _) = g.world.hearth;
+        let (x, y) = (hx + 40, g.world.surface_at(hx + 40) - 1);
+        for dx in -14..=14 {
+            for ty in y - 13..=y {
+                g.world.set(x + dx, ty, tile::AIR);
+                g.world.set_liquid(x + dx, ty, 0, false);
+            }
+            g.world.set(x + dx, y + 1, tile::GRASS);
+        }
+        g.set_date(8.3);
+        g.mobs.clear();
+        let ready = |g: &mut Game, name: &str| {
+            g.ext.life.stage.plays.clear();
+            for (n, k) in g.kin.iter_mut().enumerate() {
+                k.reset_task();
+                k.body.pos = vec2(x as f32 - 2.5 + n as f32, y as f32 + 1.0);
+                k.wait = 9.0;
+            }
+            let (a, b) = (g.kin[0].id, g.kin[1].id);
+            g.bond_both(a, b, 60);
+            g.cast(0, scene_named(name).unwrap(), &[0, 1, 2])
+        };
+        for (name, thing) in [
+            ("warm_up", tile::CAMPFIRE),
+            ("tall_tale", tile::CAMPFIRE),
+            ("mushroom_head", tile::MUSHROOM),
+            ("flower_loves", tile::FLOWER),
+            ("arm_wrestle", tile::STUMP),
+        ] {
+            assert!(!ready(&mut g, name), "{name} without its thing");
+            g.world.set(x + 2, y, thing);
+            assert!(ready(&mut g, name), "{name} beside its thing");
+            let p = &g.ext.life.stage.plays[0];
+            let ahead = (x as f32 + 2.5 - p.at.x) * f32::from(p.dir);
+            assert!((ahead - scenes()[p.scene].by.unwrap()).abs() < 0.01, "{name}: {ahead} ahead");
+            g.world.set(x + 2, y, tile::AIR);
+        }
+        assert!(!ready(&mut g, "pet_critter") && !ready(&mut g, "snowball"));
+        let i =
+            g.spawn_mob(super::super::db::creature("woolback"), vec2(x as f32 + 3.5, y as f32 + 0.4), false);
+        (0..30).for_each(|_| g.step(&Input::default()));
+        assert!(ready(&mut g, "pet_critter"));
+        let at = g.mobs[i].body.pos.x;
+        for _ in 0..400 {
+            g.step(&Input::default());
+        }
+        let went = (g.mobs[i].body.pos.x - at).abs();
+        assert!(went < 0.6, "it went {went} tiles while it was petted");
+        g.world.set(x, y + 1, tile::SNOW);
+        assert!(!ready(&mut g, "snowball"), "one snowy tile is not enough for two");
+        (-14..=14).for_each(|dx| g.world.set(x + dx, y + 1, tile::SNOW));
+        assert!(ready(&mut g, "snowball"));
     }
 }

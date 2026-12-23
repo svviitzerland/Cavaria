@@ -16,6 +16,7 @@ use super::moments::Moment;
 use super::renderer::{Batch, Globals, Look, MAX_RINGS};
 use super::rest::Outfit;
 use super::year::Looks;
+use crate::sim::ails::Cause;
 use crate::sim::anew;
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, BiomeId, ItemId, ItemKind, TileId, item_def, tile, tile_def};
@@ -140,6 +141,9 @@ pub const CLOTH: [[u8; 3]; 8] = [
     [140, 120, 104],
 ];
 
+/// Where the hips are over the feet, in rig space.
+const HIPS: f32 = -5.6;
+
 /// A posed figure: places parts relative to the feet, with flip and whole-body rotation.
 pub(super) struct Rig<'a> {
     pub(super) out: &'a mut Batch,
@@ -153,15 +157,34 @@ pub(super) struct Rig<'a> {
     pub(super) alpha: u8,
     /// life: how broad the body is, 1 being ordinary.
     pub(super) wide: f32,
+    /// How far the upper body is bent forward, and the hips it bends round.
+    pub(super) bend: f32,
+    hips: Vec2,
 }
 impl<'a> Rig<'a> {
     /// Upright and as they are.
     pub(super) fn plain(out: &'a mut Batch, feet: Vec2, dir: f32) -> Self {
-        Rig { out, feet, dir, tilt: 0.0, white: 0.0, glow: 0.0, squash: 1.0, alpha: 255, wide: 1.0 }
+        Rig {
+            out,
+            feet,
+            dir,
+            tilt: 0.0,
+            white: 0.0,
+            glow: 0.0,
+            squash: 1.0,
+            alpha: 255,
+            wide: 1.0,
+            bend: 0.0,
+            hips: Vec2::ZERO,
+        }
+    }
+    /// How far a part is turned that sits straight on the body.
+    fn turn(&self) -> f32 {
+        self.tilt + self.bend * self.dir
     }
     fn look(&self, tint: [u8; 3]) -> Look {
         Look {
-            rot: self.tilt,
+            rot: self.turn(),
             flip: self.dir < 0.0,
             white: self.white,
             glow: self.glow,
@@ -177,6 +200,7 @@ impl<'a> Rig<'a> {
     }
     /// Where a rig-space offset lands in world pixels.
     pub(super) fn world(&self, off: Vec2) -> Vec2 {
+        let off = self.hips + Vec2::from_angle(self.bend).rotate(off - self.hips);
         self.feet + Vec2::from_angle(self.tilt).rotate(vec2(off.x * self.dir, off.y * self.squash))
     }
     /// The angle in the world of a direction on the rig.
@@ -186,12 +210,13 @@ impl<'a> Rig<'a> {
     /// The rig-space offset of a world pixel: the way back from `world`.
     pub(super) fn inside(&self, p: Vec2) -> Vec2 {
         let d = Vec2::from_angle(-self.tilt).rotate(p - self.feet);
-        vec2(d.x * self.dir, d.y / self.squash.max(0.1))
+        let d = vec2(d.x * self.dir, d.y / self.squash.max(0.1));
+        self.hips + Vec2::from_angle(-self.bend).rotate(d - self.hips)
     }
     pub(super) fn part(&mut self, s: Spr, off: Vec2, rot: f32, tint: [u8; 3]) {
         let p = self.world(off);
         let look = self.look(tint);
-        self.out.at(s, p.round(), Look { rot: rot * self.dir + self.tilt, ..look });
+        self.out.at(s, p.round(), Look { rot: rot * self.dir + self.turn(), ..look });
     }
     /// A limb that hangs `drop` pixels below its joint at `joint`.
     pub(super) fn limb(&mut self, s: Spr, joint: Vec2, drop: f32, rot: f32, tint: [u8; 3]) {
@@ -214,14 +239,14 @@ impl<'a> Rig<'a> {
         }
         let (w, h) = (f32::from(s.w) * (1.0 + (1.0 - k) * 0.6), f32::from(s.h) * k);
         let c = self.world(hand + Vec2::from_angle(dir) * (reach - f32::from(s.h) * (1.0 - k) * 0.5)).round();
-        let look = Look { rot: (dir + FRAC_PI_2) * self.dir + self.tilt, ..self.look([255; 3]) };
+        let look = Look { rot: (dir + FRAC_PI_2) * self.dir + self.turn(), ..self.look([255; 3]) };
         self.out.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, look);
     }
     /// An item's icon, `size` pixels across, centred at `off`.
     pub(super) fn icon(&mut self, s: Spr, off: Vec2, size: f32) {
         let c = self.world(off).round();
         let look = Look {
-            rot: self.tilt,
+            rot: self.turn(),
             white: self.white,
             color: [255, 255, 255, self.alpha],
             ..Default::default()
@@ -325,6 +350,7 @@ impl Frame {
         self.tiles(&g.world, at, &light, &ice, (x0, y0, nx, ny), fx.time);
         (self.light, self.ice) = (light, ice);
         self.icicles(&g.world, at, (x0, y0, nx, ny), |x| between(x, lands.map(|l| year.drips[l])));
+        self.puddles(at, g, (x0, x0 + nx), fx.wet, fx.time);
         self.steam(g, at, (x0, y0, nx, ny), fx.time);
         self.falling(g, fx.time);
         self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
@@ -1239,8 +1265,6 @@ impl Frame {
         let ph = k.walk * std::f32::consts::TAU * 0.5;
         let moving = k.step < k.route.len();
         let down = k.downed > 0.0;
-        let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
-        let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
         let resting = k.task == Task::Rest;
         let tier = g.best_tier.min(6) as usize;
         let target = match k.task {
@@ -1281,9 +1305,18 @@ impl Frame {
             self.sleeper(at, k, &act, feet, g.world.get(x, y) == tile::BED, time);
             return 0.0;
         }
+        if down {
+            self.fallen(at, k, &act.more, feet, time);
+            // A red pulse over them, not so strong that it takes their colours away.
+            let a = (64.0 + 44.0 * (time * 6.0).sin()) as u8;
+            self.halo(at.soft, feet - vec2(0.0, 18.0), 40.0, [255, 90, 80, a]);
+            return 0.0;
+        }
         let life = act.more;
         let who = Outfit::of(k, life.worn);
         let (hair, skin, shirt, accent) = (who.hair, who.skin, who.shirt, who.accent);
+        let grey = if k.muted > 0.0 { 0.65 } else { super::ailing::faded(&life) };
+        let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
         let m = if moving { life.gait } else { 0.0 };
         let shape = arriving.or(act.pose).unwrap_or_default();
         let bend = |plain: f32, to: f32| plain + (to - plain) * shape.limbs;
@@ -1308,8 +1341,8 @@ impl Frame {
         } else {
             None
         });
-        let tap = act.tap.filter(|_| !down);
-        let in_hand: Option<ItemId> = if down || life.busy || arriving.is_some_and(|p| p.limbs > 0.5) {
+        let tap = act.tap;
+        let in_hand: Option<ItemId> = if life.busy || arriving.is_some_and(|p| p.limbs > 0.5) {
             None
         } else if let Some(s) = steer {
             s.held
@@ -1412,16 +1445,16 @@ impl Frame {
         let flash = if fx.flashes { 0.7f32 } else { 0.35 };
         let mut r = Rig {
             out: &mut self.world,
-            feet: feet + if down { vec2(-6.0 * dir, -3.0) } else { vec2(life.slide * dir, 0.0) }
-                - vec2(-act.jitter, shape.lift)
-                + spun,
+            feet: feet + vec2(life.slide * dir + act.jitter, -shape.lift) + spun,
             dir,
-            tilt: if down { dir * 1.45 } else { lean + dir * (shape.tilt + shape.spin) },
+            tilt: lean + dir * (shape.tilt + shape.spin),
             white: if k.hurt > 0.1 { flash } else { 0.0 }.max(shape.white),
             glow: 0.0,
             squash: shape.squash * life.tall,
             alpha: 255,
             wide: 1.0 + life.girth,
+            bend: shape.bend,
+            hips: vec2(0.0, HIPS + shape.sink),
         };
         let nod = shape.nod;
         let role = k.role;
@@ -1437,11 +1470,17 @@ impl Frame {
         let shrug = |a: f32| vec2(0.0, -3.0 * (-a.cos()).max(0.0).powi(2));
         // Seen from the front the arms hang at both sides, and the beard lies over them.
         let (left, right) = if life.us { (-3.6, 3.6) } else { (0.8, -0.2) };
-        let back_shoulder = vec2(left, -10.4 - up) + lean_px + shrug(back);
-        let shoulder = vec2(right, -10.4 - up) + lean_px + shrug(arm);
+        // Arms round oneself are drawn across the body.
+        let [far, near] = life.fold.map_or([None; 2], super::ailing::Fold::arms);
+        let ride = lean_px - vec2(0.0, up);
+        let joint = |x: f32, a: f32, held: Option<(Vec2, f32)>| {
+            held.map_or((vec2(x, -10.4) + ride + shrug(a), a), |(p, a)| (p + ride, a))
+        };
+        let (back_shoulder, back) = joint(left, back, far);
+        let (shoulder, arm) = joint(right, arm, near);
         let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
         // A jab with the back fist comes round in front of the body.
-        let back_front = strike.is_some_and(|s| s.swap);
+        let back_front = strike.is_some_and(|s| s.swap) || far.is_some();
         // The sleeves of a coat go over the hands' work.
         let sleeve = |r: &mut Rig, joint: Vec2, a: f32, far: bool| {
             let c = |v| if far { dim(v) } else { t(v) };
@@ -1458,14 +1497,22 @@ impl Frame {
         if !back_front {
             sleeve(&mut r, back_shoulder, back, true);
         }
+        // Legs stand where they stand, however far the rest of them is bent.
+        r.bend = 0.0;
         let strides =
             [(-1.6, -ph.sin() * m * 0.8, 0.75, shape.legs[0]), (1.6, ph.sin() * m * 0.8, 1.0, shape.legs[1])];
         for (x, a, c, to) in strides {
             let shade = |v: [u8; 3]| t(mix([30, 24, 50], v, c));
-            let (hip, a) = (vec2(x, -5.6 + shape.sink), bend(a, to));
+            let (hip, a) = (vec2(x, HIPS + shape.sink), bend(a, to));
             r.limb(part("k_leg"), hip, 6.0, a, shade(legs));
             r.limb(part("k_boot"), hip, 6.0, a, shade([255; 3]));
+            if let Some((Cause::Wound, sev)) = life.ail
+                && x > 0.0
+            {
+                super::ailing::dressing(&mut r, at, hip, a, sev);
+            }
         }
+        r.bend = shape.bend;
         let torso = vec2(0.0, -7.2 - up) + lean_px;
         r.wide_part(part("k_shirt"), torso, t(shirt));
         match role {
@@ -1655,8 +1702,9 @@ impl Frame {
         if let Some(w) = life.wear {
             super::acts::wear(&mut r, at, w, &props);
         }
-        if let Some(a) = life.ail {
-            super::acts::ailing(&mut r, at, a, &props);
+        if let Some((cause, _)) = life.ail {
+            let brow = r.world(head);
+            super::ailing::about(r.out, at, cause, (brow, dir), (time, k.id));
         }
         if let Some((it, true)) = act.load {
             r.icon(at.items[it as usize], head + vec2(-0.4, -9.0), 9.0);
@@ -1680,15 +1728,9 @@ impl Frame {
                 Look { glow: 0.3, color: [170, 214, 255, a], ..Default::default() },
             );
         }
-        if down {
-            let p = feet - vec2(0.0, 14.0);
-            let a = (140.0 + 100.0 * (time * 6.0).sin()) as u8;
-            self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
-        } else {
-            // A lamp turned to us would only dazzle.
-            let dark = if life.dark || life.us { 0.0 } else { dark_at(g, k.body.pos) };
-            self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
-        }
+        // A lamp turned to us would only dazzle.
+        let dark = if life.dark || life.us { 0.0 } else { dark_at(g, k.body.pos) };
+        self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
         shape.sink - shape.lift
     }
 

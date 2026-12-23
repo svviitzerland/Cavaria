@@ -61,6 +61,8 @@ pub struct Pose {
     pub limbs: f32,
     /// Whole body tipped forward round the feet.
     pub tilt: f32,
+    /// Everything above the hips bent forward over legs that stay where they are.
+    pub bend: f32,
     /// Whole body turned round its middle (a flip).
     pub spin: f32,
     pub squash: f32,
@@ -79,6 +81,7 @@ impl Default for Pose {
             arms: [0.1, -0.15],
             limbs: 0.0,
             tilt: 0.0,
+            bend: 0.0,
             spin: 0.0,
             squash: 1.0,
             nod: 0.0,
@@ -103,6 +106,7 @@ impl Pose {
             arms: m2(self.arms, o.arms),
             limbs: m(self.limbs, o.limbs),
             tilt: m(self.tilt, o.tilt),
+            bend: m(self.bend, o.bend),
             spin: m(self.spin, o.spin),
             squash: m(self.squash, o.squash),
             nod: m(self.nod, o.nod),
@@ -122,6 +126,7 @@ const LAND: Pose = Pose {
     arms: [2.7, -0.55],
     limbs: 1.0,
     tilt: 0.22,
+    bend: 0.0,
     spin: 0.0,
     squash: 1.0,
     nod: 0.45,
@@ -137,6 +142,7 @@ pub(super) const STAND: Pose = Pose {
     arms: [0.1, -0.15],
     limbs: 1.0,
     tilt: 0.0,
+    bend: 0.0,
     spin: 0.0,
     squash: 1.0,
     nod: 0.0,
@@ -152,6 +158,7 @@ const TADA: Pose = Pose {
     arms: [2.6, -2.6],
     limbs: 1.0,
     tilt: 0.0,
+    bend: 0.0,
     spin: 0.0,
     squash: 1.0,
     nod: -0.15,
