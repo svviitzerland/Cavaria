@@ -40,6 +40,8 @@ The camera (`gfx/camera.rs`) is one rule, worked out exactly for the length of e
 - `sim/season.rs` works out `World::now` every 10 ticks: the season, the length of the day, the odds of rain, how fast things grow, and for each land the warmth of the air and the frost in its water. It is a pure function of the seed and the time, so guests work it out themselves and nothing of it is saved. The curves are data (`assets/data/seasons.ron`): twelve values a year with a smooth line between them.
 - `sim/clime.rs` answers how warm a spot is and what the sky brings there. `sim/growth.rs` says what grows, how fast, and what the frost takes.
 - `sim/waters.rs` finds the place of each water from the seed alone and shapes its banks into the ground line, before anything else is dug.
+- `gfx/year.rs` turns this into what the painters want: four numbers for the woods and for the grass of each land, and how much of what falls is snow, eased over a few seconds. `gfx/cover.rs` writes into the tile map where snow lies, `cover.wgsl` draws it. It keeps the steps in the snow too, on each client for itself.
+- `cavaria shot <scene> out.png <seed> <size> day=21.4` takes any scene on a day of the year, the fraction is the hour. `cavaria shot year` or `year:<land>` shows one place on twelve days.
 - `sim/ice.rs` looks at two columns of every region in memory each tick and moves each one step towards the ice it should have. Ground that comes into memory is brought up to the day at once.
 
 ## Saves

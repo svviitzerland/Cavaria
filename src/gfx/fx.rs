@@ -6,6 +6,7 @@ use crate::sim::db::tile_def;
 use crate::sim::game::{Fx, Sfx};
 use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
+use crate::sim::season::{LANDS, table};
 use crate::sim::world::World;
 use glam::{Vec2, vec2};
 
@@ -59,6 +60,8 @@ pub struct Effects {
     pub arrivals: Vec<super::arrive::Visit>,
     /// The Flashes setting: off tones down white flashes and glowing sparks.
     pub flashes: bool,
+    /// Steps in the snow (gfx/cover.rs).
+    pub tracks: super::cover::Tracks,
     /// Where the listener is, so far-off landings shake the screen less. None shakes fully.
     pub ear: Option<Vec2>,
     /// Everyone on the person rig, as the screen remembers them (gfx/anim.rs).
@@ -82,6 +85,7 @@ impl Default for Effects {
             hurt: 0.0,
             flash: 0.0,
             time: 0.0,
+            tracks: super::cover::Tracks::default(),
             shake_scale: 1.0,
             bolt: [0.0; 4],
             wind: 0.0,
@@ -217,9 +221,20 @@ impl Effects {
                 EMBERBLOOM => ([255, 160, 70], vec2(self.rng.range(-0.3, 0.3), -0.9), 1.6, 1.0, 0.15),
                 WAYSTONE => ([140, 240, 230], vec2(0.0, -0.8), 1.5, 1.0, 0.5),
                 LEAVES => {
-                    // Each country sheds what its trees carry: autumn leaves, snow, the odd green leaf.
+                    // Each country sheds what its trees carry: autumn leaves, snow, the odd green leaf. Bare boughs
+                    // have nothing left to shed.
                     let drift = vec2(self.rng.range(-0.6, 0.4) + self.wind * 2.5, 1.0);
-                    match w.climate_at(x) {
+                    let land = w.climate_at(x);
+                    let sheds = table().lands[usize::from(land) % LANDS].sheds;
+                    if self.rng.f() > 1.0 - sheds * (1.0 - w.now.leaf) {
+                        continue;
+                    }
+                    match land {
+                        0 | 4 | 5 if self.rng.f() < w.now.turned * sheds => {
+                            let c =
+                                [[196, 150, 62], [168, 110, 52], [214, 176, 84]][self.rng.int(0, 3) as usize];
+                            (c, drift, 3.0, 0.0, 0.02)
+                        }
                         2 => {
                             let c =
                                 [[222, 136, 60], [190, 70, 48], [240, 190, 90]][self.rng.int(0, 3) as usize];

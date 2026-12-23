@@ -270,6 +270,7 @@ impl Effects {
         }
         self.watch_life(g);
         self.watch_fall(g);
+        self.tracks.tick(g, DT);
     }
 
     fn observe(&mut self, w: &World, id: u32, s: &Seen) {

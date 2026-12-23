@@ -29,11 +29,54 @@ struct Mood {
     low: [f32; 3],
     beam: [f32; 3],
 }
+/// The light of a season at its middle. The shares count all day long.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Season {
+    high: [f32; 3],
+    low: [f32; 3],
+    beam: [f32; 3],
+    /// Of the daylight on what is close by.
+    pub near: [f32; 3],
+    /// How high the sun gets, 1 to the top of the picture.
+    climbs: f32,
+    /// How much of the afternoon the evening takes.
+    pub evening: f32,
+    mist: f32,
+}
+impl Season {
+    /// A world without a year.
+    const NONE: Season = Season {
+        high: [1.0; 3],
+        low: [1.0; 3],
+        beam: [1.0; 3],
+        near: [1.0; 3],
+        climbs: 1.0,
+        evening: 0.0,
+        mist: 1.0,
+    };
+    /// The light at a part of the year, 0 to 1. None: every day is like every other.
+    pub fn at(turn: Option<f32>) -> Season {
+        let Some(turn) = turn else { return Season::NONE };
+        let p = turn * 4.0 - 0.5;
+        let k = |d: i32| &TABLE.seasons[(p.floor() as i32 + d).rem_euclid(4) as usize];
+        let (a, b, t) = (k(0), k(1), smooth(0.0, 1.0, p - p.floor()));
+        Season {
+            high: mix(a.high, b.high, t),
+            low: mix(a.low, b.low, t),
+            beam: mix(a.beam, b.beam, t),
+            near: mix(a.near, b.near, t),
+            climbs: lerp(a.climbs, b.climbs, t),
+            evening: lerp(a.evening, b.evening, t),
+            mist: lerp(a.mist, b.mist, t),
+        }
+    }
+}
 #[derive(Deserialize)]
 struct Table {
     hours: Vec<Hour>,
     rain: Hour,
     sand: Hour,
+    seasons: [Season; 4],
     moods: Vec<Mood>,
 }
 static TABLE: LazyLock<Table> = LazyLock::new(|| {
@@ -121,6 +164,8 @@ pub struct Now {
     /// Part of the day, and the part at which night falls.
     pub clock: f32,
     pub night: f32,
+    /// How far through the year it is, 0 to 1. None: a world without seasons.
+    pub turn: Option<f32>,
     pub rain: f32,
     pub storm: f32,
     pub fog: f32,
@@ -165,6 +210,10 @@ fn hour(clock: f32, night: f32) -> f32 {
     let gone = (clock - DAWN).rem_euclid(1.0);
     if gone < day { gone / day } else { 1.0 + (gone - day) / (1.0 - day) }
 }
+/// The hour of the table in a season where the evening takes more of the afternoon.
+fn drawn(at: f32, evening: f32) -> f32 {
+    if (0.5..1.0).contains(&at) { 0.5 + 0.5 * (at * 2.0 - 1.0).powf(1.0 - 0.42 * evening) } else { at }
+}
 
 /// Colours the morning and the evening as this day of this world has them. By day and at night all are alike.
 fn today(hour: Hour, at: f32, n: &Now) -> Hour {
@@ -201,8 +250,12 @@ fn arch(way: f32, view: Vec2, horizon: f32, top: f32) -> Vec2 {
 
 impl Air {
     pub fn new(n: &Now) -> Self {
-        let at = hour(n.clock, n.night);
-        let clear = today(Hour::of(at), at, n);
+        let year = Season::at(n.turn);
+        let gone = hour(n.clock, n.night);
+        let at = drawn(gone, year.evening);
+        let tint = Mood { high: year.high, low: year.low, beam: year.beam };
+        let mut clear = today(Hour::of(at), at, n).tint(&tint, 1.0);
+        clear.thick *= year.mist;
         // Rain takes the light of the hour with it. Over the dunes it is sand that flies.
         let bright = lum(clear.sky[3]) / lum(Hour::of(0.5).sky[3]);
         // Even a little rain falls from a covered sky.
@@ -222,11 +275,12 @@ impl Air {
         let lit = |c: [f32; 3], w: f32| [c[0] + 0.30 * flash, c[1] + 0.32 * flash, c[2] + 0.42 * flash, w];
         let through = (1.0 - wet).powf(1.5) * (1.0 - sand * 0.7) * (1.0 - n.fog * 0.5);
         // Before sunrise it is still under the east.
-        let sun = arch(if at > 1.5 { at - 2.0 } else { at }, n.view, n.horizon, 34.0);
+        let top = lerp(n.horizon, 34.0, year.climbs);
+        let sun = arch(if gone > 1.5 { gone - 2.0 } else { gone }, n.view, n.horizon, top);
         let moon_way = (n.clock - (n.night - 0.04)).rem_euclid(1.0) / (1.04 - n.night);
         let moon = arch(moon_way, n.view, n.horizon, 44.0);
         // One of them lights the land. Between the two there is only the light of the sky.
-        let day = !(1.06..=1.94).contains(&at);
+        let day = !(1.06..=1.94).contains(&gone);
         let lamp = if day { sun } else { moon };
         let side = smooth(-0.8, 0.8, (lamp.x - n.view.x * 0.5) / (n.view.x * 0.35));
         let risen = |y: f32| smooth(8.0, -10.0, y - n.horizon) * through;
@@ -278,11 +332,12 @@ mod tests {
             let c = [a.haze, a.mist, a.even, a.beam, a.glow].into_iter().chain(a.sky);
             c.flat_map(|c| [c[0], c[1], c[2]]).collect()
         };
-        // In steps of a tenth of a second or so.
+        // In steps of a tenth of a second or so, in every season and in a world without any.
         let n = 9000;
-        let mut was = Air::new(&now(0.0));
-        for i in 1..=n {
-            let a = Air::new(&now(i as f32 / n as f32));
+        let turns = [None, Some(0.125), Some(0.375), Some(0.625), Some(0.875)];
+        for (i, turn) in turns.iter().flat_map(|t| (0..=n).map(move |i| (i, *t))) {
+            let now = |i: i32| Now { turn, ..now(i as f32 / n as f32) };
+            let (was, a) = (Air::new(&now((i - 1).max(0))), Air::new(&now(i)));
             for (x, y) in all(&was).iter().zip(all(&a)) {
                 assert!((x - y).abs() < 0.012, "at {}: {x} {y}", i as f32 / n as f32);
             }
@@ -292,7 +347,30 @@ mod tests {
             }
             // Never two of them at once.
             assert!(a.sun[2] * a.moon[2] < 0.05, "at {}", i as f32 / n as f32);
-            was = a;
+        }
+    }
+
+    #[test]
+    fn the_sun_is_low_in_winter_and_summer_evenings_are_long() {
+        let at = |day: f32, clock: f32| Air::new(&Now { turn: Some(day / 24.0), ..now(clock) });
+        let (summer, winter) = (9.0, 21.0);
+        // The row of the sun at noon, and how blue its light is against red.
+        assert!(at(winter, 0.32).sun[1] > at(summer, 0.32).sun[1] + 60.0);
+        let cool = |a: Air| a.beam[2] / a.beam[0];
+        assert!(cool(at(winter, 0.32)) > cool(at(summer, 0.32)) * 1.2);
+        // How long the light is that of an evening.
+        let evening = |day: f32| {
+            let warm = |i: &i32| {
+                let a = at(day, 0.32 + *i as f32 * 0.001);
+                a.beam[0] > a.beam[2] * 1.9 && a.beam[0] > 0.2
+            };
+            (0..360).filter(warm).count()
+        };
+        assert!(evening(summer) > evening(winter) * 3 / 2, "{} and {}", evening(summer), evening(winter));
+        // One year goes over into the next, and day after day nothing jumps.
+        for hour in 0..24 * 24 {
+            let near = |h: i32| Season::at(Some(h.rem_euclid(576) as f32 / 576.0)).near;
+            assert!(near(hour).iter().zip(near(hour + 1)).all(|(a, b)| (a - b).abs() < 0.004), "hour {hour}");
         }
     }
 

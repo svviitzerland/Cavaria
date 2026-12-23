@@ -14,6 +14,8 @@ use crate::sim::rng::hash2;
 pub const SIDE: i32 = 64;
 /// Shapes per sheet: inner, horizontal edge, vertical edge, outer corner, inner corner.
 pub const SHAPES: i32 = 5;
+/// The cover of the dark rim around a tile. It tells the shaders where the rim is, for snow to lie over it.
+const RIM: u8 = 247;
 /// How many countries the surface has.
 pub const LANDS: u8 = 8;
 
@@ -441,7 +443,13 @@ pub fn sheet(t: TileId) -> Canvas {
                     tones[(k + 0.5) as usize % 5]
                 };
                 // Clear glass keeps its tint for the icon but lets the world show through.
-                let a = if d >= 1.0 && clear(t, x, y) { 0 } else { 255 };
+                let a = if d < 1.0 {
+                    RIM
+                } else if clear(t, x, y) {
+                    0
+                } else {
+                    255
+                };
                 c.rgba[i] = [rgb[0], rgb[1], rgb[2], a];
                 c.z[i] = z + 1.5;
                 c.glow[i] = glow;

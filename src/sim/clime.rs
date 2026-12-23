@@ -29,7 +29,8 @@ const EASES: f32 = 9.0;
 pub const COLD: f32 = -0.45;
 pub const HOT: f32 = 0.5;
 
-fn lapse(y: i32) -> f32 {
+/// How much colder it is at a height than down in the land.
+pub fn lapse(y: i32) -> f32 {
     ((COLD_ROW - y).max(0) as f32 * LAPSE).min(HIGHEST)
 }
 

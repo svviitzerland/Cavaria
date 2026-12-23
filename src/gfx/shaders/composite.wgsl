@@ -2,7 +2,7 @@
 @group(0) @binding(1) var albedo: texture_2d<f32>;
 @group(0) @binding(2) var normal: texture_2d<f32>;
 @group(0) @binding(3) var light: texture_2d<f32>;   // rgb light, a solidity, one texel per tile
-@group(0) @binding(4) var tiles: texture_2d<f32>;   // r liquid level, g lava, b open sky, a room around
+@group(0) @binding(4) var tiles: texture_2d<f32>;   // r liquid level, g lava or snow (cover.rs), b open sky, a room around
 @group(0) @binding(5) var samp: sampler;
 
 // The near picture: its own light, and how much of what lies far behind comes through, colour by colour.
@@ -116,6 +116,7 @@ fn room_at(tile: vec2f) -> f32 {
     let c = a.rgb * lit * shade + a.rgb * n.w * 1.5 * shown;
     o = Near(c + a.rgb * n.z * glint * 2.6 + vec3f(n.z * glint * 0.10), vec3f(0.0));
   }
+  if (max(g.year[0].w, g.year[1].w) > 0.01 && !wet) { o = snowed(o, a, q, world, ti, l + ring_light); }
   if (wet) {
     if (lava) {
       let f = fbm(vec2f(world.x * 0.05 + g.time * 0.12, world.y * 0.07 - g.time * 0.05));

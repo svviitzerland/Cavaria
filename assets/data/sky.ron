@@ -22,6 +22,16 @@
  rain: (at:0.0, sky:((84,96,112),(112,125,139),(143,155,164),(168,178,182)), haze:(148,160,168), mist:(170,179,184), thick:1.2, reach:3.6, even:(0.50,0.55,0.60), beam:(0.10,0.10,0.10), glow:(0.0,0.0,0.0), stars:0.0),
  // Sand in the air over the dunes.
  sand: (at:0.0, sky:((150,132,110),(186,156,116),(208,170,118),(222,182,124)), haze:(214,176,122), mist:(220,182,126), thick:0.9, reach:3.0, even:(0.50,0.42,0.30), beam:(0.24,0.18,0.12), glow:(0.0,0.0,0.0), stars:0.0),
+ // The light of the seasons, each at its middle: spring, summer, autumn, winter. `high`, `low` and `beam` say how much
+ // red, green and blue is left of the sky overhead, of the sky at the horizon and of the light of the sun, all day long,
+ // `near` the same of the daylight on what is close by. `climbs` is how high the sun gets, 1 to the top of the picture,
+ // `evening` how much of the afternoon the evening takes, `mist` how much of it there is.
+ seasons: (
+  (high:(1.0,1.0,1.0), low:(1.0,1.02,1.0), beam:(0.99,1.0,0.98), near:(1.0,1.0,0.99), climbs:0.88, evening:0.15, mist:1.15),
+  (high:(0.98,1.0,1.02), low:(1.04,1.01,0.94), beam:(1.05,1.0,0.90), near:(1.01,1.0,0.975), climbs:1.0, evening:1.0, mist:0.8),
+  (high:(1.0,0.98,0.97), low:(1.06,1.0,0.90), beam:(1.04,0.96,0.82), near:(1.01,0.99,0.96), climbs:0.72, evening:0.45, mist:1.35),
+  (high:(0.94,0.98,1.03), low:(0.98,1.0,1.02), beam:(0.90,0.93,0.98), near:(0.95,0.97,1.015), climbs:0.48, evening:0.0, mist:1.1),
+ ),
  // No two evenings are alike. Every morning and every evening mixes two of these. They say how
  // much red, green and blue is left of the sky overhead, of the sky at the horizon, and of the light of the low sun.
  moods: [

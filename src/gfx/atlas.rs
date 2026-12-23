@@ -61,6 +61,24 @@ pub struct Atlas {
 
 pub const FONT_SIZES: [f32; 4] = [20.0, 30.0, 40.0, 70.0];
 
+/// Covers that mark what lives and turns with the year: what is green, and petals. The sprite shader knows them.
+const GREEN: u8 = 230;
+const PETAL: u8 = 204;
+/// Marks the green of herbs and bushes, and the petals of flowers.
+fn living(t: TileId, mut c: Canvas) -> Canvas {
+    if matches!(t, tile::TALLGRASS | tile::FLOWER | tile::BERRYBUSH | tile::SAPLING | tile::REED) {
+        for p in c.rgba.iter_mut().filter(|p| p[3] == 255) {
+            let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
+            if g * 10 > r * 11 && g * 10 > b * 11 {
+                p[3] = GREEN;
+            } else if t == tile::FLOWER {
+                p[3] = PETAL;
+            }
+        }
+    }
+    c
+}
+
 impl Atlas {
     pub fn build() -> Self {
         let mut a = Atlas {
@@ -113,14 +131,21 @@ impl Atlas {
                 while v.len() < 8
                     && let Some(c) = art::object(t, v.len() as i32)
                 {
-                    v.push(a.add(&c));
+                    v.push(a.add(&living(t, c)));
                 }
             }
             a.objects.push(v);
         }
         // One for each country, and a last one for the glowing moss underground.
         for set in 0..=terrain::LANDS {
-            let f = std::array::from_fn(|v| a.add(&terrain::fringe(v as i32, set, set == terrain::LANDS)));
+            let f = std::array::from_fn(|v| {
+                let mut c = terrain::fringe(v as i32, set, set == terrain::LANDS);
+                // Moss below the ground and the white grass of snow country know no year.
+                if set != terrain::LANDS && set != 1 {
+                    c.rgba.iter_mut().filter(|p| p[3] == 255).for_each(|p| p[3] = GREEN);
+                }
+                a.add(&c)
+            });
             a.fringe.push(f);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
@@ -154,6 +179,10 @@ impl Atlas {
         }
         for p in art::PARTS {
             let s = a.add(&art::part(p));
+            a.parts.insert(p, s);
+        }
+        for p in super::cover::ICICLES {
+            let s = super::cover::icicles(p).map(|c| a.add(&c)).unwrap_or_default();
             a.parts.insert(p, s);
         }
         for p in super::season::PARTS {
