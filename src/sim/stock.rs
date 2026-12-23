@@ -181,7 +181,7 @@ mod tests {
         for it in kin_data().stock.iter().map(|s| s.item).chain(CLOTHES) {
             g.stores.add(it, g.want(it).full);
         }
-        assert!(g.lacking().is_empty() && g.room_for().is_empty());
+        assert!(g.lacking().is_empty() && g.room_for().is_empty(), "{:?} {:?}", g.lacking(), g.room_for());
         for (it, left) in [(item::STONE, 60), (item::COAL, 10)] {
             let have = g.stores.get(it);
             g.stores.take(it, have - left);

@@ -78,26 +78,32 @@ const OPEN: i32 = 12;
 
 impl World {
     /// The puddle of the stretch of ground around a column, once it rains there: always in the same
-    /// place, on level ground of the land's own under the open sky.
+    /// place, on level ground of the land's own under the open sky, where it cannot run off.
     pub fn puddle(&self, x: i32) -> Option<Puddle> {
         let n = x.div_euclid(STRETCH);
         let h = hash2(n, self.seed as i32 ^ 0x5eaf);
         if h.is_multiple_of(5) {
             return None;
         }
-        let mid = n * STRETCH + 2 + (h >> 8) as i32 % (STRETCH - 4);
-        let y = self.surface_at(mid);
-        let bed = |x: i32| {
-            self.surface_at(x) == y
-                && passing::wild(self, x, y)
-                && !self.solid(x, y - 1)
-                && self.dry(x, y - 1)
+        let lies = |mid: &i32| {
+            let y = self.surface_at(*mid);
+            let bed = |x: i32| {
+                self.surface_at(x) == y
+                    && passing::wild(self, x, y)
+                    && !self.solid(x, y - 1)
+                    && self.dry(x, y - 1)
+            };
+            (mid - 1..=mid + 1).all(bed) && [mid - 2, mid + 2].iter().all(|x| self.surface_at(*x) <= y)
         };
-        let half = 1.05 + (h >> 16 & 3) as f32 * 0.2;
-        ((mid - 2..=mid + 2).all(bed)
-            && (2..OPEN).all(|d| !self.solid(mid, y - d))
-            && self.falls(mid) == Falls::Rain)
-            .then_some(Puddle { x: mid as f32 + 0.5, half, y })
+        let from = n * STRETCH + 2;
+        let mid = (from..from + STRETCH - 4).filter(lies).min_by_key(|m| hash2(*m, h as i32))?;
+        let y = self.surface_at(mid);
+        let half = 0.9 + (h >> 16 & 3) as f32 * 0.2;
+        ((2..OPEN).all(|d| !self.solid(mid, y - d)) && self.falls(mid) == Falls::Rain).then_some(Puddle {
+            x: mid as f32 + 0.5,
+            half,
+            y,
+        })
     }
     fn dry(&self, x: i32, y: i32) -> bool {
         self.liquid(x, y).0 == 0
@@ -175,6 +181,8 @@ mod tests {
                 let mid = p.x.floor() as i32;
                 let level = |x: i32| g.world.surface_at(x) == p.y && g.world.solid(x, p.y);
                 assert!((mid - 1..=mid + 1).all(level), "not level at {mid}");
+                let held = |x: i32| g.world.surface_at(x) <= p.y;
+                assert!(held(mid - 2) && held(mid + 2) && p.half <= 1.5, "it runs off at {mid}");
                 let from = mid.div_euclid(STRETCH) * STRETCH;
                 assert!((from..from + STRETCH).all(|x| g.world.puddle(x) == Some(p)), "one to a stretch");
                 g.world.set(mid, p.y - 4, tile::PLANKS);

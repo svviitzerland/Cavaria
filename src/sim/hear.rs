@@ -367,9 +367,24 @@ mod tests {
         out.retain(|a| a.1.starts_with("hear_"));
         out
     }
+    /// Says a line to Kin who have nothing to do again: after an answer they go and look for work.
     fn say(g: &mut Game, line: &str) -> Vec<(u32, String)> {
+        for k in &mut g.kin {
+            k.reset_task();
+            k.wait = 900.0;
+        }
         g.command(Cmd::Say(line.into()));
         after(g, 7.0)
+    }
+
+    /// What keeps each of them from answering, for a test that failed.
+    fn why(g: &Game) -> String {
+        let one = |(i, k): (usize, &super::super::kin::Kin)| {
+            let off = k.body.pos - g.player.body.pos;
+            format!("\n{i}: ease {} {:?} wait {:.1} off {off}", g.at_ease(i), k.task, k.wait)
+        };
+        let kin: String = g.kin.iter().enumerate().map(one).collect();
+        format!("{kin}\ntense {} near {}", g.tense(), g.threatened(g.player.body.pos))
     }
 
     #[test]
@@ -403,7 +418,7 @@ mod tests {
         let mut many = [0; 3];
         for _ in 0..20 {
             let got = say(&mut g, "Hello everybody!");
-            assert!((1..=2).contains(&got.len()), "{got:?}");
+            assert!((1..=2).contains(&got.len()), "{got:?}{}", why(&g));
             many[got.len()] += 1;
             for (i, a) in got.iter().enumerate() {
                 assert!(last.iter().all(|l| l.0 != a.0), "the same people: {last:?}, then {got:?}");
@@ -437,7 +452,7 @@ mod tests {
         let mut ways = vec![];
         for _ in 0..4 {
             let got = say(&mut g, &format!("{}, a word?", name.to_uppercase()));
-            assert!(got.len() == 1 && got[0].0 == id, "{got:?}");
+            assert!(got.len() == 1 && got[0].0 == id, "{got:?}{}", why(&g));
             ways.push(got[0].1.clone());
         }
         assert!(ways.windows(2).all(|w| w[0] != w[1]), "{ways:?}");
@@ -458,7 +473,8 @@ mod tests {
         let was = g.kin[0].spirits;
         assert_eq!(say(&mut g, "Terima kasih!")[0].1, "hear_glad");
         let now = g.kin[0].spirits;
-        assert!(now > was + 4.0, "{was} {now}");
+        // Five for the thanks, less what spirits drift back in those seconds.
+        assert!(now > was + 3.0, "{was} {now}");
         for _ in 0..4 {
             assert_eq!(say(&mut g, "thanks, thanks").len(), 1);
         }
@@ -470,14 +486,15 @@ mod tests {
         let mut g = idle(Game::new(7), 3);
         assert!(["hear_where", "hear_with_what"].contains(&say(&mut g, "help")[0].1.as_str()));
         g.kin[2].role = Role::Guard;
-        let at = g.player.body.pos - vec2(9.0, 0.0);
-        g.spawn_mob(creature("grubbin"), at, false);
+        // Too far off for anybody to notice it by themselves.
+        let at = g.player.body.pos - vec2(20.0, 0.0);
+        g.spawn_mob(creature("gloamling"), at, false);
         for k in &mut g.kin {
             k.gear.stance = None;
         }
         g.command(Cmd::Say("Tolong!".into()));
         let mut came = false;
-        for _ in 0..90 {
+        for _ in 0..60 {
             g.step(&Input::default());
             came |= g.kin.iter().any(|k| k.gear.aid == Aid::Defend);
         }

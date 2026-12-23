@@ -57,6 +57,8 @@ pub struct Turf {
     /// Flowers and grass that are only coming up (`passing.rs`): where, which, and how far they are, 0 to 1. They are
     /// painted as they will stand there.
     pub sprouts: Vec<Sprout>,
+    /// Does all of its work at once instead of a little in every picture. For pictures.
+    pub patient: bool,
 }
 pub type Sprout = ((i32, i32), TileId, f32);
 
@@ -74,7 +76,7 @@ impl Turf {
         let mut new = vec![];
         let seen =
             |(x, y): (i32, i32)| x >= view[0] - 1 && x <= view[2] && y >= view[1] - 1 && y <= view[3] + 1;
-        let mut hands = HANDS;
+        let mut hands = if self.patient { usize::MAX } else { HANDS };
         for y in view[1] - 3..view[3] + 4 {
             for x in view[0] - AHEAD..view[2] + AHEAD {
                 let Some(sod) = self.read(w, x, y) else { continue };

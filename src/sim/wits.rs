@@ -7,7 +7,7 @@ use super::brain::Aid;
 use super::db::{creature, item, tile, tile_def};
 use super::game::{Cmd, Game};
 use super::kin::{Role, Task, Trait};
-use super::path::P;
+use super::path::{self, P};
 use super::player::Input;
 use super::renown::{Boon, Test, data, level_at, perk};
 use super::rooms::Kind;
@@ -326,6 +326,42 @@ fn without_torches_they_only_go_over_the_hills() {
     assert!(t.far, "down in the dark to {:?}", t.goal);
 }
 
+/// The way home may run along bare walls with nothing underfoot. Whoever came off it climbs back to it and goes on, and
+/// does not stop half way up: there one lets go, and climbs the same three tiles for ever.
+#[test]
+fn a_party_climbs_back_up_to_its_way_home() {
+    let mut g = village(5);
+    calm(&mut g);
+    // A hall with a shaft in its roof. The way leads down the shaft and on right under the roof.
+    let (hx, hy) = g.world.hearth;
+    let (x, y) = (hx + 14, hy + 30);
+    g.hollow(x, y - 5, x + 20, y);
+    let top = g.world.surface_at(x) - 1;
+    let shaft = (top..y - 5).map(|yy| (x, yy));
+    let hall = (y - 5..=y).flat_map(|yy| (x..=x + 20).map(move |xx| (xx, yy)));
+    for (xx, yy) in shaft.chain(hall) {
+        g.world.put(xx, yy, tile::AIR);
+        g.world.put_wall(xx, yy, tile::STONE);
+    }
+    let over = path::route(&g.world, (hx, hy), (x, top), &path::Rules::walk(4000), |p, _| p == (x, top));
+    let mut way = over.expect("a way over the hill").0;
+    way.extend((top + 1..=y - 5).map(|yy| (x, yy)));
+    way.extend((x + 1..=x + 20).map(|xx| (xx, y - 5)));
+    g.ext.brain.trek_path = way;
+    let who = g.kin[..2].iter().map(|k| k.id).collect();
+    let (goal, now) = ((x + 20, y - 5), g.tick);
+    g.ext.mind.trek =
+        Some(Trek { who, goal, stage: Stage::Back, since: now, left: now, seen: true, ..Default::default() });
+    stand(&mut g, 0, (x + 6, y));
+    stand(&mut g, 1, (x + 9, y));
+    let secs = (0..90).take_while(|_| {
+        run(&mut g, 1.0);
+        g.ext.mind.trek.is_some()
+    });
+    let secs = secs.count();
+    assert!(secs < 60, "after {secs} s they are at {:?} and {:?}", g.kin[0].tile(), g.kin[1].tile());
+}
+
 /// Whatever became of it, a party has something to say, in plain words and two sentences.
 #[test]
 fn a_party_always_has_something_to_tell() {
@@ -379,7 +415,7 @@ fn a_cliff_that_shuts_them_in_gets_a_way() {
     assert!(g.chronicle.iter().any(|c| c.1.contains("laid a way to the east")), "{:?}", g.ext.mind.way);
     let foot = (x - 10, hy);
     for (a, b) in [(foot, up), (up, foot)] {
-        assert!(super::path::find(&g.world, a, b, 9000, |p| p == b).is_some(), "no way {a:?} to {b:?}");
+        assert!(path::find(&g.world, a, b, 9000, |p| p == b).is_some(), "no way {a:?} to {b:?}");
     }
     g.reach_now();
     assert!(g.ext.brain.reach.has(up));
@@ -483,12 +519,12 @@ fn a_way_walked_back_never_cuts_through_a_corner() {
     g.world.put(x + 20, y, tile::STONE);
     let up = [(x + 18, y), (x + 19, y), (x + 20, y - 1), (x + 21, y - 1)];
     g.world.put(x + 21, y, tile::STONE);
-    let ok = |v: &[P]| v.windows(2).all(|s| super::path::step_ok(&g.world, s[0], s[1]));
+    let ok = |v: &[P]| v.windows(2).all(|s| path::step_ok(&g.world, s[0], s[1]));
     assert!(ok(&up));
     let mut naive = up.to_vec();
     naive.reverse();
     assert!(!ok(&naive), "a step through the corner");
-    let back = super::path::back(&g.world, &up);
+    let back = path::back(&g.world, &up);
     assert!(ok(&back), "{back:?}");
     assert_eq!((back[0], *back.last().unwrap()), (up[3], up[0]));
 }
@@ -896,14 +932,14 @@ fn platforms_are_only_laid_from_where_a_kin_can_hold_on() {
     g.world.put(x + 10, y, tile::STONE);
     g.world.put(x + 9, y, tile::ROOTS);
     let can = |_: P| true;
-    let rules = super::path::Rules { max: 4000, build: Some(&can), ..Default::default() };
+    let rules = path::Rules { max: 4000, build: Some(&can), ..Default::default() };
     let to = (x + 9, y - 4);
-    let (r, lay) = super::path::route(&g.world, (x + 8, y), to, &rules, |p, _| p == to).expect("a way up");
+    let (r, lay) = path::route(&g.world, (x + 8, y), to, &rules, |p, _| p == to).expect("a way up");
     let mut laid: Vec<P> = Vec::new();
     for (k, b) in lay {
         let p = r[k - 1];
         let on = laid.contains(&(p.0, p.1 + 1));
-        assert!(on || super::path::holds(&g.world, p.0, p.1), "laid from thin air at {p:?}: {r:?}");
+        assert!(on || path::holds(&g.world, p.0, p.1), "laid from thin air at {p:?}: {r:?}");
         laid.push(b);
     }
 }

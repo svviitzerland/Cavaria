@@ -12,7 +12,7 @@ use super::mind::Woe;
 use super::path::{self, P};
 use super::renown::Boon;
 use super::tales::{Tone, short};
-use super::world::PlaceKind;
+use super::world::{PlaceKind, World};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 
@@ -436,23 +436,24 @@ impl Game {
             .collect()
     }
 
-    /// The next stretch of a known way: straight along it when standing on it, else back to it.
+    /// The next stretch of a known way: straight along it when standing on it, else back to it and on from there.
     fn leg(&mut self, i: usize, from: P, way: &[P], at: usize, line: &str) -> bool {
         let Some(&here) = way.get(at) else { return false };
-        // The ground may have changed since: only as far along as the steps still hold.
-        let good = way[at..(at + LEG).min(way.len())]
-            .windows(2)
-            .take_while(|s| path::step_ok(&self.world, s[0], s[1]))
-            .count();
-        let route = if here == from && good > 0 {
-            way[at..=at + good].to_vec()
-        } else {
-            let to = way[(at + 3).min(way.len() - 1)];
-            match self.way(from, to, 3000, |p| p == to || p == here && here != from) {
-                Some(r) => r,
-                None => return false,
+        let w = &self.world;
+        let on = stretch(w, &way[at..]);
+        let stands = |p: P| path::stands(w, p.0, p.1, true);
+        let (mut route, mut at) = (vec![from], at);
+        if here != from || on == 0 {
+            // Past what is in the way there, or else to where they left it.
+            let next = (at + 3..way.len()).find(|n| stands(way[*n])).unwrap_or(way.len() - 1);
+            let (to, back) = (way[next], here != from && (on > 0 || stands(here)));
+            let Some(r) = self.way(from, to, 3000, |p| p == to || back && p == here) else { return false };
+            if r.last() != Some(&here) {
+                at = next;
             }
-        };
+            route = r;
+        }
+        route.extend(&way[at + 1..=at + stretch(w, &way[at..])]);
         let why = self.trek_reason();
         let k = &mut self.kin[i];
         k.think(line);
@@ -709,6 +710,20 @@ impl Game {
 
 fn eatable(it: ItemId) -> bool {
     matches!(item_def(it).kind, ItemKind::Food { .. }) && it != item::BARLEY
+}
+/// How many steps along a way to go at once: about a `LEG`, and only as far as the steps still hold, for the ground may
+/// have changed since. It ends where one can stand. Whoever stops half way up a wall lets go of it.
+fn stretch(w: &World, way: &[P]) -> usize {
+    let mut end = 0;
+    for (n, s) in way.windows(2).enumerate() {
+        if n >= LEG && end > 0 || !path::step_ok(w, s[0], s[1]) {
+            break;
+        }
+        if path::stands(w, s[1].0, s[1].1, true) {
+            end = n + 1;
+        }
+    }
+    end
 }
 /// Index of the step of a way nearest to a spot.
 fn nearest(way: &[P], p: P) -> usize {

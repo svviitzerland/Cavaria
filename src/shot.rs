@@ -22,6 +22,7 @@ use winit::keyboard::KeyCode;
 
 mod anim;
 mod arrive;
+mod clock;
 mod far;
 mod film;
 mod grove;
@@ -338,8 +339,9 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             }
             s.run(g, 12.0, &aim(g, vec2(2.0, -1.0)));
         }
-        "house" => {
-            // A furnished room beside the hearth, to check the 0.2 furniture and blocks at scale.
+        "house" | "house_snow" => {
+            // A furnished room beside the hearth, to check the 0.2 furniture and blocks at scale. Or one built of snow.
+            let snow = name == "house_snow";
             g.time = 0.45;
             let (hx, hy) = g.world.hearth;
             let (x0, x1) = (hx + 8, hx + 30);
@@ -348,21 +350,19 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                     g.world.set(x, y, tile::AIR);
                 }
                 for y in hy + 1..hy + 4 {
-                    g.world.set(x, y, if y == hy + 1 { tile::POLISHED } else { tile::STONE });
+                    let floor = if snow { tile::SNOW } else { tile::POLISHED };
+                    g.world.set(x, y, if y == hy + 1 { floor } else { tile::STONE });
                 }
             }
             for x in x0..=x1 {
-                g.world.set(x, hy - 7, tile::PLANKS);
-                g.world.set(x, hy - 8, tile::ROOF);
+                g.world.set(x, hy - 7, if snow { tile::SNOW } else { tile::PLANKS });
+                g.world.set(x, hy - 8, if snow { tile::SNOW } else { tile::ROOF });
             }
             for y in hy - 6..=hy {
                 let side = if y < hy - 3 { tile::SANDBRICK } else { tile::BULWARK };
-                g.world.set(x0, y, side);
-                g.world.set(
-                    x1,
-                    y,
-                    if (hy - 5..=hy - 4).contains(&y) { tile::GLASS } else { tile::COPPERPLATE },
-                );
+                g.world.set(x0, y, if snow { tile::SNOW } else { side });
+                let far = if snow { tile::SNOW } else { tile::COPPERPLATE };
+                g.world.set(x1, y, if (hy - 5..=hy - 4).contains(&y) { tile::GLASS } else { far });
             }
             for (dx, dy) in [(9, 0), (9, 1), (10, 0), (10, 1)] {
                 g.world.set(x0 + dx, hy - 5 + dy, tile::GLASS);
@@ -1671,6 +1671,10 @@ pub fn main(args: &[String]) {
             Some("mem") => perf::memory(),
             Some("parts") => perf::quick(),
             Some("year") => perf::year(),
+            Some("clock") => clock::main(
+                args.get(2).map_or("list", String::as_str),
+                args.get(3).map_or("", String::as_str),
+            ),
             _ => perf::run(),
         }
         return;

@@ -94,7 +94,7 @@ impl Pose {
         Pose { hidden: true, ..Pose::default() }
     }
     /// `self` eased toward `o` by `k`.
-    pub(super) fn to(self, o: Pose, k: f32) -> Pose {
+    pub fn to(self, o: Pose, k: f32) -> Pose {
         let m = |a: f32, b: f32| a + (b - a) * k;
         let m2 = |a: [f32; 2], b: [f32; 2]| [m(a[0], b[0]), m(a[1], b[1])];
         Pose {

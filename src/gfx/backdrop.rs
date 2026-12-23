@@ -262,6 +262,8 @@ pub struct Backdrop {
     pub fresh: Vec<Painted>,
     /// Waits for the painter instead of letting the land come up out of the haze. For pictures.
     pub patient: bool,
+    /// Art pixels by which the horizon stands lower than it would, for a film that wants more of the sky.
+    pub dip: f64,
     /// What the year has done to the woods of every land.
     pub year: [Dress; LANDS],
     painter: Option<Worker<Job, Strip>>,
@@ -304,7 +306,7 @@ impl Backdrop {
         self.paint(s, dt);
         // How high the camera is over where it stands on level ground.
         let up = s.ground - s.at.y - 40.0;
-        let horizon = f64::from(view.y) * 0.5 + give(up * 0.02, 10.0, 26.0);
+        let horizon = f64::from(view.y) * 0.5 + give(up * 0.02, 10.0, 26.0) + self.dip;
         let half = view.as_dvec2() * 0.5;
         let now = Now { view, horizon: horizon as f32, ..s.now };
         self.sheet.air = Air::new(&now);

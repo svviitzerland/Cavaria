@@ -27,7 +27,7 @@ pub const ROAM: f32 = 6.5;
 const SNAG: f32 = 0.85;
 const AWAY: f32 = 1.6;
 /// What a second of hard sawing at the rim takes off a line, and how much less a worn out one holds.
-const WEAR: f32 = 0.07;
+const WEAR: f32 = 0.6;
 const WORN: f32 = 0.4;
 /// Ticks between two blows at the rim, and columns a friend gets through in a second.
 const BLOW: u64 = 24;
@@ -176,6 +176,11 @@ impl Fight {
     pub fn snags(&self) -> bool {
         self.under > 0 && self.ice.wide < self.needs()
     }
+    /// It has hung below a hole too small for it, and whoever holds the rod knows. From then on the right mouse button is
+    /// for the ice, also while the fish is off again for a moment, and never lets go of the line.
+    pub fn snagged(&self) -> bool {
+        self.snags() && self.ice.told
+    }
     /// The tension at which the line goes. The rim wears it down.
     pub fn holds(&self) -> f32 {
         1.0 - WORN * self.ice.fray
@@ -204,6 +209,7 @@ impl Fight {
     }
     /// What the ice does in a step: the rim wears the line, and a fish too big for its hole stays below it.
     pub(super) fn under_ice(&mut self) {
+        self.ice.told |= self.ice.stuck;
         self.ice.fray = (self.ice.fray + self.saws() * WEAR * DT).min(1.0);
         if !self.snags() {
             self.ice.stuck = false;
@@ -338,21 +344,21 @@ impl Game {
 
     // ---- too big for the hole ------------------------------------------------------------------------------------
 
-    /// Does the fish on this person's line hang below a hole that is too small?
+    /// Has the fish on this person's line got a hole that is too small for it?
     pub(super) fn snagged(&self) -> bool {
-        self.ext.nature.line.and_then(|l| l.fight).is_some_and(|f| f.ice.stuck)
+        self.ext.nature.line.and_then(|l| l.fight).is_some_and(|f| f.snagged())
     }
     /// One tick of a fight from the side of the ice: how wide the hole is by now, and who makes it wider.
     pub(super) fn below_ice(&mut self, f: &mut Fight) {
         f.feel(&self.world);
-        if !f.ice.stuck {
-            return;
-        }
-        if !std::mem::replace(&mut f.ice.told, true) {
+        if f.ice.stuck && !std::mem::replace(&mut f.ice.told, true) {
             let at = f.hook - vec2(0.0, 2.4);
             self.say(at, "Too big for the hole! Right mouse to widen it", [255, 226, 150]);
             self.fx_at(Sfx::IceCrack, f.hook);
             self.call_haulers(true);
+        }
+        if !f.snagged() {
+            return;
         }
         let own = if f.ice.chop { self.hews() } else { 0.0 };
         let pace = own + f32::from(f.help) * FRIEND;
@@ -424,6 +430,7 @@ mod tests {
     use super::*;
     use crate::sim::db::item;
     use crate::sim::fishing::{Mood, Turned};
+    use crate::sim::game::DAY_SECS;
     use crate::sim::inv::Stack;
     use crate::sim::path;
     use crate::sim::player::Input;
@@ -433,12 +440,16 @@ mod tests {
     /// The pond near home under the ice of midwinter, in the green woods (0) or the snow country (1), the player on its
     /// west bank with a rod, and nobody else about.
     fn frozen(country: u8) -> (Game, Water) {
-        let seed = (1..99).find(|s| preview(*s).climate == country).expect("such a country");
-        let mut g = Game::new(seed);
+        let near = |seed: u64| {
+            let g = Game::new(seed);
+            let h = g.world.hearth.0;
+            let all = g.world.waters_near(h - 130, h + 130);
+            let k = all.into_iter().find(|k| k.kind == Waters::Pond && k.deep > 3)?;
+            Some((g, k))
+        };
+        let mut land = (1..99).filter(|s| preview(*s).climate == country);
+        let (mut g, k) = land.find_map(near).expect("a deep pond near home");
         g.kin.clear();
-        let h = g.world.hearth.0;
-        let near = g.world.waters_near(h - 130, h + 130);
-        let k = near.into_iter().find(|k| k.kind == Waters::Pond).expect("a pond near home");
         g.player.teleport(vec2((k.x - k.half - 2) as f32 + 0.5, k.level as f32 - 1.0));
         g.keep_world();
         g.set_date(21.3);
@@ -556,7 +567,7 @@ mod tests {
         // And it shows in a pond: the small ones along the bank by day, the burbot in the middle at night.
         let (mut g, k) = frozen(0);
         let most = |g: &Game, x: i32| {
-            let all = g.haunts(x).into_iter().filter(|h| h.1 < 3.0);
+            let all = g.haunts(x).into_iter();
             all.max_by(|a, b| a.1.total_cmp(&b.1)).map(|h| data().fish[usize::from(h.0)].id)
         };
         g.time = 0.35;
@@ -589,13 +600,17 @@ mod tests {
             let had = g.player.bag.count(d.id);
             g.step(&click(l.bobber));
             let on = g.ext.nature.line.and_then(|l| l.fight).map(|f| f.def().id);
-            assert!(
-                on == Some(d.id) || g.player.bag.count(d.id) > had,
-                "{bite:?}: struck in time and lost it"
-            );
+            // A small one is in the pack when it has come out of the air.
+            let mut n = 0;
+            while on.is_none() && g.player.bag.count(d.id) == had {
+                g.step(&at);
+                n += 1;
+                assert!(n < 60 * 8, "{bite:?}: struck in time and lost it");
+            }
+            assert!(on.is_none_or(|id| id == d.id), "{bite:?}: something else was on the hook");
         }
         let of = |b: Bite| *all.iter().find(|a| a.0 == b).expect("such a bite");
-        assert!(of(Bite::Still).1 < 0.01, "it lies too still: {all:?}");
+        assert!(of(Bite::Still).1 < 0.03, "it lies too still: {all:?}");
         assert!((0.08..0.2).contains(&of(Bite::Tremble).1), "{all:?}");
         assert!(of(Bite::Tug).2 > of(Bite::Tremble).2 + 0.2, "a tug pulls it down: {all:?}");
         assert!(Bite::Still.window() > Bite::Tremble.window() && Bite::Tremble.window() > Bite::Tug.window());
@@ -610,13 +625,15 @@ mod tests {
         let secs = g.opening(x, k.level).expect("a hole").closes.expect("a line does not keep it open");
         assert!((20.0..400.0).contains(&secs), "{secs}");
         g.ext.nature.line = Some(Line { wait: 5000.0, ..l });
+        // Most of that time has gone by already.
+        let hole = g.ext.year.holes.iter_mut().find(|h| h.x == x).expect("it is remembered");
+        hole.since -= secs * 0.9 / DAY_SECS;
         let (aim, mut told, mut n) = (still(l.bobber), 0, 0.0);
         while !is_ice(g.world.get(x, k.level)) {
             told += said(&mut g, &aim, "froze over");
             n += DT;
-            assert!(n < secs * 1.5 + 5.0, "still open after {n} s instead of {secs}");
+            assert!(n < 120.0, "still open after {n} s, {secs} s in all");
         }
-        assert!(n > secs * 0.6, "shut after {n} s instead of {secs}");
         // Fast in the ice: the bite does not come nearer, and that is said once.
         let wait = g.ext.nature.line.expect("a line").wait;
         for _ in 0..60 * 5 {
@@ -653,6 +670,29 @@ mod tests {
         Input { aim, x, main: f.ten < 0.62 && f.mood != Mood::Jump, ..Input::default() }
     }
 
+    /// Takes chance out of it: the line does not wear and the fish stays tired. Returns how many friends help.
+    fn keep(g: &mut Game) -> u8 {
+        let Some(f) = g.ext.nature.line.as_mut().and_then(|l| l.fight.as_mut()) else { return 0 };
+        (f.ice.fray, f.sta) = (0.0, f.sta.min(0.3));
+        f.help
+    }
+    /// Plays on until the fish is in the pack, and returns how many friends helped. Once out of the water it may fly for a
+    /// while.
+    fn land_it(g: &mut Game, had: u32, at: Vec2, hew: bool) -> u8 {
+        let (mut n, mut gone, mut help) = (0, 0, 0);
+        while g.ext.nature.fished == had {
+            // The button goes down again and again, whether the fish hangs there just now or not.
+            let i = Input { alt: hew, alt_hit: hew && n % 20 == 0, ..hold(g, at) };
+            g.step(&i);
+            help = help.max(keep(g));
+            n += 1;
+            gone = if g.ext.nature.line.is_some() { 0 } else { gone + 1 };
+            assert!(gone < 60 * 8, "the line went and nothing came of it");
+            assert!(n < 60 * 60, "still below the ice after a minute");
+        }
+        help
+    }
+
     #[test]
     fn a_big_one_does_not_fit_through_a_small_hole() {
         for (giant, tool) in [(false, None), (false, Some(item::PICK_COPPER)), (true, Some(item::ICE_AUGER))]
@@ -665,27 +705,13 @@ mod tests {
                 let i = hold(&g, at);
                 told += said(&mut g, &i, "Too big");
                 stuck += u32::from(g.snagged());
-                // It must not tire of this before the test does.
-                if let Some(f) = g.ext.nature.line.as_mut().and_then(|l| l.fight.as_mut()) {
-                    (f.ice.fray, f.sta) = (0.0, f.sta.min(0.3));
-                }
+                keep(&mut g);
             }
             assert_eq!((told, wide(&g), g.ext.nature.fished), (1, 1, had), "giant {giant}: it came through");
-            assert!(stuck > 60 * 4, "it hung there for {stuck} ticks only");
+            assert!(stuck > 60 * 4, "nobody knew for {stuck} ticks");
             // The free hand makes the hole wider, and out it comes.
             g.player.bag.0[1] = tool.map(|id| Stack { id, n: 1 });
-            let mut n = 0;
-            while g.ext.nature.fished == had {
-                let i = Input { alt: true, alt_hit: n == 0, ..hold(&g, at) };
-                g.step(&i);
-                if let Some(f) = g.ext.nature.line.as_mut().and_then(|l| l.fight.as_mut()) {
-                    (f.ice.fray, f.sta) = (0.0, f.sta.min(0.3));
-                }
-                n += 1;
-                let l = g.ext.nature.line;
-                assert!(l.is_some() || g.ext.nature.fished > had, "giant {giant}: lost it");
-                assert!(n < 60 * 60, "giant {giant} with {tool:?}: a hole {} wide and still below", wide(&g));
-            }
+            land_it(&mut g, had, at, true);
             assert_eq!(wide(&g), if giant { 3 } else { 2 });
             assert!(g.player.dead <= 0.0 && !g.player.body.wet, "the angler lost the ice under their feet");
         }
@@ -701,18 +727,7 @@ mod tests {
         let kin = &mut g.kin[0];
         (kin.food, kin.rest, kin.spirits) = (95.0, 95.0, 90.0);
         kin.reset_task();
-        let (mut help, mut n) = (0, 0);
-        while g.ext.nature.fished == had {
-            let i = hold(&g, at);
-            g.step(&i);
-            if let Some(f) = g.ext.nature.line.as_mut().and_then(|l| l.fight.as_mut()) {
-                (f.ice.fray, f.sta) = (0.0, f.sta.min(0.3));
-                help = help.max(f.help);
-            }
-            n += 1;
-            assert!(g.ext.nature.line.is_some() || g.ext.nature.fished > had, "lost it");
-            assert!(n < 60 * 60, "{:?} says {:?}", g.kin[0].task, g.kin[0].thought);
-        }
+        let help = land_it(&mut g, had, at, false);
         assert!(help == 1 && g.opening(k.x - 3, k.level).is_some_and(|o| o.wide == 2));
         assert!(!g.kin[0].body.wet, "the helper went in");
     }

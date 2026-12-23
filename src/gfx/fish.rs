@@ -97,6 +97,9 @@ pub struct Swim {
     /// How much of it is lost in what it swims in, and the colour of that. 0 is out in the air.
     pub murk: f32,
     pub deep: [u8; 3],
+    /// Where all of it has to stay, in world pixels: left, top, right and bottom. The ground it lies on, or the
+    /// water it is in.
+    pub bounds: Option<[f32; 4]>,
 }
 
 /// The outline at `s` along the body.
@@ -108,7 +111,7 @@ fn wide(v: &[f32; 7], s: f32) -> f32 {
 
 /// A pixel's colour, and its glow in hundredths.
 type Dab = ([u8; 3], u8);
-type Skin = BTreeMap<(i32, i32), Dab>;
+pub(super) type Skin = BTreeMap<(i32, i32), Dab>;
 
 /// Every pixel of the fish by row and column, with its colour and glow.
 fn fill(id: ItemId, f: &Swim) -> Skin {
@@ -188,11 +191,36 @@ fn fill(id: ItemId, f: &Swim) -> Skin {
     out
 }
 
+/// The same, moved until all of it is within its bounds, and how far it was moved.
+pub(super) fn body(id: ItemId, f: &Swim) -> (Skin, Vec2) {
+    let skin = fill(id, f);
+    let Some([left, top, right, bottom]) = f.bounds else { return (skin, Vec2::ZERO) };
+    // Its dark edge takes a pixel all round.
+    let (mut a, mut b) = (Vec2::MAX, Vec2::MIN);
+    for &(y, x) in skin.keys() {
+        let p = vec2(x as f32, y as f32);
+        (a, b) = (a.min(p - 1.0), b.max(p + 2.0));
+    }
+    // What does not fit sticks out on both sides.
+    let into = |a: f32, b: f32, least: f32, most: f32| match ((least - a).max(0.0), (b - most).max(0.0)) {
+        (l, m) if l > 0.0 && m > 0.0 => (l - m) * 0.5,
+        (l, m) => l - m,
+    };
+    let by = vec2(into(a.x, b.x, left, right), into(a.y, b.y, top, bottom)).round();
+    if by == Vec2::ZERO {
+        return (skin, by);
+    }
+    let (dx, dy) = (by.x as i32, by.y as i32);
+    (skin.into_iter().map(|((y, x), c)| ((y + dy, x + dx), c)).collect(), by)
+}
+
 /// Draws the fish. In the air it has the dark edge everything in the world has, under the water it is a shape
 /// in the murk.
 pub(super) fn fish(out: &mut Batch, at: &Atlas, id: ItemId, f: &Swim) {
-    let skin = fill(id, f);
-    if f.murk <= 0.0 {
+    paint(out, at, &body(id, f).0, f.murk);
+}
+pub(super) fn paint(out: &mut Batch, at: &Atlas, skin: &Skin, murk: f32) {
+    if murk <= 0.0 {
         for &(y, x) in skin.keys() {
             for (dy, dx) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
                 if !skin.contains_key(&(y + dy, x + dx)) {
@@ -209,7 +237,7 @@ pub(super) fn fish(out: &mut Batch, at: &Atlas, id: ItemId, f: &Swim) {
         let look = Look { glow: f32::from(g) / 100.0, ..Look::tint(c) };
         out.rect(at.white, x as f32, y as f32, n as f32, 1.0, look);
     };
-    for (&(y, x), &c) in &skin {
+    for (&(y, x), &c) in skin {
         match &mut run {
             Some(((ry, rx), n, rc)) if *ry == y && *rx + *n == x && *rc == c => *n += 1,
             _ => {
@@ -231,6 +259,29 @@ mod tests {
 
     /// However it bends and turns it stays one body of about the same size, and on its side it
     /// shows its pale belly.
+    /// However it turns and beats about, no pixel of it is in the ground or in the bank, and none is cut off there.
+    #[test]
+    fn a_fish_stays_out_of_the_ground() {
+        for d in &data().fish {
+            for i in 0..200 {
+                let t = i as f32;
+                let free = Swim {
+                    at: vec2(100.0 + t % 17.0, 40.0 + t % 30.0),
+                    nose: t * 0.37,
+                    long: 20.0 + t % 26.0,
+                    beat: t * 0.9,
+                    wag: 0.6,
+                    curl: (t * 0.21).sin() * 0.5,
+                    ..Swim::default()
+                };
+                let (on, by) = body(d.id, &Swim { bounds: Some([90.0, f32::MIN, f32::MAX, 50.0]), ..free });
+                assert!(on.keys().all(|p| p.0 < 49 && p.1 > 90), "in the ground: {free:?}");
+                assert_eq!(on.len(), fill(d.id, &free).len());
+                assert!(by.x >= 0.0 && by.y <= 0.0, "moved by {by}");
+            }
+        }
+    }
+
     #[test]
     fn a_fish_stays_whole_and_shows_its_belly() {
         for d in &data().fish {
