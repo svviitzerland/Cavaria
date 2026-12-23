@@ -632,7 +632,7 @@ pub fn strike(h: Hold, fist: bool, b: Blow, aim: f32) -> Option<Strike> {
 }
 
 /// Eyes and mouth.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 pub enum Face {
     #[default]
     Open,
