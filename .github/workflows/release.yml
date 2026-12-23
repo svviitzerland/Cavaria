@@ -1,12 +1,12 @@
 # Builds the game for Windows, macOS and Linux and publishes a GitHub Release.
 #
 # Run it from the Actions tab ("Release", "Run workflow"): pick the branch and the channel.
-#   alpha  -> 0.1.0-alpha.N  (from dev or main)
-#   beta   -> 0.1.0-beta.N   (from dev or main)
-#   stable -> 0.1.0          (from main only)
+#   alpha  -> 0.2.0-alpha.N  (from dev or main)
+#   beta   -> 0.2.0-beta.N   (from dev or main)
+#   stable -> 0.2.0          (from main only)
 # The version comes from the existing tags and Cargo.toml (see scripts/next-version.py). The tag is
 # made only when every build passed, so a failed run leaves nothing behind.
-# Pushing a tag such as v0.2.0-beta.1 by hand builds and publishes that version too.
+# Pushing a tag such as v0.3.0-beta.1 by hand builds and publishes that version too.
 name: Release
 
 on:

@@ -104,7 +104,7 @@
     return null;
   }
 
-  // "v0.1.0-alpha.2" reads "0.1.0 Alpha 2".
+  // "v0.2.0-alpha.2" reads "0.2.0 Alpha 2".
   function label(tag) {
     const m = /^v?(\d+\.\d+\.\d+)(?:-(alpha|beta)\.?(\d+)?)?/.exec(tag || "");
     if (!m) return tag || "";

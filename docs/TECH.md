@@ -98,14 +98,14 @@ Lying people and souls are pictures written as letters, one a pixel (`gfx/rest.r
 One file for each world: `CAVR`, the version (2), then lz4 of these parts:
 1. `Game` in postcard: the world's rules state, the player, the Kin,
 2. the regions of band 0,
-3. `Ext` as named RON fields (`sim/colony.rs`): everything added since v0.1.0. That is the colony (raids, gear, renown, rooms, mind, guests and seats, temper, waystones), the life of the Kin (`Ext::life`: bodies, illness, feelings, scenes, asks, stones, catches), the year (`Ext::year`: when it began, snow, holes in the ice), chat (`Ext::talk`) and more. A field can be skipped from the save and rebuilt on load,
+3. `Ext` as named RON fields (`sim/colony.rs`): everything added since the first saves. That is the colony (raids, gear, renown, rooms, mind, guests and seats, temper, waystones), the life of the Kin (`Ext::life`: bodies, illness, feelings, scenes, asks, stones, catches), the year (`Ext::year`: when it began, snow, holes in the ice), chat (`Ext::talk`) and more. A field can be skipped from the save and rebuilt on load,
 4. all further ground (`Far`): packed regions and the changes to ground the seed can make again,
 5. the number of the world generator.
 
 It is written to a temporary file and renamed. Autosave every morning and when the pause menu opens.
 
 ## What must stay the same
-- **Saves of v0.1.0 open and play on.** Never change the postcard layout of `Game`, `Player`, `Kin` or `World`, nor the order of an enum that is saved. New saved state goes in `Ext` with `#[serde(default)]`. New tiles, items, creatures, effects, sounds and commands go at the end of their list. `tests/first_release.rs` and `tests/old_save.rs` open real old saves.
+- **Old saves open and play on.** Never change the postcard layout of `Game`, `Player`, `Kin` or `World`, nor the order of an enum that is saved. New saved state goes in `Ext` with `#[serde(default)]`. New tiles, items, creatures, effects, sounds and commands go at the end of their list. `tests/first_release.rs` and `tests/old_save.rs` open real old saves.
 - **The same seed makes the same ground,** on every machine, whatever is loaded. A save holds the generator's number, and `land_of_this_generator_never_changes` compares the ground with `tests/fixtures/`.
 - **The network is `PROTOCOL` 2** (`net/mod.rs`). Game and server must match exactly. A change to a message is a new protocol.
 - **The simulation decides, every player sees the same.** What only one screen does (pictures, sound, camera) never feeds back into it.

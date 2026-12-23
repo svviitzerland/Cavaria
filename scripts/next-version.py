@@ -3,7 +3,7 @@
 
     python3 scripts/next-version.py alpha|beta|stable [patch|minor|major]
 
-Prints the version without the leading "v", for example 0.1.0-alpha.3.
+Prints the version without the leading "v", for example 0.2.0-alpha.3.
 
 - A version that has alphas or betas but no stable tag yet is "in progress". New alphas, betas and
   the stable release go to that version, and the bump is ignored.
