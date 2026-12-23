@@ -10,6 +10,7 @@ use super::anim::{Act, Ctx, Face};
 use super::arrive::{Pose, STAND, arc, smooth};
 use super::atlas::Atlas;
 use super::fx::{Effects, Part};
+use super::renderer::Look;
 use super::scene::Rig;
 use crate::sim::ails::{Cause, SHOWS, ails};
 use crate::sim::body::DT;
@@ -51,6 +52,10 @@ pub enum Prop {
     Fly(Option<ItemId>, f32, f32),
     /// A fishing rod, and how far it bends.
     Rod(f32),
+    /// A match, and how high it burns: 0 is out.
+    Match(f32),
+    /// A lantern on its ring, swinging with the steps.
+    Lantern,
 }
 
 /// What life adds to a figure beside `Act`.
@@ -77,6 +82,10 @@ pub struct More {
     pub slide: f32,
     /// The hat lamp is out.
     pub dark: bool,
+    /// Looks out of the picture, at us.
+    pub us: bool,
+    /// Looks back over the shoulder: the head alone.
+    pub over: bool,
     /// Something worn over the clothes, drawn last by `wear`.
     pub wear: Option<Wear>,
     /// What makes them ill, and how bad it is: worn on the body, so it shows before any word.
@@ -99,6 +108,8 @@ impl Default for More {
             gait: 1.0,
             slide: 0.0,
             dark: false,
+            us: false,
+            over: false,
             wear: None,
             ail: None,
             rod: Rod::default(),
@@ -184,6 +195,14 @@ pub struct Said {
     /// How far others have pushed the plate aside, and when that was: eased as it is drawn.
     pub off: Cell<(Vec2, f32)>,
 }
+/// What a film has somebody do, in place of whatever they would do by themselves (shot/film.rs).
+#[derive(Clone, Copy, Debug)]
+pub struct Staged {
+    pub id: u32,
+    pub act: Act,
+    /// The light they carry instead of the lamp on the hat.
+    pub light: Option<[f32; 3]>,
+}
 /// How high a head is over the feet, standing and sitting, in tiles.
 const TALL: f32 = 1.95;
 const SITS: f32 = 1.4;
@@ -197,6 +216,7 @@ pub struct Life {
     bodies: Vec<Body>,
     pub rites: Vec<super::passing::Rite>,
     pub cues: Vec<(Cue, Vec2, u32)>,
+    pub staged: Vec<Staged>,
     /// The pose of whoever holds the rod on this screen.
     pub angler: Option<(u32, Act)>,
     /// Seconds since their line went out.
@@ -967,6 +987,17 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
     a
 }
 
+/// One act by the script of a film, `t` seconds in, of `s`: eased in from standing, and out again.
+pub fn played(d: Do, t: f32, s: f32, id: u32) -> Act {
+    let mut a = pose(d, t, s, id, 0);
+    a.pose = a.pose.map(|p| held(p, t, s, ease_in(d)));
+    a
+}
+/// A pose held for `s` seconds, `t` in, that takes `ease` seconds to get into.
+pub fn held(p: Pose, t: f32, s: f32, ease: f32) -> Pose {
+    STAND.to(p, smooth(t / ease) * (1.0 - smooth((t - s + 0.14) / 0.14)))
+}
+
 /// Head going down slowly and coming up with a jerk, once every `every` seconds. 0..1.
 fn droop_and_catch(t: f32, every: f32) -> f32 {
     let k = (t / every).fract();
@@ -1101,6 +1132,9 @@ impl Life {
     pub fn busy(&self, id: u32) -> bool {
         self.shows.iter().any(|s| s.cut.is_none() && s.cast.contains(&id))
             || self.ones.iter().any(|o| o.id == id)
+    }
+    pub fn staged(&self, id: u32) -> Option<&Staged> {
+        self.staged.iter().find(|s| s.id == id)
     }
     pub fn rite(&self, id: u32) -> Option<&super::passing::Rite> {
         self.rites.iter().find(|r| r.who.id == id)
@@ -1376,6 +1410,15 @@ impl Effects {
             m
         };
         a.more = keep(a.more);
+        if let Some(s) = self.life.staged(c.id) {
+            let mut act = s.act;
+            act.more = keep(act.more);
+            // They still blink on their own.
+            if act.face == Face::Open {
+                act.face = a.face;
+            }
+            return if c.moving { upper(act) } else { act };
+        }
         if let Some((id, act)) = &self.life.angler
             && *id == c.id
         {
@@ -1721,6 +1764,44 @@ pub(super) fn hold(r: &mut Rig, at: &Atlas, p: Prop, h: &Hands) {
             let dip = if bend > 0.3 { (h.time * 21.0).sin() } else { (h.time * 2.0).sin() * 0.6 };
             r.dot(at.white, end + vec2(0.0, dip), [236, 70, 60]);
             r.dot(at.white, end + vec2(0.0, 1.0 + dip), [240, 236, 225]);
+        }
+        Prop::Match(k) => {
+            for i in 0..3 {
+                r.dot(at.white, h.hand + vec2(0.6, -(i as f32)), [206, 166, 108]);
+            }
+            // The flame leans about and is taller in the middle.
+            let sway = (h.time * 9.0).sin() * 0.7 + (h.time * 23.0).sin() * 0.4;
+            for (x, y, c) in [
+                (0.0, -3.0, [255, 246, 210]),
+                (0.0, -4.0, [255, 232, 150]),
+                (-1.0, -4.0, [255, 170, 70]),
+                (1.0, -4.0, [255, 170, 70]),
+                (sway, -5.0, [255, 206, 100]),
+                (sway * 1.4, -6.0, [255, 150, 60]),
+            ] {
+                if -y - 3.0 < k * 4.0 {
+                    let p = r.world(h.hand + vec2(0.6 + x, y)).floor();
+                    let look = Look { glow: 1.0, ..Look::tint(c) };
+                    r.out.rect(at.white, p.x, p.y, 1.0, 1.0, look);
+                }
+            }
+        }
+        Prop::Lantern => {
+            let swing = (h.time * 7.4).sin() * 0.8;
+            let top = h.hand + vec2(0.4, 1.0);
+            r.dot(at.white, top, [74, 62, 70]);
+            for (x, y, w, c, glow) in [
+                (-1.0, 1.0, 3, [92, 78, 84], 0.0),
+                (-1.0, 2.0, 3, [255, 226, 140], 1.0),
+                (-1.0, 3.0, 3, [255, 244, 200], 1.0),
+                (-1.0, 4.0, 3, [255, 206, 110], 1.0),
+                (-1.0, 5.0, 3, [92, 78, 84], 0.0),
+            ] {
+                for i in 0..w {
+                    let p = r.world(top + vec2(x + i as f32 + swing * y * 0.3, y)).floor();
+                    r.out.rect(at.white, p.x, p.y, 1.0, 1.0, Look { glow, ..Look::tint(c) });
+                }
+            }
         }
     }
 }

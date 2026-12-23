@@ -23,6 +23,7 @@ use winit::keyboard::KeyCode;
 mod anim;
 mod arrive;
 mod far;
+mod film;
 mod grove;
 mod life;
 mod listen;
@@ -1572,6 +1573,12 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32), date: Option<f32>)
     true
 }
 
+/// `1280x720` as two numbers.
+fn size_of(arg: Option<&String>) -> (u32, u32) {
+    let two = arg.and_then(|s| s.split_once('x'));
+    two.and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1280, 720))
+}
+
 pub fn main(args: &[String]) {
     // `day=21.4` anywhere among the others: the day of the year, with the hour as its fraction.
     let (dates, args): (Vec<String>, Vec<String>) = args.iter().cloned().partition(|a| a.starts_with("day="));
@@ -1596,16 +1603,19 @@ pub fn main(args: &[String]) {
         listen::run(scene, &out, n(2).map_or(7, |v| v as u64), n(3).unwrap_or(60.0));
         return;
     }
+    if let Some(film) = name.strip_prefix("film:") {
+        let n = |i: usize| args.get(i).and_then(|s| s.parse::<u64>().ok());
+        let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{film}.mp4"));
+        film::run(film, &out, n(2).unwrap_or(7), size_of(args.get(3)));
+        return;
+    }
     if let Some(file) = name.strip_prefix("page:") {
         listen::page(file, args.get(1).map_or("shots/page.wav", |s| s));
         return;
     }
     let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{name}.png"));
     let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
-    let size = args
-        .get(3)
-        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
-        .unwrap_or((1280, 720));
+    let size = size_of(args.get(3));
     if name == "icon" {
         icon(&out);
         return;

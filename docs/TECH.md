@@ -36,6 +36,9 @@ The camera (`gfx/camera.rs`) is one rule, worked out exactly for the length of e
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
 
+## Films
+`src/shot/film.rs` plays a script take by take with the studio of the screenshots: the world steps, the script holds everybody to their marks (`Play::hold`), and what they act is handed to the figures as `Life::staged`, which is drawn instead of whatever they would do by themselves. Outside of a film that list is empty. Pictures go as raw pixels straight into `ffmpeg`, sound through the game's own mixer into a file. Every scene is a part of its own, so scenes can be made side by side and joined. `film/set.rs` finds and evens the places, `film/things.rs` draws what no simulation brings on the beat (a ball of snow, a hat without a head).
+
 ## The year
 - `sim/season.rs` works out `World::now` every 10 ticks: the season, the length of the day, the odds of rain, how fast things grow, and for each land the warmth of the air and the frost in its water. It is a pure function of the seed and the time, so guests work it out themselves and nothing of it is saved. The curves are data (`assets/data/seasons.ron`): twelve values a year with a smooth line between them.
 - `sim/clime.rs` answers how warm a spot is and what the sky brings there. `sim/growth.rs` says what grows, how fast, and what the frost takes.

@@ -30,3 +30,10 @@
 **Feel plan for digging:** strike every 0.2 s with swing anticipation; chips in the tile's colour; cracks in stages; 2-frame hit-stop and small directional shake only on breaks of hard material and ore; drops hop, then magnet to the player with a soft pop. Forgiving movement: coyote time, jump buffer, automatic one-tile steps, corner correction.
 
 **Comfort:** shake, flashes and Hush desaturation are adjustable. Every sound cue that matters also has a visual.
+
+## The film
+`cavaria shot film:walk out.mp4 7 1280x720` makes the short film that shows the game (needs `ffmpeg`). One of the Kin walks through all of it, always on the same spot of the picture, and every cut falls on a step: the place, the season and the company change, the walker does not. All of it is the game's own world, figures, light and sound.
+- **The script** is `assets/film/walk.ron`: takes one after the other, counted in beats. A take names its set, its date and hour, how the walker goes (steps to a beat, tiles to a step), who is with them, who does what from beat to beat, and what comes into the picture. It is read when the film is made, so a scene is changed without a build.
+- **The clock** is 112.5 beats a minute. The usual walk of the Kin is two steps to a beat of it, a step is one tile, and the ground moves by one pixel a tick, so nothing trembles. The bars of the scenes are what the music is written for (`src/shot/film/tests.rs` holds them).
+- **To look at a scene:** `FILM_ONLY=2` makes only that one and joins it with the parts from before, `FILM_FPS=15` is quicker, `FILM_SHEET=sheet.png FILM_EVERY=0.5` lays a small picture every half beat on one sheet, `FILM_MUSIC=walk.txt` puts a page of music or a sound file under it.
+- **Sizes:** 1920x1080 and, for phones, 1080x1920 come from the same script. The walker is in the middle of both.
