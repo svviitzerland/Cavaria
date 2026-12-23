@@ -11,6 +11,7 @@ use fastnoise_lite::{FastNoiseLite, FractalType, NoiseType};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// Cave shape per biome: (x stretch, y stretch, cavern threshold, tunnel width).
 fn shape(b: BiomeId) -> (f32, f32, f32, f32) {
@@ -123,7 +124,12 @@ pub const GENERATOR: u16 = 1;
 
 type Made = (Region, Vec<Place>);
 type Key = (u64, u16, i32, i32, Rk);
-type Jobs = Mutex<HashMap<Key, JoinHandle<Made>>>;
+/// Ground on its way, and when somebody last asked for it.
+type Jobs = Mutex<HashMap<Key, (JoinHandle<Made>, Instant)>>;
+/// More than this many at once, and those nobody has asked for in a while are dropped.
+const JOBS: usize = 16;
+/// Whoever still needs ground asks for it far more often than this.
+const FORGOTTEN: Duration = Duration::from_secs(5);
 /// Regions being made ahead of time on other threads.
 fn jobs() -> &'static Jobs {
     static J: OnceLock<Jobs> = OnceLock::new();
@@ -135,25 +141,27 @@ fn key(w: &World, k: Rk) -> Key {
 /// Starts making a region in the background. The result never depends on when this is called.
 pub fn prepare(w: &World, k: Rk) {
     let Ok(mut j) = jobs().lock() else { return };
-    if j.len() > 16 {
-        j.retain(|k, h| k.0 == w.seed && !h.is_finished());
+    let now = Instant::now();
+    if j.len() > JOBS {
+        j.retain(|_, (_, asked)| now.duration_since(*asked) < FORGOTTEN);
     }
-    j.entry(key(w, k)).or_insert_with(|| {
+    let make = || {
         let plan = w.plan();
-        std::thread::spawn(move || make(plan, k))
-    });
+        (std::thread::spawn(move || make(plan, k)), now)
+    };
+    j.entry(key(w, k)).or_insert_with(make).1 = now;
 }
 /// A region made in the background, once it is done.
 pub fn ready(w: &World, k: Rk) -> Option<Made> {
     let mut j = jobs().lock().ok()?;
-    if !j.get(&key(w, k))?.is_finished() {
+    if !j.get(&key(w, k))?.0.is_finished() {
         return None;
     }
-    j.remove(&key(w, k))?.join().ok()
+    j.remove(&key(w, k))?.0.join().ok()
 }
 pub fn region(w: &World, k: Rk) -> Made {
     let job = jobs().lock().ok().and_then(|mut j| j.remove(&key(w, k)));
-    job.and_then(|h| h.join().ok()).unwrap_or_else(|| make(w.plan(), k))
+    job.and_then(|h| h.0.join().ok()).unwrap_or_else(|| make(w.plan(), k))
 }
 
 /// Builds one region. Noise is sampled in world coordinates so neighbours meet without a seam.

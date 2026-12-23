@@ -158,13 +158,15 @@ fn travelling_for_days_keeps_a_world_small() {
         w.see(at.0 + 6, at.1);
         most = most.max(w.hot_regions().len());
     }
-    // Letting go happens on other threads, a few at a time.
-    for _ in 0..4000 {
-        if w.folded_count() <= 64 {
-            break;
-        }
+    // Letting go happens on other threads, a few at a time. It may take long on a busy machine, but
+    // it never stands still.
+    let (mut left, mut since) = (w.folded_count(), std::time::Instant::now());
+    while left > 64 && since.elapsed().as_secs() < 30 {
         w.keep_near(&[home]);
         std::thread::sleep(std::time::Duration::from_millis(5));
+        if w.folded_count() < left {
+            (left, since) = (w.folded_count(), std::time::Instant::now());
+        }
     }
     assert!(w.folded_count() <= 64, "{} whole", w.folded_count());
     assert!(most <= 26, "{most} in memory");
@@ -1033,4 +1035,26 @@ fn distance_makes_the_hills_harder_and_richer() {
     assert!(at(hx + 5_000) > 12.0 && at(hx - 20_000) > at(hx + 5_000));
     assert!(g.world.plenty(hx + 20_000, 60) > 1.5);
     assert!(at(hx + 1_000_000).is_finite());
+}
+
+/// Ground made ahead waits for whoever asked, however much other worlds in the same process ask for.
+#[test]
+fn ground_made_ahead_is_not_thrown_away_by_others() {
+    let (mine, other) = (generate(31), generate(32));
+    super::worldgen::prepare(&mine, (40, 1));
+    for r in 0..24 {
+        super::worldgen::prepare(&other, (60 + r, -1));
+    }
+    let start = std::time::Instant::now();
+    let made = loop {
+        if let Some(m) = super::worldgen::ready(&mine, (40, 1)) {
+            break Some(m);
+        }
+        super::worldgen::prepare(&other, (90, -1));
+        if start.elapsed().as_secs() > 60 {
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert!(made.is_some(), "it was thrown away");
 }

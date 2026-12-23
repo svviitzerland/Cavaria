@@ -379,6 +379,7 @@ The server lives in `../Cavaria-Server` and depends on this crate by path.
 ## Performance
 Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a storm and a flooded pit). The bench prints checksums of the world and the sound, so a faster build is shown to play and sound the same.
 
+- **Ground made ahead is kept for whoever asks for it.** With more than 16 regions under way, everything finished and everything of other worlds was thrown away. With many people far apart the same ground was made twice, and in the tests one world could wait for ever. Now a region is dropped only when nobody has asked for it for 5 s.
 - **No light slips between two tiles that touch at a corner.** It used to, so a pit under turf that goes down by a step was nearly as bright as the open sky. Now it comes through the turf and no other way (`Light::spread`). The flood takes half the time as well, 0.25 ms instead of 0.51, because each tile looks last at the neighbour it has to wait for.
 - **The CPU side of a frame is small,** about 0.3 ms at any window size, since the world is drawn at art resolution. Light floods row by row in buffers kept between frames.
 - **The window loop sleeps.** Frames are asked for one at a time. Out of focus the game draws 30 frames a second; hidden, it draws nothing and steps the world 10 times a second.
