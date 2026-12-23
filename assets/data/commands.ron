@@ -1,0 +1,88 @@
+// What can be typed after a slash. Reading, help, what fits next, the page of the almanac and the
+// list for the site all come from here (src/sim/words.rs). A new command is one row here and one
+// function in src/sim/orders.rs.
+//   word:  the word itself, and in also one or two others that mean the same.
+//   needs: what it takes, always in this order: what, how many, who. can: what may be left out.
+//          Item, Made (what can be made here), Count, Far, Player, Kin, Work, Season, Weather, Hour,
+//          Place, Creature, Command, Name (anybody's, playing or not), Switch (on or off), Words (the
+//          rest of the line).
+//   who:   Anyone, Keeper (alone: you. On a server: whom its owner named) or Server (its console).
+//   help:  one line, short enough to stand beside the word while one types. say: an example.
+(
+  rows: [
+    (word: "help", also: ["h", "?"], can: [Command], who: Anyone,
+      help: "Lists the commands, or tells about one.", say: "/help give"),
+    (word: "who", also: ["list", "players"], who: Anyone,
+      help: "Tells who plays and where they are.", say: "/who"),
+    (word: "tell", also: ["msg", "w"], needs: [Player, Words], who: Anyone,
+      help: "Says something to one player only.", say: "/tell Ada I found silver"),
+    (word: "where", also: ["pos"], who: Anyone,
+      help: "Tells where you are, the day and the seed.", say: "/where"),
+    (word: "mute", also: ["ignore"], needs: [Player], who: Anyone,
+      help: "Hides what a player writes, or shows it again.", say: "/mute Ada"),
+    (word: "rally", also: ["gather"], who: Anyone,
+      help: "Calls all Kin home, or sends them back to work.", say: "/rally"),
+    (word: "come", also: ["follow"], needs: [Kin], who: Anyone,
+      help: "Asks a Kin to follow you, or to stop.", say: "/come Bram"),
+    (word: "job", also: ["work"], needs: [Kin, Work], who: Anyone,
+      help: "Gives a Kin their work.", say: "/job Bram digger"),
+    (word: "make", also: ["craft"], needs: [Made], can: [Count], who: Anyone,
+      help: "Makes a thing by hand, or orders it from the Kin.", say: "/make torch 10"),
+
+    (word: "give", also: ["get"], needs: [Item], can: [Count, Player], who: Keeper,
+      help: "Puts a thing in a pack.", say: "/give torch 10"),
+    (word: "time", also: ["hour"], needs: [Hour], who: Keeper,
+      help: "Moves the day on to an hour.", say: "/time night"),
+    (word: "season", needs: [Season], who: Keeper,
+      help: "Moves the year to a season.", say: "/season winter"),
+    (word: "weather", also: ["sky"], needs: [Weather], who: Keeper,
+      help: "Changes the weather.", say: "/weather snow"),
+    (word: "go", also: ["tp"], needs: [Place], can: [Far], who: Keeper,
+      help: "Takes you somewhere, or to a player.", say: "/go east 200"),
+    (word: "heal", also: ["cure"], can: [Player], who: Keeper,
+      help: "Makes you or a player well.", say: "/heal"),
+    (word: "kin", also: ["people"], can: [Count], who: Keeper,
+      help: "Brings new Kin.", say: "/kin 2"),
+    (word: "spawn", also: ["summon"], needs: [Creature], can: [Count], who: Keeper,
+      help: "Brings a creature close by.", say: "/spawn woolback 3"),
+    (word: "calm", also: ["peace"], who: Keeper,
+      help: "Ends a raid or a fight nearby.", say: "/calm"),
+    (word: "kick", needs: [Player], who: Keeper,
+      help: "Sends a player away.", say: "/kick Ada"),
+
+    (word: "keeper", needs: [Name], can: [Switch], who: Server,
+      help: "Lets a player use every command, or takes it back.", say: "/keeper Ada on"),
+    (word: "say", needs: [Words], who: Server,
+      help: "Says something to everybody.", say: "/say Back in five minutes"),
+    (word: "save", who: Server, help: "Saves the world now.", say: "/save"),
+    (word: "stop", also: ["quit", "exit"], who: Server, help: "Saves and stops the server.", say: "/stop"),
+  ],
+  // What is not an item, a creature or a person, and what it does.
+  hours: [
+    (Dawn, "Dawn", "The sun comes up."),
+    (Noon, "Noon", "The light is at its best."),
+    (Dusk, "Dusk", "Time to be home."),
+    (Night, "Night", "Dark, and long until morning."),
+  ],
+  skies: [
+    (Clear, "Clear", "Blue sky."),
+    (Rain, "Rain", "The barley drinks and the ponds fill."),
+    (Snow, "Snow", "Only where it is cold enough."),
+    (Storm, "Storm", "Lightning, or a blizzard in the cold."),
+    (Fog, "Fog", "Thick for a few minutes."),
+  ],
+  places: [
+    (Home, "Home", "The first campfire."),
+    (Surface, "Surface", "Straight up into the open."),
+    (East, "East", "So many fathoms east of here."),
+    (West, "West", "So many fathoms west of here."),
+    (Down, "Down", "So many fathoms deeper, as far as the next closed seal."),
+  ],
+  // Things that keep their name when there are many of them, by their last word.
+  same: ["Dirt", "Stone", "Clay", "Sand", "Snow", "Ice", "Brick", "Chimestone", "Loam", "Drownstone", "Froststone",
+    "Emberrock", "Rock", "Hushstone", "Obsidian", "Rope", "Wood", "Fibre", "Coal", "Ore", "Emberglass", "Heartstone",
+    "Quartz", "Amber", "Hide", "Silk", "Glowdust", "Hushsilk", "Meat", "Barley", "Deepfish", "Bread", "Stew", "Soup",
+    "Glass", "Granite", "Sandstone", "Fruit", "Jam", "Tea", "Plating", "Fish", "Trout", "Chowder",
+    "Resin", "Threadstone", "Saltstone", "Barkstone", "Ruststone", "Cloudstone", "Harkstone", "Salt", "Skybloom",
+    "Ash", "Raiment", "Mail"],
+)

@@ -1,7 +1,7 @@
 // Prompts that teach while playing: a key and a few words, shown near the thing they are about,
 // one at a time, gone once done, never again once learned.
 //   keys:  Move, Jump, Use, Pack, Kin, Plan, Call, Slot (the hotbar number of `item`), Main and Alt
-//          (mouse buttons), Lantern. Labels follow the bindings in src/client.rs.
+//          (mouse buttons), Lantern, Talk. Labels follow the bindings in src/client.rs.
 //   at:    Player, Tree, Kin, Drop, Hearth (the first campfire), or Tile("name") for the nearest
 //          such tile.
 //   item:  for Slot keys: an item name, or "pick", "axe", "shovel", "food".
@@ -63,6 +63,8 @@
         when:[Secs(240), IdleKin], done:[Any([OpenedKin, Count(Orders, 1)])]),
     (id:"plan", keys:[Plan], text:"Mark work for them", at:Player,
         when:[Learned("kin"), Secs(420), AtHome], done:[Count(Marks, 1)]),
+    (id:"talk", keys:[Talk], text:"Say something, or / for commands", at:Player,
+        when:[Any([Secs(660), Company]), AtHome], done:[Talked]),
     (id:"lantern", keys:[Lantern], text:"Steer another Kin", at:Player,
         when:[Secs(900), KinCount(2), AtHome], done:[Switched]),
 ]

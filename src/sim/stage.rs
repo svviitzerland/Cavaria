@@ -646,11 +646,23 @@ impl Game {
                 k.reset_task();
             }
         }
-        let mut p = self.new_play(n, cast.to_vec(), place, dir);
+        self.play_at(n, cast.to_vec(), place, dir, text);
+        true
+    }
+    /// A scene for one, played towards `dir` where they stand. False if there is no room for it.
+    pub(super) fn play_towards(&mut self, n: usize, id: u32, dir: i8, text: &str) -> bool {
+        let Some(at) = self.kin.iter().find(|k| k.id == id).map(|k| k.body.pos) else { return false };
+        let ok = self.level(at, dir, &scenes()[n]);
+        if ok {
+            self.play_at(n, vec![id], at, dir, text);
+        }
+        ok
+    }
+    fn play_at(&mut self, n: usize, cast: Vec<u32>, at: Vec2, dir: i8, text: &str) {
+        let mut p = self.new_play(n, cast, at, dir);
         p.text = text.into();
         self.begin(&mut p);
         self.ext.life.stage.plays.push(p);
-        true
     }
 
     fn new_play(&mut self, scene: usize, cast: Vec<u32>, at: Vec2, dir: i8) -> Play {

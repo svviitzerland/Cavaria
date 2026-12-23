@@ -398,4 +398,116 @@
    (w:0,t:0.0,s:2.2,d:Pant), (w:0,t:2.2,s:1.4,d:WipeBrow,say:["If I melt, keep my hat.","I am mostly soup now."]),
    (w:0,t:3.6,s:2.0,d:Fan)],
   end:[(1.0,Spirits(0,2))]),
+// ---- when somebody speaks -----------------------------------------------------------------------
+// Answers to words people type (heard.ron, src/sim/hear.rs). The scene faces whoever spoke.
+ (name:"hear_yes", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.5,d:Stare), (w:0,t:0.5,s:1.1,d:Nod,say:["Yes?","That is me.","I am listening."]), (w:0,t:1.6,s:1.5,d:Stare)],
+  end:[]),
+ (name:"hear_come", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.5,d:Startle), (w:0,t:0.5,s:1.4,d:Reach,go:2.2,say:["Coming!","What do you need?"]), (w:0,t:1.9,s:0.9,d:Nod),
+   (w:0,t:2.8,s:1.2,d:Stare)],
+  end:[]),
+ (name:"hear_you_called", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.1,d:Listen), (w:0,t:1.1,s:1.3,d:Salute,say:["You called?","Present!"]), (w:0,t:2.4,s:0.9,d:Nod)],
+  end:[]),
+ (name:"hear_not_me", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.7,d:Startle), (w:0,t:0.7,s:1.5,d:Shrug,say:["It was like that when I got here.","It fell by itself. Twice."]), (w:0,t:2.2,s:1.0,d:Nod)],
+  end:[]),
+ (name:"hear_what_now", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.5,d:Slump,say:["What now?","Me? Of course me."]), (w:0,t:1.5,s:0.8,d:Nod), (w:0,t:2.3,s:0.9,d:Stare)],
+  end:[]),
+ (name:"hear_where", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.7,d:Startle,say:["Where? Where is it?","What? Who? Where?"]), (w:0,t:0.7,s:1.6,d:Look),
+   (w:0,t:2.3,s:1.3,d:Shrug,say:["I see nothing. Good.","Nothing with teeth here."])],
+  end:[]),
+ (name:"hear_with_what", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.8,d:Stare), (w:0,t:0.8,s:1.4,d:Shrug,say:["Help with what?","Is it heavy?"]), (w:0,t:2.2,s:1.0,d:Listen)],
+  end:[]),
+ (name:"hear_there_you_are", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.6,d:Hop), (w:0,t:0.6,s:1.6,d:Wave,say:["There you are! Good to see you.","Look who it is!","You are up! So is the kettle."]), (w:0,t:2.2,s:1.0,d:Nod)],
+  end:[(1.0,Spirits(0,2))]),
+ (name:"hear_wave", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.4,d:Stare), (w:0,t:0.4,s:1.6,d:Wave), (w:0,t:2.0,s:1.1,d:Nod)],
+  end:[]),
+ (name:"hear_hello", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.0,d:Nod,say:["Hello, hello.","Hello, you.","Well met."]), (w:0,t:1.0,s:1.2,d:Wave), (w:0,t:2.2,s:1.0,d:Stare)],
+  end:[]),
+ (name:"hear_thinking", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.9,d:Listen), (w:0,t:0.9,s:1.4,d:Wave,say:["I was just thinking of you.","Hello! Mind the puddle."]), (w:0,t:2.3,s:0.8,d:Stare)],
+  end:[]),
+ (name:"hear_hm", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.0,d:Stare), (w:0,t:1.0,s:1.1,d:Nod,say:["Hm.","If you say so."]), (w:0,t:2.1,s:1.0,d:Slump)],
+  end:[]),
+ (name:"hear_shy", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.6,d:Startle), (w:0,t:0.6,s:1.2,d:Bow,say:["Oh! Hello.","Um. Hello."]), (w:0,t:1.8,s:1.3,d:Peek)],
+  end:[]),
+ (name:"hear_loud", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.2,d:Shout,say:["HELLO TO YOU TOO!","GOOD TO SEE YOU!"]), (w:0,t:1.2,s:1.3,d:Wave), (w:0,t:2.5,s:0.8,d:Nod)],
+  end:[]),
+ (name:"hear_salute", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Salute,say:["All quiet here.","At your side."]), (w:0,t:1.4,s:0.8,d:Nod), (w:0,t:2.2,s:0.9,d:Stare)],
+  end:[]),
+ (name:"hear_morning", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Stretch,say:["Morning!","Morning. I dreamt of soup."]), (w:0,t:1.4,s:1.2,d:Wave), (w:0,t:2.6,s:0.8,d:Nod)],
+  end:[(1.0,Spirits(0,1))]),
+ (name:"hear_night", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Wave,say:["Sleep well!","Good night. Mind the step."]), (w:0,t:1.4,s:0.8,d:Nod), (w:0,t:2.2,s:1.0,d:Stare)],
+  end:[(1.0,Spirits(0,1))]),
+ (name:"hear_yawn", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.6,d:Yawn), (w:0,t:1.6,s:1.5,d:Nod,say:["Already? Good.","Good night, good night."])],
+  end:[(1.0,Spirits(0,1))]),
+ (name:"hear_odd_hour", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.4,d:Look), (w:0,t:1.4,s:1.7,d:Shrug,say:["Is it? I have lost count.","It is not, but thank you."])],
+  end:[]),
+ (name:"hear_feel", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.5,d:Stare), (w:0,t:0.5,s:1.6,d:Shrug,say:["@gone"]), (w:0,t:2.1,s:1.1,d:Nod)],
+  end:[(1.0,Fond(0,1))]),
+ (name:"hear_feel_nod", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.9,d:Listen), (w:0,t:0.9,s:1.4,d:Nod,say:["@gone"]), (w:0,t:2.3,s:1.1,d:Stare)],
+  end:[(1.0,Fond(0,1))]),
+ (name:"hear_glad", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.6,d:Startle), (w:0,t:0.6,s:1.5,d:Cheer,say:["Oh! Thank YOU.","You noticed!","That made my day."]), (w:0,t:2.1,s:1.3,d:Bow)],
+  end:[(1.0,Spirits(0,5)),(1.0,Fond(0,2))]),
+ (name:"hear_welcome", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.3,d:Bow,say:["Any time.","My pleasure."]), (w:0,t:1.3,s:0.9,d:Nod), (w:0,t:2.2,s:0.9,d:Stare)],
+  end:[]),
+ (name:"hear_nothing", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.5,d:Shrug,say:["It was nothing.","Think nothing of it."]), (w:0,t:1.5,s:0.9,d:Nod), (w:0,t:2.4,s:0.8,d:Stare)],
+  end:[]),
+ (name:"hear_proud", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.5,d:Stare), (w:0,t:0.5,s:1.7,d:Flex,say:["Did you see? Did everybody see?","It was rather good, was it not?"]), (w:0,t:2.2,s:0.9,d:Nod)],
+  end:[(1.0,Spirits(0,4)),(1.0,Fond(0,1))]),
+ (name:"hear_blush", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.5,d:Shrug,say:["Oh, stop it. No, go on."]), (w:0,t:1.5,s:1.2,d:Bow), (w:0,t:2.7,s:0.6,d:Hop)],
+  end:[]),
+ (name:"hear_bye", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.7,d:Wave,say:["Mind how you go!","Bring something back!"]), (w:0,t:1.7,s:1.5,d:Stare)],
+  end:[]),
+ (name:"hear_wave_off", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.0,d:Nod,say:["Come back in one piece."]), (w:0,t:1.0,s:1.3,d:Salute), (w:0,t:2.3,s:0.9,d:Wave)],
+  end:[]),
+ (name:"hear_forgive", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.0,d:Listen), (w:0,t:1.0,s:1.4,d:Nod,say:["Already forgotten.","For what? Never mind, forgiven."]), (w:0,t:2.4,s:0.8,d:Stare)],
+  end:[]),
+ (name:"hear_food", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.6,d:Startle,say:["Food? Where?","Did somebody say supper?"]), (w:0,t:0.6,s:1.3,d:Sniff), (w:0,t:1.9,s:1.4,d:Look)],
+  end:[]),
+ (name:"hear_hungry", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.9,d:Listen), (w:0,t:0.9,s:1.8,d:HoldBelly,say:["Now I am hungry. Look what you did.","I could eat. I can always eat."]), (w:0,t:2.7,s:0.7,d:Nod)],
+  end:[]),
+ (name:"hear_dance", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.6,d:Hop,say:["If you insist!","This is my best step."]), (w:0,t:0.6,s:3.2,d:Dance), (w:0,t:3.8,s:1.1,d:Bow)],
+  end:[(1.0,Spirits(0,1))]),
+ (name:"hear_spin", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.7,d:Stretch), (w:0,t:0.7,s:1.5,d:Spin,say:["There. Did you see?","Once around. That is my dance."]), (w:0,t:2.2,s:1.0,d:Wobble)],
+  end:[(1.0,Spirits(0,1))]),
+ (name:"hear_no_dance", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:0.8,d:Stare), (w:0,t:0.8,s:1.5,d:Shrug,say:["I only dance when nobody looks.","My knees said no."]), (w:0,t:2.3,s:0.9,d:Nod)],
+  end:[]),
+ (name:"hear_laugh", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:2.1,d:Laugh,say:["Ha! What was it?","Ha ha! I missed it, but ha!"]), (w:0,t:2.1,s:1.0,d:Nod)],
+  end:[]),
+ (name:"hear_laugh_late", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:1.3,d:Stare), (w:0,t:1.3,s:2.0,d:Laugh,say:["Oh! Now I see it."])],
+  end:[]),
 ]

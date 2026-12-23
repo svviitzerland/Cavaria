@@ -468,6 +468,7 @@ impl Game {
         }
         self.fears();
         self.stage_tick();
+        self.hear_tick();
         self.ask_tick();
         self.passing_tick();
         if self.tick.is_multiple_of(600) {

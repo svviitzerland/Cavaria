@@ -236,18 +236,30 @@ pub fn printable(s: &str) -> String {
 /// Effects further than this from a player are not sent to them.
 pub const HEARING: f32 = 90.0;
 
+/// Whose effect number `i` is, by ranges that may lie in one another: a guest's hurt inside the
+/// world's step is theirs, and so are words said to them inside somebody else's command.
+pub fn whose(owned: &[(std::ops::Range<usize>, Who)], i: usize) -> Option<Who> {
+    if crate::sim::talk::broken("whose") {
+        return None;
+    }
+    owned.iter().filter(|(r, _)| r.contains(&i)).min_by_key(|(r, _)| r.len()).map(|o| o.1)
+}
+
 /// How effect `f` reaches player `me`, standing at `at`: not at all, or as they should get it.
 /// `owner` is the person whose doing or misfortune it was (`Game::as_person`), `None` for the
-/// world's own. Panels, pickups and hit-stops are for their owner (the world's go to the first
-/// Lantern, who in a world of one is everyone); a shake is the owner's, or everyone's when the
+/// world's own. Panels, pickups, hit-stops and what is said are for their owner (the world's go to
+/// the first Lantern, who in a world of one is everyone); a shake is the owner's, or everyone's when the
 /// world shook; words one's own doing prompts ("Too hard") are for them alone; the rest is
 /// heard by anyone near. Only one's own blows are `mine`, as in a world of one.
 pub fn heard_by(f: &Fx, owner: Option<Who>, me: Who, at: glam::Vec2) -> Option<Fx> {
     let own = owner == Some(me);
     match f {
-        Fx::Open(_) | Fx::Got { .. } | Fx::Caught { .. } | Fx::Stop(_) => {
-            (owner.unwrap_or(Who::Host) == me).then(|| f.clone())
-        }
+        Fx::Open(_)
+        | Fx::Got { .. }
+        | Fx::Caught { .. }
+        | Fx::Stop(_)
+        | Fx::Said { .. }
+        | Fx::Answer { .. } => (owner.unwrap_or(Who::Host) == me).then(|| f.clone()),
         Fx::Shake(_) => owner.is_none_or(|o| o == me).then(|| f.clone()),
         Fx::Say { .. } if owner.is_some() && !own => None,
         _ if fx_at(f).is_some_and(|p| p.distance(at) >= HEARING) => None,

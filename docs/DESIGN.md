@@ -121,6 +121,16 @@ The one you steer is a Kin like the rest, and you can steer any of them.
 ### Together
 A shared world runs on a dedicated server. Everyone who joins carries a Lantern of their own. The colony, its Stores, rooms, renown, raids and seals are shared, and the server decides them. Only the host chooses perks. See docs/DECISIONS.md and the Cavaria-Server README.
 
+### Talk and commands (`assets/data/commands.ron`)
+One line for both. Words are for everybody, a line that begins with a slash is a command: `/word what how-many who`.
+- **Names are typed as people see them,** in any case, and the beginning is enough while only one thing fits: `/give cop pick`. How many may be left out and is then 1, who may be left out and is then you.
+- **Everybody:** `/help`, `/who`, `/tell`, `/where`, `/mute`, and what the panels can do: `/rally`, `/come`, `/job`, `/make`.
+- **Whoever keeps the world:** `/give`, `/time`, `/season`, `/weather`, `/go`, `/heal`, `/kin`, `/spawn`, `/calm`, `/kick`. Alone that is you. On a server it is whom the owner named.
+- **Each does one thing and hurts nobody.** One lands on firm ground, time only moves on, and no command opens a seal or goes past a closed one.
+- **Limits:** 120 letters a line, 999 of a thing, 99 made, 20 creatures, 10 Kin, 9999 fathoms. Six lines at once on a server, then one every 1.2 seconds.
+- **The Kin hear what is said close by** (14 fathoms): up to five look up, one or two answer to a hello, a good night, thanks, praise, a goodbye, a sorry, food, a dance, a laugh and "how are you". Whoever is called by name answers alone and comes closer. Not at work, asleep or in danger. "Help" with something hostile near calls whoever can fight.
+- **The answer is one short line** for whoever typed it. A mistake names the nearest right word and changes nothing.
+
 ### Director
 Tracks tension (recent damage, deaths, Stir) and time since the last beat, then picks an event whose conditions fit: travellers, quakes, infestations, gifts, quarrels, feasts. It avoids piling onto a struggling colony.
 

@@ -1,0 +1,41 @@
+// Words people type that the Kin know, and what whoever is close makes of them. Read by
+// src/sim/hear.rs. A word or a row more is enough: no code.
+//   words: any of these, whole and in any case. The longest that fits counts.
+//   does:  how they answer: scenes of scenes.ron for one person, never the same twice in a row.
+//   first: the answer of somebody who hears it for the first time that day.
+//   own:   the answer of those with this nature.
+//   about: what the code has to know. Name: their own name was said. Help: a call for help, which this row
+//          only answers when there is nothing to fear. Morning and Night: `odd` is for the wrong hour.
+//          Feeling: they tell how they are, with the first line of `feels` that is true for them.
+(
+  rows: [
+    (about: Name, does: ["hear_yes", "hear_come", "hear_you_called"], own: [(Clumsy, "hear_not_me"), (Gloomy, "hear_what_now")]),
+    (about: Help, words: ["help", "help me", "tolong", "tolongin", "bantu"], does: ["hear_where", "hear_with_what"]),
+    (words: ["hello", "hi", "hey", "hey there", "hiya", "good day", "halo", "hallo", "hai", "selamat siang", "selamat sore"],
+      first: "hear_there_you_are", does: ["hear_wave", "hear_hello", "hear_thinking"],
+      own: [(Gloomy, "hear_hm"), (Timid, "hear_shy"), (Booming, "hear_loud"), (Brave, "hear_salute")]),
+    (about: Morning, words: ["good morning", "morning all", "selamat pagi", "pagi semua"], does: ["hear_morning", "hear_wave"], odd: "hear_odd_hour"),
+    (about: Night, words: ["good night", "goodnight", "night all", "sleep well", "selamat malam", "selamat tidur"],
+      does: ["hear_night", "hear_yawn"], odd: "hear_odd_hour"),
+    (about: Feeling, words: ["how are you", "how are you all", "how is it going", "how do you do", "apa kabar", "gimana kabar"], does: ["hear_feel", "hear_feel_nod"]),
+    (words: ["thanks", "thank you", "thx", "ty", "cheers", "makasih", "makasi", "terima kasih", "trims"],
+      first: "hear_glad", does: ["hear_welcome", "hear_nothing"]),
+    (words: ["good job", "good work", "great work", "nice work", "well done", "bravo", "bagus", "hebat", "mantap", "keren"],
+      first: "hear_proud", does: ["hear_blush", "hear_welcome"]),
+    (words: ["bye", "bye bye", "goodbye", "see you", "farewell", "dadah", "sampai jumpa", "sampai nanti"], does: ["hear_bye", "hear_wave_off"]),
+    (words: ["sorry", "so sorry", "my fault", "maaf"], does: ["hear_forgive", "hear_nothing"]),
+    (words: ["food", "supper", "dinner", "lunch", "breakfast", "makan", "makanan", "lapar"], does: ["hear_food", "hear_hungry"]),
+    (words: ["dance", "party", "joget", "pesta"], does: ["hear_dance", "hear_spin"], own: [(Timid, "hear_no_dance"), (Gloomy, "hear_no_dance")]),
+    (words: ["haha", "hahaha", "hehe", "lol", "wkwk", "wkwkwk"], does: ["hear_laugh", "hear_laugh_late"], own: [(Gloomy, "hear_hm")]),
+  ],
+  feels: [
+    (Poorly, ["Poorly, since you ask.", "I have been better. I have also been warmer."]),
+    (Grieving, ["Not my best week. Thank you for asking.", "It is quiet without them."]),
+    (Hungry, ["Hungry, if you must know.", "Could be worse. Could be supper."]),
+    (Tired, ["Tired. The good kind.", "Standing. That counts."]),
+    (Cold, ["Cold. I had toes this morning.", "Is there a fire anywhere?"]),
+    (Low, ["Oh, you know.", "Ask me again tomorrow."]),
+    (Glad, ["Never better!", "Splendid. Do not tell the others."]),
+    (Well, ["Not bad. Not bad at all.", "Well enough. And you?"]),
+  ],
+)

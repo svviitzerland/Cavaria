@@ -8,6 +8,7 @@ use crate::sim::db::{
     tile_def,
 };
 use crate::sim::kin::{Role, SKILLS};
+use crate::sim::words::{May, table};
 use crate::sim::world::Omen;
 use crate::ui::lore::{CATS, PLACE_KINDS, category, place_text};
 use crate::ui::menu::CONTROLS;
@@ -445,6 +446,27 @@ fn world() -> String {
     ])
 }
 
+/// What can be typed in the line for talk and commands, in the order of its table.
+fn commands() -> String {
+    arr(table().rows.iter().map(|r| {
+        // The console of a server needs no slash.
+        let bare = |t: &str| if r.who == May::Server { s(t.trim_start_matches('/')) } else { s(t) };
+        let who = match r.who {
+            May::Anyone => "everybody",
+            May::Keeper => "keeper",
+            May::Server => "server",
+        };
+        obj(&[
+            ("word", s(&r.word)),
+            ("also", arr(r.also.iter().map(|w| s(w)))),
+            ("usage", bare(&r.usage())),
+            ("help", s(&r.help)),
+            ("example", bare(&r.say)),
+            ("who", s(who)),
+        ])
+    }))
+}
+
 pub fn export(dir: &str) {
     let dir = Path::new(dir);
     for sub in ["data", "img/icons"] {
@@ -457,6 +479,7 @@ pub fn export(dir: &str) {
         ("creatures", creatures(dir, &at)),
         ("recipes", recipes()),
         ("world", world()),
+        ("commands", commands()),
     ];
     for (name, body) in files {
         let path = dir.join(format!("data/{name}.json"));

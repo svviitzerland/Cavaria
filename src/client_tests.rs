@@ -3,8 +3,9 @@ use crate::audio::Audio;
 use crate::client::{Client, Keys, parse_seed};
 use crate::sim::body::DT;
 use crate::sim::db::{Station, db, item, tile};
-use crate::sim::game::Game;
-use crate::ui::menu::{Field, Menu, Settings};
+use crate::sim::game::{Cmd, Fx, Game};
+use crate::sim::talk::Way;
+use crate::ui::menu::{Field, Menu, Settings, SlotInfo};
 use crate::ui::screens::Screen;
 use glam::{Vec2, vec2};
 use winit::keyboard::KeyCode;
@@ -382,7 +383,7 @@ fn the_title_has_the_season_of_the_world_played_last() {
     let mut c = client();
     let slot = |date: u32, stamp: u64, broken: bool| {
         let (name, detail) = (String::new(), String::new());
-        Some(crate::ui::menu::SlotInfo { name, detail, broken, land: None, date, stamp })
+        Some(SlotInfo { name, detail, broken, land: None, date, stamp })
     };
     c.state.slots = vec![slot(9, 5, false), slot(21, 8, false), slot(15, 9, true), None];
     c.dress_title();
@@ -462,10 +463,10 @@ fn the_map_stays_quick_with_many_regions() {
     let (hx, hy) = c.game.world.hearth;
     // Walk far both ways so many regions are made and folded away.
     for i in -12..=12 {
-        c.game.command(crate::sim::game::Cmd::Travel(hx + i * crate::sim::world::R, hy - 20));
+        c.game.command(Cmd::Travel(hx + i * crate::sim::world::R, hy - 20));
         c.game.world.reveal_all();
     }
-    c.game.command(crate::sim::game::Cmd::Travel(hx, hy - 2));
+    c.game.command(Cmd::Travel(hx, hy - 2));
     assert!(c.game.world.known_regions().len() >= 20);
     c.panels.show(Screen::Map);
     let t = std::time::Instant::now();
@@ -721,4 +722,234 @@ fn words_about_a_big_fish_stop_after_three_fights() {
     }
     assert_eq!(told, [true, true, true, false, true]);
     assert_eq!(c.settings.fights, 5);
+}
+
+/// Types on the open line, as fingers do: a few signs a frame.
+fn write(c: &mut Client, k: &mut Keys, text: &str) {
+    k.text = text.into();
+    run(c, k, 1);
+}
+fn says(c: &mut Client, name: &str, text: &str) {
+    let (name, text) = (name.to_string(), text.to_string());
+    c.game.fx.push(Fx::Said { by: 0, name, color: [250, 200, 110], text, way: Way::Aloud });
+}
+
+#[test]
+fn the_open_line_has_every_key_and_the_world_goes_on() {
+    let (mut c, mut k) = (client(), Keys::default());
+    run(&mut c, &mut k, 90);
+    let (at, tick, bearer) = (c.game.player.body.pos, c.game.tick, c.game.ext.me.as_ref().unwrap().id);
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert!(c.line.open && c.line.text.is_empty(), "Enter opens it empty");
+    // Letters that open panels, walk and hand on the Lantern are only letters now.
+    k.held.insert(KeyCode::KeyD);
+    for (key, t) in [(KeyCode::KeyK, "k"), (KeyCode::KeyC, "c"), (KeyCode::KeyD, "d"), (KeyCode::Digit7, "7")]
+    {
+        k.hit.push(key);
+        write(&mut c, &mut k, t);
+    }
+    press(&mut c, &mut k, KeyCode::Tab);
+    run(&mut c, &mut k, 60);
+    assert_eq!((c.line.text.as_str(), c.panels.open, c.game.player.sel), ("kcd7", None, 0));
+    assert!(c.game.tick >= tick + 60, "the world does not wait");
+    assert!((c.game.player.body.pos.x - at.x).abs() < 0.1, "nobody walks while they write");
+    assert_eq!(c.game.ext.me.as_ref().unwrap().id, bearer);
+    // Escape shuts it and nothing else.
+    press(&mut c, &mut k, KeyCode::Escape);
+    assert!(!c.line.open && c.menus.is_empty());
+    run(&mut c, &mut k, 30);
+    assert!((c.game.player.body.pos.x - at.x).abs() > 0.5, "and the feet are free again");
+    k.held.clear();
+    // The slash is found by its sign, wherever it lies: here it is Shift and 7.
+    k.hit.push(KeyCode::Digit7);
+    write(&mut c, &mut k, "/");
+    assert!(c.line.open && c.line.text == "/" && c.game.player.sel == 0);
+    // Nothing is typed into a world one has left, or behind a menu.
+    c.menus.push(Menu::Pause);
+    run(&mut c, &mut k, 1);
+    c.menus.clear();
+    assert!(!c.line.open || c.line.text.is_empty());
+    c.line.shut();
+    press(&mut c, &mut k, KeyCode::KeyC);
+    write(&mut c, &mut k, "/");
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert!(!c.line.open, "a panel has the keys to itself");
+}
+
+#[test]
+fn a_command_is_helped_along_and_sent() {
+    let (mut c, mut k) = (client(), Keys::default());
+    run(&mut c, &mut k, 60);
+    let has = |c: &Client, id| c.game.player.bag.count(id);
+    let torches = has(&c, item::TORCH);
+    write(&mut c, &mut k, "/");
+    write(&mut c, &mut k, "give cop pi");
+    assert_eq!(c.line.help.list[0].name, "Copper Pick");
+    press(&mut c, &mut k, KeyCode::Tab);
+    assert_eq!((c.line.text.as_str(), c.line.help.next), ("/give Copper Pick ", "how many"));
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert!(!c.line.open);
+    run(&mut c, &mut k, 2);
+    assert_eq!((has(&c, item::PICK_COPPER), c.line.shown()), (1, 1), "it is there, and one line says so");
+    // A mistake stays in the line and says what is wrong. Tab mends it.
+    write(&mut c, &mut k, "/");
+    write(&mut c, &mut k, "give torhc 10");
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert!(c.line.open && has(&c, item::TORCH) == torches);
+    press(&mut c, &mut k, KeyCode::Tab);
+    assert_eq!(c.line.text, "/give Torch ");
+    write(&mut c, &mut k, "10");
+    press(&mut c, &mut k, KeyCode::Enter);
+    run(&mut c, &mut k, 2);
+    assert_eq!((c.line.open, has(&c, item::TORCH)), (false, torches + 10));
+    // What the world may know better goes off when one insists.
+    write(&mut c, &mut k, "/xyzzy");
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert!(c.line.open);
+    press(&mut c, &mut k, KeyCode::Enter);
+    assert!(!c.line.open);
+    // Chosen with the arrows, Enter means that one.
+    c.game.time = 0.3;
+    write(&mut c, &mut k, "/");
+    write(&mut c, &mut k, "time ");
+    for _ in 0..3 {
+        press(&mut c, &mut k, KeyCode::ArrowDown);
+    }
+    press(&mut c, &mut k, KeyCode::ArrowUp);
+    assert_eq!(c.line.help.list[c.line.pick].name, "Dusk");
+    press(&mut c, &mut k, KeyCode::ArrowDown);
+    press(&mut c, &mut k, KeyCode::Enter);
+    run(&mut c, &mut k, 2);
+    assert!(!c.line.open && c.game.is_night());
+    // Up brings back what was sent, the last first, and down leads back to where one was.
+    press(&mut c, &mut k, KeyCode::Enter);
+    let mut seen = vec![];
+    for _ in 0..5 {
+        press(&mut c, &mut k, KeyCode::ArrowUp);
+        seen.push(c.line.text.clone());
+    }
+    let first = "/give Copper Pick";
+    assert_eq!(seen, ["/time Night", "/xyzzy", "/give Torch 10", first, first]);
+    for _ in 0..4 {
+        press(&mut c, &mut k, KeyCode::ArrowDown);
+    }
+    assert!(c.line.open && c.line.text.is_empty());
+}
+
+#[test]
+fn the_caret_goes_where_it_is_led() {
+    let (mut c, mut k) = (client(), Keys::default());
+    run(&mut c, &mut k, 30);
+    press(&mut c, &mut k, KeyCode::Enter);
+    write(&mut c, &mut k, "one three");
+    for _ in 0..5 {
+        press(&mut c, &mut k, KeyCode::ArrowLeft);
+    }
+    write(&mut c, &mut k, "two ");
+    assert_eq!(c.line.text, "one two three");
+    press(&mut c, &mut k, KeyCode::Home);
+    press(&mut c, &mut k, KeyCode::Delete);
+    write(&mut c, &mut k, "O");
+    press(&mut c, &mut k, KeyCode::End);
+    press(&mut c, &mut k, KeyCode::Backspace);
+    // Held down, a key strikes again and again.
+    k.again.push(KeyCode::Backspace);
+    run(&mut c, &mut k, 1);
+    assert_eq!((c.line.text.as_str(), c.line.caret), ("One two thr", 11));
+    k.held.insert(KeyCode::AltLeft);
+    press(&mut c, &mut k, KeyCode::ArrowLeft);
+    assert_eq!(c.line.caret, 8);
+    press(&mut c, &mut k, KeyCode::Backspace);
+    assert_eq!((c.line.text.as_str(), c.line.caret), ("One thr", 4));
+    press(&mut c, &mut k, KeyCode::ArrowRight);
+    assert_eq!(c.line.caret, 7);
+    k.held.clear();
+    write(&mut c, &mut k, &"é".repeat(300));
+    assert_eq!(c.line.text.chars().count(), crate::sim::talk::SAY_MAX);
+    run(&mut c, &mut k, 1);
+}
+
+/// Nothing that was said is there for good, whatever goes on meanwhile.
+#[test]
+fn words_leave_the_screen_by_themselves() {
+    let long = "There is silver below the old shaft and it is a very long way down, so bring rope, food and two torches.";
+    let most = ((9.0 + 0.5) / DT) as usize;
+    let quiet = |c: &mut Client, k: &mut Keys| {
+        run(c, k, 2);
+        assert_eq!(c.line.shown(), 0);
+    };
+    for what in ["play", "pause", "pack", "map", "window", "line"] {
+        let (mut c, mut k) = (client(), Keys::default());
+        run(&mut c, &mut k, 30);
+        assert_eq!(c.line.shown(), 0, "nothing is there while one plays");
+        for (n, t) in [("Ada", long), ("Bram", "Coming!"), ("Ada", long)] {
+            says(&mut c, n, t);
+        }
+        run(&mut c, &mut k, 3);
+        assert_eq!(c.line.shown(), 3, "{what}");
+        let mut win = WIN;
+        match what {
+            "pause" => c.menus.push(Menu::Pause),
+            "pack" => c.panels.show(Screen::Pack),
+            "map" => c.panels.show(Screen::Map),
+            "window" => win = vec2(2560.0, 1440.0),
+            "line" => c.line.open(""),
+            _ => {}
+        }
+        for _ in 0..most {
+            c.update(DT, &k, win);
+        }
+        assert_eq!(c.line.shown(), if what == "line" { 3 } else { 0 }, "{what}");
+        c.menus.clear();
+        c.panels.open = None;
+        c.line.shut();
+        run(&mut c, &mut k, 12);
+        quiet(&mut c, &mut k);
+        // Short words do not stay as long, and never less than one needs.
+        says(&mut c, "Ada", "hi");
+        run(&mut c, &mut k, (3.9 / DT) as usize);
+        assert_eq!(c.line.shown(), 1);
+        run(&mut c, &mut k, (0.7 / DT) as usize);
+        quiet(&mut c, &mut k);
+    }
+}
+
+#[test]
+fn at_most_four_lines_and_one_answer_at_a_time() {
+    let (mut c, mut k) = (client(), Keys::default());
+    run(&mut c, &mut k, 30);
+    for i in 0..15 {
+        says(&mut c, "Ada", &format!("line {i}"));
+        run(&mut c, &mut k, 1);
+    }
+    run(&mut c, &mut k, 40);
+    assert_eq!(c.line.shown(), 4);
+    c.line.open("");
+    run(&mut c, &mut k, 20);
+    assert_eq!(c.line.shown(), 12, "with the line open one sees the last twelve");
+    c.line.shut();
+    run(&mut c, &mut k, 700);
+    for _ in 0..5 {
+        c.game.command(Cmd::Say("/where".into()));
+        run(&mut c, &mut k, 20);
+        assert_eq!(c.line.shown(), 1, "an answer takes the place of the one before");
+    }
+    // Another world knows nothing of it.
+    c.enter(Game::new(8), None);
+    c.line.open("");
+    run(&mut c, &mut k, 20);
+    assert_eq!(c.line.shown(), 0);
+}
+
+#[test]
+fn the_list_of_worlds_says_that_commands_were_used() {
+    let mut c = client();
+    let line = |c: &mut Client, typed: &str| {
+        c.game.command(Cmd::Say(typed.into()));
+        SlotInfo::line(c.game.day, c.game.kin.len(), 0, c.game.ext.talk.used)
+    };
+    for harmless in ["Hello!", "/where", "/help give", "/give nothing at all"] {
+        assert!(!line(&mut c, harmless).contains("ommand"), "{harmless}");
+    }
+    assert!(line(&mut c, "/give torch").ends_with("0 of 5 seals  ·  Commands used"));
 }

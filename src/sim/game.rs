@@ -182,6 +182,20 @@ pub enum Fx {
         size: u8,
         best: bool,
     },
+    /// Somebody said something (talk.rs), for the one it is sent to. `by` is the Kin they steer, for
+    /// the plate over their head, and 0 for the server.
+    Said {
+        by: u32,
+        name: String,
+        color: [u8; 3],
+        text: String,
+        way: super::talk::Way,
+    },
+    /// The answer to a command, for whoever typed it. Not `ok` when nothing was done.
+    Answer {
+        text: String,
+        ok: bool,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -217,7 +231,7 @@ pub enum MarkKind {
     Clear,
 }
 /// Requests from the interface.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Cmd {
     Craft(usize, u32),
     /// Ask the Kin to make a station recipe this many more times; negative takes orders back.
@@ -253,6 +267,8 @@ pub enum Cmd {
     Answer(bool),
     /// Let the Kin do something of their own accord, or not (the host only).
     Habit(super::mind::Habit, bool),
+    /// A line somebody typed: words for everybody, or a command after a slash (talk.rs).
+    Say(String),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -795,6 +811,7 @@ impl Game {
                 self.toast(t, b, [255, 200, 120]);
             }
             Cmd::Clan(place, what) => self.clan_command(place, what),
+            Cmd::Say(line) => self.typed(None, &line),
         }
     }
 

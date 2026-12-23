@@ -48,6 +48,8 @@ pub struct Seat {
     pub name: String,
     pub color: [u8; 3],
     pub host: bool,
+    /// May use every command (words.rs): whoever runs the server named them.
+    pub keeper: bool,
 }
 
 impl Game {
@@ -268,6 +270,14 @@ impl Game {
     /// A command from guest `i`, applied to their own pack and person. Returns their fx.
     pub fn guest_command(&mut self, i: usize, c: Cmd) -> Range<usize> {
         let from = self.fx.len();
+        // Words are for others too: who gets what is marked on the way (`Ext::owned`).
+        if let Cmd::Say(line) = &c {
+            if self.allowed(&c) {
+                self.typed(Some(i), line);
+            }
+            let end = self.fx.len();
+            return end..end;
+        }
         let peer = self.ext.guests[i].peer;
         let follow = if let Cmd::Follow(id) = c { Some(id) } else { None };
         // Perks are the host's to choose, not a guest's.
@@ -334,6 +344,8 @@ impl Game {
             | Cmd::Give(id)
             | Cmd::TakeGear(id, _) => self.kin.iter().any(|k| k.id == *id) && self.seat(*id).is_none(),
             Cmd::Rally | Cmd::Deposit | Cmd::Answer(_) | Cmd::Habit(..) => true,
+            // What it says is looked at in talk.rs.
+            Cmd::Say(line) => line.len() <= super::talk::SAY_MAX * 4,
             // Any colony Kin who stands and nobody steers; a Kin another person steers is not in
             // `kin` while they play, so it cannot be taken from them.
             Cmd::Take(id) => {
