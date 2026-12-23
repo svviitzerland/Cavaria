@@ -1442,7 +1442,9 @@ fn forty_kin_think_within_their_budget() {
         worst = worst.max(g.ext.brain.nodes.get() - before);
     }
     println!("{worst} route tiles in the worst tick");
-    assert!(worst <= super::brain::CAP * 5 / 4, "{worst} route tiles in one tick");
+    // A think at its ceiling, and as much again for whoever fights or runs at the same moment: those
+    // searches are never put off.
+    assert!(worst <= super::brain::CAP * 2, "{worst} route tiles in one tick");
 }
 
 /// Times the whole simulation with a large colony: `KIN=30 DAYS=2 cargo test --release
