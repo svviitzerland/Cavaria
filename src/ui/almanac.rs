@@ -45,11 +45,11 @@ const START: [(&str, &str); 18] = [
     ),
     (
         "What do the Kin do on their own?",
-        "They dig or raise simple rooms when beds are missing, then a storeroom, a kitchen and a workshop. Their plans look like your marks and you can clear them. They dig small mines for stone, light the way near home, carry for a digger with full pockets and tend the hurt. When you left one underground, they look around there. The Kin panel (K) says why each one does what they do. In the Colony panel (T), under Plans, you can switch building and expeditions off.",
+        "They dig or raise simple rooms when beds are missing, then a storeroom, a kitchen and a workshop. Their plans look like your marks and you can clear them. They dig small mines for stone, lay paths of platforms where a cliff shuts them in, light the way near home, carry for a digger with full pockets and tend the hurt. When you left one underground, they look around there. The Kin panel (K) says why each one does what they do. In the Colony panel (T), under Plans, you can switch building and expeditions off.",
     ),
     (
         "Expeditions",
-        "With five Kin, food for five days and six torches in the Stores, two or three go out on a quiet morning. They take food and torches, light the way, and bring back ore and news. They turn back when hurt, hungry, full or late. They never pass a closed seal and never go deeper than their pick is good for. Rally calls them home at once.",
+        "With five Kin and food for five days in the Stores, two or three go out on a quiet morning, and only with an aim: ore the Stores are short of, a place somebody found, or land nobody has seen. When one of their own is lost, two or more go to fetch them at any hour that leaves time before dark. They take food and torches, light the way, and bring back ore and news. Without six torches in the Stores they only go over the hills. They turn back when hurt, hungry, full or late. They never pass a closed seal and never go deeper than their pick is good for. Rally calls them home at once.",
     ),
     (
         "Seals",

@@ -182,6 +182,8 @@ pub struct Rules<'a> {
     pub avoid: &'a [P],
     /// Wading through lava, at a high price: only to get out of it.
     pub lava: bool,
+    /// Only steps that can be taken back as well.
+    pub both: bool,
     /// Counts the tiles looked at, for the colony's thinking budget.
     pub spent: Option<&'a Cell<u64>>,
 }
@@ -367,6 +369,9 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             }
         }
         for &(q, cost) in &leaps {
+            if rules.both && (laid.is_some() || !returns(w, p, q)) {
+                continue;
+            }
             let ng = g + cost + wary(q);
             if best.get(&q).is_none_or(|b| ng < b.0) {
                 best.insert(q, (ng, p));
@@ -432,6 +437,10 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             }
             // Without footing you only go down.
             if !held && dy != 1 || dy < 0 && !footing(w, q.0, q.1) {
+                continue;
+            }
+            // From a platform still to be laid it is a step back up as well, if there is a hold.
+            if rules.both && !(if laid.is_some() { holds(w, q.0, q.1) } else { returns(w, p, q) }) {
                 continue;
             }
             // Nobody strolls on air from one corner hold to the next.

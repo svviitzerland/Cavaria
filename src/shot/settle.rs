@@ -40,7 +40,7 @@ fn pass(g: &mut Game, until: impl Fn(&Game) -> bool, day: u32) {
 }
 
 /// `built<n>_<day>`: the n-th room of the colony as it stands on that day. `trek_<day>`: the first
-/// party out since that day.
+/// party out since that day. `way_<day>`: the first way over a cliff since then, all but laid.
 pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
     let (what, day) = name.split_once('_').unwrap_or((name, "8"));
     let day: u32 = day.parse().unwrap_or(8);
@@ -55,6 +55,15 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
         let at = g.kin.iter().find(|k| Some(k.id) == who).map(|k| k.body.center());
         eprintln!("day {} trek {:?}", g.day, g.ext.mind.trek);
         s.cam.pos = at.unwrap_or(s.cam.pos);
+        g.player.body.pos = s.cam.pos + vec2(60.0, 0.0);
+        return;
+    }
+    if what == "way" {
+        let near = |g: &Game| g.ext.mind.way.as_ref().is_some_and(|w| w.size >= 6 && w.left <= 1);
+        pass(g, |g| g.day >= day && near(g), 40);
+        let Some(w) = g.ext.mind.way.clone() else { return };
+        eprintln!("day {} way {w:?}", g.day);
+        s.cam.pos = (vec2(w.from.0 as f32, w.from.1 as f32) + vec2(w.to.0 as f32, w.to.1 as f32)) * 0.5;
         g.player.body.pos = s.cam.pos + vec2(60.0, 0.0);
         return;
     }

@@ -1,9 +1,20 @@
 // How the Kin judge their work and their fights. Read by src/sim/brain.rs.
 (
-    // What the colony keeps in the Stores. Anyone free tops these up, in this order.
-    stock: [("torch", 24), ("fiber", 60), ("wood", 300), ("planks", 60), ("coal", 60), ("stone", 120), ("copper_ore", 48)],
-    // Arrows kept once there is a Bolt Post or a bow to shoot them.
-    arrows: 40,
+    // What the colony keeps in the Stores. Anyone free tops these up, in this order. Arrows count once
+    // there is a Bolt Post or a bow to shoot them, an ore once somebody has the pick for it.
+    // Everybody asks for these numbers through `Game::want` in src/sim/stock.rs.
+    stock: [
+        ("torch", 24), ("fiber", 60), ("wood", 300), ("planks", 60), ("coal", 60), ("stone", 120), ("clay", 40),
+        ("copper_ore", 48), ("silver_ore", 48), ("deepsteel_ore", 48), ("emberglass", 24), ("heartstone", 12),
+        ("arrow", 40),
+    ],
+    // The numbers above are for this many people. Twice as many want half as much again.
+    crew: 8.0,
+    // Free hands go on until there is this many times as much.
+    plenty: 4,
+    // Food, in days for everyone. Under `hungry` it comes before everything, under `enough` before building
+    // and digging. Past `full` nobody picks or sows for the Stores, past `most` nobody cooks for them.
+    larder: (hungry: 6.0, enough: 12.0, full: 30.0, most: 40.0),
     // Kin never spend below these on their own work. The rest is the player's to use.
     // Station orders from the player may go below them.
     keep: [

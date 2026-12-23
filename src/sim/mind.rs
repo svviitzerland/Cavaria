@@ -8,6 +8,7 @@ use super::game::Game;
 use super::kin::{Mark, MarkEntry};
 use super::path::P;
 use super::trek::Trek;
+use super::ways::Way;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -15,6 +16,8 @@ use std::collections::BTreeSet;
 const KEPT: usize = 16;
 const SCAR_DAYS: u32 = 6;
 const FIND_DAYS: u32 = 10;
+/// Spots parties looked at that are kept in mind.
+const BEEN: usize = 24;
 /// How near a new scar or find has to be to an old one to count as the same.
 const SAME: i32 = 8;
 /// How wide a berth a scar gets.
@@ -77,6 +80,11 @@ pub struct Mind {
     pub scars: Vec<Scar>,
     pub finds: Vec<Find>,
     pub trek: Option<Trek>,
+    /// Where parties have looked, the newest last: seen ground is no reason to go again.
+    pub been: Vec<P>,
+    /// The way being laid over a cliff, and the first day the next one may be begun.
+    pub way: Option<Way>,
+    pub way_day: u32,
     /// Expeditions that came home, and the day the last one left.
     pub treks: u32,
     pub trek_day: u32,
@@ -158,6 +166,14 @@ impl Game {
     /// The reason to keep away from a spot, if the colony remembers one.
     pub fn scarred(&self, p: P) -> Option<Woe> {
         self.ext.mind.scars.iter().find(|s| close(s.at, p, SCAR_R)).map(|s| s.woe)
+    }
+    /// A party has seen this spot.
+    pub(super) fn went(&mut self, p: P) {
+        let v = &mut self.ext.mind.been;
+        v.push(p);
+        if v.len() > BEEN {
+            v.remove(0);
+        }
     }
     pub(super) fn note_find(&mut self, at: P, item: ItemId) {
         let day = self.day;

@@ -70,10 +70,14 @@ Each layer's seal opens with a key made at the Forge from that layer's riches: R
 ### The Kin
 They have a name, look, two traits, skills that grow, hunger, rest, spirits, friendships and memories. They dig marks, build plans, farm, cook, fight and follow you. They always show what they are thinking, and the Kin panel says why. Fear, grief and grudges come from remembered events. Nobody stands about: with nothing asked of them they gather what is short near where they are, in the light, and put torches up in the dark.
 
-### What the Kin do for themselves (`src/sim/{build,trek,watch,mind,reach}.rs`)
+### What the Kin do for themselves (`src/sim/{stock,build,ways,aims,trek,watch,mind,reach}.rs`)
+- **Stocks.** One list in `kin.ron` says how much of each thing the colony wants, and everybody asks it. Twice the people want half as much again. An ore counts once there is a pick for it, arrows once somebody shoots, and twice as many on the day of a raid. Food is counted in days.
 - **Homes.** Short of beds, they pick a spot near home and raise a small house with a door at each end, or dig a room into the rock. Later a storeroom, a kitchen and a workshop. The plans are ordinary marks: clear one and the whole plan ends, and they leave that spot alone for some days.
 - **Mines.** A sloping tunnel close to home when no stone is within reach.
-- **Expeditions.** Two or three go out on a quiet morning with food and torches, down or over the hills, and come back with ore and news.
+- **Ways.** Where a cliff ends their land within 120 tiles of home they lay a path of platforms over it, at most one begun a day.
+- **Expeditions.** Two or three go out on a quiet morning with food and torches, and never without an aim: ore the Stores are short of, a place somebody found, or ground nobody has seen, down below or over the hills. Without six torches they only go over the hills. They come home with something or with news.
+- **The lost.** Whoever finds no way home sits down with the light on. Two or more go after them with a rope at any hour that leaves time before dark. When nobody can, home calls them back.
+- **Free hands.** With nothing to do they talk, sit down, or practice with their weapon, up to a Fighting skill of 3.
 - **One shared mind.** Where things went badly and what was found is known to all, and fades in days.
 - **The day ahead.** Before a raid or a tide those far away come in and the hurt lie down. Guards walk rounds between homes at night.
 - **What stays with the player.** New layers, seals, the design of the base. Building and expeditions can be switched off in the Colony panel.

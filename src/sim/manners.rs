@@ -56,7 +56,9 @@ impl Never {
 #[derive(Deserialize)]
 struct RawKinData {
     stock: Vec<(String, u32)>,
-    arrows: u32,
+    crew: f32,
+    plenty: u32,
+    larder: super::stock::Larder,
     keep: Vec<(String, u32)>,
     margin: f32,
     brave: f32,
@@ -65,9 +67,19 @@ struct RawKinData {
     help_range: i32,
     helpers: usize,
 }
+/// One line of the usual stock.
+pub struct Line {
+    pub item: ItemId,
+    pub n: u32,
+    /// The pick it takes to win it, for an ore.
+    pub tier: u8,
+}
 pub struct KinData {
-    pub stock: Vec<(ItemId, u32)>,
-    pub arrows: u32,
+    pub stock: Vec<Line>,
+    /// People the stock is meant for, and how many times as much free hands gather.
+    pub crew: f32,
+    pub plenty: u32,
+    pub larder: super::stock::Larder,
     /// Floor per item, indexed by item id.
     keep: Vec<u32>,
     pub margin: f32,
@@ -89,13 +101,19 @@ pub fn kin_data() -> &'static KinData {
         let raw: RawKinData = ron::from_str(include_str!("../../assets/data/kin.ron"))
             .unwrap_or_else(|e| panic!("kin.ron: {e}"));
         let find = super::db::find_item;
+        let line = |item: ItemId, n: u32| {
+            let ore = db().tiles.iter().find(|t| t.ore && t.item == Some(item));
+            Line { item, n, tier: ore.map_or(0, |t| t.tier) }
+        };
         let mut keep = vec![0; item::NAMES.len()];
         for (n, k) in &raw.keep {
             keep[find(n) as usize] = *k;
         }
         KinData {
-            stock: raw.stock.iter().map(|(n, k)| (find(n), *k)).collect(),
-            arrows: raw.arrows,
+            stock: raw.stock.iter().map(|(n, k)| line(find(n), *k)).collect(),
+            crew: raw.crew,
+            plenty: raw.plenty,
+            larder: raw.larder,
             keep,
             margin: raw.margin,
             brave: raw.brave,

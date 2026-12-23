@@ -38,6 +38,14 @@ impl World {
     }
 }
 
+/// What a country above ground is called, by `World::climate_at`.
+pub fn land_name(c: u8) -> &'static str {
+    ["green woods", "snowfields", "red woods", "dunes", "heath", "fens", "high peaks", "ash fields"]
+        .get(c as usize)
+        .copied()
+        .unwrap_or("open sky")
+}
+
 impl Game {
     /// How warm a spot is, from the land, height or depth, hour, weather, and any fire or lava
     /// close by: -1 bitter, 0 mild, 1 scorching.

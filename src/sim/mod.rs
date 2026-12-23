@@ -1,5 +1,6 @@
 //! The whole game without graphics or sound. Deterministic at a fixed 60 Hz.
 pub mod ails;
+pub mod aims;
 pub mod anew;
 pub mod arrive;
 pub mod asks;
@@ -45,6 +46,7 @@ pub mod save;
 pub mod siege;
 pub mod social;
 pub mod stage;
+pub mod stock;
 pub mod strata;
 pub mod tales;
 #[cfg(test)]
@@ -53,6 +55,7 @@ pub mod threat;
 pub mod trees;
 pub mod trek;
 pub mod watch;
+pub mod ways;
 #[cfg(test)]
 mod wits;
 pub mod world;

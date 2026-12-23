@@ -508,6 +508,7 @@ impl Game {
                 self.kin_think(i);
                 self.kin_follow_check(i);
             }
+            self.drill(i);
             self.kin_move(i);
             let at_it = self.kin[i].work > 0.25;
             self.kin_work(i);
@@ -803,7 +804,7 @@ impl Game {
                 b.thinks += 1;
                 b.cut.set(false);
                 self.kin[i].gear.due = false;
-                if self.kin[i].gear.aid == super::brain::Aid::Break {
+                if self.kin[i].gear.aid.light() {
                     self.kin[i].gear.aid = super::brain::Aid::None;
                 }
                 self.kin_decide(i);
@@ -823,7 +824,7 @@ impl Game {
         // Rest and chatter stop when a player needs a hand.
         let k = &self.kin[i];
         let loose = matches!(k.task, Task::Rest | Task::Chat(_) | Task::Deposit | Task::Fetch(_))
-            || k.gear.aid == super::brain::Aid::Break
+            || k.gear.aid.light()
             || k.task == Task::Walk && k.gear.aid == super::brain::Aid::None && !k.follow;
         if loose && phase && self.tick.is_multiple_of(3) && self.tide.is_none() && !self.thought_out() {
             let from = self.kin[i].tile();
@@ -838,6 +839,7 @@ impl Game {
         let s = self.situation();
         let _ = self.pick_up_fallen(i, from)
             || self.trek_step(i, from)
+            || self.sits_tight(i)
             || self.aid_player(i, from)
             || self.answer_alarm(i, from)
             || self.companion(i, from)
@@ -1119,6 +1121,9 @@ impl Game {
         if self.rng.chance(sit) && self.walk_home(i, from, Task::Rest, "A short sit down, then.") {
             return true;
         }
+        if self.rng.chance(0.5) && self.practice(i, from) {
+            return true;
+        }
         self.idle(i, from);
         true
     }
@@ -1228,13 +1233,19 @@ impl Game {
             {
                 return true;
             }
-            // Never strand anyone: after a while home calls them back. Counted apart from `work`,
-            // which any chat or stroll at the bottom of a chasm starts again.
+            // Never strand anyone: others come for them (aims.rs), and where nobody can, home calls
+            // them back after a while. Counted apart from `work`, which any chat or stroll at the
+            // bottom of a chasm starts again.
             let k = &mut self.kin[i];
             k.think("I cannot find the way home.");
             k.gear.lost = k.gear.lost.saturating_add(1);
             k.wait = 2.0;
-            if k.gear.lost > 5 {
+            if k.gear.lost > super::aims::LOST {
+                if self.waits_for_help(i) {
+                    self.kin[i].think("I will sit here and keep the light on. Somebody will come.");
+                    return false;
+                }
+                let k = &mut self.kin[i];
                 k.gear.lost = 0;
                 // To their own room or the first fire: the nearest fire may be an old camp at the
                 // bottom of the same hole.
@@ -1474,7 +1485,7 @@ impl Game {
     }
 
     pub(super) fn job_grow(&mut self, i: usize, from: P) -> bool {
-        if self.food_days() < super::brain::ENOUGH_DAYS
+        if self.food_days() < self.food_want().enough
             && let Some(p) = self.ripe_near(i, from)
         {
             match self.way_to_ripe(from, p) {
@@ -1502,7 +1513,7 @@ impl Game {
 
     /// Picks whatever is ripe near home when the larder is not full, whatever their jobs say.
     pub(super) fn job_forage(&mut self, i: usize, from: P) -> bool {
-        if self.food_days() > super::brain::LARDER_DAYS {
+        if self.food_days() > self.food_want().full {
             return false;
         }
         // A few go berry picking, never everybody at once: other work waits too.
@@ -1541,7 +1552,7 @@ impl Game {
     }
 
     pub(super) fn job_cook(&mut self, i: usize, from: P) -> bool {
-        if self.food_days() > 6.0 {
+        if self.food_days() > self.food_want().hungry {
             return false;
         }
         let Some(k) = self.near_home(from, 60, |w, x, y| w.get(x, y) == tile::KITCHEN) else { return false };
@@ -1563,7 +1574,8 @@ impl Game {
     }
 
     fn job_chop(&mut self, i: usize, from: P) -> bool {
-        if self.stores.get(item::WOOD) + self.stores.get(item::PLANKS) > 60 {
+        // A fifth of what is wanted goes before other work. The rest is for whoever is free.
+        if self.stores.get(item::WOOD) + self.stores.get(item::PLANKS) > self.want(item::WOOD).line / 5 {
             return false;
         }
         // Nobody fells a tree with their fists for long: an axe of their own, or one in the Stores.
@@ -1896,16 +1908,18 @@ impl Game {
                 }
                 self.kin[i].reset_task();
                 // A guard at the door stays posted until the raid is over.
-                if aid == super::brain::Aid::Defend && self.ext.raid.is_some()
-                    || aid == super::brain::Aid::Break
-                {
+                if aid == super::brain::Aid::Defend && self.ext.raid.is_some() || aid.light() {
                     self.kin[i].gear.aid = aid;
                 }
                 // Somewhere to be, then on. A guard looks out for a moment; a stroll ends in a pause.
                 self.kin[i].wait = match aid {
                     super::brain::Aid::Patrol => 1.2,
                     super::brain::Aid::Break => super::life::BREATHER,
-                    super::brain::Aid::Trek | super::brain::Aid::Tend | super::brain::Aid::Haul => 0.2,
+                    super::brain::Aid::Drill => super::life::DRILL,
+                    super::brain::Aid::Trek
+                    | super::brain::Aid::Tend
+                    | super::brain::Aid::Haul
+                    | super::brain::Aid::Way => 0.2,
                     _ if self.kin[i].follow => 0.2,
                     super::brain::Aid::None => self.rng.range(1.0, 2.5),
                     _ => self.rng.range(2.0, 6.0),
