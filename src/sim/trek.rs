@@ -406,7 +406,7 @@ impl Game {
             let last = self.party_tiles(t).into_iter().map(|p| p.0 * dir).min().unwrap_or(0);
             if from.0 * dir > last + AHEAD as i32 * 2 {
                 self.kin[i].wait = 0.6;
-            } else if !self.leg_over(i, from, dir, "What is over that hill?") {
+            } else if !self.leg_over(i, from, dir, "What is over that hill?") && !self.ext.brain.cut.get() {
                 self.trek_home("No way on from here. Home.");
                 self.scar(from, Woe::DeadEnd);
                 self.went(t.goal);
@@ -420,7 +420,7 @@ impl Game {
         if at > last + AHEAD {
             self.kin[i].wait = 0.6;
             self.kin[i].think("Wait for the others.");
-        } else if !self.leg(i, from, &way, at, "Down we go. Stay close.") {
+        } else if !self.leg(i, from, &way, at, "Down we go. Stay close.") && !self.ext.brain.cut.get() {
             self.scar(from, Woe::DeadEnd);
             self.went(t.goal);
             self.trek_home("No way on from here. Home.");
@@ -496,7 +496,7 @@ impl Game {
         ok || self.walk_home(i, from, Task::Deposit, line)
     }
 
-    /// Home: what they carried goes in the Stores and on the list.
+    /// Home: what they carried goes in the Stores and on the list, and the day goes on for them.
     fn trek_unpack(&mut self, i: usize) {
         let id = self.kin[i].id;
         let carry = std::mem::take(&mut self.kin[i].carry);

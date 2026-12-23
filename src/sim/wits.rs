@@ -315,6 +315,54 @@ fn someone_lost_is_fetched() {
     assert!(told.contains("is back"), "{told}");
 }
 
+/// A thought put off for want of room is no failure: only who has really looked for the way home and found none is lost.
+#[test]
+fn nobody_is_lost_for_want_of_room_to_think() {
+    let mut g = village(5);
+    calm(&mut g);
+    g.reach_now();
+    let (x, y) = hall(&mut g, 1);
+    for it in [item::WOOD, item::PLATFORM] {
+        let n = g.stores.get(it);
+        g.stores.take(it, n);
+    }
+    // Shut in behind what nobody can dig.
+    for (xx, yy) in (x - 1..=x + 37).flat_map(|xx| (y - 7..=y + 1).map(move |yy| (xx, yy))) {
+        if g.world.solid(xx, yy) {
+            g.world.put(xx, yy, tile::STILLSTONE);
+        }
+    }
+    let from = g.kin[0].tile();
+    g.ext.brain.limit = Some(g.ext.brain.nodes.get());
+    assert!(!g.walk_home(0, from, Task::Rest, "Home."));
+    assert_eq!(g.kin[0].gear.lost, 0, "lost without having looked");
+    g.ext.brain.limit = None;
+    g.ext.brain.cut.set(false);
+    assert!(!g.walk_home(0, from, Task::Rest, "Home."));
+    assert_eq!(g.kin[0].gear.lost, 1);
+}
+
+/// From a tunnel dug since the map was made they find back to it, and from there everybody knows the way.
+#[test]
+fn a_new_tunnel_leads_back_to_the_known_way() {
+    let mut g = setting_out(5);
+    let (hx, hy) = g.world.hearth;
+    // On from the end of the gallery, down and round a corner.
+    let (x, y) = (hx + 74, hy + 40);
+    for (xx, yy) in (0..14).flat_map(|n| [(x + 1 + n, y - 1 + n / 3), (x + 1 + n, y + n / 3)]) {
+        g.world.put(xx, yy, tile::AIR);
+        g.world.put(xx, y + 1 + (xx - x - 1) / 3, tile::STONE);
+    }
+    let from = (x + 14, y + 4);
+    assert!(!g.ext.brain.reach.has(from) && path::floor(&g.world, from.0, from.1));
+    let before = g.ext.brain.nodes.get();
+    let near = |p: P| far(p, (hx, hy)) <= 4;
+    let r = g.way(from, (hx, hy), 9000, near).expect("there is a way home");
+    assert!(near(*r.last().unwrap()) && r[0] == from);
+    let spent = g.ext.brain.nodes.get() - before;
+    assert!(spent < 400, "{spent} tiles looked at");
+}
+
 /// Down below they need light, over the hills by day they do not.
 #[test]
 fn without_torches_they_only_go_over_the_hills() {

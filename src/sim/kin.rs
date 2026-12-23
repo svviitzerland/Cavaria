@@ -18,6 +18,10 @@ use super::world::World;
 pub const BODY: (f32, f32) = (0.6, 0.95);
 /// Ticks a work spot no way reached is left alone by Kin from the same stretch: 30 seconds.
 const UNREACHED_FOR: u64 = 1800;
+/// What somebody looks for a plain way to, as bits.
+const TO_BED: u8 = 1;
+const TO_HOME: u8 = 2;
+const TO_STORES: u8 = 4;
 /// Searches without a way (about ten seconds) before a follower says they cannot reach you.
 const LOST: u16 = 40;
 /// How far a Kin's blow reaches, counted to a beast's hide as a player's is.
@@ -482,6 +486,12 @@ impl Game {
 
     pub(super) fn kin_tick(&mut self) {
         self.ext.brain.tick_nodes = self.ext.brain.nodes.get();
+        let ceiling = self.ext.brain.tick_nodes + super::brain::CAP;
+        // Put off for want of room in the last tick: they think before anybody else.
+        let free = |k: &Kin| k.task == Task::Idle && k.wait <= 0.0 && k.downed <= 0.0;
+        let put_off = |k: &&Kin| k.gear.cuts > 0 && k.gear.due && free(k);
+        let first = self.kin.iter().filter(put_off).max_by_key(|k| (k.gear.cuts, std::cmp::Reverse(k.id)));
+        self.ext.brain.first = first.map(|k| k.id);
         self.reach_tick();
         self.mind_tick();
         self.build_tick();
@@ -505,9 +515,13 @@ impl Game {
                 self.kin_move(i);
                 continue;
             }
-            if !self.kin_fight(i) {
+            if self.kin_fight(i) {
+                self.kin[i].gear.cuts = 0;
+            } else {
+                self.ext.brain.limit = Some(ceiling);
                 self.kin_think(i);
                 self.kin_follow_check(i);
+                self.ext.brain.limit = None;
             }
             self.drill(i);
             self.kin_move(i);
@@ -739,6 +753,7 @@ impl Game {
             // Farther away needs a wider search; the brain's budget per tick still caps it.
             let max = (d as usize * 120).clamp(2500, 12_000);
             let w = &self.world;
+            self.ext.brain.cut.set(false);
             let route = self.way(p, me, max, |q| {
                 (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::beside(w, q, me)
             });
@@ -763,7 +778,7 @@ impl Game {
                 let k = &mut self.kin[i];
                 k.gear.lost = 0;
                 k.think("Making my way up to you.");
-            } else {
+            } else if !self.ext.brain.cut.get() {
                 let k = &mut self.kin[i];
                 k.gear.lost = k.gear.lost.saturating_add(1);
                 k.think("I cannot see a way to you.");
@@ -787,22 +802,13 @@ impl Game {
         let phase = (self.tick + u64::from(k.id) * 7).is_multiple_of(20);
         let idle = matches!(k.task, Task::Idle) && k.wait <= 0.0;
         if idle && (phase || k.gear.due || k.gear.fresh && !self.thought_out()) {
-            if self.thought_out() {
+            let turn = self.ext.brain.first.is_none_or(|id| id == k.id);
+            if self.thought_out() || !turn {
                 self.kin[i].gear.due = true;
                 self.ext.brain.waits += 1;
             } else {
-                // The first thinker of the tick, or one put off, gets a whole ceiling of its
-                // own; the rest share what is left of the tick's.
                 let b = &mut self.ext.brain;
-                let now = b.nodes.get();
-                b.limit = if k.gear.cuts >= super::brain::CUTS {
-                    // Put off again and again: a little more room.
-                    Some(b.tick_nodes + super::brain::CAP * 5 / 4)
-                } else if k.gear.due || now == b.tick_nodes {
-                    Some(now + super::brain::CAP)
-                } else {
-                    Some(b.tick_nodes + super::brain::CAP)
-                };
+                b.first = None;
                 b.thinks += 1;
                 b.cut.set(false);
                 self.kin[i].gear.due = false;
@@ -810,10 +816,9 @@ impl Game {
                     self.kin[i].gear.aid = super::brain::Aid::None;
                 }
                 self.kin_decide(i);
-                self.ext.brain.limit = None;
                 // A search was refused: what came of it may be second best, so think again.
                 let k = &mut self.kin[i];
-                if self.ext.brain.cut.get() && k.gear.cuts < 2 * super::brain::CUTS {
+                if self.ext.brain.cut.get() && k.gear.cuts < super::brain::CUTS {
                     k.reset_task();
                     k.gear.due = true;
                     k.gear.cuts += 1;
@@ -960,6 +965,9 @@ impl Game {
     }
 
     pub(super) fn go_to_bed(&mut self, i: usize, from: P) -> bool {
+        if self.no_way(i, from, TO_BED) {
+            return false;
+        }
         // No bed: around a campfire, as in the first days.
         let fire = self.camp_of(from);
         let bed = self.claim_bed(i);
@@ -971,7 +979,10 @@ impl Game {
                 && (p.1 - goal.1).abs() <= near
                 && (bed.is_some() || path::spot(w, p.0, p.1))
         });
-        let Some(r) = r else { return false };
+        let Some(r) = r else {
+            self.note_no_way(i, from, TO_BED);
+            return false;
+        };
         let t = match bed {
             Some(b) if self.is_home(b) => "Home, and my own bed.",
             Some(_) => "A bed. Walls would be nice.",
@@ -1201,6 +1212,23 @@ impl Game {
         }
         r
     }
+    /// Did this one just look for a way there from here, and find none, before the think was cut?
+    fn no_way(&self, i: usize, from: P, what: u8) -> bool {
+        let g = &self.kin[i].gear;
+        g.cuts > 0 && g.no_way.0 == from && g.no_way.1 & what != 0
+    }
+    /// There is no plain way: if the think is cut, the next one goes on from there and not from the
+    /// start.
+    fn note_no_way(&mut self, i: usize, from: P, what: u8) {
+        let (refused, known) = (self.ext.brain.refused.get(), self.no_way(i, from, what));
+        let g = &mut self.kin[i].gear;
+        if g.no_way.0 != from || g.cuts == 0 {
+            g.no_way = (from, 0);
+        }
+        if known || !refused {
+            g.no_way.1 |= what;
+        }
+    }
     /// Goes home: to their own room, or to the nearest campfire before they have one. Putting
     /// things away and eating go to the nearest door to the Stores instead.
     pub(super) fn walk_home(&mut self, i: usize, from: P, task: Task, thought: &str) -> bool {
@@ -1218,19 +1246,20 @@ impl Game {
         let inside = |p: P| room.as_ref().is_none_or(|t| t.binary_search(&p).is_ok());
         let (rx, ry) = if room.is_some() { (6, 3) } else { (2, 2) };
         let w = &self.world;
-        // Off every known way, and the last thought ended at the ceiling: the plain way was looked
-        // for then, so now it is the turn of platforms and picks.
-        let tried = self.kin[i].gear.cuts > 0 && !self.ext.brain.reach.has(from);
         let near = |p: P| {
             (p.0 - goal.0).abs() <= rx && (p.1 - goal.1).abs() <= ry && inside(p) && path::spot(w, p.0, p.1)
         };
-        let r = if tried { None } else { self.way(from, goal, 9000, near) };
+        // Looked for from here a moment ago, and there was none: now it is the turn of platforms and
+        // picks.
+        let what = if stores { TO_STORES } else { TO_HOME };
+        let r = if self.no_way(i, from, what) { None } else { self.way(from, goal, 9000, near) };
         if let Some(r) = r {
             self.kin[i].gear.lost = 0;
             self.kin[i].think(thought);
             self.kin[i].go(r, task);
             true
         } else {
+            self.note_no_way(i, from, what);
             // Out of a pit or over a gap with platforms if there are any, else through rock.
             let home = |g: &Game, p: P, laid: bool| {
                 (p.0 - goal.0).abs() <= 2
@@ -1240,6 +1269,10 @@ impl Game {
             if self.build_way(i, from, goal, home) || self.dig_out(i, from, goal, self.kin[i].gear.lost >= 2)
             {
                 return true;
+            }
+            // Not looked for to the end is not lost: they go on in the next tick.
+            if self.ext.brain.cut.get() && self.kin[i].gear.cuts < super::brain::CUTS {
+                return false;
             }
             // Never strand anyone: others come for them (aims.rs), and where nobody can, home calls
             // them back after a while. Counted apart from `work`, which any chat or stroll at the

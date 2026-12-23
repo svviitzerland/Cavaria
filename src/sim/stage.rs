@@ -478,8 +478,11 @@ impl Game {
             s.next = self.tick + 20 * 60;
         }
         if self.tick >= s.next && s.plays.is_empty() && self.tick >= s.calm + SETTLE {
-            // Nothing fits just now: look again in a few seconds.
-            let ok = self.cue();
+            // Nothing fits just now, or too much has been thought about in this tick already: look
+            // again in a few seconds.
+            self.ext.brain.limit = Some(self.ext.brain.tick_nodes + super::brain::CAP);
+            let ok = !self.thought_out() && self.cue();
+            self.ext.brain.limit = None;
             let gap = if ok { self.quiet() } else { 3.0 };
             self.ext.life.stage.next = self.tick + (gap * 60.0) as u64;
         }
@@ -779,6 +782,10 @@ impl Game {
             w[n] = 0.0;
             if self.cue_for(free[n], &free) {
                 return true;
+            }
+            // Those not asked yet are asked the next time.
+            if self.ext.brain.limit.is_some() && self.thought_out() {
+                return false;
             }
         }
         false

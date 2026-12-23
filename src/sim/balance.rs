@@ -1453,9 +1453,9 @@ fn forty_kin_think_within_their_budget() {
         worst = worst.max(g.ext.brain.nodes.get() - before);
     }
     println!("{worst} route tiles in the worst tick");
-    // A think at its ceiling, and as much again for whoever fights or runs at the same moment: those
-    // searches are never put off.
-    assert!(worst <= super::brain::CAP * 2, "{worst} route tiles in one tick");
+    // All thinks of a tick stay under one ceiling. Half as much again is for whoever fights, runs or
+    // is fetched at the same moment: those searches are never put off.
+    assert!(worst <= super::brain::CAP * 3 / 2, "{worst} route tiles in one tick");
 }
 
 /// Times the whole simulation with a large colony: `KIN=30 DAYS=2 cargo test --release
@@ -1502,6 +1502,10 @@ fn bench_kin_thinking() {
         let over = |ms: f64| times.iter().filter(|t| **t > ms).count();
         let (four, eight) = (over(4.0), over(8.0));
         let all: f64 = times.iter().sum();
+        let mut slow: Vec<usize> = (0..ticks).collect();
+        slow.sort_by(|a, b| times[*b].total_cmp(&times[*a]));
+        let slow = slow.iter().take(8).map(|d| format!("{:.1} ms for {} tiles", times[*d], nodes[*d]));
+        let slow = slow.collect::<Vec<_>>().join(", ");
         times.sort_by(f64::total_cmp);
         let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
         let game_secs = ticks as f64 * f64::from(DT);
@@ -1519,6 +1523,7 @@ fn bench_kin_thinking() {
             b.waits,
             g.kin.len()
         );
+        println!("  slowest ticks: {slow}");
         let heap: usize = g
             .kin
             .iter()

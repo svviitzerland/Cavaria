@@ -52,19 +52,21 @@ const LAY_SEARCH: usize = 1500;
 /// one to two microseconds, so together with the ceiling below a tick's thinking stays well under
 /// what a player would see, even with forty Kin. Whoever would go over waits a tick.
 pub const BUDGET: u64 = 800;
-/// The hard ceiling: one think may search this many route tiles, and a tick's thinking stops
-/// here too. A Kin cut short thinks again next tick from a fresh ceiling, skipping the spots
-/// it already found out of reach, so it gets further each time.
+/// The hard ceiling of a tick, for all who look for a way in it. Only a fight, a rescue and
+/// getting out of lava are never put off. A Kin cut short thinks first on the next tick, with the
+/// whole ceiling to themselves, skipping the spots already found out of reach, so they get further
+/// each time.
 pub const CAP: u64 = 3200;
-/// Thinks in a row cut short before one gets more room. After twice as many they make do with what
-/// came of it, so nobody waits for ever.
-pub const CUTS: u8 = 3;
+/// Thinks in a row cut short before they make do with what came of it, so nobody waits for ever.
+pub const CUTS: u8 = 6;
 /// The most tiles looked at for one way. Further than that they go by the ways everyone knows.
 const LOOK: usize = 2000;
 /// The most tiles looked at for a way to ore behind the rock of a tunnel, and for a way out
 /// through rock.
 const BEHIND: usize = 1000;
 const DIG_SEARCH: usize = 1500;
+/// The most tiles looked at to get back to where everybody knows the way.
+const REJOIN: usize = 400;
 /// Dark floors remembered from the routes Kin walk, to be lit.
 const TRAIL: usize = 12;
 
@@ -182,10 +184,15 @@ pub struct Brain {
     /// Route tiles searched, ever, and as of the start of this tick: the thinking budget.
     pub nodes: Cell<u64>,
     pub tick_nodes: u64,
-    /// A search this tick was refused for the ceiling: the thinker starts over next tick.
+    /// A search was refused for the ceiling: the thinker starts over next tick.
     pub cut: Cell<bool>,
-    /// Route tiles searched at which the thinker's searches are refused; none outside a think.
+    /// The last search was refused, so that it found nothing says nothing.
+    pub refused: Cell<bool>,
+    /// Route tiles searched at which the searches of the Kin are refused. None where nothing may
+    /// be put off: outside their thinking, and when somebody's life hangs on it.
     pub limit: Option<u64>,
+    /// Whoever was cut short last tick and thinks before anybody else in this one.
+    pub first: Option<u32>,
     /// Thinks done and put off for the budget; for the figures.
     pub thinks: u64,
     pub waits: u64,
@@ -1595,45 +1602,70 @@ impl Game {
         // A long way along paths everyone knows costs nothing to think of, if it is no great
         // detour.
         let away = (from.0 - toward.0).abs() + (from.1 - toward.1).abs();
-        let known = if away > FAR_OFF { self.known_way(from, toward, &avoid, &goal) } else { None };
-        if let Some(v) = known.filter(|v| v.len() as i32 <= away * 2) {
-            return Some(v);
+        let short = |v: &Vec<P>| v.len() as i32 <= away * 2;
+        let far = away > FAR_OFF;
+        let known = if far { self.known_way(from, toward, &avoid, &goal) } else { None };
+        if known.as_ref().is_some_and(short) {
+            return known;
         }
         let max = max.min(LOOK);
+        if !self.has_room(max)
+            && !far
+            && let Some(v) = self.known_way(from, toward, &avoid, &goal).filter(short)
+        {
+            // No more searches in this tick, but the way everyone knows is as good when it is short.
+            return Some(v);
+        }
         if !self.room(max) {
             return None;
         }
         let rules =
             path::Rules { max, avoid: &avoid, spent: Some(&self.ext.brain.nodes), ..Default::default() };
         let found = path::route(&self.world, from, toward, &rules, |p, _| goal(p)).map(|r| r.0);
-        found.or_else(|| self.known_way(from, toward, &avoid, &goal))
+        found.or_else(|| if far { known } else { self.known_way(from, toward, &avoid, &goal) })
     }
     /// Too far to search out: along the ways everyone knows, by way of home if need be. The map
     /// may be a little old, so every step is looked at again.
     fn known_way(&self, from: P, toward: P, avoid: &[P], goal: &impl Fn(P) -> bool) -> Option<Vec<P>> {
         let reach = &self.ext.brain.reach;
+        if !reach.ready {
+            return None;
+        }
         let mut near: Vec<P> =
             (-2..=2).flat_map(|y| (-2..=2).map(move |x| (toward.0 + x, toward.1 + y))).collect();
         near.sort_by_key(|p| (p.0 - toward.0).abs() + (p.1 - toward.1).abs());
-        if !reach.ready || !reach.has(from) {
-            return None;
-        }
         let to = near.into_iter().find(|p| reach.has(*p) && goal(*p))?;
-        let v = reach.between(&self.world, from, to)?;
+        // In a tunnel dug since the map was made, or off to one side: first back onto it.
+        let mut v = if reach.has(from) { vec![from] } else { self.rejoin(from, toward, avoid)? };
+        let on = reach.between(&self.world, v.pop()?, to)?;
+        v.extend(on);
         let ok = v.windows(2).all(|s| path::step_ok(&self.world, s[0], s[1]))
             && !v.iter().any(|p| avoid.iter().any(|a| (a.0 - p.0).abs() + (a.1 - p.1).abs() < 6));
         ok.then_some(v)
     }
+    /// From somewhere off the map to the nearest spot on it.
+    fn rejoin(&self, from: P, toward: P, avoid: &[P]) -> Option<Vec<P>> {
+        if !self.room(REJOIN) {
+            return None;
+        }
+        let spent = Some(&self.ext.brain.nodes);
+        let rules = path::Rules { max: REJOIN, avoid, spent, ..Default::default() };
+        path::route(&self.world, from, toward, &rules, |p, _| self.ext.brain.reach.has(p)).map(|r| r.0)
+    }
 
-    /// May a search of up to `max` tiles run now? No when it could take the thinker past its
-    /// ceiling.
+    /// May a search of up to `max` tiles run now? No when it could take the tick past its ceiling:
+    /// then whoever asks has to come again.
     pub(super) fn room(&self, max: usize) -> bool {
-        let b = &self.ext.brain;
-        let ok = b.limit.is_none_or(|l| b.nodes.get() + max as u64 <= l);
+        let ok = self.has_room(max);
+        self.ext.brain.refused.set(!ok);
         if !ok {
-            b.cut.set(true);
+            self.ext.brain.cut.set(true);
         }
         ok
+    }
+    fn has_room(&self, max: usize) -> bool {
+        let b = &self.ext.brain;
+        b.limit.is_none_or(|l| b.nodes.get() + max as u64 <= l)
     }
 
     /// Has this tick's thinking budget run out?
