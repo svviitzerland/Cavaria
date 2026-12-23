@@ -57,7 +57,9 @@ fn roof_gaps(w: &World, bed: P) -> Vec<(P, TileId)> {
         for x in bed.0 - SPAN.0..=bed.0 + SPAN.0 {
             let Some(laid) = block(x - 1, y) else { continue };
             let wide = (0..=GAP).take_while(|n| block(x + n, y).is_none()).count() as i32;
-            let hole = |x: i32| (y < w.surface_at(x) || mutant("shaft")) && sky(x, y) && gaps.iter().all(|g| g.0.0 != x);
+            let hole = |x: i32| {
+                (y < w.surface_at(x) || mutant("shaft")) && sky(x, y) && gaps.iter().all(|g| g.0.0 != x)
+            };
             if (1..=GAP).contains(&wide) && (x..x + wide).all(hole) {
                 gaps.extend((x..x + wide).map(|x| ((x, y), laid)));
             }

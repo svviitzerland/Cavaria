@@ -177,7 +177,10 @@ impl Game {
         let sky = &self.ext.nature.weather;
         let rained = open && sky.rain > 0.3 && w.falls(at.0) == Falls::Rain;
         if rained {
-            cold = cold.max(if sky.rain > 0.45 { 0.42 } else { 0.12 } * if super::ready::mutant("rain") { 1.0 } else { soaks });
+            cold = cold.max(
+                if sky.rain > 0.45 { 0.42 } else { 0.12 }
+                    * if super::ready::mutant("rain") { 1.0 } else { soaks },
+            );
         } else if open && self.blizzard(at.0) {
             cold += 0.25;
         }
