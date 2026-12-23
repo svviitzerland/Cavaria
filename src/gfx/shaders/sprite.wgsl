@@ -6,7 +6,8 @@ struct Inst {
   @location(0) rect: vec4f,   // centre x, y, width, height
   @location(1) uv: vec4f,     // atlas px: x, y, w, h (negative w flips)
   @location(2) color: vec4f,
-  @location(3) misc: vec4f,   // rotation, added glow, additive strength, whiteness
+  @location(3) misc: vec4f,   // rotation, added glow (of a tree: art pixels around it), additive strength (0: a tree that is cut), whiteness
+  @location(4) tree: vec3f,   // how a tree stands in the wind: its lean, its own beat, the row of its foot. 0: no tree
 };
 struct V {
   @builtin(position) pos: vec4f,
@@ -14,6 +15,8 @@ struct V {
   @location(1) @interpolate(flat) color: vec4f,
   @location(2) @interpolate(flat) misc: vec4f,
   @location(3) @interpolate(flat) flip: f32,
+  @location(4) @interpolate(flat) tree: vec3f,
+  @location(5) @interpolate(flat) spr: vec4f,
 };
 fn corner(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)); }
 fn lin(c: vec3f) -> vec3f { return pow(c, vec3f(2.2)); }
@@ -32,13 +35,54 @@ fn place(i: u32, s: Inst, origin: vec2f, size: vec2f) -> V {
   v.color = s.color;
   v.misc = s.misc;
   v.flip = select(1.0, -1.0, s.uv.z < 0.0);
+  v.tree = s.tree;
+  v.spr = s.uv;
+  if (s.tree.z > 0.0) { v.uv = s.uv.xy - s.misc.y + c * s.rect.zw; }
   return v;
 }
 @vertex fn vs_world(@builtin(vertex_index) i: u32, s: Inst) -> V { return place(i, s, g.cam, g.res); }
 @vertex fn vs_ui(@builtin(vertex_index) i: u32, s: Inst) -> V { return place(i, s, vec2f(0.0), g.win); }
 
 struct GBuf { @location(0) albedo: vec4f, @location(1) normal: vec4f };
+
+// A place in the picture of a tree. The alpha of leaves tells the beat they flutter with, that of wood is 1.
+fn tree_at(p: vec2f, s: vec4f) -> vec4f {
+  if (any(p < s.xy) || any(p >= s.xy + s.zw)) { return vec4f(0.0); }
+  return textureLoad(atlas, vec2i(p), 0);
+}
+// A tree in the wind: the stem hardly gives way, boughs nod, leaves flutter, all by whole art pixels. Its own light
+// comes with the picture, from the west and from the east.
+fn tree(v: V) -> GBuf {
+  let wind = abs(g.weather.y);
+  let up = (v.tree.z - v.uv.y) / v.spr.w;
+  let side = (v.uv.x - v.spr.x) / v.spr.z * 2.0 - 1.0;
+  let bend = v.tree.x * up * abs(up);
+  let nod = sin(g.time * 1.15 + v.tree.y + side * 2.2) * side * side * (0.7 + wind * 1.3);
+  var p = floor(v.uv) - round(vec2f(bend, nod)) + 0.5;
+  var t = tree_at(p, v.spr);
+  if (t.a > 0.45 && t.a < 0.999) {
+    let beat = t.a * 255.0;
+    let gust = 0.55 + wind * 1.1;
+    let f = vec2f(sin(g.time * 2.1 + beat * 0.83 + v.tree.y), sin(g.time * 1.7 + beat * 1.31)) * gust;
+    let q = p - trunc(clamp(f * 1.9, vec2f(-2.0), vec2f(2.0)));
+    let u = tree_at(q, v.spr);
+    // Leaves never uncover more than what is behind them.
+    if (u.a < 0.999) { t = u; p = q; }
+  }
+  if (t.a < 0.45) { discard; }
+  let n = textureLoad(atlas_n, vec2i(p), 0);
+  var d = (n.xy * 255.0 - 128.0) / 127.0;
+  let cs = cos(v.misc.x); let sn = sin(v.misc.x);
+  d = vec2f(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+  // Turned over, a tree has the light on its other side.
+  let k = mix(0.52, mix(n.z, n.w, clamp(g.lamp.x - v.misc.x / 1.6, 0.0, 1.0)), 0.35 + 0.65 * g.lamp.y);
+  // Shade is cool, sun is warm.
+  if (v.misc.z < 0.5 && t.a > 0.999 && v.spr.y + v.spr.w - p.y < 2.0) { t = vec4f(0.60, 0.38, 0.17, 1.0); }
+  let own = t.rgb * lin(v.color.rgb) * (0.16 + 1.62 * k) * mix(vec3f(0.86, 0.97, 1.12), vec3f(1.10, 1.03, 0.86), smoothstep(0.15, 0.9, k));
+  return GBuf(vec4f(mix(own, vec3f(1.0), v.misc.w), v.color.a), vec4f(d * 0.5 + 0.5, 0.0, 0.0));
+}
 @fragment fn fs_gbuf(v: V) -> GBuf {
+  if (v.tree.z > 0.0) { return tree(v); }
   let t = textureLoad(atlas, vec2i(v.uv), 0);
   if (t.a < 0.5) { discard; }
   let n = textureLoad(atlas_n, vec2i(v.uv), 0);

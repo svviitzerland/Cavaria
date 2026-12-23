@@ -22,6 +22,7 @@ use winit::keyboard::KeyCode;
 mod anim;
 mod arrive;
 mod far;
+mod grove;
 mod perf;
 mod show;
 
@@ -45,6 +46,7 @@ impl Studio {
         cam.zoom = (size.1 as f32 / 340.0).round().max(1.0);
         let mut frame = Frame::default();
         frame.far.patient = true;
+        frame.grove.patient = true;
         Studio { gpu, atlas, frame, fx: Effects::default(), cam, size }
     }
     /// Runs the game for a while with fixed input, feeding effects.
@@ -81,7 +83,7 @@ impl Studio {
         let t = self.gpu.offscreen(self.size.0, self.size.1);
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
         let f = &mut self.frame;
-        self.gpu.frame(&globals, &mut f.far, &f.light.map, [&f.world, &f.glow, ui], &v);
+        self.gpu.frame(&globals, &mut f.far, &mut f.grove, &f.light.map, [&f.world, &f.glow, ui], &v);
         let px = self.gpu.read(&t);
         write_png(path, &px, self.size);
     }
@@ -92,6 +94,7 @@ fn quiet_client() -> Client {
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
     c.frame.far.patient = true;
+    c.frame.grove.patient = true;
     c
 }
 fn teleport(g: &mut Game, s: &mut Studio, x: i32, y: i32) {
@@ -1491,10 +1494,11 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
         }
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("grove") => grove::series(n.trim_start_matches("grove:"), out, &mut g, &mut s),
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
             let time = n.split_once(':').and_then(|(_, t)| t.parse().ok()).unwrap_or(0.3);
-            for c in 0..4u8 {
+            for c in 0..8u8 {
                 if !go_climate(&mut g, &mut s, c) {
                     continue;
                 }
@@ -1517,6 +1521,7 @@ pub fn main(args: &[String]) {
     if args.first().is_some_and(|a| a == "perf") {
         match args.get(1).map(String::as_str) {
             Some("mem") => perf::memory(),
+            Some("parts") => perf::quick(),
             _ => perf::run(),
         }
         return;

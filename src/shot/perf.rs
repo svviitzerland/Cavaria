@@ -3,6 +3,7 @@
 //! ticks so a faster build can be shown to play the same game.
 use super::{Studio, quiet_client};
 use crate::client::Keys;
+use crate::gfx::flora::grove::Grove;
 use crate::sim::body::DT;
 use crate::sim::db::{item, tile};
 use crate::sim::game::{Game, MarkKind};
@@ -10,6 +11,7 @@ use crate::sim::player::Input;
 use crate::sim::save;
 use crate::ui::menu::Menu;
 use glam::vec2;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 /// A colony some days in: many Kin, stations, marks to dig, stores. Made once and kept in the
@@ -142,7 +144,16 @@ pub fn run() {
     }
     frames(&mut s, &bytes, (1280, 720), true);
     parts(&mut s, &bytes);
+    stroll();
     mixer(&bytes);
+}
+
+/// Only what the processor does for a picture, without drawing one: `cavaria shot perf parts`. Quick, and steady where
+/// the GPU is a slow one.
+pub fn quick() {
+    let bytes = save::encode(&colony());
+    parts(&mut Studio::new((1280, 720)), &bytes);
+    stroll();
 }
 
 /// The sound thread: plays twenty seconds of what the busy colony asks for through the mixer
@@ -293,6 +304,41 @@ fn parts(s: &mut Studio, base: &[u8]) {
         s.frame.light.w,
         s.frame.light.h,
         s.frame.world.0.len() + s.frame.glow.0.len()
+    );
+}
+
+/// Through the woods faster than anybody runs, in real time: what the trees cost a frame while they are painted ahead
+/// on their thread, and how many came into the picture before they were ready.
+fn stroll() {
+    const PACE: f32 = 14.0;
+    let mut g = Game::new(3);
+    let mut grove = Grove::default();
+    let from = g.world.hearth.0 as f32;
+    let (mut spent, mut seen, mut late) = (vec![], BTreeSet::new(), 0);
+    let start = Instant::now();
+    for i in 0..1200u32 {
+        let x = from + i as f32 / 60.0 * PACE;
+        let y = g.world.surface_at(x as i32);
+        g.player.teleport(vec2(x, y as f32));
+        g.keep_world();
+        let view = [x as i32 - 41, y - 24, x as i32 + 41, y + 24];
+        let t = Instant::now();
+        grove.tend(&g.world, &[], view, 1024);
+        spent.push(ms(t.elapsed()));
+        grove.fresh.clear();
+        for at in grove.stand.keys().filter(|at| at.0 >= view[0] && at.0 < view[2]) {
+            late += u32::from(seen.insert(*at) && grove.plot(*at).is_none());
+        }
+        std::thread::sleep(
+            (start + Duration::from_secs(1) * i / 60).saturating_duration_since(Instant::now()),
+        );
+    }
+    let worst = spent[1..].iter().copied().fold(0.0, f32::max);
+    let (m, p) = spread(spent);
+    println!(
+        "trees: {} seen on a run of {:.0} tiles, {late} not painted in time, {m:.3} / {p:.3} ms a frame, worst {worst:.2}",
+        seen.len(),
+        1200.0 / 60.0 * PACE
     );
 }
 

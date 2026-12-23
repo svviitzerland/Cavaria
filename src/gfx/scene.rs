@@ -34,6 +34,8 @@ pub struct Frame {
     drift: f32,
     /// The far country.
     pub far: Backdrop,
+    /// The trees of the near one.
+    pub grove: super::flora::grove::Grove,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -228,9 +230,10 @@ impl Frame {
         let (x0, y0) = ((origin.x / PX).floor() as i32 - 1, (origin.y / PX).floor() as i32 - 1);
         let (nx, ny) = ((res.x / PX) as i32 + 3, (res.y / PX) as i32 + 3);
 
+        self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
         self.tiles(&g.world, at, x0, y0, nx, ny, fx.time);
         self.steam(g, at, (x0, y0, nx, ny), fx.time);
-        self.falling(g, &at.flora, fx.time);
+        self.falling(g, fx.time);
         self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
         self.things(g, at, fx, player, ov);
         self.arrivals(at, fx);
@@ -355,7 +358,7 @@ impl Frame {
             surface: ground as f32,
             ring_n: fx.rings.len().min(MAX_RINGS) as f32,
             flash: fx.flash,
-            pad: [0.0; 2],
+            lamp: self.far.lamp(),
             cave: cam.cave,
             weather: [calm[1], calm[0], wx.fog, calm[2]],
             bolt: [fx.bolt[0], fx.bolt[1], fx.bolt[2], self.drift],
@@ -445,6 +448,7 @@ impl Frame {
                 self.blocky(at.sheets[b as usize], x, y, x + 2, y + 1, look, &filled);
             }
         }
+        self.trees([x0, y0, x0 + nx, y0 + ny], time);
         // Hearth, beds and friends sit behind terrain so hills can overlap them.
         for y in y0 - 1..y0 + ny + 2 {
             for x in x0 - 2..x0 + nx + 2 {
@@ -454,7 +458,6 @@ impl Frame {
                 }
             }
         }
-        self.crowns(w, &at.flora, x0, y0, nx, ny, time);
         let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR;
         for y in y0..y0 + ny {
             for x in x0..x0 + nx {
@@ -539,7 +542,6 @@ impl Frame {
 
     fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
         if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) {
-            self.tree_part(w, &at.flora, x, y, t, time);
             return;
         }
         let set = &at.objects[t as usize];

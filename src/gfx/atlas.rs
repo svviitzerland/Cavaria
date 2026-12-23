@@ -44,7 +44,6 @@ pub struct Atlas {
     pub fringe: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
     pub leaves: [[Spr; 4]; 3],
-    pub flora: super::flora::FloraArt,
     pub cracks: [Spr; 4],
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
@@ -75,7 +74,6 @@ impl Atlas {
             fringe: vec![],
             objects: vec![],
             leaves: Default::default(),
-            flora: super::flora::FloraArt::default(),
             cracks: Default::default(),
             items: vec![],
             mobs: vec![],
@@ -126,7 +124,6 @@ impl Atlas {
             a.fringe.push(f);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
-        a.flora = super::flora::FloraArt::build(&mut |c| a.add(c));
         for s in 0..4usize {
             let mut c = Canvas::new(16, 16);
             for k in 0..(s + 1) * 2 {

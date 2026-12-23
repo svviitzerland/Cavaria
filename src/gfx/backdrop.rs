@@ -186,6 +186,12 @@ impl Backdrop {
         self.sheet.all_n = self.uses.len() as f32;
     }
 
+    /// Where the light of the hour comes from, 0 the west .. 1 the east, and how hard its shadows are.
+    pub fn lamp(&self) -> [f32; 2] {
+        let air = &self.sheet.air;
+        [air.even[3], 1.0 - air.glow[3] * 0.8]
+    }
+
     fn push(&mut self, l: Lay, sheet: Option<usize>) {
         self.sheet.lays[self.uses.len()] = l;
         self.uses.push(sheet);

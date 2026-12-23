@@ -1236,21 +1236,24 @@ pub fn grow_tree(w: &mut World, x: i32, base: i32, h: i32) {
         w.put(x, base - i, tile::TRUNK);
     }
     let top = base - h;
-    let cold = w.climate_at(x) == 1;
-    for dy in -3..=4i32 {
-        for dx in -3..=3i32 {
-            let inside = if cold {
-                // A fir: narrow at the tip, skirts below.
-                dy >= -2 && dx.abs() <= i32::midpoint(dy, 3) && dy < h - 2
-            } else {
-                let wide = 2.2 + h as f32 * 0.13;
-                (dx as f32 / wide).powi(2) + (dy as f32 / 2.3).powi(2) <= 1.05
-            };
-            if inside && w.get(x + dx, top + dy) == tile::AIR {
-                w.put(x + dx, top + dy, tile::LEAVES);
-            }
+    for (dx, dy) in crown(w.climate_at(x) == 1, h) {
+        if w.get(x + dx, top + dy) == tile::AIR {
+            w.put(x + dx, top + dy, tile::LEAVES);
         }
     }
+}
+/// The leaf tiles of a tree of height `h`, counted from the one on top of its trunk, right and down.
+pub fn crown(cold: bool, h: i32) -> impl Iterator<Item = (i32, i32)> {
+    let wide = 2.2 + h as f32 * 0.13;
+    let inside = move |dx: i32, dy: i32| {
+        if cold {
+            // A fir: narrow at the tip, skirts below.
+            dy >= -2 && dx.abs() <= i32::midpoint(dy, 3) && dy < h - 2
+        } else {
+            (dx as f32 / wide).powi(2) + (dy as f32 / 2.3).powi(2) <= 1.05
+        }
+    };
+    (-3..=4).flat_map(|dy| (-3..=3).map(move |dx| (dx, dy))).filter(move |(dx, dy)| inside(*dx, *dy))
 }
 pub fn leaf_color(climate: u8) -> [u8; 3] {
     match climate {

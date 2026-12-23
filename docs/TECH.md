@@ -29,6 +29,8 @@ The sim talks outwards only through a queue of `Fx` events; the client talks inw
 
 The land behind is painted by code (`gfx/vista.rs`): five strips of 2048 pixels for each country and three of clouds, on a thread of its own, in well under a second each. `assets/data/sky.ron` holds the light of every hour.
 
+Trees are painted while the game runs (`gfx/flora/`), each a picture of its own, on a thread and some 26 tiles before it comes into view. `grow.rs` grows the wood and the clumps of leaves, `wood.rs` and `leaves.rs` paint them, `grove.rs` keeps the pictures on 768 rows below the atlas (12 MB on the GPU, whatever the wood) and throws out the farthest. The sprite shader moves them in the wind and turns their light with the hour. `assets/data/trees.ron` lists the kinds, the groups they stand in and what the year has done to them in each land. `cavaria shot grove` shows a row of them for every land, `cavaria shot perf parts` measures them.
+
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
 

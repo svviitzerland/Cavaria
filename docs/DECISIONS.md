@@ -84,6 +84,15 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **One country fades into the next.** Near a border both lands are drawn, each on its side of a soft edge that crosses the picture layer by layer. At most two are in memory.
 - **A pit shows the sky, a hole shows earth.** Up to three tiles under the level of the ground the far land can be seen where open air leads to it (`Light::mouths`).
 
+## Trees
+- **Every tree is grown, none is drawn twice.** A stem that wavers, boughs that reach for the light, clumps of leaves on them, and light that is lost on its way through (`src/gfx/flora/`). The world's number, the column, the height and the land decide what comes out, so everybody sees the same tree. The kinds and which of them stand together are data (`assets/data/trees.ron`).
+- **The world stays as it was.** A tree is a column of trunk tiles with leaf tiles around its top (`worldgen::crown`). The picture is grown to fit: the stem stands in its column, every leaf tile has leaves, and where one is missing the bough is bare. Where the ground falls away beside a tree, no root hangs in the air.
+- **A tree that grows stays itself.** All grow up at one height first and are then drawn out to their own. Dice belong to parts (this bough, that clump), never to a running count, so a lost leaf tile changes nothing else.
+- **Painted ahead, on a thread.** A picture takes a few milliseconds, so trees are painted some 26 tiles before they come into view, the nearest first. They lie on 768 rows of their own below the atlas and in the same texture, so trees stay in the one list of sprites and in its order. The farthest make room for the near ones, and one that would find no room is not painted at all. After a jump to another place the first frame waits for the trees it shows.
+- **The light of the hour comes with the picture.** It holds what falls on every art pixel from the west and from the east, as the land behind does, and the shader mixes the two by the hour. The light map does the rest.
+- **The wind moves whole art pixels** in the shader: the stem leans a little, boughs nod, leaves flutter each to its own beat. Bark never flickers.
+- **A stump remembers its tree.** Felling writes the height into the stump's tile, so it is as thick as the tree was. In the ash, stumps nobody cut are broken trunks.
+
 ## Homes, renown and seals
 - **Rooms by flood fill.** From each piece of furniture the open space around it is filled, up to 240 tiles. Closed, with a way in (door, ladder, rope or platform in its edge) and a light, it is a room. Rooms are found again only around changed tiles, every 20 ticks, so a big colony costs little. Rooms are never sent over the network: each side finds them in its own copy of the world.
 - **One Stores, many doors.** The Stores are one shared pool. The first campfire and every Storeroom reach it, and Kin use the nearest. Separate stocks per room would make hauling a chore and break every recipe that reads the Stores.
