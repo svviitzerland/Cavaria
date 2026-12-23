@@ -758,6 +758,7 @@ mod tests {
         let kin = &mut g.kin[0];
         (kin.food, kin.rest, kin.spirits) = (95.0, 95.0, 90.0);
         kin.reset_task();
+        kin.wait = 900.0;
         let help = land_it(&mut g, had, at, false);
         assert!(help == 1 && g.opening(k.x - 3, k.level).is_some_and(|o| o.wide == 2));
         assert!(!g.kin[0].body.wet, "the helper went in");

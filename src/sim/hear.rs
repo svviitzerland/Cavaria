@@ -353,10 +353,13 @@ mod tests {
         }
         g
     }
-    /// Who answered how in the next seconds.
+    /// Who answered how in the next seconds. Whoever has answered would go and look for work: here nobody finds any.
     fn after(g: &mut Game, secs: f32) -> Vec<(u32, String)> {
         let mut out = vec![];
         for _ in 0..(secs / DT) as u32 {
+            for k in g.kin.iter_mut().filter(|k| k.task == Task::Idle) {
+                k.wait = k.wait.max(1.0);
+            }
             g.step(&Input::default());
             for f in std::mem::take(&mut g.fx) {
                 if let Fx::Scene { scene, cast, .. } = f {
@@ -367,7 +370,7 @@ mod tests {
         out.retain(|a| a.1.starts_with("hear_"));
         out
     }
-    /// Says a line to Kin who have nothing to do again: after an answer they go and look for work.
+    /// Says a line to Kin who have nothing to do.
     fn say(g: &mut Game, line: &str) -> Vec<(u32, String)> {
         for k in &mut g.kin {
             k.reset_task();
@@ -476,7 +479,8 @@ mod tests {
         // Five for the thanks, less what spirits drift back in those seconds.
         assert!(now > was + 3.0, "{was} {now}");
         for _ in 0..4 {
-            assert_eq!(say(&mut g, "thanks, thanks").len(), 1);
+            let got = say(&mut g, "thanks, thanks");
+            assert_eq!(got.len(), 1, "{got:?}{}", why(&g));
         }
         assert!(g.kin[0].spirits < now + 1.0, "words alone make nobody happy for ever");
     }

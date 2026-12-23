@@ -341,6 +341,10 @@ mod tests {
             (1..4).for_each(|down| g.world.put(c, floor + down, tile::DIRT));
         }
         let bed = g.build_home(x + 3, floor, 8, &[2])[0];
+        // Walls behind the room, as in every house: the torch hangs on one and not on the roof.
+        for c in x + 3..x + 11 {
+            (0..4).for_each(|up| g.world.put_wall(c, floor - up, tile::PLANKS));
+        }
         let roof = floor - 4;
         (x + 2..=x + 11).for_each(|c| g.world.put(c, roof, tile::PLANKS));
         g.kin[0].bed = Some(bed);

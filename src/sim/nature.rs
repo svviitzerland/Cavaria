@@ -1511,6 +1511,7 @@ mod tests {
         g.ext.next_raid = 9999;
         // No frost: a line that waits does not keep the water open.
         g.ext.year.still = true;
+        g.now_fit();
         let (hx, _) = g.world.hearth;
         let x0 = hx + 20;
         let top = g.world.surface_at(x0);

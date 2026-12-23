@@ -1513,7 +1513,7 @@ pub(super) mod tests {
         g.kin.clear();
         let aim = vec2(x0 as f32 + 6.0, top as f32);
         let (mut runs, mut true_ones, mut deep) = (0, 0, 0.0f32);
-        for seed in 0..60u32 {
+        for seed in 0..90u32 {
             let hook = vec2(x0 as f32 + 6.0, top as f32 + 0.3);
             let fight = Some(Fight::new(1, data().fish[1].big * 1.4, 6.5, hook, seed * 97 + 1));
             g.ext.nature.line = Some(Line { bobber: hook, fight, ..Line::default() });

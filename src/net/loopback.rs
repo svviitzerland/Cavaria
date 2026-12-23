@@ -420,6 +420,8 @@ mod tests {
         let wait = Line { bobber: hook, wait: 8.0, ..Line::default() };
         (l.server.ext.guests[i].line, l.server.ext.guests[i].floating) = (Some(wait), true);
         let (mut told, mut far, mut off) = (0, 0.0f32, 0.0f32);
+        // A screen shows what was when the word left, so it is held against the line of that moment.
+        let mut there = VecDeque::new();
         for t in 0..60 * 9 {
             let was = l.down.len();
             l.tick(&Input { aim: hook, ..Input::default() }, 0);
@@ -428,7 +430,9 @@ mod tests {
             {
                 told += usize::from(d.line.is_some());
             }
-            if let (Some(a), Some(b)) = (l.server.ext.guests[i].line, l.client.ext.nature.line)
+            there.push_front(l.server.ext.guests[i].line);
+            there.truncate(l.lag + 1);
+            if let (Some(Some(a)), Some(b)) = (there.back(), l.client.ext.nature.line)
                 && t > 20
                 && a.wait < 7.9
             {
