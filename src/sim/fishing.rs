@@ -592,7 +592,7 @@ impl Game {
             0
         };
         // The other hand is free for the ice.
-        f.ice.chop = input.alt && f.ice.stuck;
+        f.ice.chop = input.alt && f.snagged();
         Some(Input { aim: input.aim, call_hit: input.call_hit, ..Input::default() })
     }
     /// A guest's own screen: the fight goes on without waiting for the server's word.

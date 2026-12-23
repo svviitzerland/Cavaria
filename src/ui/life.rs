@@ -157,7 +157,7 @@ fn fight(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, tips: bool) {
     let next = f.warns();
     let tip = next.unwrap_or(f.mood).tip();
     let tip = match next.unwrap_or(f.mood) {
-        _ if f.ice.stuck => "Right mouse: widen the hole",
+        _ if f.snagged() => "Right mouse: widen the hole",
         Mood::Run if next.is_none() => {
             if f.side > 0 {
                 "Lean left"
