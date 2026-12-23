@@ -90,7 +90,7 @@ const GRAB: Pose = Pose { arms: [-2.3, -2.0], tilt: -0.08, nod: -0.25, legs: [0.
 const STILL: Pose = Pose { arms: [0.12, -0.12], legs: [0.0, 0.0], ..HOLD };
 const SAT: Pose = Pose { sink: 5.0, lean: -0.6, legs: [-1.25, -1.5], ..HOLD };
 /// On the back, head away from the water.
-const DOWN: Pose = Pose { tilt: -1.5, lift: 4.0, arms: [-0.7, -1.2], legs: [-0.15, -0.35], ..HOLD };
+const DOWN: Pose = Pose { tilt: -1.5, lift: 9.0, arms: [-0.7, -1.2], legs: [-0.15, -0.35], ..HOLD };
 const STOOP: Pose = Pose { sink: 3.0, lean: 2.0, tilt: 0.12, arms: [-0.7, -0.9], nod: 0.35, ..HOLD };
 
 const TOOK: Key = Key { cue: Some(Cue::Slap), ..key(0.0, TAKE, Face::Shut, ARMS) };
@@ -418,6 +418,8 @@ impl Catch {
             beat,
             wag: l.wag,
             curl: l.curl,
+            // Whatever they do with it, it is not in the ground they stand on.
+            bounds: (u >= 0.0).then_some([f32::MIN, f32::MIN, f32::MAX, feet.y]),
             ..Swim::default()
         };
         if u < 0.0 {
@@ -614,6 +616,15 @@ mod tests {
                         let now = a.as_ref().and_then(|a| middle(a, feet));
                         let flips = a.as_ref().is_some_and(|a| a.turn != turned);
                         turned = a.as_ref().is_some_and(|a| a.turn);
+                        if let Some(Prop::Catch(h)) = a.as_ref().map(|a| a.more.prop)
+                            && h.flies.is_none()
+                        {
+                            assert_eq!(
+                                h.swim.bounds.map(|b| b[3]),
+                                Some(feet.y),
+                                "{how:?}: it knows the ground"
+                            );
+                        }
                         if let (Some(p), Some(q)) = (was, now) {
                             let d = p.distance(q);
                             assert!(
