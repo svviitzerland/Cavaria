@@ -19,6 +19,7 @@ The game's guide and wiki for GitHub Pages. Plain HTML, CSS and a little JavaScr
 | `img/icons/` | Item, tile and creature art, exported by the game at its own pixel size. |
 | `img/shots/` | Pictures drawn by the game's headless shot tool, 1200 and 600 wide. |
 | `audio/` | The four pieces of music, about 1 MB each. Made by `tools/make-music.py`. |
+| `video/` | The film of one minute on the start page, 1280x720, and its cover. Only its first bytes load before somebody presses play. |
 | `img/logo/` | Logo, icons and the social card. |
 
 ## Update the data

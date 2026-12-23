@@ -18,6 +18,12 @@
   <img src="docs/img/hero.png" alt="A colony at dusk: a house and campfire on top, miners working tunnels, a shaft and a lava pool below">
 </p>
 
+<p align="center">
+  <a href="https://svviitzerland.github.io/Cavaria/#film"><img src="docs/img/film.png" width="600" alt="Watch the film of one minute: the crew by the fire at dusk between two houses"></a>
+  <br>
+  <sub>Watch one minute of Cavaria</sub>
+</p>
+
 ## What is Cavaria?
 
 Cavaria is a sandbox game about digging and building, with a colony to look after.

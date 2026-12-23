@@ -380,9 +380,17 @@ def home():
       <li>[[home.f3::Endless worlds from a seed::Dunia tanpa ujung dari seed]]</li>
     </ul>
   </div>
-  <a class="cue" href="#play" aria-label="{{{{home.down::Scroll down::Gulir ke bawah}}}}">{CHEVRON_SVG}</a>
+  <a class="cue" href="#film" aria-label="{{{{home.down::Scroll down::Gulir ke bawah}}}}">{CHEVRON_SVG}</a>
 </section>
 <main id="main" class="home">
+  <section class="film wrap" id="film">
+    <div class="sec-head">
+      <h2>[[home.film.h::One minute in Cavaria::Satu menit di Cavaria]]</h2>
+      <p>[[home.film.p::Drawn by the game itself, music included.::Digambar oleh game-nya sendiri, termasuk musiknya.]]</p>
+    </div>
+    <div class="frame"><video controls playsinline preload="metadata" width="1280" height="720" poster="video/cavaria-film.webp" src="video/cavaria-film.mp4" aria-label="{{{{alt.film::A film of one minute: a Kin walks through the seasons, goes fishing, runs from a giant and falls deep into the mountain::Film satu menit: seorang Kin berjalan melewati musim, memancing, lari dari raksasa, lalu jatuh jauh ke dalam gunung}}}}"></video></div>
+  </section>
+
   <section class="features wrap" id="play" aria-label="{{{{home.feats::What you do::Yang kamu lakukan}}}}">
 {chr(10).join(feats)}
   </section>

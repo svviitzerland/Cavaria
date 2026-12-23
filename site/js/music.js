@@ -1,6 +1,9 @@
 // The four pieces of music on the start page. A file is fetched only when somebody presses play.
 (() => {
   let now = null;
+  // The film brings its own music: one of the two is silent.
+  const film = document.querySelector(".film video");
+  film?.addEventListener("play", () => now?.pause());
   for (const li of document.querySelectorAll("[data-piece]")) {
     const btn = li.querySelector("button");
     const bar = li.querySelector("input");
@@ -27,6 +30,7 @@
       if (!a) load();
       if (!a.paused) { a.pause(); return; }
       if (now && now !== a) now.pause();
+      film?.pause();
       now = a;
       a.play().catch(show);
     });

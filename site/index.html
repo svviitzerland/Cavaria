@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-idv="94b8b9af">
+<html lang="en" data-idv="7e9484ba">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,7 +20,7 @@
 <link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
 <link rel="apple-touch-icon" href="img/logo/icon-256.png">
 <link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/site.css?v=f2441be8">
+<link rel="stylesheet" href="css/site.css?v=7120472d">
 <script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
 <script src="js/site.js?v=04734dbb" defer></script>
 </head>
@@ -98,9 +98,17 @@
       <li data-i18n="home.f3">Endless worlds from a seed</li>
     </ul>
   </div>
-  <a class="cue" href="#play" aria-label="Scroll down" data-i18n-a="aria-label:home.down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
+  <a class="cue" href="#film" aria-label="Scroll down" data-i18n-a="aria-label:home.down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
 </section>
 <main id="main" class="home">
+  <section class="film wrap" id="film">
+    <div class="sec-head">
+      <h2 data-i18n="home.film.h">One minute in Cavaria</h2>
+      <p data-i18n="home.film.p">Drawn by the game itself, music included.</p>
+    </div>
+    <div class="frame"><video controls playsinline preload="metadata" width="1280" height="720" poster="video/cavaria-film.webp" src="video/cavaria-film.mp4" aria-label="A film of one minute: a Kin walks through the seasons, goes fishing, runs from a giant and falls deep into the mountain" data-i18n-a="aria-label:alt.film"></video></div>
+  </section>
+
   <section class="features wrap" id="play" aria-label="What you do" data-i18n-a="aria-label:home.feats">
     <article class="feat">
       <figure class="frame"><picture><source type="image/webp" srcset="img/shots/fell-600.webp 600w, img/shots/fell.webp 1200w" sizes="(max-width: 900px) 100vw, 660px"><img src="img/shots/fell-600.webp" width="600" height="338" alt="A tall autumn tree falling" data-i18n-a="alt:alt.f.fell" loading="lazy" decoding="async"></picture></figure>
@@ -264,7 +272,7 @@
   </section>
 </main>
 <script src="js/download.js?v=44a80ea7" defer></script>
-<script src="js/music.js?v=82959606" defer></script>
+<script src="js/music.js?v=990c0071" defer></script>
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand">

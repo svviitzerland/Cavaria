@@ -199,6 +199,8 @@ main > .cta { margin-top: 40px; }
 
 /* ---------------------------------------------------------------- home */
 .home { padding-bottom: 0; }
+.film { padding-top: clamp(40px, 6vw, 72px); }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; }
 .features { display: grid; gap: clamp(64px, 10vw, 128px); padding-top: clamp(40px, 6vw, 72px); padding-bottom: clamp(72px, 10vw, 128px); }
 .feat { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(24px, 5vw, 64px); align-items: center; }
 .feat.flip { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
