@@ -350,7 +350,7 @@ mod tests {
         assert!(casts.len() == 1 && casts[0].who == who && casts[0].rod == item::ROD_SILVER, "{casts:?}");
         assert!(casts[0].line.is_none() && l.server.ext.casts.is_empty());
         let hook = vec2(k.x as f32 + 0.5, k.level as f32 + 0.1);
-        let wait = Line { bobber: hook, vel: Vec2::ZERO, wait: 5.0, lava: false, fight: None };
+        let wait = Line { bobber: hook, wait: 5.0, ..Line::default() };
         // A fish that stays on for six seconds although nobody reels.
         let fight = (1..99).map(|s| Fight::new(0, data().fish[0].big * 1.4, 6.0, hook, s)).find(|f| {
             let mut f = *f;
@@ -407,7 +407,7 @@ mod tests {
         let kg = data().fish[0].big * 1.4;
         let hook = at + vec2(6.0, 1.0);
         let fight = Some(Fight::new(0, kg, 6.0, hook, 77));
-        let line = Line { bobber: hook, vel: Vec2::ZERO, wait: 0.0, lava: false, fight };
+        let line = Line { bobber: hook, fight, ..Line::default() };
         (l.server.ext.guests[i].line, l.server.ext.guests[i].floating) = (Some(line), true);
         let (mut jump, mut last, mut felt, mut sent) = (0.0f32, None::<f32>, None, 0usize);
         let (mut caught, mut ticks) = (false, 0);

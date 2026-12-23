@@ -392,7 +392,9 @@ impl Cast {
         let lines = match (&self.line, &o.line) {
             (Some(a), Some(b)) => match (&a.fight, &b.fight) {
                 (Some(x), Some(y)) => !old && (x.n, x.bolts, x.help) == (y.n, y.bolts, y.help),
-                (None, None) => self.floats && stage(a) == stage(b),
+                (None, None) if self.floats => (stage(a), a.who) == (stage(b), b.who),
+                // On ice it slides by itself.
+                (None, None) => a.vel.y == 0.0 && b.vel.y == 0.0,
                 _ => false,
             },
             (a, b) => a.is_none() && b.is_none(),

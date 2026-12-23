@@ -6,6 +6,7 @@ use super::arrive::{Pose, STAND, smooth};
 use super::atlas::Atlas;
 use super::camera::PX;
 use super::fish::{Swim, fish};
+use super::icefish;
 use super::renderer::{Batch, Look};
 use super::scene::{Frame, Rig};
 use super::signs::{Hooked, Pool, Sign};
@@ -13,6 +14,7 @@ use crate::sim::db::{ItemId, item};
 use crate::sim::fishing::{Mood, surface};
 use crate::sim::game::Game;
 use crate::sim::guests::Cast;
+use crate::sim::icefish::Bite;
 use crate::sim::world::World;
 use glam::{Vec2, vec2};
 use std::f32::consts::PI;
@@ -65,7 +67,7 @@ fn blank(id: ItemId) -> ([u8; 3], [u8; 3], f32) {
 }
 
 /// The pixels a thin curve runs through, without corners, so it stays one pixel wide.
-fn trace(curve: &[Vec2]) -> Vec<Vec2> {
+pub(super) fn trace(curve: &[Vec2]) -> Vec<Vec2> {
     let mut v: Vec<Vec2> = vec![];
     for w in curve.windows(2) {
         let n = ((w[1] - w[0]).length() * 2.0).ceil().clamp(1.0, 400.0) as i32;
@@ -237,12 +239,18 @@ pub(super) fn stance(c: &Cast, facing: i8, t: f32, since: f32, s: &Sign) -> Opti
         if let Some(a) = throw(since) {
             return Some(a);
         }
-        // Waiting, weight on one leg. A bite pulls the tip down.
-        let bite = c.floats && l.wait < 0.0;
+        // Waiting, weight on one leg. A bite pulls the tip down, a quiet one hardly.
+        let on = c.floats && l.wait < 0.0;
+        let bite = on && l.bite() == Bite::Tug;
         a.arms = Some(([-0.75, -1.0 + (t * 1.1).sin() * 0.04], 1.0));
         a.pose = Some(Pose { nod: 0.05, limbs: 0.0, lean: if bite { 1.4 } else { 0.0 }, ..STAND });
         a.face = if bite { Face::Big } else { Face::Open };
-        let bend = if bite { 0.5 + (t * 29.0).sin() * 0.2 } else { 0.07 + (t * 1.7).sin() * 0.02 };
+        let bend = match l.bite() {
+            _ if !on => 0.07 + (t * 1.7).sin() * 0.02,
+            Bite::Tug => 0.5 + (t * 29.0).sin() * 0.2,
+            Bite::Tremble => 0.15 + (t * 33.0).sin() * 0.05,
+            Bite::Still => 0.2,
+        };
         a.more.rod = Rod { bend, to, out: true };
         return Some(a);
     };
@@ -301,12 +309,20 @@ impl Frame {
         let t = g.tick as f32 / 60.0;
         let Some(f) = l.fight else {
             let sag = if c.floats { 10.0 } else { 2.0 };
-            let bite = l.wait < 0.0 && c.floats;
+            let on = l.wait < 0.0 && c.floats;
+            let bite = on && l.bite() == Bite::Tug;
             // Something noses at the bait before it bites.
-            let nose =
-                if (0.0..1.8).contains(&l.wait) { (l.wait * 9.0).sin().max(0.6) * 2.0 - 1.2 } else { 0.0 };
-            let end = (end + vec2(0.0, nose)).round();
-            cord(&mut self.world, at, tip, end, sag, [220, 220, 210]);
+            let nose = if (0.0..1.8).contains(&l.wait) && l.bite() != Bite::Still {
+                (l.wait * 9.0).sin().max(0.6) * 2.0 - 1.2
+            } else {
+                0.0
+            };
+            let shiver = if on && l.bite() == Bite::Tremble { (t * 47.0).sin() * 1.3 } else { 0.0 };
+            let end = (end + vec2(shiver, nose)).round();
+            if c.floats {
+                self.below_hole(g, at, &l, end, t);
+            }
+            icefish::over_ice(&mut self.world, at, &g.world, (tip, end), sag, [220, 220, 210]);
             if bite {
                 self.halo(at.soft, end, 24.0, [255, 120, 90, 110]);
             }
@@ -340,10 +356,15 @@ impl Frame {
         let hum = (t * 71.0).sin() * (s.hum * 1.3 + f32::from(f.ten > 0.8));
         let c = strain(f.ten);
         let mut from = tip;
-        if f.lid && l.bobber.y > f.hook.y + 0.2 {
+        if f.lid && (l.bobber.y > f.hook.y + 0.2 || (l.bobber.x - f.hook.x).abs() > 1.5) {
             // Down through the opening, then along under the lid.
-            from = (f.hook * PX).round();
-            cord(&mut self.world, at, tip, from, sag, c);
+            for (i, p) in icefish::corners(&g.world, &f, tip, end).into_iter().enumerate() {
+                cord(&mut self.world, at, from, p, if i == 0 { sag } else { 0.0 }, c);
+                from = p;
+                if i == 1 {
+                    icefish::shavings(&mut self.world, at, p, &f, t);
+                }
+            }
         }
         cord(&mut self.world, at, from, end, sag + hum, c);
         // The float has slid up the line to where that enters the water.

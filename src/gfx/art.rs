@@ -1524,7 +1524,14 @@ fn food(id: ItemId) -> Canvas {
         item::TONIC_RED | item::TONIC_STONE | item::TONIC_SIGHT | item::TONIC_SWIFT | item::TONIC_MIGHT => {
             return tonic(id);
         }
-        item::TROUT | item::MUDCAT | item::GLOWFIN | item::EMBERLING | item::TROUT_ROAST => return fish(id),
+        item::TROUT
+        | item::MUDCAT
+        | item::GLOWFIN
+        | item::EMBERLING
+        | item::TROUT_ROAST
+        | item::SMELT
+        | item::BURBOT
+        | item::RIME_PIKE => return fish(id),
         item::FEAST => {
             c.oval(8.0, 12.0, 7.4, 2.6, [214, 214, 226]).oval(6.5, 8.0, 4.4, 3.6, [176, 100, 54]).oval(
                 12.0,
@@ -1609,6 +1616,9 @@ fn fish(id: ItemId) -> Canvas {
         item::MUDCAT => ([120, 96, 70], [96, 76, 60], 0),
         item::GLOWFIN => ([52, 60, 96], [110, 250, 230], 220),
         item::EMBERLING => ([255, 120, 56], [255, 200, 90], 150),
+        item::SMELT => ([186, 208, 218], [140, 164, 178], 0),
+        item::BURBOT => ([116, 110, 74], [78, 78, 56], 0),
+        item::RIME_PIKE => ([130, 166, 164], [176, 112, 98], 0),
         _ => ([190, 120, 62], [150, 90, 50], 0),
     };
     if id == item::TROUT_ROAST {
@@ -1618,6 +1628,8 @@ fn fish(id: ItemId) -> Canvas {
     let (len, ht) = match id {
         item::MUDCAT => (6.0, 3.8),
         item::EMBERLING => (4.4, 3.0),
+        item::SMELT => (5.2, 1.8),
+        item::BURBOT | item::RIME_PIKE => (6.4, 2.6),
         _ => (5.8, 3.0),
     };
     c.lit(glow).poly(&[(10.4, y), (15.4, y - 4.0), (14.4, y), (15.4, y + 4.0)], fin);
@@ -1646,6 +1658,26 @@ fn fish(id: ItemId) -> Canvas {
                 0.6,
                 [60, 46, 40],
             );
+        }
+        item::SMELT => {
+            c.line((4.0, 8.0), (11.0, 8.0), 0.6, [240, 248, 250]);
+        }
+        // One barb under the chin.
+        item::BURBOT => {
+            c.line((1.8, 10.0), (1.4, 12.4), 0.6, [58, 60, 44]);
+            for (x, yy) in [(5, 7), (7, 8), (9, 7), (11, 8)] {
+                c.px(x, yy, [70, 70, 48]);
+            }
+        }
+        // Teeth, and bars down the flank.
+        item::RIME_PIKE => {
+            for x in [1, 3] {
+                c.px(x, 10, [244, 248, 246]);
+            }
+            for x in [6, 8, 10] {
+                c.px(x, 8, [72, 100, 104]);
+                c.px(x, 9, [72, 100, 104]);
+            }
         }
         item::TROUT_ROAST => {
             for k in 0..3 {

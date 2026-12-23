@@ -479,6 +479,9 @@ pub struct Year {
     /// What was said about the winter today: what it was about, and which line.
     #[serde(skip)]
     pub said: Vec<(u8, u8)>,
+    /// When thin ice was last told of in words.
+    #[serde(skip)]
+    pub warned: Option<u64>,
 }
 
 /// Air colder than this brings snow instead of rain.

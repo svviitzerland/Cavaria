@@ -253,7 +253,7 @@ impl Game {
         };
         // life: with a big fish on, A and D lean on the rod instead of walking.
         let rod = self.angle(input);
-        if rod.is_some() && (input.jump_hit || input.alt_hit) {
+        if rod.is_some() && (input.jump_hit || input.alt_hit && !self.snagged()) {
             self.ext.nature.line = None;
             return;
         }

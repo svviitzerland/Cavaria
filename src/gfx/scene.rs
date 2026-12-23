@@ -946,6 +946,7 @@ impl Frame {
             if let Some(c) = g.own_cast() {
                 self.fishing_line(g, at, &c, player, &fx.life.hooked);
             }
+            self.passes_by(g, at);
         }
         for m in &g.mobs {
             if m.hidden() {

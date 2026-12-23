@@ -134,11 +134,11 @@ fn fight(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, tips: bool) {
     let Some(f) = l.fight else { return };
     let me = cam.to_screen(g.player.body.pos - vec2(0.0, 2.3), win) / p.s;
     let w = 132.0;
-    let jolt = if f.ten > 0.88 { (p.time * 60.0).sin() * 1.5 } else { 0.0 };
+    let jolt = if f.ten > 0.88 * f.holds() { (p.time * 60.0).sin() * 1.5 } else { 0.0 };
     let r = rect((me.x - w * 0.5 + jolt).round(), (me.y - 34.0).round(), w, 12.0);
     slim(p, r, f.ten, strain(f.ten));
-    // Where it starts to be dangerous.
-    p.fill(rect(r.x + w * 0.85, r.y - 2.0, 2.0, r.h + 4.0), [255, 120, 96, 255]);
+    // Where it starts to be dangerous. A line the ice has worn takes less.
+    p.fill(rect((r.x + w * 0.85 * f.holds()).round(), r.y - 2.0, 2.0, r.h + 4.0), [255, 120, 96, 255]);
     let tired = if f.arms < 0.3 { [240, 140, 110] } else { [226, 200, 160] };
     slim(p, rect(r.x, r.y + 17.0, w, 5.0), f.arms, tired);
     // Over the fish and over the water it is in.
@@ -157,6 +157,7 @@ fn fight(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, tips: bool) {
     let next = f.warns();
     let tip = next.unwrap_or(f.mood).tip();
     let tip = match next.unwrap_or(f.mood) {
+        _ if f.ice.stuck => "Right mouse: widen the hole",
         Mood::Run if next.is_none() => {
             if f.side > 0 {
                 "Lean left"

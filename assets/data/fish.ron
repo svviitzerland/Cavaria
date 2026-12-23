@@ -8,6 +8,15 @@
     (item: "glowfin", min: 0.2, big: 2.0, giant: 6.0, max: 9.0, tempers: [(Trickster, 3), (Dreamer, 2), (Jumper, 2)]),
     (item: "deepfish", min: 0.5, big: 5.0, giant: 18.0, max: 34.0, tempers: [(Diver, 3), (Bruiser, 2), (Runner, 2), (Dreamer, 1)]),
     (item: "emberling", min: 0.3, big: 3.0, giant: 9.0, max: 15.0, tempers: [(Jumper, 2), (Bruiser, 3), (Runner, 2)]),
+    // At home under the ice (src/sim/icefish.rs). bite: Tug pulls the float down, Tremble shakes it, Still lets it lie
+    // too quiet. hour, deep (rows of water) and out (columns from the bank) are what each likes best, and w is how
+    // common it is there. Elsewhere and at other hours it is about as well, but far less.
+    (item: "smelt", min: 0.1, big: 0.8, giant: 1.8, max: 2.6, tempers: [(Trickster, 3), (Runner, 2)],
+      ice: Some((bite: Tremble, hour: Day, deep: (1, 4), out: (0, 5), w: 1.0))),
+    (item: "burbot", min: 0.4, big: 3.6, giant: 10.0, max: 17.0, tempers: [(Sulker, 4), (Diver, 2), (Dreamer, 1)],
+      ice: Some((bite: Still, hour: Night, deep: (4, 99), out: (3, 99), w: 0.9))),
+    (item: "rime_pike", min: 0.8, big: 5.0, giant: 13.0, max: 22.0, tempers: [(Runner, 3), (Bruiser, 3), (Trickster, 1)],
+      ice: Some((bite: Tug, hour: Twilight, deep: (3, 99), out: (7, 99), w: 0.7))),
   ],
   // What each character likes to do: weights for Rest, Run, Dive, Sulk, Jump, Thrash, Turn.
   // pace: how quickly it changes its mind, 1 being ordinary.

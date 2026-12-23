@@ -711,7 +711,7 @@ fn words_about_a_big_fish_stop_after_three_fights() {
         c.settings.fishing_tips = n == 4;
         let hook = c.game.player.body.center() + vec2(4.0, 0.0);
         let fight = Some(Fight::new(0, 3.0, 4.0, hook, n + 1));
-        c.game.ext.nature.line = Some(Line { bobber: hook, vel: Vec2::ZERO, wait: 0.0, lava: false, fight });
+        c.game.ext.nature.line = Some(Line { bobber: hook, fight, ..Line::default() });
         c.game.ext.nature.floating = true;
         run(&mut c, &mut k, 4);
         assert!(c.game.ext.nature.line.is_some_and(|l| l.fight.is_some()), "still on");

@@ -946,16 +946,17 @@ impl Game {
         self.ext.life.stage.shore = Some((self.day, at));
         at
     }
-    /// Is there open water to cast into from `at`, towards `side`? A puddle is none, nor is ice.
-    fn casts(&self, (x, y): P, side: i32) -> bool {
+    /// Is there open water to cast into from `at`, towards `side`? A puddle is none, nor is closed ice.
+    pub(super) fn casts(&self, (x, y): P, side: i32) -> bool {
         let w = &self.world;
         let full = |x: i32, y: i32| matches!(w.liquid(x, y), (a, false) if a >= FULL / 2);
         // What a float meets first on its way down.
         let meets = |x: i32| (0..=4).map(|d| y + d).find(|y| w.solid(x, *y) || full(x, *y));
         let open = |d: i32| meets(x + side * d).filter(|y| !w.solid(x + side * d, *y));
-        !w.solid(x + side, y)
-            && open(2).is_some()
-            && open(3).is_some_and(|y| self.pool_size(x + side * 3, y, false, POOL) >= POOL)
+        let wide = |d: i32| open(d).is_some_and(|y| self.pool_size(x + side * d, y, false, POOL) >= POOL);
+        // Or a hole in the ice, as far off as a line reaches.
+        let hole = |d: i32| open(d).is_some_and(|y| self.opening(x + side * d, y).is_some()) && wide(d);
+        !w.solid(x + side, y) && (open(2).is_some() && wide(3) || (2..=4).any(hole))
     }
 
     /// The scene has ended as it should: whatever comes of it, comes.
