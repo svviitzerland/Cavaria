@@ -25,7 +25,7 @@ pub const PAGES: [&str; 8] = [
     "Controls",
 ];
 
-const START: [(&str, &str); 20] = [
+const START: [(&str, &str); 21] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 12 Planks and 4 Wood make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",

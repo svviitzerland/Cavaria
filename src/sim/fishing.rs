@@ -1012,7 +1012,10 @@ impl Game {
     /// that only waits does not: the hole skins over around it.
     pub(super) fn line_in(&self, x: i32) -> bool {
         let guests = self.ext.guests.iter().filter_map(|g| g.line);
-        guests.chain(self.ext.nature.line).any(|l| l.fight.is_some() && l.column() == x)
+        guests.chain(self.ext.nature.line).any(|l| {
+            // A fish hooked through a lid swims about under it, and the line still runs down through the opening.
+            l.fight.is_some_and(|f| (if f.lid { f.hook } else { l.bobber }).x.floor() as i32 == x)
+        })
     }
     /// Whose lines run through this spot of the water, or of the ice on it: the people who play and the Kin who
     /// fish, by the figure they are. A line keeps a hole in the ice open (ice.rs).
@@ -1449,10 +1452,8 @@ pub(super) mod tests {
         let (mut g, x0, top) = at_the_pond(7);
         let line = |x: i32| Line {
             bobber: vec2((x0 + x) as f32 + 0.5, top as f32 + 0.1),
-            vel: Vec2::ZERO,
             wait: 5.0,
-            lava: false,
-            fight: None,
+            ..Line::default()
         };
         let me = g.ext.me.as_ref().map_or(0, |k| k.id);
         assert!((0..12).all(|x| g.lines_through((x0 + x, top)).is_empty()), "nobody fishes");
@@ -1559,7 +1560,7 @@ pub(super) mod tests {
                     && let Some(line) = &mut g.ext.nature.line
                 {
                     line.fight = Some(Fight::new(1, data().fish[1].big * 1.4, 7.0, line.bobber, 5 + n));
-                    g.call_haulers();
+                    g.call_haulers(false);
                 }
                 let f = g.ext.nature.line.and_then(|l| l.fight);
                 let cast = g.ext.nature.line.is_none() && n % 60 == 0;

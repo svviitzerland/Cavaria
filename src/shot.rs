@@ -921,7 +921,13 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
                 if n == 2 {
                     let color = crate::sim::arrive::guest_color(k.id);
                     let name = "Ada".into();
-                    c.game.ext.seats.push(crate::sim::guests::Seat { kin: k.id, name, color, host: false });
+                    c.game.ext.seats.push(crate::sim::guests::Seat {
+                        kin: k.id,
+                        name,
+                        color,
+                        host: false,
+                        keeper: false,
+                    });
                 }
             }
             for _ in 0..60 * 4 {

@@ -15,7 +15,6 @@ use crate::sim::fishing::{Mood, surface};
 use crate::sim::game::Game;
 use crate::sim::guests::Cast;
 use crate::sim::icefish::Bite;
-use crate::sim::world::World;
 use glam::{Vec2, vec2};
 use std::f32::consts::PI;
 

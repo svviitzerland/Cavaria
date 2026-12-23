@@ -335,8 +335,7 @@ mod tests {
         for (part, size) in [(0.5, 0), (1.1, 1), (d.giant / d.big * 1.1, 2)] {
             let mut f = Fight::new(1, d.big * part, 7.0, at, 9);
             (f.dist, f.sta, f.changed) = (0.7, 0.05, true);
-            g.ext.nature.line =
-                Some(Line { bobber: at, vel: Vec2::ZERO, wait: 0.0, lava: false, fight: Some(f) });
+            g.ext.nature.line = Some(Line { bobber: at, fight: Some(f), ..Line::default() });
             g.ext.nature.floating = true;
             g.fx.clear();
             let had = g.player.bag.count(d.id);
