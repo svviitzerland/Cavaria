@@ -18,6 +18,7 @@ pub mod glimpse;
 pub mod layers;
 pub mod light;
 pub mod logo;
+pub mod moments;
 pub mod passing;
 pub mod renderer;
 pub mod scene;

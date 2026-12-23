@@ -52,6 +52,11 @@ pub struct Globals {
     pub year: [[f32; 4]; 2],
     /// How much of what falls is snow, west and east, and how much is in flower.
     pub fall: [f32; 4],
+    /// Trembling air, how far a blizzard has closed in and lights in the northern sky, each 0 to 1 (gfx/moments.rs), and
+    /// how bright it is under the open sky.
+    pub moment: [f32; 4],
+    /// Where the player is in the picture, in art pixels.
+    pub eye: [f32; 4],
     pub rings: [[f32; 4]; MAX_RINGS],
     pub ring_c: [[f32; 4]; MAX_RINGS],
 }

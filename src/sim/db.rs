@@ -1,4 +1,5 @@
 //! Content database: typed views of `assets/data/*.ron`, resolved to indices once at startup.
+use super::season::Now;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
@@ -466,12 +467,41 @@ pub struct CreatureDef {
     /// Surface climates it lives in; empty means all.
     #[serde(default)]
     pub climates: Vec<u8>,
+    /// How common it is in the middle of spring, summer, autumn and winter, against its weight.
+    #[serde(default = "all_year")]
+    pub year: [f32; 4],
+    /// Further lands it comes to in winter, when there is little to eat at home.
+    #[serde(default)]
+    pub roams: Vec<u8>,
+    /// The colour its coat has in winter, and in a land where snow lies all year.
+    #[serde(default)]
+    pub coat: Option<[u8; 3]>,
     #[serde(default)]
     pub lavaproof: bool,
     #[serde(default)]
     pub boss: bool,
     #[serde(skip)]
     pub drop_ids: Vec<(ItemId, u32, f32)>,
+}
+
+fn all_year() -> [f32; 4] {
+    [1.0; 4]
+}
+impl CreatureDef {
+    /// How common those are that roam, against how common they are at home.
+    const ROAMS: f32 = 0.5;
+
+    /// Its weight in a land at this moment of the year. 0: it is not there. `now` is None in a world without seasons.
+    pub fn weight(&self, now: Option<&Now>, land: u8) -> u32 {
+        let share = if self.climates.is_empty() || self.climates.contains(&land) {
+            now.map_or(1.0, |n| n.along(&self.year))
+        } else if self.roams.contains(&land) {
+            now.map_or(0.0, |n| n.along(&[0.0, 0.0, 0.0, Self::ROAMS]))
+        } else {
+            0.0
+        };
+        (self.weight as f32 * share).round() as u32
+    }
 }
 
 pub struct Db {
@@ -623,5 +653,30 @@ mod tests {
         for r in &d.recipes {
             assert!(have.contains(&r.out), "unreachable: {}", item_def(r.out).name);
         }
+    }
+
+    #[test]
+    fn creatures_come_and_go_with_the_year() {
+        let c = |name: &str| &db().creatures[creature(name) as usize];
+        let on = |name: &str, day: u32, land: u8| c(name).weight(Some(&Now::noon(7, day).0), land);
+        let [spring, summer, autumn, winter] = [3, 9, 15, 21];
+        // Wolves of the snowfields hunt in the green woods in winter and are gone by summer.
+        assert!(on("frostwolf", winter, 0) > 0 && on("frostwolf", winter, 0) < on("frostwolf", winter, 1));
+        assert_eq!([spring, summer, autumn].map(|d| on("frostwolf", d, 0)), [0; 3]);
+        assert_eq!(on("frostwolf", winter, 3), 0, "never in the dunes");
+        // Each season has something of its own.
+        assert!(on("hare", spring, 0) > on("hare", winter, 0));
+        assert!(on("scuttler", summer, 3) > on("scuttler", winter, 3));
+        assert!(on("boar", autumn, 0) >= on("boar", summer, 0) * 2);
+        // A world without seasons is as it always was, and so is everything below the grass.
+        for d in &db().creatures {
+            let home = d.climates.first().copied().unwrap_or(0);
+            assert_eq!(d.weight(None, home), d.weight, "{}", d.name);
+            if !d.biomes.contains(&BiomeId::Surface) {
+                assert!((0..24).all(|day| d.weight(Some(&Now::noon(7, day).0), 0) == d.weight), "{}", d.name);
+            }
+        }
+        let lonely = db().creatures[creature("frostwolf") as usize].weight(None, 0);
+        assert_eq!(lonely, 0, "without a winter nobody roams");
     }
 }

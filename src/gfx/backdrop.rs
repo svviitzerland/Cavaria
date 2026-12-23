@@ -4,6 +4,7 @@
 //! pixels, so its shapes never change, and the last pass moves it by the fraction that is left over. The layers are
 //! drawn by `layers.rs`. The land on them is painted by `vista.rs`, on a thread of its own.
 use super::air::{Air, Now, smooth};
+use super::moments::Flocks;
 use super::vista::{self, LAYERS, Place, Strip};
 use super::year::Dress;
 use crate::sim::game::DAY_SECS;
@@ -400,20 +401,23 @@ impl Backdrop {
         const APART: f64 = 2200.0;
         let days = f64::from(s.now.day) + f64::from(s.now.clock);
         let secs = days * f64::from(DAY_SECS);
-        // One way today, the other way tomorrow. They turn in the night: a new day is counted after sunrise.
-        let way = if ((days + 0.2) as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
+        // One way today, the other way tomorrow, and all one way when they leave and when they come back. They turn in
+        // the night: a new day is counted after sunrise.
+        let flocks = Flocks::on(s.now.turn);
+        let turns = if ((days + 0.2) as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
+        let way = if flocks.way == 0.0 { turns } else { flocks.way };
         // Every world has them at other hours.
         let gone = way * secs * 13.0 + (s.now.seed % APART as u64) as f64 - s.at.x * 0.05;
         let mut die =
             Rng::new(s.now.seed ^ ((gone / APART).floor() as i64).cast_unsigned().wrapping_mul(0x9E37_79B9));
         let shown = smooth(0.25, 0.6, self.sheet.air.sun[2]);
-        if shown <= 0.0 || die.chance(0.35) {
+        if shown <= 0.0 || die.chance(1.0 - flocks.odds) {
             return;
         }
         let high = f64::from(die.range(70.0, 125.0)) + (secs * 0.11).sin() * 4.0;
         let at = dvec2(gone.rem_euclid(APART) - (APART - wide) * 0.5, horizon - high);
         let mut l = Lay::new(Kind::Birds, -at);
-        (l.shown, l.more) = (shown, [die.int(3, 10) as f32, die.range(1.0, 90.0), way as f32]);
+        (l.shown, l.more) = (shown, [die.int(3, flocks.most) as f32, die.range(1.0, 90.0), way as f32]);
         l.on([-40.0, 41.0]);
         self.push(l, None);
     }

@@ -6,6 +6,8 @@ use super::relief::{Ground, Spot, View, plant};
 use super::tree::Sprite;
 use super::{H, W};
 
+const MIST: Rgb = rgb(206, 218, 220);
+
 /// A pool: its middle, and how far it reaches to the sides and in depth.
 #[derive(Clone, Copy)]
 pub struct Pool {
@@ -278,7 +280,7 @@ pub fn banks(c: &mut Canvas, v: View, all: &[Bank], seed: u32) {
             let m = thick
                 * smooth(0.0, 22.0, deep - z)
                 * if up > 0.0 { (-(up / high).powi(2)).exp() } else { 1.0 / (1.0 - up / 14.0) };
-            fade(&mut c.dab[i], m);
+            c.dab[i].fade(MIST, 0.55, m);
         }
     }
 }
@@ -318,16 +320,7 @@ pub fn veils(c: &mut Canvas, v: View, all: &[Veil], seed: u32) {
                 } else {
                     (-(under / (thick * (0.25 + 0.75 * k))).powi(2)).exp()
                 };
-            fade(&mut c.dab[i], m);
+            c.dab[i].fade(MIST, 0.55, m);
         }
     }
-}
-/// Mist has taken `m` of what is seen here.
-fn fade(d: &mut Dab, m: f32) {
-    const MIST: Rgb = rgb(206, 218, 220);
-    d.own = mix(d.own, MIST, m);
-    d.west = lerp(d.west, 0.55, m);
-    d.east = lerp(d.east, 0.55, m);
-    d.snow *= 1.0 - m;
-    d.leaf *= 1.0 - m;
 }

@@ -1,18 +1,20 @@
 //! The Almanac (L): the game's own wiki. Every answer is here, worked out from the same data the
 //! rules use, so nobody has to leave the game to find out how something works.
-use super::hud::{forecast, item_tip};
+use super::hud::{forecast, item_tip, next_season, season_icon};
 use super::lore::{self, CATS, PLACE_KINDS, category, place_color, place_text, sources};
 use super::menu::CONTROLS;
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, WARN, rect};
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
 use crate::sim::db::{Ai, BiomeId, CreatureDef, ItemId, ItemKind, Trick, When, db, item_def};
 use crate::sim::game::Game;
+use crate::sim::season::{Season, table};
 use crate::sim::world::PlaceKind;
 use glam::Vec2;
 use std::fmt::Write as _;
 
-pub const PAGES: [&str; 6] = ["Getting Started", "Items", "Creatures", "Places", "Dangers", "Controls"];
+pub const PAGES: [&str; 7] =
+    ["Getting Started", "Items", "Creatures", "Places", "Dangers", "The Year", "Controls"];
 
 const START: [(&str, &str); 16] = [
     (
@@ -181,6 +183,72 @@ fn habitat(c: &CreatureDef) -> String {
         _ => "Somewhere deep".into(),
     }
 }
+/// What the year does to a creature, in words. None: it is the same all year.
+fn through_the_year(c: &CreatureDef) -> Option<String> {
+    let name = |s: usize| Season::ALL[s].def().name.to_lowercase();
+    let by = |a: &usize, b: &usize| c.year[*a].total_cmp(&c.year[*b]);
+    let (most, least) = ((0..4).max_by(by)?, (0..4).min_by(by)?);
+    let mut s = String::new();
+    if c.year[most] > c.year[least] * 1.4 {
+        let _ = write!(s, "Most of them in {}, few in {}. ", name(most), name(least));
+    }
+    if !c.roams.is_empty() {
+        let to: Vec<&str> = c.roams.iter().map(|l| lore::climate_name(*l)).collect();
+        let _ = write!(s, "In winter it also hunts in the {}. ", to.join(", the "));
+    }
+    if c.coat.is_some() {
+        s += "Wears a pale coat in winter.";
+    }
+    (!s.is_empty()).then(|| s.trim_end().to_string())
+}
+
+/// The year: where it stands now, and what each season brings.
+fn year(p: &mut Pen, g: &Game, v: Rect) {
+    let now = &g.world.now;
+    p.text(v.x, v.y, 30.0, "The Year", GOLD);
+    if g.ext.year.still {
+        p.para(v.x, v.y + 46.0, v.w, "This world has no seasons. Every day is like every other.", INK);
+        return;
+    }
+    // The whole year as a band, a field for each day, with a mark for today.
+    let days = table().year();
+    let (y, step) = (v.y + 46.0, (v.w / days as f32).floor());
+    for d in 0..days {
+        let def = Season::ALL[(d / table().days) as usize].def();
+        let gone = d < now.date();
+        let r = rect(v.x + d as f32 * step, y, step - 2.0, 12.0);
+        p.fill(r, [def.color[0], def.color[1], def.color[2], if gone { 90 } else { 210 }]);
+        if d == now.date() {
+            p.border(r.inset(-3.0), 2.0, [255, 255, 255, 255]);
+        }
+    }
+    let air = table().air_name(g.world.now.air[usize::from(g.world.climate)]);
+    let today = format!(
+        "{}, day {} of {}, year {}. At home the air is {air}. {}",
+        now.title(),
+        now.day,
+        table().days,
+        now.year,
+        next_season(now)
+    );
+    let top = p.para(v.x, y + 26.0, v.w, &today, INK) + 12.0;
+    let (w, h) = ((v.w - 14.0) * 0.5, (v.y + v.h - top - 14.0) * 0.5);
+    for (i, s) in Season::ALL.into_iter().enumerate() {
+        let r = rect(v.x + (i % 2) as f32 * (w + 14.0), top + (i / 2) as f32 * (h + 14.0), w, h);
+        let def = s.def();
+        p.card(r);
+        if s == now.season {
+            p.border(r, 2.0, [def.color[0], def.color[1], def.color[2], 255]);
+        }
+        let (x, w) = (r.x + 16.0, r.w - 32.0);
+        p.icon(season_icon(s), x, r.y + 14.0, 22.0, [def.color[0], def.color[1], def.color[2], 255]);
+        p.text(x + 32.0, r.y + 10.0, 30.0, &def.name, def.color);
+        let mut y = r.y + 48.0;
+        for (t, c) in [(&def.news, INK), (&def.good, GOOD), (&def.risk, WARN)] {
+            y = p.para(x, y, w, t, c) + 6.0;
+        }
+    }
+}
 fn temper(c: &CreatureDef) -> &'static str {
     match c.ai {
         Ai::Graze => "Peaceful. Food and hide.",
@@ -227,6 +295,7 @@ impl Panels {
                 let live: Vec<(String, Rgb)> = forecast(g).into_iter().map(|(t, c, _)| (t, c)).collect();
                 self.doc(p, v, &DANGERS, &live);
             }
+            5 => year(p, g, v),
             _ => {
                 p.text(v.x, v.y, 30.0, "Controls", GOLD);
                 for (i, (k, d)) in CONTROLS.iter().enumerate() {
@@ -399,6 +468,10 @@ impl Panels {
         ] {
             p.text(x, y, 20.0, h, DIM);
             y = p.para(x + 100.0, y, w - 100.0, &t, col) + 6.0;
+        }
+        if let Some(t) = through_the_year(c) {
+            p.text(x, y, 20.0, "Year", DIM);
+            y = p.para(x + 100.0, y, w - 100.0, &t, INK) + 6.0;
         }
         y += 6.0;
         p.text(x, y, 20.0, "Drops", GOLD);

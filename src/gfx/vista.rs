@@ -43,6 +43,8 @@ mod dry;
 #[cfg(test)]
 mod tests;
 
+pub use brush::{Behind, Falls};
+
 /// Size of every strip in art pixels. Strips repeat without a seam left and right.
 pub const W: usize = 2048;
 pub const H: usize = 320;
@@ -191,6 +193,10 @@ fn one_side(strip: &mut Strip, by: f32) {
 /// says how much: near things lie soft in it, far mountains keep one side in the light and one in the blue shade.
 fn snow_over(strip: &mut Strip, frost: f32, back: f32) {
     for (c, f) in strip.color.iter_mut().zip(&mut strip.form) {
+        if Falls::told(*c, *f).is_some() {
+            // No leaf ever falls here, so nobody sees the twigs behind it.
+            (c[3], f[2]) = (if c[3] > 127 { 255 } else { 0 }, 140);
+        }
         let lies = base::smooth(0.42, 0.62, f32::from(f[2]) / 255.0);
         for ((c, white), pale) in c.iter_mut().zip([212.0, 221.0, 234.0]).zip([146.0, 160.0, 178.0]) {
             *c = base::lerp(base::lerp(f32::from(*c), pale, frost), white, lies) as u8;

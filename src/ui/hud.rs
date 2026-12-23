@@ -1,7 +1,7 @@
 //! What is always on screen while playing.
 use super::kin::{tag_pill, tag_style};
 use super::lore;
-use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, rect};
+use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, WARN, rect};
 use crate::gfx::camera::{Camera, PX};
 use crate::gfx::renderer::Look;
 use crate::sim::db::{
@@ -12,6 +12,7 @@ use crate::sim::ice::{DRILL, is_ice};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::Task;
 use crate::sim::renown::Test;
+use crate::sim::season::{Now, Season, table};
 use crate::sim::strata::SEALS;
 use glam::{Vec2, vec2};
 
@@ -572,6 +573,45 @@ fn shade(p: &mut Pen, y: f32, w: f32, h: f32) {
     p.band_left(rect(x, y - 2.0, p.w - x, h), 130);
 }
 
+/// The mark of a season.
+pub fn season_icon(s: Season) -> Icon {
+    match s {
+        Season::Spring => Icon::Bud,
+        Season::Summer => Icon::Sun,
+        Season::Autumn => Icon::Leaf,
+        Season::Winter => Icon::Flake,
+    }
+}
+/// What comes after this season, and how soon.
+pub fn next_season(now: &Now) -> String {
+    let next = Season::ALL[(now.season as usize + 1) % 4];
+    match now.until(next) {
+        1 => format!("{} begins tomorrow.", next.def().name),
+        n => format!("{} begins in {n} days.", next.def().name),
+    }
+}
+/// Under the day: the season, and how warm the air is where you stand. Down below there is no weather.
+fn season_row(p: &mut Pen, g: &Game, y: f32) -> f32 {
+    if g.ext.year.still {
+        return 0.0;
+    }
+    let (now, (x, ty)) = (&g.world.now, g.player.body.tile());
+    let (def, open) = (now.season.def(), ty < g.world.surface_at(x) + 12);
+    let air = table().air_name(g.world.air_at(x, ty));
+    let text = if open { format!("{}, {air}", now.title()) } else { now.title() };
+    let row = rail(p, y, season_icon(now.season), &text, with_a(def.color, 1.0), INK);
+    if p.hover(row) {
+        p.tip(format!("{}, day {} of {}", now.title(), now.day, table().days), def.color);
+        if open {
+            p.tip(format!("The air here is {air}."), INK);
+        }
+        p.tip(next_season(now), INK);
+        p.tip(def.good.clone(), GOOD);
+        p.tip(def.risk.clone(), WARN);
+    }
+    26.0
+}
+
 /// The right column: time, depth, the Stir, what is coming, and the one thing to do next.
 fn right_column(p: &mut Pen, g: &Game) {
     let r = p.w - 16.0;
@@ -599,6 +639,7 @@ fn right_column(p: &mut Pen, g: &Game) {
         );
     }
     y += 34.0;
+    y += season_row(p, g, y);
 
     let depth = g.world.depth_m(g.player.body.pos.y);
     let (px, py) = g.player.body.tile();

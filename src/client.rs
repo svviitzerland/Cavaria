@@ -119,10 +119,10 @@ pub struct Client {
     pub shown_net: Option<(Option<u32>, bool)>,
 }
 
-/// The living world behind the title screen.
+/// The living world behind the title screen: an afternoon in full spring.
 pub fn title_world(seed: u64) -> Game {
     let mut g = Game::new(seed);
-    g.time = 0.60;
+    g.set_date(3.60);
     g.next_tide = u32::MAX;
     g
 }
@@ -235,6 +235,7 @@ impl Client {
         c.state.player = c.settings.player.clone();
         c.apply_settings();
         c.refresh_slots();
+        c.dress_title();
         c
     }
     fn apply_settings(&mut self) {
@@ -242,6 +243,13 @@ impl Client {
         self.audio.volumes(s.master, s.sfx, s.music);
         self.fx.shake_scale = s.shake;
         self.fx.flashes = s.flashes;
+    }
+    /// The world behind the title has the season of the one played last.
+    pub fn dress_title(&mut self) {
+        let last = self.state.slots.iter().flatten().filter(|s| !s.broken).max_by_key(|s| s.stamp);
+        if let Some(date) = last.map(|s| s.date) {
+            self.game.set_date(date as f32 + 0.60);
+        }
     }
     fn refresh_slots(&mut self) {
         self.state.slots = (0..SLOTS)
@@ -266,6 +274,7 @@ impl Client {
                         ),
                         broken: false,
                         land: Some(crate::sim::worldgen::preview_of(&g.world)),
+                        date: g.world.now.t as u32,
                         stamp,
                     },
                     Err(e) => SlotInfo {
@@ -273,6 +282,7 @@ impl Client {
                         detail: e,
                         broken: true,
                         land: None,
+                        date: 0,
                         stamp,
                     },
                 })
@@ -1074,7 +1084,7 @@ impl Client {
         let m = crate::gfx::light::MARGIN;
         let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
         if self.menus.is_empty() && self.panels.open.is_none() || self.menus.first() == Some(&Menu::Title) {
-            self.fx.ambient(&self.game.world, view);
+            self.fx.ambient(&self.game, view);
         }
     }
 
@@ -1211,6 +1221,7 @@ impl Client {
                 self.feed = Feed::default();
                 self.menus = vec![Menu::Title];
                 self.refresh_slots();
+                self.dress_title();
             }
             Act::Quit => {
                 self.leave_server();

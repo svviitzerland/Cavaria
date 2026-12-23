@@ -40,9 +40,11 @@ Danger rises in a straight line: at stratum n creatures have 1 + 0.10n times the
 Home is gentle. Every 800 tiles further out, creatures get 12% more health and 6% more harm, and finds grow by 6%. High up there are peaks that rise past the old sky, and floating stones with cloudstone and Skybloom to build up to.
 
 ### The year (`assets/data/seasons.ron`)
-Four seasons of six days, sliding into each other. Each land takes them in its own way: the green woods have a real summer and a real winter, snow country barely thaws, the dunes burn by day and freeze on a winter night, the ash never freezes. Days are longer in summer. One day in six is out of character: a cold snap, a mild spell, a heat wave. Rain, storms, fog and wind have their months, and a storm in the cold is a blizzard. A few rows under the ground it is always mild.
+Four seasons of six days, sliding into each other. A world begins on a green morning in spring, with the last thin snow in the shade. Each land takes them in its own way: the green woods have a real summer and a real winter, snow country barely thaws, the dunes burn by day and freeze on a winter night, the ash never freezes. Days are longer in summer. One day in six is out of character: a cold snap, a mild spell, a heat wave. Rain, storms, fog and wind have their months, and a storm in the cold is a blizzard. A few rows under the ground it is always mild.
 
 Under the open sky plants rush in summer and rest in winter. A cellar or a lit room grows all year. Berries come twice as fast in summer, flowers in spring, mushrooms and dead wood in autumn, and fresh food keeps in the frost. Winter is told three days ahead.
+
+Creatures follow the year too. Hares are everywhere in spring, scuttlers in summer, and in autumn there are twice as many rootboars in the woods, with meat to win and tusks to mind. In winter reedbacks sleep and frost wolves come out of the snowfields into the woods, the heath and the peaks at night. Each season has one thing to look forward to and one to look out for: the Almanac has them on its page of the year, and the season with the warmth of the air stands under the day.
 
 ### Water and ice
 Every new world has a pond near home and a lake within a walk, and further out rivers, warm springs, the shallow pools of the fens and a sea. In the cold, water freezes from the banks and from the top down: a skin first, then one to three tiles, always with water left below. Rivers freeze late, a sea hardly ever, a warm spring never. In spring the ice goes grey and thin, breaks into floes and is gone.
