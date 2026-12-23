@@ -266,7 +266,7 @@ fn wood(g: &mut Game, climate: u8, nth: usize, (back, wide): (i32, i32), white: 
     }
     let (x, floor) = best(found, nth, 60).unwrap_or((home + 80, 60));
     let (left, right) = (x - back, x + wide + behind());
-    bring(g, (left + right) / 2, floor);
+    bring(g, left.midpoint(right), floor);
     let w = &mut g.world;
     for x in left..right {
         shift(w, x, floor);

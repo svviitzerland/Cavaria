@@ -4,7 +4,7 @@
 //! figures, the light and the sound are the game's own, so a film can be made again whenever the game has changed.
 //!
 //! Every scene becomes a part of its own beside the film, and the parts are joined. `FILM_ONLY=2,5` makes these scenes anew
-//! and takes the others from before, `FILM_FPS=12` makes a rough one, `FILM_CRF=20` smaller parts (14 is the usual, less is
+//! and takes the others from before, `FILM_FPS=15` makes a rough one, `FILM_CRF=20` smaller parts (14 is the usual, less is
 //! finer), `FILM_SHEET=out.png` lays small pictures of it on one sheet, one every `FILM_EVERY` beats, and
 //! `FILM_MUSIC=walk.txt` (a page for the band, or a sound file) puts music under it.
 mod script;
@@ -22,11 +22,13 @@ use crate::gfx::camera::Camera;
 use crate::gfx::fx::Effects;
 use crate::gfx::light::Lamp;
 use crate::gfx::moments::Moment;
+use crate::gfx::passing::Rite;
 use crate::gfx::renderer::Batch;
 use crate::gfx::scene::{Frame, HATS, Overlay, Stand};
 use crate::gfx::year::Looks;
 use crate::sim::body::DT;
 use crate::sim::clime::Falls;
+use crate::sim::colony::Gear;
 use crate::sim::db::{creature, find_item, tile};
 use crate::sim::game::{Fx, Game, Sfx, tile_center};
 use crate::sim::inv::Stack;
@@ -436,7 +438,7 @@ impl<'a> Play<'a> {
             who: who.collect(),
             hat: (at.parts[hat], tint),
             lamp: at.parts[if front { "k_us_lamp" } else { "k_lamp" }],
-            soul: s.fx.life.rites.last().and_then(|r| r.brow()),
+            soul: s.fx.life.rites.last().and_then(Rite::brow),
             album: &self.script.album,
         }
     }
@@ -569,7 +571,7 @@ impl<'a> Play<'a> {
             let mut who = self.p.g.kin[0].clone();
             // They lie looking right, and wave as they go.
             (who.id, who.look, who.role, who.facing) = (60_000, *look, *role, -1);
-            (who.gear, who.traits) = (Default::default(), [Trait::Explorer; 2]);
+            (who.gear, who.traits) = (Gear::default(), [Trait::Explorer; 2]);
             who.body.pos = vec2(self.p.x + x, self.p.floor as f32);
             who.body.was = who.body.pos;
             let visit = visit.map(|v| who.body.pos + vec2(v, 0.0));
@@ -660,11 +662,15 @@ impl<'a> Play<'a> {
         let mut sheet = things::Sheet { at, out: &mut under, glow: &mut f.glow, view, time };
         let (behind, over): (Vec<_>, Vec<_>) =
             self.take.things.iter().partition(|t| matches!(t, Thing::Pic { behind: true, .. }));
-        behind.into_iter().for_each(|t| things::draw(t, &now, &mut sheet));
+        for t in behind {
+            things::draw(t, &now, &mut sheet);
+        }
         let first = f.below.min(f.world.0.len());
         f.world.0.splice(first..first, under.0);
         let mut sheet = things::Sheet { at, out: &mut f.world, glow: &mut f.glow, view, time };
-        over.into_iter().for_each(|t| things::draw(t, &now, &mut sheet));
+        for t in over {
+            things::draw(t, &now, &mut sheet);
+        }
         let t = s.gpu.offscreen(s.size.0, s.size.1);
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
         s.gpu.frame(
