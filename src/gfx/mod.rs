@@ -11,4 +11,5 @@ pub mod light;
 pub mod logo;
 pub mod renderer;
 pub mod scene;
+pub mod season;
 pub mod terrain;

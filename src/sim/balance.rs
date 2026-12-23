@@ -120,12 +120,13 @@ fn fight(seed: u64, layer: usize) -> Fight {
 #[test]
 fn balance_of_seals() {
     let mut wins = vec![];
-    for layer in 0..5 {
-        let fights: Vec<Fight> = (0..8).map(|s| fight(100 + s, layer)).collect();
+    // The fourth is close: over eight worlds the dice decide, not the game.
+    for (layer, worlds) in [8, 8, 8, 32, 8].into_iter().enumerate() {
+        let fights: Vec<Fight> = (0..worlds).map(|s| fight(100 + s, layer)).collect();
         let won = fights.iter().filter(|f| f.won).count();
         let avg = |v: fn(&Fight) -> f32| fights.iter().map(v).sum::<f32>() / fights.len() as f32;
         println!(
-            "seal {}: won {won}/8, {:.0} s, lowest health {:.0}%, deaths {}, strokes {:.1}, warden at {:.0}%",
+            "seal {}: won {won}/{worlds}, {:.0} s, lowest health {:.0}%, deaths {}, strokes {:.1}, warden at {:.0}%",
             layer + 1,
             avg(|f| f.secs),
             avg(|f| f.low) * 100.0,
@@ -133,10 +134,10 @@ fn balance_of_seals() {
             avg(|f| f.strokes as f32),
             avg(|f| f.warden) * 100.0
         );
-        wins.push(won);
+        wins.push((won, fights.len()));
     }
     // A plain bot with the right gear should usually hold the shrine.
-    assert!(wins.iter().all(|w| *w >= 4), "too hard for a prepared player: {wins:?}");
+    assert!(wins.iter().all(|(won, n)| won * 2 >= *n), "too hard for a prepared player: {wins:?}");
 }
 
 #[test]

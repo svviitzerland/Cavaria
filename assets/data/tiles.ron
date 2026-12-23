@@ -121,4 +121,7 @@
  (name:"cloudstone", label:"Cloudstone", tool:Pick, hard:1.4, drop:"cloudstone", timbre:Soft, note:5, color:(196,206,226)),
  (name:"skybloom", label:"Skybloom", hard:0.05, solid:false, drop:"skybloom", timbre:Soft, note:7, needs:Below, color:(140,200,255), light:(0.10,0.18,0.28)),
  (name:"ash", label:"Ash", tool:Shovel, hard:0.35, drop:"ash", timbre:Soft, note:1, color:(92,84,92)),
+ // the year: ice on open water. What breaks it, and how fast, is in src/sim/ice.rs
+ (name:"thin_ice", label:"Thin Ice", hard:0.35, opaque:false, timbre:Glass, note:6, color:(206,230,240)),
+ (name:"lake_ice", label:"Lake Ice", tool:Pick, hard:1.0, drop:"ice", opaque:false, timbre:Glass, note:4, color:(168,208,232)),
 ]

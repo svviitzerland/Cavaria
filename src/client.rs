@@ -889,6 +889,8 @@ impl Client {
             night: g.is_night(),
             space: self.space,
             hush: if g.tide.is_some() { 0.5 } else { 0.0 },
+            life: g.wild_noise(c.x),
+            snow: g.world.falls(tx) == crate::sim::clime::Falls::Snow,
         };
         self.audio.tick(dt, &mood);
     }

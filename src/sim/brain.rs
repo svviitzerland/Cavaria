@@ -1240,7 +1240,9 @@ impl Game {
             return;
         }
         let near_lava = burning || [(1, 0), (-1, 0), (0, -1)].iter().any(|(a, b)| hot(self, x + a, y + b));
-        let breathless = under > 7.0;
+        // Shut in under the ice they do not wait until they are short of breath.
+        let ice = |p: P| super::ice::is_ice(self.world.get(p.0, p.1 - 1));
+        let breathless = under > 7.0 || under > 3.0 && (0..9).any(|d| ice((x, y - d)));
         let fleeing = self.kin[i].task == Task::Walk && !self.kin[i].arrived();
         if !(near_lava || breathless) || fleeing {
             return;
@@ -1261,7 +1263,10 @@ impl Game {
         let out = |goal: &dyn Fn(P) -> bool| {
             path::route(w, (x, y), (x, y - 4), &rules, |p, _| goal(p)).map(|r| r.0)
         };
-        let r = out(&|p| safe(p) && path::stands(w, p.0, p.1, true)).or_else(|| out(&safe));
+        let r = out(&|p| safe(p) && path::stands(w, p.0, p.1, true))
+            .or_else(|| out(&safe))
+            // No way out but up: a head against the ice breaks it from below (ice.rs).
+            .or_else(|| out(&|p| ice(p) && w.wet(p.0, p.1)));
         let k = &mut self.kin[i];
         if let Some(r) = r {
             k.think(if near_lava { "Hot! Hot hot hot!" } else { "Air! Need air!" });

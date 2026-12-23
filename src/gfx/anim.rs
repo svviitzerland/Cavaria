@@ -563,7 +563,7 @@ fn keys(h: Hold, fist: bool, odd: bool) -> Option<[Key; 3]> {
                 [Key(-2.3, 0.0, -0.05, 1.0), Key(0.9, 0.0, 0.1, 1.0), Key(1.15, 0.0, 0.08, 1.0)]
             }
         }
-        Hold::Bow | Hold::Rod | Hold::Horn => return None,
+        Hold::Bow | Hold::Rod | Hold::Horn | Hold::Auger => return None,
     })
 }
 

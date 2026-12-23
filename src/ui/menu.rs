@@ -395,7 +395,9 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
         let x0 = (r.x + i as f32 * cw).round();
         let x1 = (r.x + (i + 1) as f32 * cw).round();
         let y = sy(h[i]);
+        let wet = v.wet[first + i];
         let (_, _, cap, tree) = country(ground[i].1);
+        let (cap, tree) = if wet { ([74, 142, 186], None) } else { (cap, tree) };
         // A wood is a scatter of dark spires; the pattern comes from the seed, so it is stable.
         let hsh = ((first + i) as u32 ^ (v.name.len() as u32 * 7)).wrapping_mul(2_654_435_761) >> 26;
         if let Some(t) = tree
@@ -408,7 +410,8 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
             p.solid(rect(tx - tw * 0.5, y - th * 0.55, tw * 2.0, th * 0.45), t);
         }
         p.solid(rect(x0, y, x1 - x0, deep - y), [100, 66, 50]);
-        p.solid(rect(x0, y, x1 - x0, (r.h * 0.025).max(2.0).round()), cap);
+        let rows = if wet { 0.05 } else { 0.025 };
+        p.solid(rect(x0, y, x1 - x0, (r.h * rows).max(2.0).round()), cap);
     }
     p.solid(rect(r.x, deep, r.w, r.y + r.h - deep), [56, 42, 58]);
     p.solid(rect(r.x, deep, r.w, 2.0), [76, 58, 74]);

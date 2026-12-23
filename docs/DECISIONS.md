@@ -47,8 +47,8 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Hardness:** each layer's stone takes about 1 s with that layer's pick (stone 1.5, chimestone 3.6, drownstone 5.5, emberrock 8.5, hushstone 14). The first ore of a tier takes about 3 s with the least pick that can cut it (copper 3.0, silver 6.5, deepsteel 9.5, emberglass 16, heartstone 26). A trunk takes about 22 s by hand.
 - **Costs:** Workbench 12 planks + 4 wood. Flint pick 14 stone, 4 wood, 4 fibre. Forge 40 stone, 14 clay, 6 coal. A silver bar is 4 ore. From silver up, tools need the bars of the tier below and something from another layer.
 - **Scarcity:** a tree gives two logs in three. Metal ore never lies within 24 tiles of the grass. The home copper seam is 28+ deep. Torches cost resin or coal. Fresh food loses a sixth each dawn.
-- **Raids:** Dimmers are thieves. When a raid ends, Kin they knocked down near home get back up, so an undefended colony loses Stores, not everyone.
-- **Seals:** `balance_of_seals` holds each shrine with a plain bot and the right gear; it must win at least 4 of 8 on every layer.
+- **Raids:** Dimmers are thieves. When a raid ends, Kin they knocked down near home get back up, so an undefended colony loses Stores, not everyone. A raid that has beaten everybody ends at once. It used to go on, and a colony whose player stood by was gone for good in one afternoon.
+- **Seals:** `balance_of_seals` holds each shrine with a plain bot and the right gear. It must win at least half its fights on every layer. The fourth seal is the close one: 20 of 32 worlds are won, but from 3 to 8 of eight in a row. So it is fought in 32 worlds, the others in 8.
 
 ## Depth and distance
 - **Bands, not taller regions.** The world is a grid of regions, (column, band), each 200 x 800. Band 0 is exactly the 800 rows of v0.1.0, so its saves need no change. Bands below are the deep, bands above are the sky. A tile lookup is two divisions and two indexes: route searches cost the same per tile as before (about 0.45 us with `bench_kin_thinking`).
@@ -65,7 +65,26 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Kin do not claim beds in huts nobody has found, nor in a Hold.** They walked 400 tiles to sleep there. With both fixes the colony is idle 21% of the day, against 27% in v0.1.0.
 - **Kin flee home sideways or up, never down, and lay platforms only from a spot where they can stop.** Both faults were in v0.1.0 too. Fleeing Kin ran 50 rows down a cave mouth. Builders stopped at a corner, fell, climbed back and tried again until they starved.
 - **Nothing great opens within 120 tiles of home above row 230.**
-- **Heat, weather and looks of a land are asked in one place.** `src/sim/clime.rs` says how warm a spot is and what falls there, so that seasons can come later.
+- **Heat, weather and looks of a land are asked in one place.** `src/sim/clime.rs` says how warm a spot is and what falls there, and the seasons come in there.
+
+## The year
+- **Everything follows from the day count and one saved number.** The save keeps the day the first year began. Season, warmth, odd days and the frost in the water are worked out from it and the seed (`src/sim/season.rs`), so guests need nothing more sent, and land that was folded away agrees with land somebody watched. Counting on from the last hour and counting afresh give the same bits, and a test holds them to it.
+- **New worlds and old saves both begin early in spring.** A v0.1.0 world has 18 days until its first winter instead of waking up in one.
+- **Six days a season.** A year is 24 days, about four hours of play. Shorter, and nobody has time to prepare for winter. Longer, and many never see one.
+- **Night falls at one hour for the whole of a day.** A dusk that creeps along a little every minute looks no better, and the Hush Tide and the news of the night wait for the moment of dusk. A moment that moves can be missed, or met twice.
+- **Plants rest in the cold, they do not die.** Losing a field overnight would punish people for being away. Five rows down or in a room with a light nothing changes all year, so there is always an answer, and it is building. Snow country starts late and stops early, but it feeds a newcomer: in the first draft nothing grew there before the fifth day, and the Kin were far out for food when the first Hush Tide came.
+- **Snow is one number per land.** It is drawn over the ground and is not a tile, so a snowfall changes nothing anybody built on and costs next to no bandwidth. Snow country keeps its real snow.
+- **Mushrooms stand in patches,** the same ones for a whole autumn. The first draft let them grow under every tree, and a wood turned into a carpet of food.
+- **`Year.still` holds a world without seasons,** so a colony can be measured with and without a winter on the same land.
+- **New worlds have open water, old ones keep their land.** v0.1.0 made none on the surface. Now there is at most one water in every 260 columns, from the seed alone: a pond near every home, a lake on one side of it, then rivers, warm springs and far out a sea (`src/sim/waters.rs`). Every region draws its own part of the same lake.
+- **Ice is the water it was made of.** A frozen tile keeps the exact amount it took, and `World::put` pours it back whenever the ice becomes anything else. So no winter, pick or fire makes a lake smaller, and a test counts every drop over thirty years.
+- **The ice follows the calendar, not its own past.** How thick it should be is worked out from the frost of the land and the shape of the water. Ground that comes back into memory is brought up to the day at once. Only openings people made are remembered, with the time they were last clear.
+- **The calendar never drops anyone and never shuts anyone in.** No ice forms in a tile somebody is in, and none goes or turns thin under somebody's feet. Only weight, tools and fires open ice under a person, and thin ice always creaks first. From below a head breaks through in a third of a second for a skin, and a second for every solid row. Kin under the ice swim up and do the same.
+- **Less than half a tile of water on top freezes into the tile under it,** so ice does not stand higher than the water did. That bit of water also stops at the edge of ice that did so. Before, it ran out over the ice, and the ice depended on which column was first.
+- **Under a roof open water stays open.** A boathouse is worth building, and a hut put up on the ice does not melt it.
+- **Anything breaks ice, each thing at its own pace** (`Game::blow`), because a hole in the ice is where winter food comes from, and nobody should stand before a lake with the wrong tool. The auger takes two seconds however thick the ice is. That is its point against a pick.
+- **The auger is called Ice Auger.** A made-up name would have to be explained.
+- **Ice keeps food.** A block in the Stores keeps 20 fresh pieces for a night and melts. It makes cutting ice worth a walk, and gives the warm lands a use for the cold ones.
 
 ## Homes, renown and seals
 - **Rooms by flood fill.** From each piece of furniture the open space around it is filled, up to 240 tiles. Closed, with a way in (door, ladder, rope or platform in its edge) and a light, it is a room. Rooms are found again only around changed tiles, every 20 ticks, so a big colony costs little. Rooms are never sent over the network: each side finds them in its own copy of the world.

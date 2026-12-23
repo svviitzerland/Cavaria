@@ -53,6 +53,13 @@ pub enum Sfx {
     Taunt,
     /// A warm chime: someone home, a friend made.
     Welcome,
+    /// Thin ice under a weight, first groaning and then about to go.
+    IceCreak,
+    IceCrack,
+    /// One turn of the auger.
+    Auger,
+    /// Ice going to water by a fire.
+    Fizz,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Panel {
@@ -308,6 +315,7 @@ impl Game {
     pub fn refresh(&mut self) {
         self.stores.fit();
         self.boons = self.boons_now();
+        self.now_fit();
     }
 
     pub fn id(&mut self) -> u32 {
@@ -315,18 +323,15 @@ impl Game {
         self.next_id
     }
     pub fn night_start(&self) -> f32 {
-        if self.world.omen == Omen::LongNights { 0.58 } else { 0.68 }
+        // Longer days in summer, shorter in winter (season.rs).
+        self.world.now.light + if self.world.omen == Omen::LongNights { 0.58 } else { 0.68 }
     }
     pub fn is_night(&self) -> bool {
         self.time > self.night_start() && self.time < 0.97
     }
     /// 1 at noon, 0 at night, smooth between.
     pub fn daylight(&self) -> f32 {
-        let n = self.night_start();
-        let t = self.time;
-        let dusk = 1.0 - ((t - (n - 0.10)) / 0.12).clamp(0.0, 1.0);
-        let dawn = ((t - 0.955) / 0.045).clamp(0.0, 1.0).max(if t < 0.5 { 1.0 } else { 0.0 });
-        dusk.max(dawn)
+        super::season::daylight(self.time, self.night_start())
     }
     pub fn fx_at(&mut self, s: Sfx, at: Vec2) {
         self.fx.push(Fx::Sound(s, at));
@@ -411,6 +416,9 @@ impl Game {
         let meta = self.world.meta(x, y);
         self.world.set(x, y, tile::AIR);
         self.fx.push(Fx::Break { at, tile: t, flow, mine });
+        if super::ice::is_ice(t) {
+            self.ice_opened(x, y);
+        }
         let drop_at = at + vec2(0.0, 0.3);
         let luck = if mine { self.luck() } else { 0.0 };
         match t {
@@ -800,7 +808,9 @@ impl Game {
         self.hearth_guard();
         self.turrets_tick();
         self.clans_tick();
+        self.season_tick();
         self.nature_tick();
+        self.ice_tick();
         self.rooms_tick();
         if self.tick.is_multiple_of(20) {
             self.keep_world();
@@ -839,6 +849,8 @@ impl Game {
         self.ext.waystones.extend(stones);
         let before = self.world.hot_regions();
         self.world.keep_near(&at);
+        // Water in it freezes or thaws as if somebody had been watching.
+        self.ice_settle();
         // Turrets of an outpost wake with the ground they stand on.
         if self.world.hot_regions().iter().any(|k| !before.contains(k)) {
             for p in self.world.find_all(tile::TURRET) {
@@ -966,6 +978,10 @@ impl Game {
 
     fn random_tick(&mut self, k: Rk) {
         let (x, y) = (k.0 * R + self.rng.int(0, R), k.1 * H + self.rng.int(1, H - 1));
+        self.tile_tick(x, y);
+    }
+    /// What time does to a tile. Each one has its turn about every 35 seconds.
+    pub(super) fn tile_tick(&mut self, x: i32, y: i32) {
         match self.world.get(x, y) {
             // Where the air stands still a flame dies after a few minutes.
             tile::TORCH if self.world.feel(y).gutter => {
@@ -977,17 +993,18 @@ impl Game {
             tile::BARLEY => {
                 let m = self.world.meta(x, y);
                 let odds = if self.boons.of(Boon::Crops) > 0.0 { 1.0 } else { 0.75 };
-                if m < 3 && self.rng.chance(odds) {
+                if m < 3 && self.rng.chance(odds * self.crop_pace(x, y)) {
                     self.world.set_meta(x, y, m + 1);
                 }
             }
             tile::BERRYBUSH if self.world.meta(x, y) > 0 => {
-                if self.rng.chance(0.12) {
+                if self.rng.chance(0.12 * self.berry_pace(x, y)) {
                     self.world.set_meta(x, y, 0);
                 }
             }
             tile::SAPLING => {
-                if self.rng.chance(0.15) && (1..7).all(|d| !self.world.solid(x, y - d)) {
+                if self.rng.chance(0.15 * self.crop_pace(x, y)) && (1..7).all(|d| !self.world.solid(x, y - d))
+                {
                     let h = self.rng.int(5, 10);
                     worldgen::grow_tree(&mut self.world, x, y, h);
                 }
@@ -1003,13 +1020,12 @@ impl Game {
             tile::GRASS => {
                 if self.world.opaque(x, y - 1) {
                     self.world.put(x, y, tile::DIRT);
-                } else if self.world.get(x, y - 1) == tile::AIR
-                    && y < self.world.surface_at(x) + 4
-                    && self.rng.chance(0.02)
-                {
-                    self.world.put(x, y - 1, tile::TALLGRASS);
+                } else if self.world.get(x, y - 1) == tile::AIR && y < self.world.surface_at(x) + 4 {
+                    self.wild_growth(x, y);
                 }
             }
+            tile::MUSHROOM | tile::FLOWER => self.wild_frost(x, y),
+            tile::TRUNK => self.dead_wood(x, y),
             _ => {}
         }
     }

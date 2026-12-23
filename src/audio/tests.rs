@@ -59,6 +59,8 @@ fn take_log(a: &mut Audio) -> Vec<Sound> {
 }
 fn mood(depth: f32, night: bool, weather: Weather) -> Mood<'static> {
     Mood {
+        life: 1.0,
+        snow: false,
         biome: &db().biomes[1],
         stir: 0.0,
         danger: false,

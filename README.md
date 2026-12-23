@@ -46,6 +46,8 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 - **Build homes anywhere.** Close in a room with walls, a door and a light. A bed makes a bedroom, a chest a storeroom. Miners live where their beds are, so an outpost deep down works deep.
 - **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them.
 - **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose.
+- **Live through the year.** Four seasons, with long summer days and a hard winter. Crops outside rest in the cold, so store food or grow it below ground.
+- **Mind the ice.** Ponds, lakes, rivers and a far sea freeze from the banks inwards. Walk over solid ice, cut a hole in it, and get off thin ice when it creaks.
 - **Survive.** Raiders come to steal from your storerooms and homes. Build walls and fight back.
 - **Explore.** Forests, snow, red woods and deserts near home, then heath, fens, high peaks and ash fields further out, with other camps to trade with.
 - **Go down without end.** Five sealed layers, then the Below: one stratum after another, each with its own look, creatures and rules. Temper your gear at the Forge to keep up.

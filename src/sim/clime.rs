@@ -1,7 +1,8 @@
 //! How warm or cold a spot is, and what the sky brings there. One place to ask, so that whatever
-//! comes to change it (a time of year, say) changes it for everything at once.
+//! comes to change it changes it for everything at once. The time of year comes in here (season.rs).
 use super::db::{BiomeId, tile};
 use super::game::Game;
+use super::season::{LANDS, SLEET};
 use super::world::World;
 use glam::Vec2;
 
@@ -14,25 +15,38 @@ pub enum Falls {
 }
 
 /// Rows above this are cold on any peak.
-const COLD_ROW: i32 = 20;
+pub const COLD_ROW: i32 = 20;
 /// How far a fire warms, in tiles.
 const FIRESIDE: i32 = 4;
+/// Warmth a row above `COLD_ROW` takes away, and the most height ever takes.
+const LAPSE: f32 = 0.02;
+const HIGHEST: f32 = 0.8;
+/// Deep ground, all year.
+const MILD: f32 = 0.05;
+/// Rows over which the weather above gives way to the ground.
+const EASES: f32 = 9.0;
 /// Colder than this people shiver, warmer than the other they sweat.
 pub const COLD: f32 = -0.45;
 pub const HOT: f32 = 0.5;
 
+fn lapse(y: i32) -> f32 {
+    ((COLD_ROW - y).max(0) as f32 * LAPSE).min(HIGHEST)
+}
+
 impl World {
-    /// Warmth of the land in a country by itself, -1 bitter to 1 scorching.
+    /// Warmth of the open air over a country at this hour of the year, -1 bitter to 1 scorching.
     pub fn land_warmth(&self, x: i32) -> f32 {
-        // The green woods, snow, red woods, dunes, heath, fens, peaks and ash.
-        [0.1, -0.75, 0.0, 0.5, 0.0, 0.1, -0.2, 0.55][usize::from(self.climate_at(x)) % 8]
+        self.now.air[usize::from(self.climate_at(x)) % LANDS]
+    }
+    /// The same at a height: high rows are colder.
+    pub fn air_at(&self, x: i32, y: i32) -> f32 {
+        self.land_warmth(x) - lapse(y)
     }
     /// What the weather brings to the ground at a column.
     pub fn falls(&self, x: i32) -> Falls {
         match self.climate_at(x) {
-            1 => Falls::Snow,
             3 => Falls::Sand,
-            6 if self.surface_at(x) < COLD_ROW => Falls::Snow,
+            _ if self.air_at(x, self.surface_at(x)) < SLEET => Falls::Snow,
             _ => Falls::Rain,
         }
     }
@@ -44,17 +58,16 @@ impl Game {
     pub fn warmth(&self, at: Vec2) -> f32 {
         let w = &self.world;
         let (x, y) = (at.x.floor() as i32, at.y.floor() as i32);
-        let own = if y < w.surface_at(x) + 6 {
-            let high = (COLD_ROW - y).max(0) as f32 * 0.02;
-            let hour = (self.daylight() - 0.5) * 0.3;
-            w.land_warmth(x) - high.min(0.8) + hour - self.ext.nature.weather.rain * 0.1
-        } else {
-            match w.biome_at(x, y) {
-                BiomeId::Frost => -0.8,
-                BiomeId::Ember => 0.8,
-                _ => 0.0,
-            }
+        // The first rows of ground take the edge off the weather, and below them it is never felt.
+        let deep = ((at.y - w.surface_at(x) as f32) / EASES).clamp(0.0, 1.0);
+        let deep = deep * deep * (3.0 - 2.0 * deep);
+        let ground = match w.biome_at(x, y) {
+            BiomeId::Frost => -0.8,
+            BiomeId::Ember => 0.8,
+            _ => MILD,
         };
+        let air = w.air_at(x, y) - self.ext.nature.weather.rain * 0.1;
+        let own = air + (ground - air) * deep;
         let mut fire = 0.0f32;
         for dy in -FIRESIDE..=FIRESIDE {
             for dx in -FIRESIDE..=FIRESIDE {

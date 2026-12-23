@@ -265,6 +265,8 @@ pub struct World {
     cold: BTreeMap<Rk, Vec<u8>>,
     /// Countries of an old world worked out so far, west and east.
     lands: [std::cell::RefCell<Vec<u8>>; 2],
+    /// Waters of the surface worked out so far, by stretch (waters.rs).
+    pub(super) waters: std::cell::RefCell<BTreeMap<i32, Option<super::waters::Water>>>,
     /// Regions no longer kept whole: what sets each apart from what the seed makes of it.
     changes: BTreeMap<Rk, Vec<u8>>,
     /// How the strata under the last layer are dealt out (strata.rs).
@@ -284,6 +286,10 @@ pub struct World {
     /// at (rooms.rs). Ordered, so the rooms come out the same on every machine.
     pub edits: BTreeSet<(i32, i32)>,
     pub fresh: Vec<Rk>,
+    /// This moment of the year (season.rs). Never saved: it follows from the day.
+    pub now: super::season::Now,
+    /// Regions newly in memory whose ice has not caught up with the calendar yet (ice.rs).
+    pub(super) thawed: BTreeSet<Rk>,
 }
 
 /// Side of a chunk, the unit in which changed ground is sent over the network.
@@ -354,6 +360,7 @@ impl World {
             ready: BTreeSet::new(),
             cold: BTreeMap::new(),
             lands: Default::default(),
+            waters: std::cell::RefCell::default(),
             changes: BTreeMap::new(),
             deal: super::strata::Deal::new(seed),
             damage: HashMap::new(),
@@ -364,6 +371,8 @@ impl World {
             dirty: None,
             edits: BTreeSet::new(),
             fresh: vec![],
+            now: super::season::Now::default(),
+            thawed: BTreeSet::new(),
         }
     }
     /// The same mountain without any ground in it: what the generator starts from.
@@ -437,6 +446,7 @@ impl World {
         c.bands[(b - c.base) as usize] = Some(Box::new(g));
         self.ready.insert(k);
         self.fresh.push(k);
+        self.thawed.insert(k);
         // Seals broken while nobody was looking are open here too.
         for i in 0..self.woken.len() {
             if self.woken[i] {
@@ -765,10 +775,14 @@ impl World {
     pub fn put(&mut self, x: i32, y: i32, t: TileId) {
         if let Some((g, i)) = self.at_mut(x, y) {
             let was = std::mem::replace(&mut g.fg[i], t);
-            g.meta[i] = 0;
+            let held = std::mem::take(&mut g.meta[i]);
             self.touch(x, y);
             if was != t {
                 self.edits.insert((x.div_euclid(CHUNK), y.div_euclid(CHUNK)));
+            }
+            // Ice is the water it was made of, whatever becomes of it (ice.rs).
+            if super::ice::is_ice(was) && !super::ice::is_ice(t) {
+                self.pour_back(x, y, held);
             }
         }
     }
@@ -1009,8 +1023,11 @@ impl World {
     pub fn shake_loose(&mut self, x: i32, y: i32, r: i32) {
         for ty in y - r..=y + r {
             for tx in x - r..=x + r {
-                let d = tile_def(self.get(tx, ty));
-                let rock = d.solid && d.hard > 0.0 && !d.ore && !super::manners::made(self.get(tx, ty));
+                let t = self.get(tx, ty);
+                let d = tile_def(t);
+                // Ice lies over water as rock lies over a cave, but no stones come out of it.
+                let own = super::manners::made(t) || super::ice::is_ice(t);
+                let rock = d.solid && d.hard > 0.0 && !d.ore && !own;
                 if rock && !self.solid(tx, ty + 1) && hash2(tx / 2, ty).is_multiple_of(4) {
                     self.set(tx, ty, tile::RUBBLE);
                 }
@@ -1082,6 +1099,7 @@ impl World {
             return;
         }
         let open = |w: &Self, x: i32, y: i32| Self::inside(x, y) && !w.solid(x, y);
+        let ice = |w: &Self, x: i32, y: i32| super::ice::is_ice(w.get(x, y));
         // Opposites meet: obsidian.
         for (dx, dy) in [(0, 1), (1, 0), (-1, 0), (0, -1)] {
             let (b, other) = self.liquid(x + dx, y + dy);
@@ -1107,7 +1125,10 @@ impl World {
             for dx in if flip { [1, -1] } else { [-1, 1] } {
                 if open(self, x + dx, y) {
                     let (b, _) = self.liquid(x + dx, y);
-                    if a > b + 1 {
+                    // The last bit of water over a pond does not run out over ice at its own height.
+                    let rim =
+                        b == 0 && a < super::ice::FILM && ice(self, x + dx, y + 1) && !ice(self, x, y + 1);
+                    if a > b + 1 && !rim {
                         let m = (a - b) / 2;
                         self.set_liquid(x + dx, y, b + m, lava);
                         a -= m;

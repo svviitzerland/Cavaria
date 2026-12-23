@@ -1094,7 +1094,10 @@ impl Frame {
             _ => Task::Idle,
         };
         k.carry.clear();
-        let steer = Steer { held, aim: p.aim };
+        let turning = hold == Hold::Auger && p.swing > 0.0;
+        let bore = if turning { g.bore_at(p.aim) } else { None };
+        let bore = bore.map(|((x, y), deep)| (vec2(x as f32 + 0.5, y as f32) * PX, deep));
+        let steer = Steer { held, aim: p.aim, bore };
         let hips = self.kin(&k, at, fx, g, pos * PX, pose, fx.fig(me.id), Some(steer));
         // Mid-air or not yet here, the Lantern is lost in the glow.
         if pose.is_some_and(|p| p.hidden || p.lift > 0.5) {
@@ -1320,6 +1323,12 @@ impl Frame {
             // Leaning into a run.
             lean = dir * 0.07;
         }
+        let boring = steer
+            .and_then(|s| s.bore)
+            .map(|(top, deep)| super::season::Boring::new(top, feet, dir, deep, time));
+        if let Some(b) = &boring {
+            (back, arm, lean, lunge) = (b.back, b.arm, dir * b.lean, b.lunge);
+        }
         // A blow that glanced off: the hand stings.
         let sting = if steer.is_some() { fx.time - fx.glanced } else { 9.0 };
         if sting < 0.3 {
@@ -1445,7 +1454,9 @@ impl Frame {
             r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
         }
         let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
-        if let Some(id) = in_hand
+        if let Some(b) = &boring {
+            b.draw(r.out, at, dir);
+        } else if let Some(id) = in_hand
             && !k.climbing
         {
             match at.held[id as usize] {
@@ -1547,6 +1558,8 @@ impl Frame {
 struct Steer {
     held: Option<ItemId>,
     aim: Vec2,
+    /// The top of the ice they turn the auger in, in pixels, and how far through it is.
+    bore: Option<(Vec2, f32)>,
 }
 
 /// A streak of pale pixels along a swept path, `at` giving the rig-space point for an angle
@@ -1623,6 +1636,8 @@ fn carry(h: Hold, aim: f32, walk: f32) -> (f32, f32, f32) {
         Hold::Shovel => (-0.35 - walk * 0.3, -1.25),
         Hold::Torch => (-1.25 - walk * 0.15, -1.45),
         Hold::Rod => (-0.9, -0.9),
+        // Over the shoulder, screw up.
+        Hold::Auger => (-0.5 - walk * 0.25, -1.9),
         Hold::Bow => return (aim - FRAC_PI_2, aim - FRAC_PI_2, 0.0),
         Hold::Horn => return along(aim),
         Hold::Other => (-0.4 - walk * 0.5, -1.0),

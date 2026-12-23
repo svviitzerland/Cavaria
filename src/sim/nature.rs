@@ -182,7 +182,10 @@ impl Game {
             // Fog comes most mornings after rain, and some mornings anyway.
             let wet = self.ext.nature.weather.rain > 0.2;
             self.ext.nature.seen_day = self.day;
-            if self.day > 1 && self.rng.chance(if wet { 0.6 } else { 0.25 }) {
+            // Autumn and the fens have more of it (season.rs).
+            let land = usize::from(self.world.climate_at(me.x as i32)) % super::season::LANDS;
+            let more = self.world.now.fog * super::season::table().lands[land].fog;
+            if self.day > 1 && self.rng.chance((if wet { 0.6 } else { 0.25 } * more).min(0.9)) {
                 self.ext.nature.fog_day = self.day;
                 if near {
                     self.toast("Morning fog", "The hill is only a rumour until noon.", [200, 206, 214]);
@@ -197,21 +200,29 @@ impl Game {
             let calm = was > 0 && self.rng.chance(0.5);
             let roll = self.rng.f();
             let early = self.day == 1 && self.time < 0.35;
+            let (storm, rain) = (self.world.now.storm, self.world.now.rain);
             let (sky, lo, hi) = if early || calm {
                 (0, 150.0, 420.0)
-            } else if roll < 0.18 {
+            } else if roll < storm {
                 (2, 60.0, 150.0)
-            } else if roll < 0.45 {
+            } else if roll < storm + rain {
                 (1, 90.0, 240.0)
             } else {
                 (0, 150.0, 420.0)
             };
             n.sky = sky;
             n.spell = self.rng.range(lo, hi);
-            n.wind_to = self.rng.range(-0.6, 0.6) * if sky == 2 { 1.6 } else { 1.0 };
+            n.wind_to = self.rng.range(-0.6, 0.6) * if sky == 2 { 1.6 } else { 1.0 } * self.world.now.wind;
+            if sky == 2 && falls == Falls::Snow {
+                // A blizzard always blows.
+                n.wind_to = n.wind_to.signum() * n.wind_to.abs().max(0.8);
+            }
             n.wind_to = n.wind_to.clamp(-1.0, 1.0);
             if sky != was && sky > 0 && near {
                 let (t, b) = match (sky, falls) {
+                    (2, Falls::Snow) => {
+                        ("A blizzard is coming", "You will not see far in it. Stay near a fire.")
+                    }
                     (2, _) => {
                         ("A storm is coming", "Lightning looks for tall trees. The Dimmers will stay home.")
                     }
@@ -236,7 +247,8 @@ impl Game {
         let morning = !(0.1..=0.96).contains(&t);
         let fog = if n.fog_day == self.day && morning { 0.8 } else { 0.0 };
         w.fog += (fog - w.fog).clamp(-0.02 * DT, 0.05 * DT);
-        if w.storm {
+        // No lightning in the snow.
+        if w.storm && falls != Falls::Snow {
             w.flash -= DT;
             if w.flash <= 0.0 {
                 w.flash = self.rng.range(5.0, 16.0);
@@ -261,7 +273,12 @@ impl Game {
                 let top = self.world.surface_at(x);
                 let falls = self.world.falls(x);
                 if falls == Falls::Snow {
+                    // It stays as ground only where it always has. Elsewhere it lies on the grass
+                    // for the winter and melts (season.rs, drawn by gfx/season.rs).
+                    let country = self.world.climate_at(x);
+                    let stays = country == 1 || country == 6 && top < super::clime::COLD_ROW;
                     if s < 2
+                        && stays
                         && self.world.get(x, top) == tile::GRASS
                         && self.world.get(x, top - 1) == tile::AIR
                     {
@@ -275,7 +292,7 @@ impl Game {
                 for y in top - 3..=top + 1 {
                     if self.world.get(x, y) == tile::BARLEY {
                         let m = self.world.meta(x, y);
-                        if m < 3 {
+                        if m < 3 && self.crop_pace(x, y) > self.rng.f() {
                             self.world.set_meta(x, y, m + 1);
                         }
                     }
@@ -283,7 +300,11 @@ impl Game {
                 // The highest water under open sky.
                 if let Some(y) = (top - 2..top + 8).find(|y| self.world.liquid(x, *y).0 > 0) {
                     let (a, lava) = self.world.liquid(x, y);
-                    if lava || self.world.solid(x, y) {
+                    // What falls on a full lake runs off as fast as it comes, and what falls on
+                    // ice stays out of the water.
+                    let brim = self.world.water_at(x).is_some_and(|w| y <= w.level) && a >= FULL;
+                    let iced = (top - 3..y).any(|y| super::ice::is_ice(self.world.get(x, y)));
+                    if lava || brim || iced || self.world.solid(x, y) {
                         continue;
                     }
                     if a < FULL {
@@ -1561,6 +1582,11 @@ mod tests {
     fn weather_is_deterministic_and_changes() {
         let mut a = Game::new(3);
         let mut b = Game::new(3);
+        for g in [&mut a, &mut b] {
+            // Every day like every other. What the seasons make of it has a test of its own.
+            g.ext.year.still = true;
+            g.now_fit();
+        }
         let (mut rain, mut storm, mut fog) = (false, false, false);
         for _ in 0..(DAY_SECS * 4.0 / DT) as usize {
             for g in [&mut a, &mut b] {
@@ -1586,8 +1612,47 @@ mod tests {
     }
 
     #[test]
+    fn every_season_has_its_own_weather() {
+        let mut g = Game::new(3);
+        g.stand_in(0);
+        // Seconds of storm, of lightning in it, of snow and of fog, by season, over some years.
+        let mut n = [[0.0f32; 4]; 4];
+        for _ in 0..(DAY_SECS * 24.0 * 6.0 / DT) as usize {
+            g.tick += 1;
+            g.time += DT / DAY_SECS;
+            if g.time >= 1.0 {
+                g.time -= 1.0;
+                g.day += 1;
+            }
+            if g.tick.is_multiple_of(60) {
+                g.now_fit();
+            }
+            g.weather_tick();
+            g.fx.clear();
+            let w = g.ext.nature.weather;
+            let snow = g.world.falls(g.player.body.pos.x as i32) == Falls::Snow && w.rain > 0.2;
+            let of = &mut n[g.world.now.season as usize];
+            for (n, on) in of.iter_mut().zip([w.storm, w.storm && snow && w.flash < 20.0, snow, w.fog > 0.3])
+            {
+                *n += f32::from(u8::from(on)) * DT;
+            }
+        }
+        let [spring, summer, autumn, winter] = n;
+        assert!(
+            summer[0] > spring[0] * 1.3 && summer[0] > winter[0] * 1.3,
+            "storms build in the heat: {n:?}"
+        );
+        assert!(summer[2] == 0.0 && winter[2] > DAY_SECS, "snow is for the winter: {n:?}");
+        assert!(winter[1] == 0.0, "no lightning in a blizzard: {n:?}");
+        assert!(autumn[3] > summer[3] * 1.4, "mist is for the autumn: {n:?}");
+        assert!(n.iter().all(|s| s[0] > 60.0), "and none is without a storm: {n:?}");
+    }
+
+    #[test]
     fn rain_grows_barley() {
         let mut g = Game::new(4);
+        // Late in spring: it rests while it is cold.
+        g.set_date(5.0);
         let (hx, _) = g.world.hearth;
         let x = hx + 6;
         let y = g.world.surface_at(x) - 1;

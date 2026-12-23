@@ -836,6 +836,7 @@ pub fn icon(id: ItemId) -> Canvas {
         }
         ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. } => tool(id, &d.kind, t),
         ItemKind::Rod(_) => rod(id),
+        ItemKind::Auger => super::season::auger_icon(),
         ItemKind::Use(_) => usable(id),
         ItemKind::Blade { .. } => blade(id, t),
         ItemKind::Bow { .. } => bow(id, t),
@@ -2315,6 +2316,7 @@ pub enum Hold {
     Torch,
     Rod,
     Horn,
+    Auger,
     Other,
 }
 
@@ -2327,6 +2329,7 @@ pub fn hold(id: ItemId) -> Hold {
         ItemKind::Shovel { .. } => Hold::Shovel,
         ItemKind::Bow { .. } => Hold::Bow,
         ItemKind::Rod(_) => Hold::Rod,
+        ItemKind::Auger => Hold::Auger,
         ItemKind::Horn { .. } => Hold::Horn,
         ItemKind::Blade { .. } if n.starts_with("spear") => Hold::Spear,
         ItemKind::Blade { .. }
@@ -2489,6 +2492,7 @@ pub fn held(id: ItemId) -> Option<Canvas> {
             c.line((4.0, 29.0), (4.0, 1.0), 1.1, t).rect(3, 22, 2, 3, DARKWOOD).rect(2, 23, 1, 2, METAL);
             c.finish(0.8, true)
         }
+        Hold::Auger => super::season::auger_held(),
         Hold::Horn | Hold::Other => return None,
     };
     Some(c)
