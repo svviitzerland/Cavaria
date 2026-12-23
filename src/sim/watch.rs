@@ -169,7 +169,7 @@ impl Game {
     }
 
     /// Someone hurt is lying at home: bring them something and sit with them a moment.
-    pub(super) fn tend(&mut self, i: usize, from: P) -> bool {
+    pub(super) fn go_bandage(&mut self, i: usize, from: P) -> bool {
         let tick = self.tick;
         let patient = self
             .kin

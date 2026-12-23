@@ -1,0 +1,55 @@
+// What can make a Kin ill, how it shows and what helps. Read by src/sim/ails.rs.
+//   cause:    Cold (wet or freezing), Food (something raw or doubtful), Spores (time among
+//             mushrooms underground), Wound (a hurt left alone), Hush (touched by the Hush),
+//             Worn (no sleep for far too long).
+//   hours:    how long it lasts when all goes well. A day has 24.
+//   peak:     how bad it gets on its own, 0..100. From 45 on they stay in bed.
+//   neglect:  how much worse each hour makes it with no rest, no food and no warmth.
+//   deadly:   whether neglect can kill in the end.
+//   catching: chance an hour of passing it to someone close by.
+//   signs:    what they are seen doing, before anyone reads a word.
+//   cure:     what to give them. The first that is in the Stores is brought by a kind Kin.
+[
+ (name: "shivers", label: "The shivers", cause: Cold, hours: 30, peak: 48, neglect: 2.3, deadly: true, catching: 0.03,
+  signs: [Shiver, Sneeze, RubArms], tint: (150, 180, 235), cure: ["soup", "stew", "chowder", "tea"],
+  text: "Got cold and wet. Wants a warm room, a bed and something hot.",
+  first: ["Achoo. It is nothing.", "Is it cold, or is it me?", "My socks are never drying again."],
+  worse: ["I cannot stop shaking.", "Bring the fire closer. Closer."],
+  better: ["I can feel my toes. All ten. I counted.", "Warm at last."],
+  died: "The cold got into them and stayed."),
+ (name: "belly", label: "Bad belly", cause: Food, hours: 11, peak: 42, neglect: 1.4, deadly: false, catching: 0.0,
+  signs: [HoldBelly, Slump, HoldBelly], tint: (150, 210, 120), cure: ["tea", "bread", "berry"],
+  text: "Ate something doubtful. It passes. Tea or bread settles it.",
+  first: ["That mushroom had a look about it.", "My belly is making weather."],
+  worse: ["Nobody talk about food.", "The floor is a good place. I live here now."],
+  better: ["I could eat. Not that. But I could eat.", "The storm has passed."],
+  died: ""),
+ (name: "spores", label: "Spore cough", cause: Spores, hours: 44, peak: 52, neglect: 1.9, deadly: true, catching: 0.02,
+  signs: [Cough, Cough, HoldChest], tint: (140, 230, 160), cure: ["tea", "jam", "soup"],
+  text: "Breathed in too much of the glowing woods. Wants clean air, rest and tea.",
+  first: ["Ahem. Glitter in my throat.", "I coughed and it was green. Is that good?"],
+  worse: ["It is like breathing moss.", "I need to sit. And cough. And sit."],
+  better: ["Clear as a whistle. Listen. Hoo.", "No more glitter."],
+  died: "The spores took root, and no help came."),
+ (name: "wound", label: "Wound fever", cause: Wound, hours: 40, peak: 58, neglect: 2.4, deadly: true, catching: 0.0,
+  signs: [Limp, HoldArm, WipeBrow], tint: (240, 120, 100), cure: ["tonic_red", "resin", "rag", "stew"],
+  text: "A hurt that was never seen to. Wants a clean dressing and bed.",
+  first: ["It is only a scratch. A hot scratch.", "It stings more than it did."],
+  worse: ["Everything is too warm.", "I keep seeing my grandmother. She is cross."],
+  better: ["It itches. That is good, is it not?", "New skin. Fancy."],
+  died: "A wound that nobody tended took them."),
+ (name: "quiet", label: "The quiet", cause: Hush, hours: 34, peak: 46, neglect: 1.6, deadly: false, catching: 0.0,
+  signs: [Stare, Slump, Stare], tint: (150, 150, 190), cure: ["jam", "tea", "pie"],
+  text: "The Hush brushed past them and took their words. Firelight and company bring them back.",
+  first: ["...", "I had a word for this."],
+  worse: ["...", "It is so still in here."],
+  better: ["Oh! There are my words.", "Did I miss much? I have so much to say."],
+  died: ""),
+ (name: "worn", label: "Worn through", cause: Worn, hours: 16, peak: 40, neglect: 1.0, deadly: false, catching: 0.0,
+  signs: [RubEyes, Yawn, Slump], tint: (170, 160, 200), cure: ["bread", "pie", "stew"],
+  text: "Went without sleep for too long. Only sleep mends it.",
+  first: ["I put salt in my boots this morning.", "Who moved the ground?"],
+  worse: ["I am awake. I am. What was the question?"],
+  better: ["I slept like a stone. A lazy one.", "The world has edges again."],
+  died: ""),
+]

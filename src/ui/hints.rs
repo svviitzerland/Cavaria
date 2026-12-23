@@ -3,7 +3,7 @@
 //! shown again. The prompts themselves live in assets/data/hints.ron.
 use super::hud::{AlertKind, ease_back, with_a};
 use super::pen::{GOLD, GOOD, INK, Icon, Pen, rect};
-use crate::gfx::scene::Camera;
+use crate::gfx::camera::Camera;
 use crate::sim::db::{
     Ai, ItemId, ItemKind, Station, TileId, Tool, db, find_item, find_tile, item_def, tile, tile_def,
 };
@@ -70,6 +70,10 @@ pub enum Cond {
     BagFull,
     AtHome,
     IdleKin,
+    /// Someone is plainly ill.
+    SickKin,
+    /// Someone got well again.
+    Mended,
     KinCount(usize),
     Drops,
     Chopping,
@@ -134,6 +138,8 @@ pub struct Ctx {
     pub tree: Option<Vec2>,
     pub drop: Option<Vec2>,
     pub idle_kin: Option<Vec2>,
+    pub sick: bool,
+    pub mended: bool,
     pub kin: usize,
     pub player: Vec2,
     pub hearth: Vec2,
@@ -193,6 +199,8 @@ impl Cond {
             Cond::BagFull => c.bag_full,
             Cond::AtHome => c.home,
             Cond::IdleKin => c.idle_kin.is_some(),
+            Cond::SickKin => c.sick,
+            Cond::Mended => c.mended,
             Cond::KinCount(n) => c.kin >= *n,
             Cond::Drops => c.drop.is_some(),
             Cond::Chopping => c.chopping,
@@ -310,6 +318,8 @@ impl Ctx {
             tree,
             drop,
             idle_kin,
+            sick: g.kin.iter().any(|k| g.illness(k.id) >= crate::sim::ails::SHOWS),
+            mended: g.ext.life.mended > 0,
             kin: g.kin.len(),
             player: pl.body.pos - vec2(0.0, pl.body.h + 0.6),
             hearth: vec2(hx as f32 + 0.5, hy as f32 - 0.5),

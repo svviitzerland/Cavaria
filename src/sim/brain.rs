@@ -86,6 +86,8 @@ pub enum Aid {
     /// Bringing a hurt Kin something, or taking a digger's load off them.
     Tend,
     Haul,
+    /// A few minutes off after a good stint.
+    Break,
 }
 impl Aid {
     /// Walking for no reason but to pass the time.
@@ -546,7 +548,7 @@ impl Game {
             Chore::Beds => self.make_beds(i, from),
             Chore::Light => self.light_up(i, from),
             Chore::Haul => self.haul(i, from),
-            Chore::Tend => self.tend(i, from),
+            Chore::Tend => self.go_bandage(i, from),
             Chore::Preserve => self.preserve(i, from),
             Chore::Upgrade => self.upgrade_tools(i, from),
             Chore::Stock => self.stock_up(i, from),

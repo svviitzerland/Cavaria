@@ -13,11 +13,10 @@ struct Globals {
   hush: f32,         // colour drained from the world
   hurt: f32,
   fade: f32,
-  climate: f32,
   surface: f32,      // ground level in tiles near the camera
-  clock: f32,        // day fraction
   ring_n: f32,
   flash: f32,
+  _a: f32, _b: f32,
   cave: vec4f, // old shape, new shape, progress
   weather: vec4f, // rain, wind, fog, storm
   bolt: vec4f,    // lightning: screen x fraction, seed, strength; w = wind drift (integral of wind)
@@ -42,3 +41,5 @@ fn fbm(p: vec2f) -> f32 {
   return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.27 + vnoise(p * 4.1 + 3.7) * 0.15 + vnoise(p * 8.2) * 0.08;
 }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.26, 0.60, 0.14)); }
+fn h1(x: f32, s: f32) -> f32 { return hash(vec2f(x, s)); }
+const PI: f32 = 3.14159265;

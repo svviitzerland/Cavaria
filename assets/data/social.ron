@@ -1,0 +1,25 @@
+// Why two Kin fall out. Each cause is something that really happened between them; the
+// simulation notes it when it does (src/sim/social.rs). {it} is the thing it was about.
+//   heat:  how much it stings, 0..100. It cools by itself, faster with a kind heart about.
+//   say:   what the one who was wronged says, and reply what the other answers.
+//   told:  how the chronicle puts it: "Bram and Wren fell out ..."
+[
+ (name: "last_bite", heat: 40, told: "over the last {it}",
+  say: ["That was the last {it}. The LAST one.", "I walked home for that {it}.", "Did you save me any {it}? You did not."],
+  reply: ["It looked lonely.", "You snooze, I chew.", "There was a last one?"]),
+ (name: "bed", heat: 55, told: "over a bed",
+  say: ["That is my bed. My dent is in it!", "Somebody has been sleeping in my bed. You.", "I was away for one night. One."],
+  reply: ["It was empty. Beds do not wait.", "I did not see a name on it.", "It is a very good dent."]),
+ (name: "left_behind", heat: 70, told: "over who ran and who did not",
+  say: ["You ran. I was right there, and you ran.", "I called you. Twice.", "I saw your boots. Going the other way."],
+  reply: ["I was fetching help! In that direction!", "My legs decided. I was not asked.", "There were teeth. So many teeth."]),
+ (name: "snoring", heat: 28, told: "over the snoring",
+  say: ["You snore like a cave-in.", "I counted all night. You never missed one.", "The roof shook. I checked."],
+  reply: ["I was awake. I heard nothing.", "That was you.", "That is my breathing. I need it."]),
+ (name: "mud", heat: 24, told: "over muddy boots",
+  say: ["I swept that floor. This morning. With a broom.", "Boots! Look at your boots!", "The rain goes outside. You bring it inside."],
+  reply: ["It is a dirt floor.", "I wiped them. On the rug.", "Mud is only soft stone."]),
+ (name: "sharp_words", heat: 32, told: "over something said by the fire",
+  say: ["Say that again about my hat.", "I heard what you said. Everybody heard.", "You meant me. I know you meant me."],
+  reply: ["I said it is a brave hat.", "I was talking about a turnip.", "If the boot fits."]),
+]

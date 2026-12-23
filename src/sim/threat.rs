@@ -90,7 +90,7 @@ impl Game {
         let own = k.gear.weapon.and_then(value);
         let shared = || self.stores.iter().filter_map(|(it, _)| value(it)).max_by(|a, b| a.0.total_cmp(&b.0));
         let (arm, bow) = own.or_else(shared).unwrap_or((4.0 + f32::from(self.best_tier) * 2.0, false));
-        let strong = k.might();
+        let strong = k.might() * self.brawn(i);
         ((arm + k.skills[4] * 1.2) * strong * (1.0 + self.boons.of(Boon::Might)), bow)
     }
 
@@ -350,7 +350,7 @@ impl Game {
     }
 
     /// Beside a player a Warden is fought at arm's length: whoever walks with them steps out of its
-    /// jaws, and `step_in` brings them back for the next blow.
+    /// jaws, and `close_in` brings them back for the next blow.
     pub(super) fn step_out(&mut self, i: usize, j: usize) {
         let (k, m) = (&self.kin[i], &self.mobs[j]);
         let caught = m.def().boss && m.body.dist_to_box(k.body.center()) < 0.5;
@@ -371,7 +371,7 @@ impl Game {
     }
 
     /// Up to arm's length of what is after the player Kin `i` walks with. True while on the way.
-    pub(super) fn step_in(&mut self, i: usize, j: usize) -> bool {
+    pub(super) fn close_in(&mut self, i: usize, j: usize) -> bool {
         let (k, foe) = (&self.kin[i], self.mobs[j].body.clone());
         let fit = !k.has(Trait::Timid) && k.hp > k.max_hp() * 0.35 && !matches!(k.task, Task::Help(_));
         if !fit || self.leader_of(k.id).is_none_or(|p| foe.dist_to_box(p) > 6.0) {
@@ -459,7 +459,7 @@ impl Game {
         let w = &self.world;
         let rules = path::Rules { max: 2500, spent: Some(&self.ext.brain.nodes), ..Default::default() };
         let r = path::route(w, from, at, &rules, |p, _| {
-            (p.0 - at.0).abs() <= 3 && (p.1 - at.1).abs() <= 2 && path::stands(w, p.0, p.1, true)
+            (p.0 - at.0).abs() <= 3 && (p.1 - at.1).abs() <= 2 && path::beside(w, p, at)
         });
         let Some((r, _)) = r else { return false };
         let k = &mut self.kin[i];

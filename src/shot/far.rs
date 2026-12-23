@@ -1,7 +1,7 @@
 //! Shots of the endless mountain: its rock, places, creatures and further lands.
 use crate::shot::{Studio, go_climate};
 use crate::sim::body::Body;
-use crate::sim::db::{BiomeId, creature, tile, tile_def};
+use crate::sim::db::{BiomeId, creature, db, tile, tile_def};
 use crate::sim::game::Game;
 use crate::sim::player::Input;
 use crate::sim::world::{H, PlaceKind, R, region_of};
@@ -66,10 +66,45 @@ fn floor_in(g: &Game, k: (i32, i32), ok: impl Fn(i32, i32) -> bool) -> Option<(i
     best
 }
 
+/// An empty hall in a biome, dark but for the player's lamp: what the far view behind it is like.
+fn hall(biome: &str, g: &mut Game, s: &mut Studio) {
+    let named = |b: &BiomeId| format!("{b:?}").to_lowercase() == biome;
+    let want = db().biomes.iter().map(|b| b.id).find(named).expect("a biome");
+    for (r, y) in (0..40).flat_map(|r| [r, -r]).flat_map(|r| (0..24).map(move |k| (r, 150 + k * 90))) {
+        let x = r * R + R / 2;
+        if g.world.biome_at(x, y) != want || g.world.biome_at(x, y - 20) != want {
+            continue;
+        }
+        for k in [(r, y.div_euclid(H)), (r, y.div_euclid(H) - 1)] {
+            g.world.ensure(k);
+        }
+        stand(g, s, x, y);
+        // A second hall under the first, as caverns are open below too, and no wall behind either.
+        for (x0, y0, x1, y1) in [(x - 34, y - 20, x + 34, y), (x + 4, y + 2, x + 34, y + 16)] {
+            g.hollow(x0, y0, x1, y1);
+            (y0..=y1).for_each(|y| (x0..=x1).for_each(|x| g.world.put_wall(x, y, 0)));
+        }
+        g.mobs.clear();
+        s.run(g, 2.0, &look(g, vec2(3.0, 0.0)));
+        g.mobs.clear();
+        return;
+    }
+}
+
 /// Sets up one of these scenes. False when the name is not one of them.
 pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
     let num = |p: &str| name.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
     g.time = 0.3;
+    if let Some(d) = num("border") {
+        // `d` tiles east of the first border in the east, less ten tens: border10 is right on it.
+        let home = g.world.hearth.0;
+        let edge = (home..home + 2000).find(|&x| g.world.climate_at(x) != g.world.climate_at(home));
+        let x = edge.unwrap_or(home) + (d - 10) * 10;
+        stand(g, s, x, g.world.surface_at(x) - 1);
+        g.time = 0.3;
+        s.run(g, 2.0, &look(g, vec2(3.0, 0.0)));
+        return true;
+    }
     if let Some(c) = num("land") {
         go_climate(g, s, c as u8);
         s.run(g, 3.0, &look(g, vec2(3.0, 0.0)));
@@ -84,6 +119,10 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
         stand(g, s, x, y);
         light_up(g, x, y);
         s.run(g, 2.0, &look(g, vec2(3.0, 0.0)));
+        return true;
+    }
+    if let Some(b) = name.strip_prefix("view_") {
+        hall(b, g, s);
         return true;
     }
     if let Some(b) = name.strip_prefix("biome_") {

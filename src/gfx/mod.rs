@@ -1,14 +1,23 @@
 //! Rendering: procedural art, lighting and the GPU pipeline.
+pub mod acts;
+pub mod air;
+pub mod angling;
 pub mod anim;
 pub mod arrive;
 pub mod art;
 pub mod atlas;
+pub mod backdrop;
+mod beasts;
+pub mod camera;
 pub mod canvas;
 pub mod far_art;
 pub mod flora;
 pub mod fx;
+pub mod layers;
 pub mod light;
 pub mod logo;
+pub mod passing;
 pub mod renderer;
 pub mod scene;
 pub mod terrain;
+pub mod vista;

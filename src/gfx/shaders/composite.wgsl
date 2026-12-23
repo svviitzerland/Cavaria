@@ -2,8 +2,17 @@
 @group(0) @binding(1) var albedo: texture_2d<f32>;
 @group(0) @binding(2) var normal: texture_2d<f32>;
 @group(0) @binding(3) var light: texture_2d<f32>;   // rgb light, a solidity, one texel per tile
-@group(0) @binding(4) var tiles: texture_2d<f32>;   // r liquid level, g lava, b open sky
+@group(0) @binding(4) var tiles: texture_2d<f32>;   // r liquid level, g lava, b open sky, a room around
 @group(0) @binding(5) var samp: sampler;
+
+// The near picture: its own light, and how much of what lies far behind comes through, colour by colour.
+struct Near { c: vec3f, thru: vec3f };
+struct Out {
+  @location(0) c: vec4f,
+  @location(1) thru: vec4f, // a 0 the open country behind, 1 a far view below
+};
+// Lays a veil of a colour over the near picture and what is behind it.
+fn veil(n: Near, c: vec3f, k: f32) -> Near { return Near(mix(n.c, c, k), n.thru * (1.0 - k)); }
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -32,11 +41,14 @@ fn tile_at(t: vec2i) -> vec4f {
 }
 fn steps(v: f32, n: f32) -> f32 { return floor(v * n) / n; }
 
-fn abyss(p: vec2f, l: vec3f) -> vec3f { return rock(p, l); }
+// How much of the ground around a spot is open, smoothed over the tiles.
+fn room_at(tile: vec2f) -> f32 {
+  return textureSampleLevel(tiles, samp, (tile - g.light_at) / g.light_n, 0.0).a;
+}
 
-@fragment fn fs(@builtin(position) frag: vec4f) -> @location(0) vec4f {
-  var p = floor(frag.xy);
-  var world = p + g.cam;
+@fragment fn fs(@builtin(position) frag: vec4f) -> Out {
+  let p = floor(frag.xy);
+  let world = p + g.cam;
 
   // Echo rings bend, light up and make ore glint.
   var ring_light = vec3f(0.0);
@@ -84,10 +96,10 @@ fn abyss(p: vec2f, l: vec3f) -> vec3f { return rock(p, l); }
   let nn = (n.xy * 2.0 - 1.0) * step(0.004, n.x + n.y);
   let shade = clamp(1.0 + dot(nn, dir) * 1.15 - nn.y * 0.16, 0.25, 2.2);
 
-  var c: vec3f;
+  let sky = cell.b > 0.5;
+  var o = Near(vec3f(0.0), vec3f(1.0));
   if (a.a < 0.25) {
-    if (cell.b > 0.5) { c = sky(p); }
-    else { c = abyss(p, l); }
+    if (!sky) { o = behind(world, l, room_at(tile)); }
   } else {
     var lit = l + ring_light;
     if (a.a < 0.75) {
@@ -97,21 +109,22 @@ fn abyss(p: vec2f, l: vec3f) -> vec3f { return rock(p, l); }
     }
     // Glowing veins inside unlit rock stay hidden until light reaches them.
     let shown = mix(1.0, clamp(lv * 10.0, 0.0, 1.0), smoothstep(0.7, 0.98, l4.a));
-    c = a.rgb * lit * shade + a.rgb * n.w * 1.5 * shown;
-    c += a.rgb * n.z * glint * 2.6 + vec3f(n.z * glint * 0.10);
+    let c = a.rgb * lit * shade + a.rgb * n.w * 1.5 * shown;
+    o = Near(c + a.rgb * n.z * glint * 2.6 + vec3f(n.z * glint * 0.10), vec3f(0.0));
   }
   if (wet) {
     if (lava) {
       let f = fbm(vec2f(world.x * 0.05 + g.time * 0.12, world.y * 0.07 - g.time * 0.05));
       let k = steps(f + 0.10 * sin(g.time + world.x * 0.04), 7.0);
-      c = mix(vec3f(0.55, 0.05, 0.01), vec3f(2.2, 0.95, 0.20), smoothstep(0.35, 0.68, k));
-      if (fy < top + 1.2 && above.r <= 0.02) { c = vec3f(2.8, 1.7, 0.6); }
+      o = Near(mix(vec3f(0.55, 0.05, 0.01), vec3f(2.2, 0.95, 0.20), smoothstep(0.35, 0.68, k)), vec3f(0.0));
+      if (fy < top + 1.2 && above.r <= 0.02) { o.c = vec3f(2.8, 1.7, 0.6); }
     } else {
       let caustic = steps(vnoise(vec2f(world.x * 0.10 + g.time * 0.5, world.y * 0.16 - g.time * 0.3)), 5.0);
-      c = c * vec3f(0.42, 0.74, 0.86) + (l + ring_light) * vec3f(0.018, 0.085, 0.115) * (0.8 + caustic * 0.7);
-      if (fy < top + 1.0 && above.r <= 0.02) { c += l * vec3f(0.30, 0.46, 0.50) + vec3f(0.004, 0.010, 0.014); }
+      let tint = vec3f(0.42, 0.74, 0.86);
+      o = Near(o.c * tint + (l + ring_light) * vec3f(0.018, 0.085, 0.115) * (0.8 + caustic * 0.7), o.thru * tint);
+      if (fy < top + 1.0 && above.r <= 0.02) { o.c += l * vec3f(0.30, 0.46, 0.50) + vec3f(0.004, 0.010, 0.014); }
     }
   }
-  c = weather_over(c, p, world, cell.b, l, a.a);
-  return vec4f(c + ring_glow, 1.0);
+  if (sky) { o = weather_over(fen_mist(o, world, l), p, world, l); }
+  return Out(vec4f(o.c + ring_glow, 1.0), vec4f(o.thru, select(1.0, 0.0, sky)));
 }

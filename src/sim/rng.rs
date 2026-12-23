@@ -39,10 +39,36 @@ impl Rng {
     }
 }
 
+/// Sine, the same to the last bit on every machine. The system's own may round another way, and
+/// ground made on a server has to be what a guest's machine makes of the same seed.
+pub fn sine(x: f32) -> f32 {
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    let x = f64::from(x);
+    let t = x - (x / TAU).round() * TAU;
+    let t = if t.abs() > FRAC_PI_2 { PI.copysign(t) - t } else { t };
+    // The series, from its smallest term up.
+    let q = t * t;
+    let s = (1..=9).rev().fold(1.0, |s, k| 1.0 - s * q / f64::from(2 * k * (2 * k + 1)));
+    (t * s) as f32
+}
+
 /// Stateless hash for per-tile variation.
 pub fn hash2(x: i32, y: i32) -> u32 {
     let mut h = (x as u32).wrapping_mul(0x85EB_CA6B) ^ (y as u32).wrapping_mul(0xC2B2_AE35);
     h ^= h >> 15;
     h = h.wrapping_mul(0x27D4_EB2F);
     h ^ (h >> 13)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sine_is_a_sine() {
+        for i in -40_000..40_000 {
+            let x = i as f32 * 2.61;
+            assert!((sine(x) - x.sin()).abs() < 2e-7, "{x}: {} {}", sine(x), x.sin());
+        }
+    }
 }

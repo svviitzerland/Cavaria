@@ -249,6 +249,8 @@ struct Column {
 /// somebody comes near, and folded away, compressed, when everybody has left.
 pub struct World {
     pub seed: u64,
+    /// Which generator makes this world's ground: the number of the day it was made, for good.
+    pub generator: u16,
     pub name: String,
     pub climate: u8,
     pub omen: Omen,
@@ -284,6 +286,11 @@ pub struct World {
     /// at (rooms.rs). Ordered, so the rooms come out the same on every machine.
     pub edits: BTreeSet<(i32, i32)>,
     pub fresh: Vec<Rk>,
+}
+
+/// How far the borders between biomes of a layer stand to one side in a row, so none is straight.
+fn leaning(y: i32) -> i32 {
+    (super::rng::sine(y as f32 * 0.07) * 9.0) as i32
 }
 
 /// Side of a chunk, the unit in which changed ground is sent over the network.
@@ -342,6 +349,7 @@ impl World {
     pub fn empty(seed: u64) -> Self {
         World {
             seed,
+            generator: super::worldgen::GENERATOR,
             name: String::new(),
             climate: 0,
             omen: Omen::Plenty,
@@ -369,6 +377,7 @@ impl World {
     /// The same mountain without any ground in it: what the generator starts from.
     pub fn plan(&self) -> World {
         World {
+            generator: self.generator,
             name: self.name.clone(),
             climate: self.climate,
             omen: self.omen,
@@ -611,6 +620,12 @@ impl World {
         self.ready.remove(&(r, b));
         g
     }
+    /// Gives a region that is being made its rock and its back walls, all at once.
+    pub(super) fn fill(&mut self, k: Rk, fg: Vec<u8>, bg: Vec<u8>) {
+        if let Some((g, _)) = self.at_mut(k.0 * R, k.1 * H) {
+            (g.fg, g.bg) = (fg, bg);
+        }
+    }
     /// Every region, folded.
     fn folded(&self) -> BTreeMap<Rk, Vec<u8>> {
         let mut all = self.cold.clone();
@@ -816,10 +831,9 @@ impl World {
     pub fn old(&self) -> bool {
         self.layers.last().is_none_or(|l| l.bottom <= H)
     }
-    /// Which 240-wide stretch of a layer a spot is in, counted from home.
-    fn stretch(&self, x: i32, y: i32) -> i32 {
-        let dx = x - self.hearth.0 + ((y as f32 * 0.07).sin() * 9.0) as i32;
-        (dx + 120).div_euclid(240)
+    /// Which 240-wide stretch of a layer a spot is in, counted from home. `lean` is `leaning(y)`.
+    fn stretch(&self, x: i32, lean: i32) -> i32 {
+        (x - self.hearth.0 + lean + 120).div_euclid(240)
     }
     pub fn biome_at(&self, x: i32, y: i32) -> BiomeId {
         if y < 140 && y < self.surface_at(x) + 12 {
@@ -828,10 +842,30 @@ impl World {
         if y >= self.below() {
             return self.stratum_biome(self.stratum_at(y));
         }
-        let i = self.layer_index(y);
+        self.layer_biome(self.layer_index(y), self.stretch(x, leaning(y)))
+    }
+    /// The biomes along one row of a region: what `biome_at` says of each tile, in far less time.
+    pub(super) fn biomes_along(&self, x0: i32, y: i32, out: &mut Vec<BiomeId>) {
+        let whole = (y >= self.below()).then(|| self.stratum_biome(self.stratum_at(y)));
+        let (layer, lean) = (self.layer_index(y), leaning(y));
+        let mut last = None;
+        for x in x0..x0 + R {
+            out.push(if y < 140 && y < self.surface_at(x) + 12 {
+                BiomeId::Surface
+            } else if let Some(b) = whole {
+                b
+            } else {
+                let cell = self.stretch(x, lean);
+                match last {
+                    Some((c, b)) if c == cell => b,
+                    _ => last.insert((cell, self.layer_biome(layer, cell))).1,
+                }
+            });
+        }
+    }
+    fn layer_biome(&self, i: usize, cell: i32) -> BiomeId {
         let Some(l) = self.layers.get(i) else { return BiomeId::Hush };
         // Home keeps its own biome; further out it trades places with its sisters, always on one side first.
-        let cell = self.stretch(x, y);
         let h = hash2(self.seed as i32 ^ (cell * 7919), i as i32 + 5);
         let side = if hash2(self.seed as i32, i as i32 + 5) & 1 == 0 { 1 } else { -1 };
         let other = match cell {

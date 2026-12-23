@@ -41,7 +41,7 @@ impl Game {
                 && (q.1 - me.1).abs() <= 2
                 && q != me
                 && !spots.contains(&q)
-                && path::stands(w, q.0, q.1, true)
+                && path::beside(w, q, me)
         });
         let Some(r) = r else { return false };
         let k = &mut self.kin[i];

@@ -66,6 +66,36 @@ fn hall(g: &mut Game, n: usize) -> P {
     (x, y)
 }
 
+/// Work and life share the day. After a good stint with nothing pressing they take a breather,
+/// which is when a scene may begin. Then they go on. With empty Stores they do not.
+#[test]
+fn after_a_good_stint_they_take_a_breather() {
+    let breaks = |hungry: bool| {
+        let mut g = village(7);
+        calm(&mut g);
+        g.tick = 40_000;
+        hall(&mut g, 1);
+        if hungry {
+            let all: Vec<_> = g.stores.iter().collect();
+            for (it, n) in all {
+                g.stores.take(it, n);
+            }
+        }
+        // Long enough ago for one, not for a second.
+        g.kin[0].gear.breath = g.tick - 9000;
+        let (mut on, mut times) = (false, 0);
+        for _ in 0..(40.0 / DT) as usize {
+            g.step(&Input::default());
+            let now = g.kin[0].gear.aid == Aid::Break;
+            times += u32::from(now && !on);
+            on = now;
+        }
+        (times, on)
+    };
+    assert_eq!(breaks(false), (1, false), "one breather, and back to work");
+    assert_eq!(breaks(true), (0, false), "food comes first");
+}
+
 // ---- homes ---------------------------------------------------------------------------------------
 
 /// With a player who does nothing but own a hut: the Kin find ground, build rooms with beds, move
@@ -318,13 +348,13 @@ fn a_full_digger_has_their_load_taken_and_the_hurt_are_seen_to() {
     g.kin[2].hp = hp;
     g.kin[2].task = Task::Rest;
     g.tick = 5000;
-    assert!(g.tend(0, (x + 23, y)), "nobody tends them");
+    assert!(g.go_bandage(0, (x + 23, y)), "nobody tends them");
     stand(&mut g, 0, (x + 15, y));
     g.kin[0].gear.care = Some(g.kin[2].id);
     g.bandage(0);
     assert!(g.kin[2].hp > hp + 10.0);
     g.kin[2].hp = hp;
-    assert!(!g.tend(0, (x + 15, y)), "not again so soon");
+    assert!(!g.go_bandage(0, (x + 15, y)), "not again so soon");
 }
 
 #[test]

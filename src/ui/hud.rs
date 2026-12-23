@@ -2,8 +2,8 @@
 use super::kin::{tag_pill, tag_style};
 use super::lore;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, rect};
+use crate::gfx::camera::{Camera, PX};
 use crate::gfx::renderer::Look;
-use crate::gfx::scene::Camera;
 use crate::sim::db::{
     Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item, item_def, tile, tile_def,
 };
@@ -329,6 +329,10 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
     if let Some(k) = g.kin.iter().find(|k| k.downed > 0.0 && k.body.center().distance(me) < 2.6) {
         return Some(format!("Help {} up", k.name));
     }
+    // life: medicine, asks and rows come before a chat.
+    if let Some(t) = super::life::hint(g) {
+        return Some(t).filter(|t| !t.is_empty());
+    }
     if let Some(k) = g.kin.iter().find(|k| k.body.center().distance(aim) < 0.9)
         && k.body.center().distance(me) < 8.0
     {
@@ -361,6 +365,7 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
                     "Set the key"
                 }
             }
+            tile::GRAVE => "Read the stone",
             tile::ECHOSTONE if g.world.meta(x, y) == 0 => "Listen",
             tile::CART if g.world.meta(x, y) == 0 => "Search the cart",
             tile::LIFT if g.world.meta(x, y) == 0 => "Mend the lift",
@@ -405,6 +410,8 @@ pub struct HudView<'a> {
     pub aim: Vec2,
     pub plan: Option<MarkKind>,
     pub words: &'a [crate::gfx::fx::Word],
+    /// What people say, and the fish just landed (gfx/acts.rs).
+    pub life: &'a crate::gfx::acts::Life,
     /// Frames a second and CPU milliseconds a frame, when the readout is on.
     pub fps: Option<(f32, f32)>,
     /// Playing together: the round trip in milliseconds, and whether the link is being redone.
@@ -415,18 +422,11 @@ pub struct HudView<'a> {
 pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     let g = v.g;
     let pl = &g.player;
-    // Floating words live in the world but are drawn crisply.
-    for w in v.words {
-        let at = v.cam.to_screen(w.at, v.win) / p.s;
-        let a = fade(w.t, w.life);
-        let lines = if w.big { p.wrap(&w.text, 260.0, 20.0) } else { vec![w.text.clone()] };
-        for (i, l) in lines.iter().enumerate() {
-            let y = at.y - (lines.len() - i) as f32 * 20.0;
-            p.centered(at.x, y, 20.0, l, [w.color[0], w.color[1], w.color[2], a]);
-        }
-    }
-    kin_tags(p, v);
+    let mut taken = kin_tags(p, v);
     room_tags(p, v);
+    // life: what lies over the world, and what is said, clear of the tags.
+    super::life::overlay(p, g, v.cam, v.win, v.life, &mut taken);
+    super::say::words(p, v.cam, v.win, v.words, &v.life.said, &taken);
     if v.plan.is_none() && pl.dead <= 0.0 && !p.over {
         dig_ring(p, v);
     }
@@ -520,7 +520,9 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         p.centered(p.w * 0.5, p.h * 0.24, 40.0, a, [c[0], c[1], c[2], al]);
         p.centered(p.w * 0.5, p.h * 0.24 + 46.0, 20.0, b, [244, 234, 214, al]);
     }
-    if pl.dead > 0.0 {
+    // life: nothing is written over the farewell of the last of them.
+    let farewell = v.g.ext.me.is_none() && pl.dead > crate::sim::anew::LULL - 8.0;
+    if pl.dead > 0.0 && !farewell {
         let (title, body) = if v.g.ext.me.is_none() {
             ("Nobody is left", "The fire still burns. Someone on the road will see it.")
         } else {
@@ -900,7 +902,7 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
         return;
     }
     let c = v.cam.to_screen(vec2(x as f32 + 0.5, y as f32 + 0.5), v.win) / p.s;
-    let size = v.cam.zoom * crate::gfx::scene::PX / p.s;
+    let size = v.cam.zoom * PX / p.s;
     let (power, ok) = d.power(tool);
     let hard = g.world.hard(x, y, t);
     let done = g.world.damage.get(&(x, y)).copied().unwrap_or(0.0) / hard;
@@ -1006,9 +1008,10 @@ fn alerts(p: &mut Pen, f: &Feed, top: f32) {
 }
 
 /// Names and thoughts over Kin near the pointer, and markers for anyone in trouble.
-fn kin_tags(p: &mut Pen, v: &HudView) {
+fn kin_tags(p: &mut Pen, v: &HudView) -> Vec<Rect> {
     // Tags already placed, so neighbours stack instead of overlapping.
     let mut taken: Vec<Rect> = vec![];
+    let asks = v.g.asking_me().map(|a| a.by);
     for k in &v.g.kin {
         let at = v.cam.to_screen(k.body.pos, v.win) / p.s;
         let on = at.x > 20.0 && at.x < p.w - 20.0 && at.y > 20.0 && at.y < p.h - 20.0;
@@ -1032,6 +1035,10 @@ fn kin_tags(p: &mut Pen, v: &HudView) {
             continue;
         }
         let near = v.aim.distance(k.body.center()) < 1.6;
+        // life: whoever speaks or asks has a plate there already.
+        if v.life.speaks(k.id) || asks == Some(k.id) {
+            continue;
+        }
         let (what, tag) = v.g.doing(k);
         if near {
             p.centered(at.x, at.y - 106.0, 20.0, &k.name, [255, 208, 120, 255]);
@@ -1058,6 +1065,7 @@ fn kin_tags(p: &mut Pen, v: &HudView) {
             }
         }
     }
+    taken
 }
 
 fn plan_bar(p: &mut Pen, g: &Game, k: MarkKind, y: f32) {

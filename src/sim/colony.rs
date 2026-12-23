@@ -68,6 +68,12 @@ pub struct Gear {
     /// Was due to think, but the tick's budget was spent: thinks on the next tick.
     #[serde(skip)]
     pub due: bool,
+    /// Has just finished a piece of work, and looks up at once rather than when their turn comes.
+    #[serde(skip)]
+    pub fresh: bool,
+    /// Tick of their last breather.
+    #[serde(skip)]
+    pub breath: u64,
     /// Thinks in a row stopped at the search ceiling. After a few, the next goes uncut.
     #[serde(skip)]
     pub cuts: u8,
@@ -198,12 +204,16 @@ pub struct Ext {
     pub waystones: std::collections::BTreeSet<P>,
     /// Sleepers' hollows whose sleeper has been beaten.
     pub giants_down: std::collections::BTreeSet<P>,
+    /// Which hollow each sleeper about belongs to, by creature id.
+    pub dens: std::collections::BTreeMap<u32, P>,
     /// Times everyone was lost, and the last day of peace for the wanderer who came after (anew.rs).
     pub wipes: u32,
     pub calm_day: u32,
     /// Where each player was over the last few seconds, for what follows them (denizens.rs).
     #[serde(skip)]
     pub trails: Vec<std::collections::VecDeque<Vec2>>,
+    /// Bodies, illness, feelings, scenes, asks, stones and catches (life.rs).
+    pub life: super::life::Life,
 }
 
 /// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.
@@ -637,6 +647,9 @@ impl Game {
         if k.downed > 0.0 {
             return ("Down! Needs help".into(), "!");
         }
+        if let Some(w) = self.life_words(k) {
+            return w;
+        }
         if k.asleep {
             return ("Sleeping".into(), "z");
         }
@@ -655,6 +668,7 @@ impl Game {
                 super::brain::Aid::Patrol => return ("Walking the rounds".into(), "guard"),
                 super::brain::Aid::Tend => return ("Going to help someone hurt".into(), "!"),
                 super::brain::Aid::Haul => return ("Taking a load off someone".into(), "carry"),
+                super::brain::Aid::Break => return ("Taking a breather".into(), "idle"),
                 _ => {}
             }
         }

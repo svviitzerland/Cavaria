@@ -3,9 +3,10 @@
 use crate::audio::Audio;
 use crate::client::{Client, Keys};
 use crate::gfx::atlas::Atlas;
+use crate::gfx::camera::Camera;
 use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
-use crate::gfx::scene::{Camera, Frame, Overlay};
+use crate::gfx::scene::{Frame, Overlay};
 use crate::sim::body::DT;
 use crate::sim::db::{creature, item, tile};
 use crate::sim::game::{Cmd, Game};
@@ -21,6 +22,7 @@ use winit::keyboard::KeyCode;
 mod anim;
 mod arrive;
 mod far;
+mod life;
 mod perf;
 mod settle;
 mod show;
@@ -43,7 +45,9 @@ impl Studio {
         let gpu = Gpu::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, &atlas);
         let mut cam = Camera::new(Vec2::ZERO);
         cam.zoom = (size.1 as f32 / 340.0).round().max(1.0);
-        Studio { gpu, atlas, frame: Frame::default(), fx: Effects::default(), cam, size }
+        let mut frame = Frame::default();
+        frame.far.patient = true;
+        Studio { gpu, atlas, frame, fx: Effects::default(), cam, size }
     }
     /// Runs the game for a while with fixed input, feeding effects.
     pub fn run(&mut self, g: &mut Game, secs: f32, input: &Input) {
@@ -61,7 +65,7 @@ impl Studio {
             if view.2 > 0 && g.tick.is_multiple_of(2) {
                 self.fx.ambient(&g.world, view);
             }
-            self.cam.follow(g.player.body.center(), input.aim, DT);
+            self.cam.follow(g, g.player.body.center(), input.aim, DT);
         }
     }
     pub fn snap(&mut self, g: &mut Game, ov: &Overlay, ui: &Batch, path: &str) {
@@ -69,16 +73,29 @@ impl Studio {
         let pos = g.player.body.pos;
         // A first pass with a long step lets slow colour fades settle.
         self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, 60.0);
-        let mut globals = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
-        globals.win = win.into();
+        self.take(g, ov, ui, path);
+    }
+    /// One frame as the game draws it, a tick after the one before.
+    fn take(&mut self, g: &mut Game, ov: &Overlay, ui: &Batch, path: &str) {
+        let win = vec2(self.size.0 as f32, self.size.1 as f32);
+        let pos = g.player.body.pos;
+        let globals = self.frame.build(g, &self.atlas, &mut self.cam, &self.fx, ov, win, pos, DT);
         let t = self.gpu.offscreen(self.size.0, self.size.1);
         let v = t.create_view(&wgpu::TextureViewDescriptor::default());
-        self.gpu.frame(&globals, &self.frame.light.map, [&self.frame.world, &self.frame.glow, ui], &v);
+        let f = &mut self.frame;
+        self.gpu.frame(&globals, &mut f.far, &f.light.map, [&f.world, &f.glow, ui], &v);
         let px = self.gpu.read(&t);
         write_png(path, &px, self.size);
     }
 }
 
+/// A client for pictures and measurements: it saves nothing, makes no sound and waits for the painter.
+fn quiet_client() -> Client {
+    let mut c = Client::new(Audio::recorder(), Settings::default());
+    c.save_enabled = false;
+    c.frame.far.patient = true;
+    c
+}
 fn teleport(g: &mut Game, s: &mut Studio, x: i32, y: i32) {
     g.command(Cmd::Travel(x, y));
     s.cam.pos = g.player.body.center();
@@ -110,7 +127,8 @@ pub fn go_climate(g: &mut Game, s: &mut Studio, climate: u8) -> bool {
     // The flattest stretch nearby makes the clearest view.
     let rough =
         |x: i32| (-3..=3).map(|k| (g.world.surface_at(x + k * 5) - g.world.surface_at(x)).abs()).sum::<i32>();
-    let x = (x - 60..x + 60).step_by(3).min_by_key(|&x| rough(x)).unwrap_or(x);
+    let inside = |x: &i32| [-24, 24].iter().all(|d| g.world.climate_at(x + d) == climate);
+    let x = (x - 60..x + 60).step_by(3).filter(inside).min_by_key(|&x| rough(x)).unwrap_or(x);
     let y = g.world.surface_at(x);
     g.player.teleport(vec2(x as f32 + 0.5, y as f32));
     g.keep_world();
@@ -126,6 +144,10 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
     match name {
         "noon" => {
             g.time = 0.3;
+            s.run(g, 3.0, &aim(g, vec2(3.0, 0.0)));
+        }
+        "morning" => {
+            g.time = 0.02;
             s.run(g, 3.0, &aim(g, vec2(3.0, 0.0)));
         }
         "dusk" => {
@@ -181,7 +203,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                     s.fx.handle(&f);
                 }
                 s.fx.tick(&l.client.world);
-                s.cam.follow(l.client.player.body.center(), dig.aim, DT);
+                s.cam.follow(&l.client, l.client.player.body.center(), dig.aim, DT);
                 let p = l.client.player.swing;
                 if t > 150 && p > 0.55 && p < 0.75 && l.client.world.damage.values().any(|d| *d > 0.4) {
                     break;
@@ -719,8 +741,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
     if screen.starts_with("colony_") {
         settle::grand(&mut g, screen == "colony_offer");
     }
-    let mut c = Client::new(Audio::recorder(), Settings::default());
-    c.save_enabled = false;
+    let mut c = quiet_client();
     let mut keys = Keys { mouse: win * 0.35, ..Default::default() };
     // Screens before play: the title world behind, made from the shot's seed so it is repeatable.
     let front = [
@@ -1131,15 +1152,15 @@ fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
             stamp: seed,
         })
     };
-    // A world an earlier build saved: shown plainly, never opened.
-    let old = Some(SlotInfo {
-        name: "An older world".into(),
-        detail: crate::sim::save::OLD.into(),
+    // A world a later build saved: shown plainly, never opened.
+    let newer = Some(SlotInfo {
+        name: "A newer world".into(),
+        detail: crate::sim::save::NEWER.into(),
         broken: true,
         land: None,
         stamp: 0,
     });
-    let mut v = vec![one(11, 14, 7, 2), one(4242, 3, 4, 0), old, None];
+    let mut v = vec![one(11, 14, 7, 2), one(4242, 3, 4, 0), newer, None];
     if full {
         v[2] = one(90, 31, 12, 4);
         v[3] = one(5, 1, 3, 0);
@@ -1368,8 +1389,7 @@ fn bench(size: (u32, u32)) {
     for scene in ["village", "call", "siege", "gallery2"] {
         let mut g = Game::new(7);
         stage(scene, &mut g, &mut s);
-        let mut c = Client::new(Audio::recorder(), Settings::default());
-        c.save_enabled = false;
+        let mut c = quiet_client();
         c.enter(g, None);
         let win = vec2(size.0 as f32, size.1 as f32);
         let keys = Keys { mouse: win * 0.4, ..Default::default() };
@@ -1439,6 +1459,26 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
                 s.snap(&mut g, &Overlay::default(), &Batch::default(), &series_path(out, tag));
             }
         }
+        "glide" => {
+            // Every frame of a slow walk of the camera and then of a jump: what lies behind has to glide
+            // and keep its shape.
+            g.time = 0.3;
+            let (x, y) = g.world.hearth;
+            teleport(&mut g, &mut s, x + 4, y);
+            let i = idle(&g);
+            s.run(&mut g, 2.0, &i);
+            let (ov, ui) = (Overlay::default(), Batch::default());
+            s.snap(&mut g, &ov, &ui, &series_path(out, "000"));
+            for k in 1..120 {
+                if k < 72 {
+                    s.cam.pos.x += 0.02;
+                } else {
+                    let i = Input { jump: (73..90).contains(&k), ..idle(&g) };
+                    s.run(&mut g, if k == 72 { 3.0 } else { DT }, &i);
+                }
+                s.take(&mut g, &ov, &ui, &series_path(out, &format!("{k:03}")));
+            }
+        }
         "calm" => {
             // The same spot seen from a jump's height, from the ground and from a dug pit: the
             // land behind should stay where it is. Then rain coming on, sampled over twenty seconds.
@@ -1466,6 +1506,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
             }
         }
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.

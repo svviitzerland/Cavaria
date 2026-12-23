@@ -78,6 +78,17 @@ They have a name, look, two traits, skills that grow, hunger, rest, spirits, fri
 - **The day ahead.** Before a raid or a tide those far away come in and the hurt lie down. Guards walk rounds between homes at night.
 - **What stays with the player.** New layers, seals, the design of the base. Building and expeditions can be switched off in the Colony panel.
 
+### The life of the Kin
+Everything here is decided by the sim and seen by every player.
+- **Bodies** (`sim/life.rs`): strength, stamina and constitution from who they are, trained by use. They touch harm, digging, load, pace, tiring and illness.
+- **Tired**, five stages from rest. The worst of tired, sad and ill counts for pace, never all three.
+- **Illness** (`sim/ails.rs`, `ails.ron`): six ailments with a cause, a course, signs worn on the body, and care: a warm bed, a remedy, someone at the bedside.
+- **Feelings** (`sim/social.rs`, `social.ron`): grudges grow from remembered events, cool by themselves, and end in making up. Players can step in with E.
+- **The stage** (`sim/stage.rs`, `scenes.ron`): antics, kindness, squabbles and mourning as short scripts of beats. One scheduler decides when, by quiet, danger and what was shown lately. Kin at work take a breather after a good stint, and that is when most of the day's scenes begin.
+- **Requests** (`sim/asks.rs`, `asks.ron`): one at a time. E agrees, X says not now, walking off is an answer too.
+- **Passing** (`sim/passing.rs`): the body rests, a white soul rises and sinks into the land, something grows, a stone stays to be read.
+- **Fishing** (`sim/fishing.rs`, `fish.ron`): big fish fight with moods drawn from temper and seed. Tension, arms and the fish's strength are the whole game.
+
 ### Player
 Runs, jumps, clings to and climbs walls, ropes down, calls, digs, builds, fights. No hunger; meals are buffs. Holding **H** takes you home (your bed, or the campfire) after a short wait, so there is no long walk back. From home you can travel to Waystones, open seals and outposts. On death you wake at home and your loose materials wait where you fell.
 

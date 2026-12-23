@@ -307,4 +307,130 @@ mod tests {
         }
         assert!(l.client.ext.mind.no_build, "the host's choice shows");
     }
+
+    #[test]
+    fn a_guest_fights_a_big_fish_smoothly_over_a_slow_line() {
+        use crate::sim::fishing::{Fight, Mood, data};
+        use crate::sim::nature::Line;
+        let mut l = Loopback::new(5);
+        // A quarter of a second there and back.
+        l.lag = 8;
+        let i = l.guest();
+        l.server.ext.guests[i].player.bag.0[0] = Some(Stack { id: item::ROD_SILVER, n: 1 });
+        for _ in 0..30 {
+            l.tick(&Input::default(), 0);
+        }
+        let at = l.server.ext.guests[i].player.body.center();
+        let kg = data().fish[0].big * 1.4;
+        let hook = at + vec2(6.0, 1.0);
+        let fight = Some(Fight::new(0, kg, 6.0, hook, 77));
+        let line = Line { bobber: hook, vel: Vec2::ZERO, wait: 0.0, lava: false, fight };
+        (l.server.ext.guests[i].line, l.server.ext.guests[i].floating) = (Some(line), true);
+        let (mut jump, mut last, mut felt, mut sent) = (0.0f32, None::<f32>, None, 0usize);
+        let (mut caught, mut ticks) = (false, 0);
+        for t in 0..60 * 40 {
+            let f = l.client.ext.nature.line.and_then(|l| l.fight);
+            let mut inp = Input { aim: hook, ..Input::default() };
+            if let Some(f) = f {
+                inp.main = f.ten < 0.75 && f.mood != Mood::Jump;
+                inp.x = match f.mood {
+                    Mood::Run => -f32::from(f.side),
+                    Mood::Sulk => {
+                        if t / 12 % 2 == 0 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    }
+                    _ => 0.0,
+                };
+                if inp.main && felt.is_none() {
+                    felt = Some(t);
+                }
+                if let Some(was) = last {
+                    jump = jump.max((f.ten - was).abs());
+                }
+                last = Some(f.ten);
+                ticks += 1;
+            }
+            let was = l.down.len();
+            l.tick(&inp, 0);
+            if l.down.len() > was
+                && let Some((_, Down::Tick(d))) = l.down.iter().rev().find(|d| matches!(d.1, Down::Tick(_)))
+            {
+                sent += usize::from(d.line.is_some());
+            }
+            if let (Some(a), Some(b)) = (f, l.client.ext.nature.line.and_then(|l| l.fight))
+                && felt == Some(t)
+            {
+                assert!(b.reel && !a.reel, "the reel answers in the same tick");
+            }
+            caught |= l.client.fx.iter().any(|f| matches!(f, Fx::Caught { size: 1.., .. }));
+            l.client.fx.clear();
+            if caught {
+                break;
+            }
+        }
+        println!("{ticks} ticks of fight, {sent} lines sent, the bar's biggest step {jump:.3}");
+        assert!(caught, "the server gave the catch");
+        assert!(jump < 0.12, "the tension jumps by {jump}");
+        assert!(sent * 8 < ticks, "{sent} lines in {ticks} ticks is a flood");
+        assert!(l.client.ext.life.records.is_empty() || l.server.ext.life.records.len() == 1);
+    }
+
+    #[test]
+    fn a_guest_sees_scenes_illness_and_a_passing_and_answers_an_ask() {
+        use crate::sim::asks::Want;
+        let mut l = Loopback::new(5);
+        l.lag = 6;
+        let i = l.guest();
+        l.server.day = 5;
+        l.server.next_tide = 99;
+        while l.server.kin.len() < 4 {
+            let at = l.server.ext.guests[i].player.body.pos;
+            l.server.spawn_kin(at);
+        }
+        let at = l.server.ext.guests[i].player.body.pos;
+        for _ in 0..130 {
+            l.tick(&Input::default(), 0);
+        }
+        l.client.fx.clear();
+        let mut seen = vec![];
+        let mut run = |l: &mut Loopback, n: usize, inp: &Input| {
+            for _ in 0..n {
+                l.tick(inp, 0);
+                seen.append(&mut l.client.fx);
+            }
+            std::mem::take(&mut seen)
+        };
+        assert!(l.server.stage_now("high_five_miss", at, 1, 0));
+        let fx = run(&mut l, 20, &Input::default());
+        assert!(
+            fx.iter().any(|f| matches!(f, Fx::Scene { cast, .. } if cast.len() == 2)),
+            "the scene is told"
+        );
+        // Illness is on every screen within two seconds.
+        assert!(l.server.sicken(2, 0));
+        let id = l.server.kin[2].id;
+        run(&mut l, 140, &Input::default());
+        assert!(l.client.ill(id).is_some(), "the guest sees who is ill");
+        // An ask made to the guest, answered by the guest.
+        let me = l.client.ext.me.as_ref().unwrap().id;
+        l.server.kin[3].body.pos = l.server.ext.guests[i].player.body.pos + vec2(1.0, 0.0);
+        l.server.ask_now(3, Want::Food);
+        l.server.ext.life.ask.as_mut().unwrap().to = me;
+        run(&mut l, 200, &Input::default());
+        assert!(l.client.asking_me().is_some(), "the prompt shows on their screen");
+        l.remote.command(crate::sim::game::Cmd::Answer(false));
+        run(&mut l, 60, &Input::default());
+        assert!(l.server.ext.life.ask.is_none(), "and their no is heard");
+        // Someone dies in sight.
+        let who = l.server.kin[0].id;
+        l.server.kin[0].body.pos = l.server.ext.guests[i].player.body.pos;
+        l.server.lay_to_rest(0);
+        let fx = run(&mut l, 20, &Input::default());
+        assert!(fx.iter().any(|f| matches!(f, Fx::Passing { who: k, .. } if k.id == who)));
+        run(&mut l, 130, &Input::default());
+        assert!(l.client.ext.life.stones.len() == 1, "the stone can be read there too");
+    }
 }

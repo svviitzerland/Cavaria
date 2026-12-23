@@ -184,10 +184,11 @@ impl Game {
         }
     }
 
-    /// How much a Kin carries before going to put it away.
+    /// How much a Kin carries before going to put it away: by strength of body, neatness and perks.
     pub(super) fn pockets(&self, k: &super::kin::Kin) -> u32 {
+        let body = (24.0 * self.build_of(k).strength).clamp(16.0, 36.0);
         let tidy = if k.has(Trait::Tidy) { 1.25 } else { 1.0 };
-        (24.0 * tidy * (1.0 + self.boons.of(Boon::Carry))) as u32
+        (body * tidy * (1.0 + self.boons.of(Boon::Carry))).round() as u32
     }
 
     fn start_trek(&mut self) {

@@ -512,6 +512,8 @@ pub struct Sent {
     /// Hinges of the falling trees sent.
     pub trees: Vec<(i32, i32)>,
     pub line: (Option<Line>, bool),
+    /// Tick the line was last sent.
+    line_at: u64,
 }
 
 impl Sent {
@@ -615,8 +617,17 @@ impl Sent {
             t.trees = Some(g.ext.trees.clone());
         }
         let line = (g.ext.nature.line, g.ext.nature.floating);
-        if line != self.line {
+        // A fight goes on by itself on the guest's screen: it only needs the fish's changes of
+        // mind and a word twice a second to stay true (`Fight::settle`).
+        let same = match (line.0.and_then(|l| l.fight), self.line.0.and_then(|l| l.fight)) {
+            (Some(a), Some(b)) => {
+                (a.n, a.bolts, a.help) == (b.n, b.bolts, b.help) && g.tick < self.line_at + 30
+            }
+            _ => line == self.line,
+        };
+        if !same {
             self.line = line;
+            self.line_at = g.tick;
             t.line = Some(line);
         }
         t

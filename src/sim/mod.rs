@@ -1,6 +1,8 @@
 //! The whole game without graphics or sound. Deterministic at a fixed 60 Hz.
+pub mod ails;
 pub mod anew;
 pub mod arrive;
+pub mod asks;
 #[cfg(test)]
 mod balance;
 pub mod body;
@@ -17,6 +19,7 @@ pub mod denizens;
 #[cfg(test)]
 mod depth_tests;
 pub mod director;
+pub mod fishing;
 pub mod game;
 pub mod goals;
 pub mod guests;
@@ -25,11 +28,13 @@ pub mod homes;
 pub mod inv;
 pub mod kin;
 pub mod landforms;
+pub mod life;
 pub mod manners;
 pub mod mind;
 pub mod mobs;
 pub mod names;
 pub mod nature;
+pub mod passing;
 pub mod path;
 pub mod player;
 pub mod reach;
@@ -38,6 +43,8 @@ pub mod rng;
 pub mod rooms;
 pub mod save;
 pub mod siege;
+pub mod social;
+pub mod stage;
 pub mod strata;
 pub mod tales;
 #[cfg(test)]

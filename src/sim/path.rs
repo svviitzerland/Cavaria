@@ -154,9 +154,19 @@ pub fn stands(w: &World, x: i32, y: i32, awake: bool) -> bool {
     rests(w, x, y, false) || awake && tile_def(w.get(x, y)).climb
 }
 
-/// A good place to wait, sit or sleep: firm underfoot and not at the lip of a drop.
+/// Nothing deep enough to swim or burn in. People cross water, but nobody stops in it.
+pub fn dry(w: &World, x: i32, y: i32) -> bool {
+    !deep_water(w, x, y) && !lava(w, x, y)
+}
+
+/// A place to stop beside somebody at `who`: on land, unless they are in the water themselves.
+pub fn beside(w: &World, p: P, who: P) -> bool {
+    stands(w, p.0, p.1, true) && (dry(w, p.0, p.1) || !dry(w, who.0, who.1))
+}
+
+/// A good place to wait, sit or sleep: dry, firm underfoot and not at the lip of a drop.
 pub fn spot(w: &World, x: i32, y: i32) -> bool {
-    stands(w, x, y, true) && [-1, 1].iter().all(|s| !open(w, x + s, y) || floor(w, x + s, y))
+    dry(w, x, y) && stands(w, x, y, true) && [-1, 1].iter().all(|s| !open(w, x + s, y) || floor(w, x + s, y))
 }
 
 /// What a search may do besides walking, and what it keeps clear of.

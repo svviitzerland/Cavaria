@@ -130,6 +130,10 @@ impl Player {
         self.body.vel = Vec2::ZERO;
         self.fall_from = pos.y;
     }
+    /// Hurt within the last moment.
+    pub(super) fn freshly_hurt(&self) -> bool {
+        self.since_hurt < 0.05
+    }
     pub fn held(&self) -> Option<Stack> {
         self.bag.0[self.sel]
     }
@@ -247,6 +251,13 @@ impl Game {
         } else {
             input
         };
+        // life: with a big fish on, A and D lean on the rod instead of walking.
+        let rod = self.angle(input);
+        if rod.is_some() && (input.jump_hit || input.alt_hit) {
+            self.ext.nature.line = None;
+            return;
+        }
+        let input = rod.as_ref().unwrap_or(input);
         self.movement(input);
         self.vitals();
         if self.player.dead > 0.0 {
@@ -302,6 +313,10 @@ impl Game {
         // While landing the controls wait, as in `step`.
         let still = Input { aim: input.aim, ..Input::default() };
         let input = if self.landing() { &still } else { input };
+        // life: the same for a guest's own guess (fishing.rs).
+        let rod = self.angle(input);
+        self.guess_fight();
+        let input = rod.as_ref().unwrap_or(input);
         let keep = self.player.clone();
         let marks = (self.fx.len(), self.chronicle.len(), self.noises.len(), self.next_id);
         self.movement(input);
@@ -654,6 +669,10 @@ impl Game {
         let cause = std::mem::take(&mut self.player.last_cause);
         let who = self.player.name.clone();
         self.tell(Tale::Fell, &who, &cause, "", 0);
+        // life: what their stone will say, should nobody bring them home.
+        if let Some(id) = self.ext.me.as_ref().map(|m| m.id) {
+            self.ext.life.own_mut(id).blow = cause;
+        }
         for k in &mut self.kin {
             k.spirits = (k.spirits - 8.0).max(0.0);
         }
@@ -1268,6 +1287,10 @@ impl Game {
             self.revive(i);
             return true;
         }
+        // life: care for the ill with what is in hand, answer whoever asks, step into a quarrel.
+        if by_key && (self.treat_near() || self.answer_near() || self.step_in(me)) {
+            return true;
+        }
         let (ax, ay) = (aim.x.floor() as i32, aim.y.floor() as i32);
         let mut spots = vec![];
         if tile_center(ax, ay).distance(me) < REACH + 0.8 {
@@ -1359,6 +1382,7 @@ impl Game {
             tile::CART | tile::LIFT | tile::SPYGLASS | tile::CALLSTONE | tile::LIGHTSTONE => {
                 return self.use_works(x, y);
             }
+            tile::GRAVE if self.read_stone((x, y)) => {}
             tile::GRAVE => {
                 let txt = self
                     .chronicle

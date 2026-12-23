@@ -483,7 +483,7 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
                    "The Kin are your people. They dig, build, farm, cook and fight.") + """
 <main id="main" class="wrap">
   <nav class="toc" aria-label="{{toc::On this page::Di halaman ini}}">
-    <a href="#lantern">Lantern</a><a href="#roles">[[toc.roles::Roles and jobs::Peran dan tugas]]</a><a href="#orders">[[toc.orders::Orders::Perintah]]</a><a href="#people">[[toc.people::Newcomers::Anggota baru]]</a><a href="#danger">[[toc.danger::Raids::Serangan]]</a><a href="#clans">[[toc.clans::Other clans::Klan lain]]</a><a href="#homes">[[toc.homes::Homes and renown::Rumah dan renown]]</a>
+    <a href="#lantern">Lantern</a><a href="#roles">[[toc.roles::Roles and jobs::Peran dan tugas]]</a><a href="#orders">[[toc.orders::Orders::Perintah]]</a><a href="#people">[[toc.people::Newcomers::Anggota baru]]</a><a href="#life">[[toc.life::Daily life::Kehidupan]]</a><a href="#danger">[[toc.danger::Raids::Serangan]]</a><a href="#clans">[[toc.clans::Other clans::Klan lain]]</a><a href="#homes">[[toc.homes::Homes and renown::Rumah dan renown]]</a>
   </nav>
 
   <h2 id="lantern">Lantern</h2>
@@ -530,6 +530,16 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
       <li>ICON_SILK<span>[[people.n3::Silk cocoons underground hold people. Press E to cut them free.::Kepompong sutra di bawah tanah berisi orang. Tekan E untuk membebaskannya.]]</span></li>
     </ul></div>
     <div class="card"><h3>[[people.needs.h::Needs::Kebutuhan]]</h3><p>[[people.needs.p::Each Kin has a name, two traits, skills that grow, hunger, rest, spirits, friends and memories. They need food, a bed in a room and light.::Tiap Kin punya nama, dua sifat, keahlian yang tumbuh, rasa lapar, lelah, semangat, teman dan ingatan. Mereka butuh makanan, tempat tidur di dalam ruangan dan cahaya.]]</p><p class="dim"><span>[[people.skills::Skills::Keahlian]]</span>: <span id="skills"></span></p></div>
+  </div>
+
+  <h2 id="life">[[life.h::Daily life::Kehidupan sehari-hari]]</h2>
+  <div class="grid">
+    <div class="card"><h3>[[life.body.h::Bodies::Tubuh]]</h3><p>[[life.body.p::Each Kin has their own strength, stamina and health. Use trains them. Tired Kin slow down, yawn and stumble until they sleep.::Tiap Kin punya kekuatan, stamina dan kesehatan sendiri. Semuanya terlatih jika dipakai. Kin yang lelah melambat, menguap dan tersandung sampai mereka tidur.]]</p></div>
+    <div class="card"><h3>[[life.ill.h::Illness::Sakit]]</h3><p>[[life.ill.p::Cold, bad food, spores, old wounds, the Hush and lost sleep can make them ill. A warm bed, tea or soup and a friend nearby mend it. Only long neglect can kill.::Dingin, makanan buruk, spora, luka lama, Hush dan kurang tidur bisa membuat mereka sakit. Tempat tidur hangat, teh atau sup dan teman di dekatnya menyembuhkan. Hanya yang lama dibiarkan yang bisa mati.]]</p></div>
+    <div class="card"><h3>[[life.feel.h::Friends and quarrels::Teman dan pertengkaran]]</h3><p>[[life.feel.p::They remember kindness and sharp words. They quarrel, sulk and make up. Stand between two of them and press E to help.::Mereka ingat kebaikan dan kata-kata tajam. Mereka bertengkar, merajuk, lalu berbaikan. Berdiri di antara keduanya dan tekan E untuk membantu.]]</p></div>
+    <div class="card"><h3>[[life.ask.h::Requests::Permintaan]]</h3><p>[[life.ask.p::A Kin may come to you for food, a walk, a race or a better bed. Press E to agree or X for not now. They remember your answer.::Kin bisa datang meminta makanan, jalan-jalan, balapan atau tempat tidur yang lebih baik. Tekan E untuk setuju atau X untuk nanti saja. Mereka ingat jawabanmu.]]</p></div>
+    <div class="card"><h3>[[life.fish.h::Fishing::Memancing]]</h3><p>[[life.fish.p::Big fish fight back. Hold the mouse to reel, ease off before the line turns red, and lean with A and D. No two big fish fight the same way.::Ikan besar melawan. Tahan mouse untuk menggulung, lepas sebelum senar memerah, dan condongkan joran dengan A dan D. Tidak ada dua ikan besar yang melawan dengan cara yang sama.]]</p></div>
+    <div class="card"><h3>[[life.death.h::Saying goodbye::Perpisahan]]</h3><p>[[life.death.p::When a Kin dies, a white light rises and goes back to the land. A stone stays with their name, their story and what they carried.::Saat seorang Kin mati, cahaya putih naik lalu kembali ke alam. Sebuah batu tinggal dengan nama, kisah dan barang bawaannya.]]</p></div>
   </div>
 
   <h2 id="danger">[[danger.h::Raids::Serangan]]</h2>

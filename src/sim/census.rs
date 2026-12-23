@@ -8,7 +8,8 @@ use super::kin::{Role, Task};
 use super::player::Input;
 use std::collections::BTreeMap;
 
-/// The land around a spot in letters, to see what the Kin have made of it.
+/// The land around a spot in letters, to see what the Kin have made of it. A backtick is open
+/// ground they know they can walk.
 pub fn map(g: &Game, cx: i32, cy: i32, rx: i32, ry: i32) -> String {
     use super::db::{tile, tile_def};
     let mut out = String::new();
@@ -30,6 +31,7 @@ pub fn map(g: &Game, cx: i32, cy: i32, rx: i32, ry: i32) -> String {
                             '~'
                         }
                     }
+                    tile::AIR if g.ext.brain.reach.ready && g.ext.brain.reach.has((x, y)) => '`',
                     tile::AIR if g.world.wall(x, y) != 0 => ',',
                     tile::AIR => ' ',
                     tile::DIRT | tile::GRASS => ':',
@@ -63,12 +65,31 @@ pub fn map(g: &Game, cx: i32, cy: i32, rx: i32, ry: i32) -> String {
 }
 
 /// Doing nothing useful: standing, strolling or chatting. A walk with a purpose (rounds, an
-/// expedition, a hand to someone) is not idling, but every pause along it is.
+/// expedition, a hand to someone) is not idling, but every pause along it is. A breather after a
+/// good stint counts as rest.
 pub fn idle(k: &super::kin::Kin) -> bool {
     match k.task {
-        Task::Idle | Task::Chat(_) => true,
+        Task::Idle => k.gear.aid != super::brain::Aid::Break,
+        Task::Chat(_) => true,
         Task::Walk => k.gear.aid.none(),
         _ => false,
+    }
+}
+
+/// What keeps someone who stands idle from the next thing: a scene they play in, a turn to think
+/// that has to wait for a tick with room for it, a pause of their own, or the next time they look up.
+fn held(g: &Game, k: &super::kin::Kin) -> &'static str {
+    match k.task {
+        Task::Idle if g.ext.life.stage.plays.iter().any(|p| p.cast.contains(&k.id)) => "scene",
+        Task::Idle if g.ext.life.ask.as_ref().is_some_and(|a| a.by == k.id) => "asks",
+        Task::Idle if k.gear.aid == super::brain::Aid::Defend => "door",
+        Task::Idle if k.gear.due => "budget",
+        Task::Idle if k.thought == "Timber!" => "timber",
+        Task::Idle if k.wait > 0.0 && k.gear.stuck.starts_with("no ") => "found nothing",
+        Task::Idle if k.wait > 0.0 && k.follow => "follows",
+        Task::Idle if k.wait > 0.0 => "pause",
+        Task::Idle => "blink",
+        _ => "stroll or chat",
     }
 }
 
@@ -76,6 +97,7 @@ pub fn idle(k: &super::kin::Kin) -> bool {
 fn bucket(g: &Game, k: &super::kin::Kin) -> &'static str {
     let there = k.arrived();
     match k.task {
+        Task::Idle | Task::Walk if k.gear.aid == super::brain::Aid::Break => "breather",
         Task::Idle if k.role == Role::Guard => "guard-stand",
         Task::Walk if k.role == Role::Guard && k.gear.aid == super::brain::Aid::None => "guard-walk",
         Task::Idle if g.on_trek(k.id) => "trek-wait",
@@ -97,6 +119,48 @@ fn bucket(g: &Game, k: &super::kin::Kin) -> &'static str {
     }
 }
 
+/// The map around home, moved and sized by `MX`, `MY`, `MW` and `MH`.
+fn window(g: &Game) -> String {
+    let r = |k: &str, d: i32| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
+    let (hx, hy) = g.world.hearth;
+    map(g, hx + r("MX", 0), hy + r("MY", 8), r("MW", 70), r("MH", 22))
+}
+
+/// What is planned and what everyone is at, to see where a colony got stuck.
+fn trace(g: &Game) {
+    let m = &g.ext.mind;
+    let b = &g.ext.brain;
+    println!(
+        "  day {} {:.2}: site {:?} ({} left), hunt {}, mine {:?}, {} plans, {} marks, homes {}, beds {}, trek {:?}",
+        g.day,
+        g.time,
+        m.site.as_ref().map(|s| (s.kind, s.at, s.day)),
+        b.site_left,
+        b.hunt.is_some(),
+        m.mine.map(|m| (m.at, m.len)),
+        m.plans.len(),
+        g.marks.len(),
+        g.homes(),
+        g.beds(),
+        m.trek.as_ref().map(|t| (t.stage, t.goal))
+    );
+    println!(
+        "     trees {}, grass {}, ore {}, faces {}, dark {}, reach {} tiles",
+        b.trees.len(),
+        b.grass.len(),
+        b.ore.len(),
+        b.faces.len(),
+        b.dark.len(),
+        b.reach.len()
+    );
+    if b.reach.ready && b.reach.len() < 1500 && std::env::var_os("MAP").is_some() {
+        println!("{}", window(g));
+    }
+    for k in &g.kin {
+        println!("     {} {:?}: {} [{}] \"{}\"", k.name, k.tile(), g.doing(k).0, k.gear.stuck, k.thought);
+    }
+}
+
 #[test]
 #[ignore = "a manual tool for tuning"]
 fn census() {
@@ -110,6 +174,8 @@ fn census() {
         let mut by: BTreeMap<&'static str, f64> = BTreeMap::new();
         let mut idle_by_hour = [0.0f64; 10];
         let mut why: BTreeMap<String, u32> = BTreeMap::new();
+        let mut last: BTreeMap<u32, &'static str> = BTreeMap::new();
+        let mut holds: BTreeMap<(&'static str, &'static str), u32> = BTreeMap::new();
         let (mut awake, mut old_idle) = (0.0f64, 0.0f64);
         let roles = |g: &Game| g.kin.iter().filter(|k| k.role == Role::Guard).count();
         let g0 = roles(&g);
@@ -118,23 +184,29 @@ fn census() {
             for _ in 0..(DAY_SECS / DT) as usize {
                 g.step(&Input::default());
                 g.fx.clear();
+                if g.tick.is_multiple_of(9000) && std::env::var_os("TRACE").is_some() {
+                    trace(&g);
+                }
                 for k in g.kin.iter().filter(|k| !k.asleep && k.downed <= 0.0) {
                     awake += 1.0;
                     let b = bucket(&g, k);
                     *by.entry(b).or_insert(0.0) += 1.0;
                     if idle(k) {
+                        let after = last.get(&k.id).copied().unwrap_or("");
+                        *holds.entry((held(&g, k), after)).or_insert(0) += 1;
                         old_idle += 1.0;
                         idle_by_hour[((g.time * 10.0) as usize).min(9)] += 1.0;
                         if b.starts_with("idle") {
                             *why.entry(format!("{} | {}", k.gear.stuck, k.thought)).or_insert(0) += 1;
                         }
+                    } else {
+                        last.insert(k.id, b);
                     }
                 }
             }
         }
         if std::env::var_os("MAP").is_some() {
-            let r = |k: &str, d: i32| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
-            println!("{}", map(&g, hx + r("MX", 0), hy + r("MY", 8), r("MW", 70), r("MH", 22)));
+            println!("{}", window(&g));
             for r in &g.ext.rooms.list {
                 println!("   {:?} {:?}..{:?} stars {}", r.kind, r.min, r.max, r.stars);
             }
@@ -150,6 +222,13 @@ fn census() {
         let split: Vec<String> = v.iter().map(|(k, n)| format!("{k} {:.1}", n / awake * 100.0)).collect();
         total += old_idle / awake;
         println!("seed {seed}: idle {:.1}%  | {}", old_idle / awake * 100.0, split.join(", "));
+        let mut h: Vec<_> = holds.into_iter().collect();
+        h.sort_by_key(|x| std::cmp::Reverse(x.1));
+        let h = h
+            .iter()
+            .take(12)
+            .map(|(k, n)| format!("{} after {} {:.1}", k.0, k.1, f64::from(*n) / awake * 100.0));
+        println!("   idle for: {}", h.collect::<Vec<_>>().join(", "));
         let hours: Vec<String> = idle_by_hour.iter().map(|h| format!("{:.1}", h / awake * 100.0)).collect();
         println!("   idle by tenth of day: {}", hours.join(" "));
         println!(

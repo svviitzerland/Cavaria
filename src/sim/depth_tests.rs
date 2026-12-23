@@ -483,6 +483,49 @@ fn waystones_are_remembered_when_their_ground_is_folded() {
 // ---- up -----------------------------------------------------------------------------------------
 
 #[test]
+fn fens_are_wet_and_hold_their_water() {
+    let (mut fens, mut pools) = (0, 0);
+    for seed in 1..6 {
+        let mut w = generate(seed);
+        let all_fen = |w: &World, r: i32| (r * R..r * R + R).all(|x| w.climate_at(x) == 5);
+        let far: Vec<i32> = (-60..60).filter(|r| all_fen(&w, *r)).take(2).collect();
+        for r in far {
+            w.ensure((r, 0));
+            let wet = |w: &World| -> Vec<(i32, i32, u8)> {
+                let rows = |x| (0..w.surface_at(x) + 2).map(move |y| (x, y));
+                let all = (r * R..r * R + R).flat_map(rows);
+                all.map(|(x, y)| (x, y, w.liquid(x, y).0)).filter(|c| c.2 > 0).collect()
+            };
+            let before = wet(&w);
+            let edges =
+                before.iter().filter(|c| w.liquid(c.0 - 1, c.1).0 == 0 && w.liquid(c.0, c.1 - 1).0 == 0);
+            let n = edges.count();
+            assert!(n >= 4, "seed {seed}, region {r}: {n} pools");
+            // Nobody has to swim for it, and nothing stands in it but reeds in the shallows.
+            let mut reeds = 0;
+            for &(x, y, _) in &before {
+                let (deep, t) = (w.surface_at(x) - y, w.get(x, y));
+                assert!(deep <= 3 && (t == tile::AIR || t == tile::REED), "seed {seed}: {x}, {y}: {t}");
+                reeds += i32::from(t == tile::REED);
+                assert!(
+                    t != tile::REED || w.liquid(x, y - 1).0 == 0,
+                    "seed {seed}: a reed under water at {x}"
+                );
+            }
+            assert!(reeds >= 4, "seed {seed}, region {r}: {reeds} reeds");
+            for c in &before {
+                w.wake(c.0, c.1);
+            }
+            (0..600).for_each(|t| w.step(t));
+            assert_eq!(wet(&w), before, "seed {seed}, region {r}: the water ran off");
+            (fens, pools) = (fens + 1, pools + n);
+        }
+    }
+    println!("{pools} pools in {fens} regions of fen");
+    assert!(fens >= 5);
+}
+
+#[test]
 fn building_and_climbing_go_on_above_the_old_sky() {
     let mut g = Game::new(5);
     let x = g.world.hearth.0 + 20;
@@ -753,6 +796,39 @@ fn a_sleeper_wakes_to_noise_and_stays_down_once_beaten() {
     g.hurt_mob(i, 1e9, at, 1.0, true);
     run(&mut g, 3.0);
     assert!(!g.mobs.iter().any(|m| m.kind == old), "it does not come back");
+}
+
+#[test]
+fn every_hollow_of_a_new_world_has_its_sleeper() {
+    let old = creature("old_sleeper");
+    let mut hollows = 0;
+    for seed in 1..7 {
+        let mut g = Game::new(seed);
+        g.kin.clear();
+        (g.next_tide, g.ext.next_raid) = (99_999, 99_999);
+        for b in 0..3 {
+            (-2..3).for_each(|r| g.world.ensure((r, b)));
+        }
+        let of = |p: &&super::world::Place| p.kind == PlaceKind::Sleeper;
+        let at: Vec<(i32, i32)> = g.world.places.iter().filter(of).map(|p| (p.x, p.y)).collect();
+        assert!(!at.is_empty(), "seed {seed}: nobody sleeps within two regions of home");
+        hollows += at.len();
+        for (x, y) in at {
+            // From the edge of its hollow, a second after coming near.
+            g.mobs.clear();
+            g.player.teleport(vec2(x as f32 - 19.5, y as f32 + 4.0));
+            g.keep_world();
+            (g.player.hp, g.player.dead) = (100.0, 0.0);
+            run(&mut g, 1.5);
+            let here = |m: &&super::mobs::Mob| g.ext.dens.get(&m.id) == Some(&(x, y));
+            let m: Vec<_> = g.mobs.iter().filter(|m| m.kind == old).filter(here).collect();
+            assert_eq!(m.len(), 1, "seed {seed}: sleepers in the hollow at {x}, {y}");
+            assert_eq!(m[0].phase, 0, "seed {seed}: it is awake at {x}, {y}");
+            assert!(m[0].body.ground, "seed {seed}: it hangs in the air at {x}, {y}");
+            assert!(m[0].body.pos.distance(vec2(x as f32 + 0.5, y as f32 + 1.0)) < 3.0);
+        }
+    }
+    println!("{hollows} hollows in 6 worlds");
 }
 
 // ---- places with something to do ----------------------------------------------------------------

@@ -1,15 +1,14 @@
 //! A repeatable performance check: `cavaria shot perf`. Times world making, saving, a busy
 //! colony's ticks and the CPU side of drawing frames, and prints a checksum of the world after the
 //! ticks so a faster build can be shown to play the same game.
-use super::Studio;
-use crate::audio::Audio;
-use crate::client::{Client, Keys};
+use super::{Studio, quiet_client};
+use crate::client::Keys;
 use crate::sim::body::DT;
 use crate::sim::db::{item, tile};
 use crate::sim::game::{Game, MarkKind};
 use crate::sim::player::Input;
 use crate::sim::save;
-use crate::ui::menu::{Menu, Settings};
+use crate::ui::menu::Menu;
 use glam::vec2;
 use std::time::{Duration, Instant};
 
@@ -150,8 +149,7 @@ pub fn run() {
 /// and reports its share of one core, with a checksum of the samples.
 fn mixer(base: &[u8]) {
     use crate::audio::{Sound, Synth, Voice, Wave};
-    let mut c = Client::new(Audio::recorder(), Settings::default());
-    c.save_enabled = false;
+    let mut c = quiet_client();
     let mut g = save::decode(base).expect("colony");
     stir(&mut g);
     c.enter(g, None);
@@ -215,8 +213,7 @@ fn mixer(base: &[u8]) {
 /// Times the CPU side of 600 frames: the client update (world steps, interface) and the frame
 /// build (tiles, sprites, light, uploads, submit). The GPU is waited for outside the timings.
 fn frames(s: &mut Studio, base: &[u8], size: (u32, u32), title: bool) {
-    let mut c = Client::new(Audio::recorder(), Settings::default());
-    c.save_enabled = false;
+    let mut c = quiet_client();
     // As the game does once the GPU has the atlas (here the studio's GPU has its own).
     c.atlas.release_pixels();
     if title {
@@ -332,8 +329,7 @@ pub fn memory() {
         return;
     };
     let start = rss_mb();
-    let mut c = Client::new(Audio::recorder(), Settings::default());
-    c.save_enabled = false;
+    let mut c = quiet_client();
     let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter =
         pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
