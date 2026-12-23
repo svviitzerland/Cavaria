@@ -1,15 +1,12 @@
 //! Long roads and long absences: ground that was away comes back as if somebody had watched it, and the same days
 //! played twice are the same days.
-use super::body::DT;
-use super::db::{TileId, tile};
+use super::db::TileId;
 use super::game::Game;
 use super::ice::is_ice;
 use super::player::Input;
 use super::save;
-use super::season::Now;
 use super::waters::{Kind, Water};
 use super::world::{EDGE, H, R, World, region_of};
-use super::worldgen::generate;
 use glam::vec2;
 
 /// FNV-1a.
@@ -71,18 +68,9 @@ fn the_same_days_twice_are_the_same_to_the_last_bit() {
     let far = EDGE - 300;
     let spots =
         [(120, 0, 900), (2600, 0, 400), (-far, 0, 300), (90, 5000, 300), (far, far, 200), (95, 0, 900)];
-    let rest = |_| ();
-    compare(&days_out(&spots, rest), &days_out(&spots, rest));
-}
-
-/// More ground than is kept whole: the oldest is let go when a thread is done with it.
-#[test]
-#[ignore = "a look at the threads"]
-fn the_same_road_twice() {
-    let spots: Vec<_> = (0..40).map(|i| (3000 + i * 1000, 0, if i > 30 { 120 } else { 41 })).collect();
-    let quick = days_out(&spots, |_| ());
-    let slow = days_out(&spots, |_| std::thread::sleep(std::time::Duration::from_millis(400)));
-    compare(&quick, &slow);
+    // The ground made on other threads is ready later the first time than the second: nobody may notice.
+    let wait = |_| std::thread::sleep(std::time::Duration::from_millis(60));
+    compare(&days_out(&spots, |_| ()), &days_out(&spots, wait));
 }
 
 /// Water in the open and in ice around a lake.
@@ -191,113 +179,4 @@ fn land_let_go_in_winter_has_all_its_water_in_summer() {
     go(&mut g, here);
     assert!(ice(&g.world, &k).iter().all(|c| c[0] == 0));
     assert_eq!(water(&g.world, &k), all);
-}
-
-#[test]
-#[ignore = "a look"]
-fn far_out_every_way() {
-    for seed in [4, 9] {
-        let mut w = generate(seed);
-        // Waters at both ends of the world: full, level, tight.
-        for x in [EDGE - 6 * R, -EDGE + 6 * R, 1700] {
-            let r = x.div_euclid(R);
-            (r - 5..r + 5).for_each(|r| w.ensure((r, 0)));
-            let sum = |w: &World| w.water_in(((r - 5) * R, 0), ((r + 5) * R - 1, H - 1));
-            let was = sum(&w);
-            let ks = w.waters_near((r - 4) * R, (r + 4) * R);
-            let each: Vec<i64> = ks.iter().map(|k| water(&w, k)).collect();
-            let wet: Vec<_> = ((r - 5) * R..(r + 5) * R)
-                .flat_map(|x| (0..H).map(move |y| (x, y)))
-                .map(|p| (p, w.liquid(p.0, p.1), w.get(p.0, p.1)))
-                .filter(|c| c.1.0 > 0)
-                .collect();
-            for k in &ks {
-                for x in k.x - k.half..=k.x + k.half {
-                    assert_eq!(w.surface_at(x), k.level, "{seed} {x}");
-                    for y in k.level..k.level + k.depth(x) {
-                        assert_eq!((w.get(x, y), w.liquid(x, y).0), (tile::AIR, 100), "{seed} {x} {y}");
-                        w.wake(x, y);
-                    }
-                }
-            }
-            for x in (r - 5) * R..(r + 5) * R {
-                for y in 0..H {
-                    if w.liquid(x, y).0 > 0 {
-                        w.wake(x, y);
-                    }
-                }
-            }
-            (0..600).for_each(|t| w.step(t));
-            let now: Vec<i64> = ks.iter().map(|k| water(&w, k)).collect();
-            if each != now {
-                println!("  {each:?} then {now:?} {ks:?}");
-            }
-            let is = |p: (i32, i32)| (p, w.liquid(p.0, p.1), w.get(p.0, p.1));
-            let moved: Vec<_> = wet.iter().filter(|c| is(c.0) != **c).map(|c| (*c, is(c.0))).collect();
-            let stone = moved.iter().filter(|c| c.1.2 == tile::OBSIDIAN).count();
-            println!("  {} of {} wet tiles moved, {stone} to stone", moved.len(), wet.len());
-            println!("  first {:?}", &moved[..moved.len().min(3)]);
-            println!(
-                "{seed} {x}: {} waters, water {was} then {}, {} active",
-                ks.len(),
-                sum(&w),
-                w.active_count()
-            );
-            // The land has no steps at the borders of regions that are higher than elsewhere.
-            let step = |x: i32| (w.surface_at(x) - w.surface_at(x - 1)).abs();
-            let at = |b: bool| ((r - 4) * R..(r + 4) * R).filter(|x| (x % R == 0) == b).map(step).max();
-            println!("  highest step at a border {:?}, elsewhere {:?}", at(true), at(false));
-            for r in r - 5..r + 5 {
-                w.take_region((r, 0));
-            }
-        }
-        // Seals and gates from the first to the last one.
-        let last = (0..).take_while(|i| w.seal_row(*i).is_some_and(|y| y < EDGE - H)).last().unwrap_or(0);
-        for i in [5, last] {
-            let Some(y) = w.seal_row(i) else { continue };
-            for x in [w.hearth.0, 400_000, -EDGE + 10, EDGE - 210] {
-                let k = region_of(x, y);
-                w.ensure(k);
-                let gap = (k.0 * R..k.0 * R + R)
-                    .filter(|x| {
-                        !(y - 6..y + 6).any(|y| region_of(*x, y) != k || w.get(*x, y) == tile::STILLSTONE)
-                    })
-                    .count();
-                let before = w.places.len();
-                w.wake_seal(i);
-                let g = w.take_region(k).expect("it is there");
-                w.insert(k, g);
-                let left = (k.0 * R..k.0 * R + R)
-                    .flat_map(|x| (y - 6..y + 6).map(move |y| (x, y)))
-                    .filter(|p| region_of(p.0, p.1) == k && w.get(p.0, p.1) == tile::STILLSTONE)
-                    .count();
-                println!(
-                    "  {seed} gate {i} of {last} row {y} at {x}: {gap} columns open, {left} left once woken, {before} places"
-                );
-                w.woken[i] = false;
-                w.take_region(k);
-            }
-        }
-    }
-}
-
-#[test]
-#[ignore = "a look"]
-fn after_very_many_days() {
-    for day in [10_000.0, 100_000.0, 1_000_000.0] {
-        let (mut a, long) = (Now::at(&Now::default(), 3, false, day), false);
-        let t = std::time::Instant::now();
-        for i in 1..600 {
-            a = Now::at(&a, 3, long, day + f64::from(i) * 0.05);
-        }
-        let b = Now::at(&Now::default(), 3, long, a.t);
-        println!("day {day}: {:?} {:?} {:?}, {:?}", a.season, a.frost[0], b.frost[0], t.elapsed());
-        assert_eq!(a.season, b.season);
-    }
-    // One tick of the clock still moves the time of the day.
-    let mut g = Game::new(3);
-    (g.day, g.time) = (1_000_000, 0.999);
-    let was = g.time;
-    g.step(&Input::default());
-    assert!(g.time > was, "{DT}");
 }

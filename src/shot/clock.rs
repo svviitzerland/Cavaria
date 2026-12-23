@@ -183,7 +183,9 @@ pub(super) fn main(name: &str, how: &str) {
         g.fx.clear();
         ticks.push(ms(t));
         let l = laps();
-        l.iter().for_each(|(n, t)| *sums.entry(n).or_default() += t);
+        for (n, t) in &l {
+            *sums.entry(n).or_default() += t;
+        }
         if ticks[ticks.len() - 1] > worst.0 {
             worst = (ticks[ticks.len() - 1], g.tick, l);
         }
@@ -219,7 +221,10 @@ pub(super) fn main(name: &str, how: &str) {
         let e = Instant::now();
         s.gpu.finish();
         if i >= 120 {
-            (up.push(u), build.push(d), all.push(u + d), gpu.push(ms(e)));
+            up.push(u);
+            build.push(d);
+            all.push(u + d);
+            gpu.push(ms(e));
         }
     }
     println!(

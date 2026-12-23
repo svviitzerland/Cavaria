@@ -50,7 +50,7 @@ fn a_released_world_takes_a_command() {
     assert!(say(&mut g, "/where").contains("Day 3, "));
     assert_eq!(say(&mut g, "/give copper pick"), "1 Copper Pick for you.");
     assert!(say(&mut g, "/season winter").starts_with("It is winter, day "));
-    assert!(say(&mut g, "/time night").starts_with("It is night, day "));
+    assert!(say(&mut g, "/time noon").starts_with("It is noon, day "));
     assert!(say(&mut g, "/go down 60").starts_with("You are "));
     assert!(say(&mut g, "/kin 1").ends_with(" joined the Kin."));
     assert_eq!(say(&mut g, "/go home"), "You are at home.");
