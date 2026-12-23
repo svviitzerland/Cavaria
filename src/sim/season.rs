@@ -103,7 +103,8 @@ pub fn table() -> &'static Table {
     })
 }
 
-fn ease(v: f32) -> f32 {
+/// 0 to 1 without a corner at either end.
+pub(super) fn ease(v: f32) -> f32 {
     let v = v.clamp(0.0, 1.0);
     v * v * (3.0 - 2.0 * v)
 }

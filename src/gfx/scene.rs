@@ -8,6 +8,7 @@ use super::backdrop::{Backdrop, Sight, around};
 use super::camera::{Camera, PX, level};
 use super::canvas::mix;
 use super::fx::Effects;
+use super::ice::Sheets;
 use super::light::{Lamp, Light};
 use super::renderer::{Batch, Globals, Look, MAX_RINGS};
 use super::year::Looks;
@@ -46,6 +47,8 @@ pub struct Frame {
     pub year: Looks,
     /// life: where the tip of the steered person's rod is this frame, in pixels.
     pub(super) rod_tip: Option<Vec2>,
+    /// The ice on the water.
+    ice: Sheets,
     /// The trees of the near one.
     pub grove: super::flora::grove::Grove,
 }
@@ -302,11 +305,12 @@ impl Frame {
             |x| [between(x, lands.map(|l| year.ground[l][3])), between(x, lands.map(|l| year.woods[l][2]))];
         super::cover::lay(&mut self.light, &g.world, snow);
         self.tracks(at.white, &fx.tracks);
+        self.ice.look(g, &mut self.light, dt);
         // The light knows which holes are closed.
-        let light = std::mem::take(&mut self.light);
+        let (light, ice) = (std::mem::take(&mut self.light), std::mem::take(&mut self.ice));
         self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
-        self.tiles(&g.world, at, &light, (x0, y0, nx, ny), fx.time);
-        self.light = light;
+        self.tiles(&g.world, at, &light, &ice, (x0, y0, nx, ny), fx.time);
+        (self.light, self.ice) = (light, ice);
         self.icicles(&g.world, at, (x0, y0, nx, ny), |x| between(x, lands.map(|l| year.drips[l])));
         self.steam(g, at, (x0, y0, nx, ny), fx.time);
         self.falling(g, fx.time);
@@ -505,7 +509,15 @@ impl Frame {
         v
     }
 
-    fn tiles(&mut self, w: &World, at: &Atlas, light: &Light, view: (i32, i32, i32, i32), time: f32) {
+    fn tiles(
+        &mut self,
+        w: &World,
+        at: &Atlas,
+        light: &Light,
+        ice: &Sheets,
+        view: (i32, i32, i32, i32),
+        time: f32,
+    ) {
         let (x0, y0, nx, ny) = view;
         // Background walls. The first rows under the turf have none, for a pit to show the sky. In a hole that is
         // closed all round one sees the earth of the rows below, as far as under the worn edge of the turf over it.
@@ -526,6 +538,7 @@ impl Frame {
                 self.blocky(at.sheets[b as usize], x, y, x + 2, y + 1, look, &filled);
             }
         }
+        self.pool(w, at, ice, view, time);
         self.trees([x0, y0, x0 + nx, y0 + ny], time);
         // Hearth, beds and friends sit behind terrain so hills can overlap them.
         for y in y0 - 1..y0 + ny + 2 {
@@ -536,12 +549,13 @@ impl Frame {
                 }
             }
         }
-        let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR;
+        // Ice in a sheet is painted by `ice.wgsl`, and a bank ends at it as it does at water.
+        let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR && !ice.holds(x, y);
         for y in y0..y0 + ny {
             for x in x0..x0 + nx {
                 let t = w.get(x, y);
                 let d = tile_def(t);
-                if !d.solid || t == tile::DOOR {
+                if !solid(x, y) {
                     continue;
                 }
                 let host = if d.ore { w.biome_def_at(x, y).stone_id } else { t };

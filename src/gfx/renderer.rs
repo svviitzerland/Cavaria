@@ -157,6 +157,7 @@ pub struct Gpu {
     samp: Sampler,
     light: (Texture, (u32, u32)),
     tiles: Texture,
+    sheet: Texture,
     targets: Option<Targets>,
     inst: [(Buffer, usize); 3],
 }
@@ -168,6 +169,8 @@ pub struct LightMap {
     /// rgba16f
     pub light: Vec<[u16; 4]>,
     pub tiles: Vec<[u8; 4]>,
+    /// The ice, a texel for each column of pixels (ice.rs).
+    pub sheet: Vec<[u8; 4]>,
 }
 
 const QUAD_ATTR: [VertexAttribute; 5] =
@@ -251,7 +254,7 @@ fn shaders() -> [String; 4] {
     }
     [
         files!("sprite.wgsl"),
-        files!("composite.wgsl", "rock.wgsl", "cover.wgsl", "weather.wgsl"),
+        files!("composite.wgsl", "rock.wgsl", "cover.wgsl", "ice.wgsl", "weather.wgsl"),
         files!("air.wgsl", "far.wgsl", "deep.wgsl"),
         files!("air.wgsl", "post.wgsl"),
     ]
@@ -367,7 +370,7 @@ impl Gpu {
         });
         let inst = std::array::from_fn(|_| (Self::inst_buffer(&device, 4096), 4096));
         let light = (tex(&device, 1, 1, HDR, bind), (0, 0));
-        let tiles = tex(&device, 1, 1, NORMAL, bind);
+        let [tiles, sheet] = [0, 1].map(|_| tex(&device, 1, 1, NORMAL, bind));
         Gpu {
             device,
             queue,
@@ -386,6 +389,7 @@ impl Gpu {
             sheets: [at, nt],
             light,
             tiles,
+            sheet,
             targets: None,
             inst,
         }
@@ -409,7 +413,7 @@ impl Gpu {
         let thru = view(&tex(d, w, h, HDR, rt));
         let bloom: Vec<_> = (1..=4).map(|i| view(&tex(d, w >> i, h >> i, HDR, rt))).collect();
         let lv = view(&self.light.0);
-        let tv = view(&self.tiles);
+        let [tv, iv] = [&self.tiles, &self.sheet].map(view);
         let t = BindingResource::TextureView;
         let composite_bg = group(
             d,
@@ -421,8 +425,9 @@ impl Gpu {
                 t(&lv),
                 t(&tv),
                 BindingResource::Sampler(&self.samp),
+                t(&iv),
             ],
-            &[0, 1, 2, 3, 4, 5],
+            &[0, 1, 2, 3, 4, 5, 6],
         );
         let far = [t(&thru), self.layers.sheet.as_entire_binding(), t(self.layers.all())];
         let down_bg = (0..4)
@@ -469,6 +474,7 @@ impl Gpu {
         if self.light.1 != (map.w, map.h) {
             self.light = (tex(&self.device, map.w, map.h, HDR, bind), (map.w, map.h));
             self.tiles = tex(&self.device, map.w, map.h, NORMAL, bind);
+            self.sheet = tex(&self.device, map.w * 16, super::ice::ROWS as u32, NORMAL, bind);
             self.targets = None;
         }
         let res = (g.res[0] as u32, g.res[1] as u32);
@@ -484,6 +490,8 @@ impl Gpu {
         }
         upload(&self.queue, &self.light.0, map.w, map.h, 8, bytemuck::cast_slice(&map.light));
         upload(&self.queue, &self.tiles, map.w, map.h, 4, bytemuck::cast_slice(&map.tiles));
+        let ice = (map.w * 16, super::ice::ROWS as u32);
+        upload(&self.queue, &self.sheet, ice.0, ice.1, 4, bytemuck::cast_slice(&map.sheet));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
         for (i, b) in batches.iter().enumerate() {
             if b.0.len() > self.inst[i].1 {

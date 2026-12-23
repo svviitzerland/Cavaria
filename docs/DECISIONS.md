@@ -98,6 +98,11 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Under a roof open water stays open.** A boathouse is worth building, and a hut put up on the ice does not melt it.
 - **Anything breaks ice, each thing at its own pace** (`Game::blow`), because a hole in the ice is where winter food comes from, and nobody should stand before a lake with the wrong tool. The auger takes two seconds however thick the ice is. That is its point against a pick.
 - **The auger is called Ice Auger.** A made-up name would have to be explained.
+- **What one points at is what one strikes.** A blow lands on the first thing in its way, and at the edge of a hole that was the ice under one's own feet. Now ice whose top can be reached is struck where the pointer is, and the floe somebody stands on only when they point at it. A hole is open sooner than one lets go of the button.
+- **Ice is drawn as one sheet, not as tiles.** The game keeps whole tiles, because people walk on them. The picture asks how thick the ice ought to be (`Game::ice_looks`) and lays a smooth underside through the tiles, never more than about half a tile off. As blocks it looked like a wall with battlements, with a slit of air over the water.
+- **Its looks tell what it carries.** A skin is clear and dark with a few flowers of frost on it, solid ice is white on top. Cracks run out from under the feet, further the less time is left. So nobody has to read a word to know when to step back.
+- **What a fire melts and what a blow cracks both heal,** a skin in seconds and solid ice in a minute, once nobody is at work on it. Before, a lake kept every scratch for the rest of the winter.
+- **Weeds and fish in the water are only pictures.** They come from the place and the time, nobody can touch them and nothing is sent. They are there so that clear ice and still water have something to show.
 - **Ice keeps food.** A block in the Stores keeps 20 fresh pieces for a night and melts. It makes cutting ice worth a walk, and gives the warm lands a use for the cold ones.
 
 ### How the year looks
