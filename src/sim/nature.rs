@@ -19,7 +19,7 @@ pub struct Weather {
     pub rain: f32,
     /// -1 hard westward .. 1 hard eastward.
     pub wind: f32,
-    /// Thunder and lightning while true.
+    /// Thunder and lightning while true, or a blizzard where it snows.
     pub storm: bool,
     /// 0 clear .. 1 thick.
     pub fog: f32,

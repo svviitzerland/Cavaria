@@ -98,12 +98,9 @@ impl Moment {
         let white = looks.flakes(land, w.surface_at(x));
         Self {
             heat: hot.lands[land] * smooth(hot.warm.0, hot.warm.1, air) * smooth(0.45, 0.9, day) * dry,
-            // It closes in behind the first flakes and goes with them.
-            blizzard: if g.ext.nature.sky == 2 || sky.storm {
-                white * smooth(0.45, 0.95, sky.rain)
-            } else {
-                0.0
-            },
+            // The storm that `Game::blizzard` speaks of, so people go in while one sees less. It closes in behind the first
+            // flakes and goes with them.
+            blizzard: if g.storm_on() { white * smooth(0.45, 0.95, sky.rain) } else { 0.0 },
             lights: TABLE.lights.lands[land] * dry * northern(g) * smooth(0.15, 0.5, looks.ground[land][3]),
             flies: flies.lands[land]
                 * smooth(flies.warm.0, flies.warm.1, w.now.mean[land])
@@ -351,6 +348,7 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::player::Input;
 
     /// Green woods and snow country, on a day with its hour, under a sky that stays as it is.
     fn on(day: f32) -> (Game, [i32; 2]) {
@@ -400,15 +398,32 @@ mod tests {
     #[test]
     fn a_blizzard_closes_in_behind_its_first_flakes() {
         let (mut g, [_, cold]) = on(21.4);
-        g.ext.nature.sky = 2;
-        let mut much = |rain: f32| {
-            g.ext.nature.weather.rain = rain;
-            at(&g, cold).blizzard
+        g.player.teleport(vec2(cold as f32 + 0.5, g.world.surface_at(cold) as f32));
+        // Every second of a spell of weather: how hard it snows, how much one sees of a blizzard, and whether people go in.
+        let mut spell = |sky: u8, wind: f32, secs: usize| -> Vec<(f32, f32, bool)> {
+            (g.ext.nature.sky, g.ext.nature.spell, g.ext.nature.wind_to) = (sky, 900.0, wind);
+            let second = |_| {
+                (0..60).for_each(|_| g.step(&Input::default()));
+                (g.ext.nature.weather.rain, at(&g, cold).blizzard, g.blizzard(cold))
+            };
+            (0..secs).map(second).collect()
         };
+        let snow = spell(1, 1.0, 30);
+        assert!(
+            snow[29].0 > 0.5 && snow.iter().all(|s| s.1 == 0.0),
+            "common snowfall hides nothing: {snow:?}"
+        );
+        spell(0, 0.0, 15);
+        let storm = spell(2, 0.8, 30);
         // The news of it comes with the first flake, some ten seconds before one sees less.
-        assert!(much(0.4) == 0.0 && much(0.7) < 0.7 && much(1.0) > 0.95);
-        g.ext.nature.sky = 1;
-        assert!(at(&g, cold).blizzard == 0.0, "common snowfall hides nothing");
+        assert!(
+            storm[7].0 > 0.3 && storm[7].1 == 0.0 && storm[13].1 < 0.7 && storm[23].1 > 0.95,
+            "{storm:?}"
+        );
+        let after = spell(0, 0.0, 5);
+        for (_, seen, held) in [snow, storm, after].concat() {
+            assert_eq!(seen > 0.0, held, "people go in for what one sees");
+        }
     }
 
     #[test]

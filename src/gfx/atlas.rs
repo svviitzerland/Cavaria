@@ -45,7 +45,7 @@ pub struct Atlas {
     pub ores: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
     pub leaves: [[Spr; 4]; 3],
-    pub beds: super::flowers::Beds,
+    pub saplings: [Spr; super::saplings::LANDS],
     pub cracks: [Spr; 4],
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
@@ -96,7 +96,7 @@ impl Atlas {
             ores: vec![],
             objects: vec![],
             leaves: Default::default(),
-            beds: super::flowers::Beds::default(),
+            saplings: Default::default(),
             cracks: Default::default(),
             items: vec![],
             mobs: vec![],
@@ -153,7 +153,7 @@ impl Atlas {
             a.objects.push(v);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
-        a.beds = super::flowers::Beds::build(&mut |c| a.add(c));
+        a.saplings = super::saplings::build(&mut |c| a.add(c));
         for s in 0..4usize {
             let mut c = Canvas::new(16, 16);
             for k in 0..(s + 1) * 2 {

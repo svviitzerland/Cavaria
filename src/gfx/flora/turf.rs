@@ -7,7 +7,7 @@ use crate::gfx::atlas::{SIZE, Spr};
 use crate::gfx::camera::PX;
 use crate::gfx::renderer::Batch;
 use crate::gfx::scene::{Frame, OPEN_AIR};
-use crate::sim::db::tile;
+use crate::sim::db::{TileId, tile};
 use crate::sim::season::LANDS;
 use crate::sim::world::World;
 use std::collections::BTreeMap;
@@ -19,6 +19,9 @@ const ACROSS: usize = SIZE / WIDE as usize;
 const DOWN: usize = 11;
 /// Rows of the sheet that hold them.
 pub const ROWS: usize = TALL as usize * DOWN;
+/// Rows over the ground that show at once where something comes up, for the short grass, and how many follow.
+const SHORT: f32 = 5.0;
+const GROWN: f32 = 13.0;
 /// How many tiles beyond the picture they are painted ahead.
 const AHEAD: i32 = 10;
 /// Pictures painted in one frame that nobody misses yet.
@@ -51,6 +54,15 @@ pub struct Turf {
     top: usize,
     /// What the year has done to the grass of every land: fresh green, turned, withered, in flower.
     pub season: [[f32; 4]; LANDS],
+    /// Flowers and grass that are only coming up (`passing.rs`): where, which, and how far they are, 0 to 1. They are
+    /// painted as they will stand there.
+    pub sprouts: Vec<Sprout>,
+}
+pub type Sprout = ((i32, i32), TileId, f32);
+
+/// What the ground paints with itself, so that it needs no picture of its own.
+pub fn paints(t: TileId) -> bool {
+    matches!(t, tile::TALLGRASS | tile::FLOWER)
 }
 
 impl Turf {
@@ -138,7 +150,7 @@ impl Turf {
     }
     fn read(&self, w: &World, x: i32, y: i32) -> Option<Sod> {
         if !matches!(w.get(x, y), tile::GRASS | tile::SNOW | tile::SAND | tile::ASH)
-            && !matches!(w.get(x, y - 1), tile::TALLGRASS | tile::FLOWER)
+            && !paints(self.on(w, x, y - 1))
         {
             return None;
         }
@@ -146,13 +158,17 @@ impl Turf {
         let own = if y > w.surface_at(x) + DEEP_DOWN { GLOWING } else { land };
         // Down there is no year.
         let season = if own == GLOWING { [0.0, 0.0, 0.0, 1.0] } else { self.season[land] };
-        Sod::read(|x, y| here(w, x, y), (x, y), (w.seed as u32 ^ (w.seed >> 32) as u32, own, season))
+        let here = |x, y| here(w, x, y, self.on(w, x, y));
+        Sod::read(here, (x, y), (w.seed as u32 ^ (w.seed >> 32) as u32, own, season))
+    }
+    /// What stands at a spot, or is about to.
+    fn on(&self, w: &World, x: i32, y: i32) -> TileId {
+        self.sprouts.iter().find(|s| s.0 == (x, y)).map_or_else(|| w.get(x, y), |s| s.1)
     }
 }
 
-/// A place of the world as the ground sees it.
-fn here(w: &World, x: i32, y: i32) -> Here {
-    let t = w.get(x, y);
+/// A place of the world with `t` in it, as the ground sees it.
+fn here(w: &World, x: i32, y: i32, t: TileId) -> Here {
     if w.solid(x, y) && t != tile::DOOR {
         return Here::Firm(match t {
             tile::GRASS => Ground::Turf,
@@ -177,8 +193,11 @@ impl Frame {
         let Frame { turf, world, wind, .. } = self;
         let (rows, cols) = (view[1]..=view[3] + 1, view[0] - 1..=view[2]);
         for s in turf.strips.values().filter(|s| s.back) {
-            if rows.contains(&s.sod.at.1) && cols.contains(&s.sod.at.0) {
-                turf.put(world, *wind, s, 0..BACK, BACK);
+            let (x, y) = s.sod.at;
+            if rows.contains(&y) && cols.contains(&x) {
+                let out = turf.sprouts.iter().find(|p| p.0 == (x, y - 1));
+                let high = out.map_or(BACK, |p| (SHORT + GROWN * p.2) as i32);
+                turf.put(world, *wind, s, BACK - high..BACK, high);
             }
         }
     }
@@ -198,6 +217,32 @@ mod tests {
     const TOP: usize = 1024;
     fn view((x, y): (i32, i32)) -> Area {
         [x - 20, y - 12, x + 20, y + 11]
+    }
+
+    #[test]
+    fn what_comes_up_already_looks_as_it_will_stand_there() {
+        let mut g = Game::new(4);
+        let (x, y) = (g.world.hearth.0 + 6, g.world.surface_at(g.world.hearth.0 + 6));
+        for i in x - 4..=x + 4 {
+            g.world.put(i, y - 1, tile::AIR);
+            g.world.put(i, y, tile::GRASS);
+        }
+        // Until all of it is painted, also what lies ahead.
+        let settled = |turf: &mut Turf, w: &World| {
+            let new = |_: &i32| {
+                let mut fresh = vec![];
+                turf.tend(w, view((x, y)), TOP, &mut fresh);
+                !fresh.is_empty()
+            };
+            (0..200).take_while(new).count()
+        };
+        let mut turf = Turf::default();
+        assert!(settled(&mut turf, &g.world) > 0);
+        turf.sprouts = vec![((x, y - 1), tile::FLOWER, 0.2)];
+        assert!(settled(&mut turf, &g.world) > 0, "the ground knows of it from the first moment");
+        g.world.put(x, y - 1, tile::FLOWER);
+        turf.sprouts.clear();
+        assert_eq!(settled(&mut turf, &g.world), 0, "it changes its looks when it stands");
     }
 
     #[test]

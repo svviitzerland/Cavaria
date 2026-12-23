@@ -618,33 +618,43 @@ mod tests {
 
     #[test]
     fn deep_snow_has_no_borders_at_steps() {
-        // Beside each other and one over the other the tiles go on in the same light.
+        // Beside each other and one over the other the tiles go on in the same light, and give way at the same depth.
         let read = steps(Ground::Snow);
         let far = |l: [u8; 4], r: [u8; 4]| (0..3).map(|i| l[i].abs_diff(r[i])).max();
-        let (mut beside, mut below) = (0, 0);
+        let there = |d: [u8; 4]| i32::from(d[3] > 0);
+        let (mut beside, mut below, mut ends) = (0, 0, 0);
         for (x, y) in (0..40).flat_map(|x| (-3..3).map(move |y| (x, y))) {
             let Some(a) = read(x, y) else { continue };
             let pa = paint(&a);
             if let Some(b) = read(x + 1, y) {
                 let pb = paint(&b);
+                let mut more = 0;
                 for row in BACK + BROW + 6..BACK + BROW + DEEP {
                     let (l, r) = (dot(&pa, BLEED + SIDE - 1, row), dot(&pb, BLEED, row));
-                    assert!(far(l, r) < Some(34), "{x} {y}: {l:?} beside {r:?} in row {row}");
-                    beside += 1;
+                    more += there(l) - there(r);
+                    if there(l) + there(r) == 2 {
+                        assert!(far(l, r) < Some(34), "{x} {y}: {l:?} beside {r:?} in row {row}");
+                        beside += 1;
+                    }
                 }
+                assert!(more.abs() <= 5, "{x} {y}: one goes {more} rows deeper than the next");
+                ends += more;
             }
             if let Some(b) = read(x, y + 1) {
                 let pb = paint(&b);
                 for c in BLEED + 5..BLEED + SIDE - 5 {
                     let (up, down) = (dot(&pa, c, BACK + BROW + DEEP - 1), dot(&pb, c, BACK + BROW));
-                    assert!(far(up, down) < Some(34), "{x} {y}: {up:?} over {down:?} in column {c}");
+                    if there(up) + there(down) == 2 {
+                        assert!(far(up, down) < Some(34), "{x} {y}: {up:?} over {down:?} in column {c}");
+                        below += 1;
+                    }
                     let over = (0..BACK + BROW).all(|row| dot(&pb, c, row)[3] == 0);
                     assert!(over, "{x} {y}: it paints over the tile above it");
-                    below += 1;
                 }
             }
         }
-        assert!(beside > 600 && below > 200, "{beside} {below}");
+        println!("{beside} beside, {below} below, {ends} rows");
+        assert!(beside > 300 && below > 30 && ends.abs() < 40, "{beside} {below} {ends}");
     }
 
     #[test]

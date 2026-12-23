@@ -41,6 +41,18 @@ fn tile_at(t: vec2i) -> vec4f {
   return textureLoad(tiles, q, 0);
 }
 fn steps(v: f32, n: f32) -> f32 { return floor(v * n) / n; }
+// Where to look for water and ice. The ground is worn away from the edges of its tiles, and beside a lake whatever fills
+// the next tile goes on in that gap. Else one saw a dark line along every bank.
+fn shore(p: vec2f, world: vec2f) -> vec2f {
+  let ti = floor(world / 16.0);
+  let firm = textureLoad(light, vec2i(ti - g.light_at), 0).a > 0.5;
+  if (!firm || textureLoad(albedo, vec2i(p), 0).a > 0.75) { return world; }
+  let i = floor(world - ti * 16.0);
+  let aside = min(i.x, 15.0 - i.x);
+  if (min(aside, i.y) > 5.0) { return world; }
+  if (i.y < aside) { return vec2f(world.x, world.y - i.y - 1.0); }
+  return vec2f(world.x + select(16.0 - i.x, -1.0 - i.x, i.x < 8.0), world.y);
+}
 
 // What lies behind water, seen through it.
 fn watery(o: Near, l: vec3f, k: f32) -> Near {
@@ -74,12 +86,13 @@ fn room_at(tile: vec2f) -> f32 {
   }
   // Liquids.
   let tile = world / 16.0;
-  let ti = vec2i(floor(tile));
+  let lake = shore(p, world);
+  let ti = vec2i(floor(lake / 16.0));
   let cell = tile_at(ti);
   let above = tile_at(ti - vec2i(0, 1));
-  let fy = fract(tile.y) * 16.0;
-  let own = ice_in(world.x, world.y);
-  let ice = ice_at(own, world);
+  let fy = fract(lake.y / 16.0) * 16.0;
+  let own = ice_in(lake.x, lake.y);
+  let ice = ice_at(own, lake);
   let frozen = icy(own, ice.d);
   let lidded = icy(own, ice.d - 16.0);
   var level = cell.r;
@@ -143,7 +156,7 @@ fn room_at(tile: vec2f) -> f32 {
     let c = a.rgb * lit * shade + a.rgb * n.w * 1.5 * shown;
     o = Near(c + a.rgb * n.z * glint * 2.6 + vec3f(n.z * glint * 0.10), vec3f(0.0));
   }
-  if (max(g.year[0].w, g.year[1].w) > 0.01 && !wet && !solid && !over) { o = snowed(o, a, q, world, ti, l + ring_light); }
+  if (max(g.year[0].w, g.year[1].w) > 0.01 && !wet && !solid && !over) { o = snowed(o, a, q, world, vec2i(floor(tile)), l + ring_light); }
   if (wet) {
     if (lava) {
       let f = fbm(vec2f(world.x * 0.05 + g.time * 0.12, world.y * 0.07 - g.time * 0.05));

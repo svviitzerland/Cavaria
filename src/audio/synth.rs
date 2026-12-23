@@ -163,8 +163,11 @@ impl Stretch {
     /// The next sample. It swells and fades in a bow, and two that are half a stretch apart are always
     /// as loud together.
     pub fn next(&mut self, c: &Clip) -> f32 {
-        let (i, k) = (self.pos as usize, self.pos.fract() as f32);
-        let [a, b] = [i, i + 1].map(|i| c.data.get(i).copied().unwrap_or(0.0));
+        // In plain steps, because `fract` and a `map` over two places are each a call for every sample.
+        let i = self.pos as usize;
+        let k = (self.pos - i as f64) as f32;
+        let at = |i: usize| c.data.get(i).copied().unwrap_or(0.0);
+        let (a, b) = (at(i), at(i + 1));
         let bow = 4.0 * (self.t * (1.0 - self.t)) as f32;
         self.pos += self.step;
         self.t += self.by;

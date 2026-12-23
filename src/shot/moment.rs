@@ -11,13 +11,15 @@ use crate::sim::player::Input;
 use glam::vec2;
 
 /// Its name, the land, the day with its hour, and the seconds from one picture to the next.
-const STRIPS: [(&str, u8, f32, f32); 6] = [
+const STRIPS: [(&str, u8, f32, f32); 7] = [
     ("blossom", 0, 3.30, 1.2),
     ("leaves", 0, 15.32, 1.2),
     ("fireflies", 0, 9.79, 0.8),
     ("heat", 3, 9.30, 0.25),
     ("blizzard", 0, 21.32, 7.0),
     ("lights", 1, 18.83, 4.0),
+    // A blizzard that comes up on such a night.
+    ("whiteout", 1, 18.83, 4.0),
 ];
 
 /// Those who change their coat, and a wolf from the snowfields, side by side in the green woods: three of autumn, two of
@@ -74,7 +76,7 @@ pub fn series(name: &str, out: &str, g: &mut Game, s: &mut Studio) {
             let y = grove::level(g, x, 41);
             teleport(g, s, x, y - 1);
         }
-        "lights" => {
+        "lights" | "whiteout" => {
             // The first night from here on that has them.
             for day in 18..60 {
                 g.set_date(day as f32 + 0.83);
@@ -89,19 +91,22 @@ pub fn series(name: &str, out: &str, g: &mut Game, s: &mut Studio) {
             let y = grove::level(g, x, 43);
             teleport(g, s, x, y - 1);
         }
-        "blizzard" => sky(g, 2),
         _ => {}
+    }
+    let storm = matches!(name, "blizzard" | "whiteout");
+    if storm {
+        sky(g, 2);
     }
     let idle = |g: &Game| Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
     let i = idle(g);
     // What drifts and what glows needs a while until there is as much of it as there ever is.
-    let first = if name == "blizzard" { 1.0 } else { 14.0 };
+    let first = if storm { 1.0 } else { 14.0 };
     s.run(g, 0.5, &i);
     s.snap(g, &Overlay::default(), &Batch::default(), &series_path(out, "0"));
     s.run(g, first, &i);
     for k in 0..6 {
         let i = idle(g);
-        if name == "blizzard" && k == 5 {
+        if storm && k == 5 {
             sky(g, 0);
         }
         s.run(g, secs, &i);

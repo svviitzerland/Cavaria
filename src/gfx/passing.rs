@@ -11,6 +11,7 @@ use super::arrive::{Pose, STAND, arc, smooth};
 use super::atlas::Atlas;
 use super::camera::PX;
 use super::canvas::mix;
+use super::flora::turf::{Sprout, paints};
 use super::fx::Effects;
 use super::light::Lamp;
 use super::renderer::Look;
@@ -598,13 +599,27 @@ impl Rite {
             let l = p.ground.light.map(|v| f32::from(v) / 255.0);
             lamp(s.mid - vec2(0.0, 4.0), l, 0.26 * s.solid * (1.0 - 0.7 * s.apart))
         });
-        let stays = self.grow.iter().zip(&p.reached).filter_map(|(((x, y), t), from)| {
-            let k = smooth((self.t - from) / (self.times.end - from).max(0.1));
-            let c = vec2(*x as f32 + 0.5, *y as f32 + 0.6) * PX;
-            lamp(c, tile_def(*t).light, if self.t < self.times.end { k } else { 0.0 })
+        let stays = self.stays().filter_map(|((x, y), t, k)| {
+            let c = vec2(x as f32 + 0.5, y as f32 + 0.6) * PX;
+            lamp(c, tile_def(t).light, if self.t < self.times.end { k } else { 0.0 })
         });
         let lantern = lamp(lies + p.lantern - vec2(0.0, 6.0), [0.8, 0.61, 0.37], self.burns());
         stays.chain(lantern).chain(soul).collect()
+    }
+
+    /// What takes root for good: where, what, and how much of it is out of the ground, 0 to 1.
+    fn stays(&self) -> impl Iterator<Item = Sprout> {
+        let reached = self.place.iter().flat_map(|p| &p.reached);
+        self.grow
+            .iter()
+            .zip(reached)
+            .map(|((spot, t), from)| (*spot, *t, smooth((self.t - from) / (self.times.end - from).max(0.1))))
+    }
+    /// The same while it comes up. From then on it is there as anywhere else.
+    pub(super) fn sprouts(&self, w: &World) -> impl Iterator<Item = Sprout> {
+        let over = self.t > self.times.end + 1.0;
+        let bare = |(x, y): (i32, i32)| matches!(w.get(x, y), tile::AIR | tile::TALLGRASS);
+        self.stays().filter(move |s| !over && s.2 > 0.0 && bare(s.0))
     }
 }
 
@@ -790,13 +805,8 @@ impl Frame {
     /// the small things that only open for a while.
     fn growing(&mut self, g: &Game, at: &Atlas, r: &Rite, time: f32, dark: f32) {
         let Some(p) = &r.place else { return };
-        for ((spot, t), from) in r.grow.iter().zip(&p.reached) {
-            let k = smooth((r.t - from) / (r.times.end - from).max(0.1));
-            let bare = matches!(g.world.get(spot.0, spot.1), tile::AIR | tile::TALLGRASS);
-            if k <= 0.0 || !bare || r.t > r.times.end + 1.0 {
-                continue;
-            }
-            let Some((s, c, look)) = self.stands(&g.world, at, *spot, *t, time) else { continue };
+        for (spot, t, k) in r.sprouts(&g.world).filter(|s| !paints(s.1)) {
+            let Some((s, c, look)) = self.stands(&g.world, at, spot, t, time) else { continue };
             let h = ((f32::from(s.h) * k).ceil() as u16).clamp(1, s.h);
             let floor = c.y + f32::from(s.h) * 0.5;
             let look = Look { white: 0.8 * (1.0 - k), glow: 0.5 * (1.0 - k), rot: look.rot * k, ..look };

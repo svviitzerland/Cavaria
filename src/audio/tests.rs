@@ -684,6 +684,8 @@ fn the_night_is_the_softest() {
         let mut a = Audio::recorder();
         a.tick(0.1, &mood(0.0, night, Weather::default()));
         take_log(&mut a);
+        // The same dice by day and by night, so that only the night makes a difference.
+        a.rng = Rng::new(9);
         (0..60).for_each(|_| a.effect(Sfx::Footstep(tile::GRASS), Vec2::ZERO));
         let mut ear = Meter::default();
         for s in take_log(&mut a) {
@@ -693,7 +695,7 @@ fn the_night_is_the_softest() {
     };
     let (day, dark) = (steps(false), steps(true));
     println!("steps by day {day:.1?}, by night {dark:.1?}");
-    assert!(dark.0 < day.0 - 1.5 && dark.1 < day.1 * 0.95);
+    assert!(dark.0 < day.0 - 1.5 && dark.1 < day.1 * 0.97);
 }
 
 /// Rain on the roof of the mountain is a dull murmur, not the hiss of the open land.

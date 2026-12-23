@@ -6,7 +6,7 @@
     stone: (146, 132, 120),
     // Loose ground. skin: its colour from the bright top to the shade below. lift: how high drifts lie over the tile. fade: how
     // fast it darkens. waves: how strong the soft shapes in it are. deep: from where on it gives way to the plain ground.
-    snow: (skin: ((250, 251, 255), (226, 235, 249), (190, 207, 238), (150, 173, 216)), lift: 4.4, fade: 13.0, waves: 0.40, deep: 56),
+    snow: (skin: ((250, 251, 255), (226, 235, 249), (190, 207, 238), (150, 173, 216)), lift: 4.4, fade: 13.0, waves: 0.40, deep: 14),
     sand: (skin: ((246, 226, 176), (226, 200, 142), (204, 173, 114), (172, 140, 90)), lift: 1.6, fade: 6.0, waves: 0.30, deep: 7),
     ash: (skin: ((150, 143, 146), (122, 115, 120), (98, 91, 98), (74, 68, 77)), lift: 1.8, fade: 5.5, waves: 0.40, deep: 8),
     lands: [

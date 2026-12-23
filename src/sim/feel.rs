@@ -319,17 +319,14 @@ impl Game {
 
     // ---- what Kin do about it ------------------------------------------------------------------
 
-    fn storm(&self) -> bool {
-        let sky = &self.ext.nature.weather;
-        sky.rain > 0.5 && sky.wind.abs() > 0.3
-    }
-    /// Snow driven so hard that nobody should be far out in it.
+    /// A storm where it snows, the one the news speaks of and the picture shows. Nobody should be
+    /// far out in it.
     pub fn blizzard(&self, x: i32) -> bool {
-        self.storm() && self.world.falls(x) == Falls::Snow
+        self.storm_on() && self.world.falls(x) == Falls::Snow
     }
     /// Once a second: where the fires are, but only while it storms.
     pub(super) fn note_fires(&mut self) {
-        self.ext.life.fires = if self.storm() { self.campfires() } else { vec![] };
+        self.ext.life.fires = if self.storm_on() { self.campfires() } else { vec![] };
     }
     /// Out in a blizzard, away from any fire: no place to go for a berry.
     pub(super) fn wild(&self, p: P) -> bool {
@@ -810,7 +807,11 @@ mod tests {
             g.ripe_near(0, from)
         };
         assert_eq!(ripe(&mut g), Some(berry), "on a quiet day they do");
-        (g.ext.nature.weather.rain, g.ext.nature.weather.wind) = (0.9, 0.7);
+        // Nor does snow in a hard wind keep them in. A storm of it does.
+        (g.ext.nature.weather.rain, g.ext.nature.weather.wind) = (0.6, 0.7);
+        g.note_fires();
+        assert_eq!(ripe(&mut g), Some(berry));
+        (g.ext.nature.weather.rain, g.ext.nature.weather.storm) = (0.9, true);
         g.note_fires();
         assert!(g.blizzard(x));
         assert_eq!(ripe(&mut g), None);
