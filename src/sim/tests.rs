@@ -1228,6 +1228,28 @@ fn two_kin_never_share_a_job_or_a_spot() {
     assert!(both > 0, "they never worked side by side");
 }
 
+/// A search cut short for the budget of its tick says nothing about the way home. When it counted as being lost, home
+/// called people back from the middle of their work after a tenth of a second.
+#[test]
+fn a_search_cut_short_is_not_being_lost() {
+    let mut g = Game::new(7);
+    let at = (g.world.hearth.0 + 30, g.world.hearth.1 + 40);
+    g.hollow(at.0 - 2, at.1 - 2, at.0 + 2, at.1);
+    stand(&mut g, 0, at.0, at.1);
+    g.kin[0].gear.tool = None;
+    for t in [item::PICK_FLINT, item::PICK_WOOD, item::PLATFORM, item::WOOD] {
+        let n = g.stores.get(t);
+        g.stores.take(t, n);
+    }
+    // Cut short, looked for to the end, and cut short once too often.
+    for (cut, cuts, lost) in [(true, 0, 0), (false, 0, 1), (true, 6, 2)] {
+        g.ext.brain.cut.set(cut);
+        g.kin[0].gear.cuts = cuts;
+        assert!(!g.walk_home(0, at, Task::Deposit, "Home."), "there is no way home");
+        assert_eq!(g.kin[0].gear.lost, lost, "cut {cut}, {cuts} times before");
+    }
+}
+
 // ---- Kin in a fight ------------------------------------------------------------------------------
 
 /// The Lantern bearer and Kin 0 in a room, a few tiles apart.

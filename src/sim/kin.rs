@@ -1284,7 +1284,11 @@ impl Game {
             }
             // Never strand anyone: others come for them (aims.rs), and where nobody can, home calls
             // them back after a while. Counted apart from `work`, which any chat or stroll at the
-            // bottom of a chasm starts again.
+            // bottom of a chasm starts again. A search cut short for the tick's
+            // budget is no failure as long as the thought comes back in the next one.
+            if self.ext.brain.cut.get() && self.kin[i].gear.cuts < 2 * super::brain::CUTS {
+                return false;
+            }
             let k = &mut self.kin[i];
             k.think("I cannot find the way home.");
             k.gear.lost = k.gear.lost.saturating_add(1);

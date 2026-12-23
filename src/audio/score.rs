@@ -364,12 +364,13 @@ mod tests {
         thread::sleep(Duration::from_millis(100));
         live.play(0);
         let mut got = vec![];
-        let mut idle = 0;
+        let (mut seen, mut idle) = (0, 0);
         while got.len() < want.len() {
-            // Only as fast as the worker is, however busy this machine may be.
-            let ready = live.ring.written.load(Acquire) - live.ring.read.load(Acquire);
-            if ready < (ENOUGH * RATE) as u64 + 1000 {
-                idle += 1;
+            // Only as fast as the worker is, however busy this machine may be. It just has to get on.
+            let written = live.ring.written.load(Acquire);
+            if written - live.ring.read.load(Acquire) < (ENOUGH * RATE) as u64 + 1000 {
+                idle = if written > seen { 0 } else { idle + 1 };
+                seen = written;
                 assert!(idle < 30_000, "the worker does nothing");
                 thread::sleep(Duration::from_millis(1));
                 continue;
