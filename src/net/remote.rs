@@ -187,7 +187,8 @@ pub struct Remote {
     batch: Vec<Pad>,
     /// Sent controls the server has not used yet, with where they were guessed to leave us.
     pending: VecDeque<(u32, Pad, Motion)>,
-    polls: u32,
+    /// World updates taken so far.
+    words: u32,
     /// The server's last word on our motion.
     base: Option<Motion>,
     /// What a correction moved on screen, eased away over a few frames.
@@ -302,7 +303,7 @@ fn connect_with(
         seq: 1,
         batch: vec![],
         pending: VecDeque::new(),
-        polls: 0,
+        words: 0,
         base: None,
         offset: Vec2::ZERO,
         corrections: 0,
@@ -598,11 +599,6 @@ impl Remote {
             self.last_heard = Instant::now();
             ticks += usize::from(self.take(g, m));
         }
-        // Ground far behind is folded away here too, however long the journey.
-        self.polls = self.polls.wrapping_add(1);
-        if self.polls.is_multiple_of(60) {
-            g.world.keep_copy(g.player.body.tile());
-        }
         ticks
     }
 
@@ -616,6 +612,12 @@ impl Remote {
             }
             Down::Tick(t) => {
                 self.apply_tick(g, *t);
+                // Ground far behind is folded away here too, however long the journey. Only now, with
+                // the server's word on where we are: the ground of a far place comes just ahead of it.
+                self.words = self.words.wrapping_add(1);
+                if self.words.is_multiple_of(20) {
+                    g.world.keep_copy(g.player.body.tile());
+                }
                 return true;
             }
             Down::Full(p) => {
@@ -652,7 +654,7 @@ impl Remote {
             seq: 1,
             batch: vec![],
             pending: VecDeque::new(),
-            polls: 0,
+            words: 0,
             base: None,
             offset: Vec2::ZERO,
             corrections: 0,
@@ -1030,6 +1032,46 @@ mod tests {
         let mut r = Remote::unplugged(1);
         r.outbox = None;
         r
+    }
+
+    /// A remote on a wire whose other end the test holds.
+    fn wired() -> (Remote, Sender<Result<Down, String>>) {
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(door.local_addr().unwrap()).unwrap();
+        let (tx, rx) = channel();
+        (Remote { conn: Some(Conn { out: channel().0, rx, stream }), ..offline() }, tx)
+    }
+
+    /// The ground of a far place comes just ahead of the word that we are there, and is never sent
+    /// twice. However long the line holds the two apart, it is still here when the word comes.
+    #[test]
+    fn ground_sent_ahead_of_a_journey_stays() {
+        let mut here = Game::new(5);
+        let home = here.world.hearth;
+        let mut server = save::decode(&save::encode(&here)).unwrap();
+        let (mut r, down) = wired();
+        let (mut sent, far) = (wire::Sent::default(), (40, 6_000));
+        let k = crate::sim::world::region_of(far.0, far.1);
+        server.world.ensure(k);
+        let mut word = |server: &mut Game| {
+            server.tick += 3;
+            down.send(Ok(Down::Tick(Box::new(sent.tick(server, 0))))).unwrap();
+        };
+        word(&mut server);
+        down.send(Ok(Down::Region { k, bytes: server.world.region_bytes(k).unwrap() })).unwrap();
+        for _ in 0..120 {
+            r.poll(&mut here);
+        }
+        server.player.teleport(Vec2::new(40.5, 6_001.0));
+        word(&mut server);
+        r.poll(&mut here);
+        assert_eq!(here.player.body.tile().1, 6_000);
+        assert!(here.world.is_hot_at(far.0, far.1), "the ground has gone again");
+        assert!(here.world.is_hot_at(home.0, home.1));
+        // What is far behind is folded away within seconds.
+        (0..60).for_each(|_| word(&mut server));
+        r.poll(&mut here);
+        assert!(here.world.is_hot_at(far.0, far.1) && !here.world.is_hot_at(home.0, home.1));
     }
 
     #[test]
