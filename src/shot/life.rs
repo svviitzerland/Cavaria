@@ -624,7 +624,7 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
             }
         }
         "rod" | "mood" | "fish" | "told" | "both" | "land" | "lands" | "sign" => {
-            angle::series(kind, rest, g, s, &mut shot)
+            angle::series(kind, rest, g, s, &mut shot);
         }
         _ => {}
     }

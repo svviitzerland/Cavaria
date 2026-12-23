@@ -32,6 +32,8 @@ const WORN: f32 = 0.4;
 /// Ticks between two blows at the rim, and columns a friend gets through in a second.
 const BLOW: u64 = 24;
 const FRIEND: f32 = 0.25;
+/// Ticks between two calls for a friend while a fish hangs there.
+const CALLS: u64 = 180;
 /// Columns a school of small ones is under, and how often in a day it moves on.
 const SCHOOL: i32 = 9;
 const PASSES: f64 = 9.0;
@@ -204,7 +206,7 @@ impl Fight {
     /// The opening it makes for when it wants out, as a place aside: its own hole, or another one that is nearer.
     pub(super) fn way_up(&self) -> f32 {
         let there = f32::from(self.ice.other) / (self.dist / self.start).clamp(0.05, 1.0);
-        let nearer = self.ice.other != 0 && (self.off - there).abs() < self.off.abs();
+        let nearer = self.ice.other != 0 && (self.off - there).abs() < self.off.abs() + 1.5;
         if nearer && there.abs() <= ROAM { there } else { 0.0 }
     }
     /// What the ice does in a step: the rim wears the line, and a fish too big for its hole stays below it.
@@ -344,17 +346,22 @@ impl Game {
 
     // ---- too big for the hole ------------------------------------------------------------------------------------
 
-    /// Has the fish on this person's line got a hole that is too small for it?
+    /// Did the fish on this person's line hang below a hole too small for it? Then the right mouse button does not let
+    /// go of the line any more, or that would happen the moment the hole is wide enough.
     pub(super) fn snagged(&self) -> bool {
-        self.ext.nature.line.and_then(|l| l.fight).is_some_and(|f| f.snagged())
+        self.ext.nature.line.and_then(|l| l.fight).is_some_and(|f| f.under > 0 && f.ice.told)
     }
     /// One tick of a fight from the side of the ice: how wide the hole is by now, and who makes it wider.
     pub(super) fn below_ice(&mut self, f: &mut Fight) {
         f.feel(&self.world);
-        if f.ice.stuck && !std::mem::replace(&mut f.ice.told, true) {
+        let first = f.ice.stuck && !std::mem::replace(&mut f.ice.told, true);
+        if first {
             let at = f.hook - vec2(0.0, 2.4);
             self.say(at, "Too big for the hole! Right mouse to widen it", [255, 226, 150]);
             self.fx_at(Sfx::IceCrack, f.hook);
+        }
+        // Whoever was busy just then is called again.
+        if first || f.ice.stuck && f.help == 0 && self.tick.is_multiple_of(CALLS) {
             self.call_haulers(true);
         }
         if !f.snagged() {
