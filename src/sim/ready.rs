@@ -131,12 +131,13 @@ impl Game {
 
     /// How the colony stands before the winter, for the news and the Colony panel.
     pub fn winter_words(&self) -> String {
-        let (have, want) = (self.food_days().round(), self.food_want().enough.round());
+        let (have, want) = (self.food_days().round() as u32, self.food_want().enough.round() as u32);
+        let days = if have == 1 { "1 day".into() } else { format!("{have} days") };
         let bare = self.without(0).saturating_sub(self.stores.get(super::feel::CLOTHES[0]));
         let food = if have >= want {
-            format!("Food for {have} days, that will do.")
+            format!("Food for {days}, that will do.")
         } else {
-            format!("Food for {have} days, {want} would be better.")
+            format!("Food for {days}, {want} would be better.")
         };
         match bare {
             0 => food,
@@ -444,6 +445,11 @@ mod tests {
     fn the_news_of_winter_says_how_the_colony_stands() {
         let mut g = world(0, 15.0, 4);
         g.stores = crate::sim::inv::Stores::default();
+        while g.food_days() < 0.8 {
+            g.stores.add(item::BREAD, 1);
+        }
+        let t = g.winter_words();
+        assert!(t.starts_with("Food for 1 day, "), "{t}");
         g.stores.add(item::BREAD, 30);
         let t = g.winter_words();
         assert!(t.contains("would be better. 4 of us have no coat yet."), "{t}");
