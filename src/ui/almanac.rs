@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 pub const PAGES: [&str; 7] =
     ["Getting Started", "Items", "Creatures", "Places", "Dangers", "The Year", "Controls"];
 
-const START: [(&str, &str); 19] = [
+const START: [(&str, &str); 20] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
@@ -76,6 +76,10 @@ const START: [(&str, &str); 19] = [
     (
         "Cold and heat",
         "Everybody feels the weather, you as well. A sign under the day tells you when you are cold or hot. Below that the cold only shows: breath in the air, stamping feet. Really cold or hot, people work slower and tire sooner, and Kin left out in the cold for long fall ill. It never hurts you. A fire or a room warms, shade and water cool, and hard work keeps you warm. Make a warm coat, a warm hat or a straw hat at a Workbench and keep it in your pack: you put it on when it is time. Kin take theirs from the Stores and make some before winter if they have hide or fibre. In a blizzard they stay near a fire.",
+    ),
+    (
+        "Before the winter",
+        "From the last days of autumn until spring nothing grows under the open sky. Your Kin see it coming. They lay in food and wood, bring in the harvest, sew coats and close holes in the roofs they sleep under. The Colony panel tells you how far they are. You help most with what lasts: a cellar or a lit room where crops grow all year, a roof for everyone, and a hunt before the snow.",
     ),
     (
         "Friends and quarrels",

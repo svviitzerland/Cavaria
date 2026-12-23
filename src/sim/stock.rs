@@ -2,6 +2,7 @@
 //! who gather and dig, the farm and the kitchen, the mines, the expeditions, the goals and the
 //! Colony panel. The usual amounts are in `kin.ron`.
 use super::db::{ItemId, ItemKind, Tool, item, item_def};
+use super::feel::CLOTHES;
 use super::game::Game;
 use super::manners::kin_data;
 use serde::Deserialize;
@@ -34,6 +35,8 @@ enum Good {
     Food,
     Fire,
     Fight,
+    /// What warm clothes are made of.
+    Cloth,
     Other,
 }
 impl Good {
@@ -41,6 +44,7 @@ impl Good {
         match it {
             item::WOOD | item::COAL | item::TORCH => Good::Fire,
             item::ARROW => Good::Fight,
+            item::FIBER => Good::Cloth,
             _ if matches!(item_def(it).kind, ItemKind::Food { .. }) => Good::Food,
             _ => Good::Other,
         }
@@ -49,8 +53,13 @@ impl Good {
 
 impl Game {
     /// How much of a thing the colony wants: its line in `kin.ron`, more for a big crew and when
-    /// the days ahead ask for it. Nothing of what nobody here could win or use.
+    /// the days ahead ask for it. Nothing of what nobody here could win or use. Of warm things
+    /// one for everybody without, once their season comes near.
     pub fn want(&self, it: ItemId) -> Want {
+        if let Some(n) = CLOTHES.iter().position(|c| *c == it) {
+            let line = self.without(n);
+            return Want { line, full: line };
+        }
         let data = kin_data();
         let Some(s) = data.stock.iter().find(|s| s.item == it) else { return Want::default() };
         let idle = it == item::ARROW && !self.anyone_shoots();
@@ -58,24 +67,28 @@ impl Game {
             return Want::default();
         }
         let crew = 1.0 + (self.kin.len() as f32 / data.crew - 1.0).max(0.0) * 0.5;
-        let line = (s.n as f32 * crew * self.ahead(Good::of(it))).round() as u32;
+        let line = self.ahead(Good::of(it), s.n as f32 * crew).round() as u32;
         Want { line, full: line * data.plenty }
     }
 
     /// How much food the colony wants. It is counted in days for everyone, so it grows with the
     /// crew by itself.
     pub fn food_want(&self) -> Larder {
-        let (l, more) = (kin_data().larder, self.ahead(Good::Food));
-        Larder { hungry: l.hungry, enough: l.enough * more, full: l.full * more, most: l.most * more }
+        let (l, more) = (kin_data().larder, |days: f32| self.ahead(Good::Food, days));
+        Larder { hungry: l.hungry, enough: more(l.enough), full: more(l.full), most: more(l.most) }
     }
 
-    /// How much more than usual the days ahead ask for. The one place for whatever is coming: a
-    /// raid or a Hush Tide later today takes twice the arrows. A winter belongs here too, with
-    /// food and with what burns.
-    fn ahead(&self, good: Good) -> f32 {
+    /// A usual amount and what the days ahead ask for on top of it. The one place for whatever is
+    /// coming: a raid or a Hush Tide later today takes twice the arrows. Every day ahead on which
+    /// nothing grows takes a day's food, and some more wood, coal and torches (ready.rs). Clothes
+    /// that are still to be sewn take their fibre.
+    fn ahead(&self, good: Good, usual: f32) -> f32 {
         match good {
-            Good::Fight if self.trouble_due() => 2.0,
-            _ => 1.0,
+            Good::Fight if self.trouble_due() => usual * 2.0,
+            Good::Food => usual + self.lean_days(),
+            Good::Fire => usual * (1.0 + kin_data().winter.fire * self.lean_days()),
+            Good::Cloth => usual + self.to_sew() as f32,
+            _ => usual,
         }
     }
 
@@ -89,7 +102,9 @@ impl Game {
         let mut v: Vec<(u32, ItemId, u32)> = kin_data()
             .stock
             .iter()
-            .map(|s| (s.item, self.stores.get(s.item), self.want(s.item).line))
+            .map(|s| s.item)
+            .chain(CLOTHES)
+            .map(|it| (it, self.stores.get(it), self.want(it).line))
             .filter(|(_, have, line)| have < line)
             .map(|(it, have, line)| (have * 100 / line, it, line - have))
             .collect();

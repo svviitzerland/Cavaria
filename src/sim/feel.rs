@@ -12,6 +12,7 @@ use super::game::Game;
 use super::kin::{Kin, Role, Task};
 use super::life::{Dice, Own};
 use super::path::{self, P};
+use super::ready::About;
 use super::season::LANDS;
 use glam::vec2;
 
@@ -171,9 +172,12 @@ impl Game {
         let still = self.warmth(vec2(at.0 as f32 + 0.5, at.1 as f32 + 0.5));
         let air = still + if d.toil { TOIL } else { 0.0 };
         let mut cold = (-0.25 - air).max(0.0) * 0.77;
+        // Rain and wet skin are a pleasure in warm air and a danger in cold air.
+        let soaks = ((0.45 - still) / 0.5).clamp(0.15, 1.0);
         let sky = &self.ext.nature.weather;
-        if open && sky.rain > 0.3 && w.falls(at.0) == Falls::Rain {
-            cold = cold.max(if sky.rain > 0.45 { 0.42 } else { 0.12 });
+        let rained = open && sky.rain > 0.3 && w.falls(at.0) == Falls::Rain;
+        if rained {
+            cold = cold.max(if sky.rain > 0.45 { 0.42 } else { 0.12 } * if super::ready::mutant("rain") { 1.0 } else { soaks });
         } else if open && self.blizzard(at.0) {
             cold += 0.25;
         }
@@ -185,7 +189,7 @@ impl Game {
         let mut hot = (air - 0.3).max(0.0) * 0.84;
         if !open {
             hot = if w.biome_at(at.0, at.1) == BiomeId::Ember { hot.min(0.2) } else { 0.0 };
-        } else if w.land_warmth(at.0) <= 0.3 || d.wet {
+        } else if w.land_warmth(at.0) <= 0.3 || d.wet || rained && !super::ready::mutant("rain") {
             hot = 0.0;
         } else if shade {
             hot *= LEFT;
@@ -193,8 +197,7 @@ impl Game {
         let (c, h) = through(d.worn);
         cold *= c * if d.garb { 0.75 } else { 1.0 };
         if d.wet {
-            // A swim in warm air is a pleasure, in cold air a danger.
-            cold += 0.9 * ((0.45 - still) / 0.5).clamp(0.15, 1.0);
+            cold += 0.9 * soaks;
         }
         Comfort { cold, hot: hot * h, snug, shade }
     }
@@ -457,6 +460,27 @@ impl Game {
         }
         if k.role == Role::Grower { v & !STRAW_HAT } else { v }
     }
+    /// How many people have no piece `n` of `CLOTHES` that the days ahead ask for.
+    pub(super) fn without(&self, n: usize) -> u32 {
+        let (due, bit) = (self.coming(), 1 << n);
+        if due & bit == 0 || super::ready::mutant("coats") {
+            return 0;
+        }
+        let bare = |k: &&Kin| {
+            self.wants(k, due) & bit != 0 && self.ext.life.own(k.id).is_none_or(|o| o.closet & bit == 0)
+        };
+        self.kin.iter().filter(bare).count() as u32
+    }
+    /// The fibre it takes to sew all that is still missing, if there is no hide.
+    pub(super) fn to_sew(&self) -> u32 {
+        let one = |it: ItemId| {
+            let r = db().recipes.iter().rfind(|r| r.out == it);
+            r.map_or(0, |r| r.needs.iter().map(|n| n.1).sum::<u32>())
+        };
+        let left =
+            |(n, it): (usize, &ItemId)| self.without(n).saturating_sub(self.stores.get(*it)) * one(*it);
+        CLOTHES.iter().enumerate().map(left).sum()
+    }
     /// At the Stores: takes what they want for the weather, and puts back what has hung on its
     /// peg for days.
     pub(super) fn wardrobe(&mut self, i: usize) {
@@ -495,15 +519,7 @@ impl Game {
     /// from grass where there is not. A wet day in spring is no reason to use up the grass. Then
     /// they make do with what hangs in the Stores.
     pub(super) fn make_clothes(&mut self, i: usize, from: P) -> bool {
-        let due = self.coming();
-        for (n, it) in CLOTHES.into_iter().enumerate() {
-            let bit = 1 << n;
-            let without = |k: &&Kin| {
-                self.wants(k, due) & bit != 0 && self.ext.life.own(k.id).is_none_or(|o| o.closet & bit == 0)
-            };
-            if due & bit == 0 || self.kin.iter().filter(without).count() as u32 <= self.stores.get(it) {
-                continue;
-            }
+        for it in CLOTHES.into_iter().filter(|it| self.short_of(*it)).collect::<Vec<_>>() {
             let rs: Vec<usize> = (0..db().recipes.len())
                 .filter(|r| db().recipes[*r].out == it && self.station_near_home(db().recipes[*r].at))
                 .collect();
@@ -512,7 +528,11 @@ impl Game {
                 return false;
             }
             if let Some(r) = rs.iter().copied().find(|r| self.may_spend(&db().recipes[*r].needs, 1)) {
-                return self.kin_craft(i, from, r);
+                let ok = self.kin_craft(i, from, r);
+                if ok {
+                    self.remark(i, About::Coat);
+                }
+                return ok;
             }
             let cuts =
                 |k: &Kin| matches!(k.task, Task::Dig(p) if self.world.get(p.0, p.1) == tile::TALLGRASS);
@@ -540,14 +560,14 @@ impl Game {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::sim::player::Input;
     use crate::sim::season::Season;
 
     /// A home in country `land` on a day of the year, by day and in calm weather, with `n` Kin
     /// round the first fire and nothing coming.
-    fn world(land: u8, day: f32, n: usize) -> Game {
+    pub(in crate::sim) fn world(land: u8, day: f32, n: usize) -> Game {
         let home = |g: &Game| g.world.climate_at(g.world.hearth.0);
         let mut g = (1..60).map(Game::new).find(|g| home(g) == land).expect("somebody lives there");
         g.day = 4;
@@ -563,17 +583,24 @@ mod tests {
         calm(&mut g);
         g
     }
-    /// High summer in the dunes, with one Kin at `at` on level sand, far from anybody's home.
+    /// High summer in the dunes, with one Kin at `at` on a level stretch of dry land, far from
+    /// anybody's home.
     fn dunes() -> (Game, P) {
         let mut g = world(0, 8.5, 1);
         g.stand_in(3);
-        let x = g.player.body.tile().0 + 20;
-        let y = g.world.surface_at(x) - 1;
-        for dx in -12..=12 {
-            for up in 0..14 {
-                g.world.set(x + dx, y - up, tile::AIR);
-            }
-            g.world.set(x + dx, y + 1, tile::SAND);
+        let near = g.player.body.tile().0;
+        let w = &g.world;
+        // The most level stretches are ponds, and what is laid over one sinks.
+        let wet = |x: i32| (-1..4).any(|k| w.liquid(x, w.surface_at(x) + k).0 > 0);
+        let uneven = |x: &i32| (-8..=18).map(|dx| (w.surface_at(x + dx) - w.surface_at(*x)).abs()).max();
+        let x = (near + 15..near + 120)
+            .filter(|x| !(-10..=20).any(|dx| wet(x + dx)))
+            .min_by_key(uneven)
+            .expect("dry land");
+        let y = w.surface_at(x) - 1;
+        for dx in -8..=18 {
+            (0..14).for_each(|up| g.world.set(x + dx, y - up, tile::AIR));
+            (1..4).for_each(|down| g.world.set(x + dx, y + down, tile::DIRT));
         }
         g.kin[0].body.pos = vec2(x as f32 + 0.5, y as f32 + 1.0);
         g.kin[0].reset_task();
@@ -643,6 +670,26 @@ mod tests {
         assert!(hot(Dress { worn: STRAW_HAT, ..bare }) < hot(bare) * 0.7);
         assert!(hot(Dress { wet: true, ..bare }) <= 0.0, "a swim cools");
         assert!(g.comfort(at, Dress { wet: true, ..bare }).cold < 0.2, "and does no harm in the heat");
+    }
+
+    /// The same rain on the same meadow, as far as it would get to someone who stays out in it.
+    #[test]
+    fn rain_is_welcome_at_a_summer_noon_and_bitter_in_late_autumn() {
+        let out = |day: f32| {
+            let mut g = world(0, day, 0);
+            let x = g.world.hearth.0 + 60;
+            let at = (x, g.world.surface_at(x) - 1);
+            let dry = g.comfort(at, Dress::default());
+            g.ext.nature.weather.rain = 0.6;
+            let c = g.comfort(at, Dress::default());
+            println!("day {day}: {dry:?}, in the rain {c:?}");
+            ((dry.cold * DEPTH, dry.hot * DEPTH), (c.cold * DEPTH, c.hot * DEPTH))
+        };
+        let (dry, wet) = out(8.5);
+        assert!(dry.1 > f32::from(SHOWS) && wet.1 <= 0.0, "it takes the heat away: {dry:?} {wet:?}");
+        assert!(wet.0 < f32::from(BITES), "and slows nobody down: {wet:?}");
+        let (dry, wet) = out(15.5);
+        assert!(dry.0 < f32::from(SHOWS) && wet.0 > f32::from(GO_IN), "{dry:?} {wet:?}");
     }
 
     /// The one who carries the Lantern stands beside a Kin out in the snow, neither with a coat.
@@ -804,7 +851,7 @@ mod tests {
         let ripe = |g: &mut Game| {
             g.survey();
             g.ext.brain.ripe = vec![berry];
-            g.ripe_near(0, from)
+            g.ripe_near(0, from, false)
         };
         assert_eq!(ripe(&mut g), Some(berry), "on a quiet day they do");
         // Nor does snow in a hard wind keep them in. A storm of it does.
@@ -825,14 +872,14 @@ mod tests {
     #[test]
     fn they_look_for_shade_in_the_heat() {
         let (mut g, (x, y)) = dunes();
-        // A bit of roof ten steps to the right. Steps down to where it is cool and dark are nearer,
-        // on the left.
-        for dx in 10..=12 {
+        // A bit of roof fifteen steps to the right. Steps down to where it is cool and dark are
+        // nearer, on the left.
+        for dx in 15..=17 {
             g.world.set(x + dx, y - 4, tile::PLANKS);
         }
-        for d in 1..=7 {
-            (1..=d).for_each(|k| g.world.set(x - 1 - d, y + k, tile::AIR));
-            g.world.set(x - 1 - d, y + d + 1, tile::DIRT);
+        for d in 1..=6 {
+            (1..=d).for_each(|k| g.world.set(x - d, y + k, tile::AIR));
+            g.world.set(x - d, y + d + 1, tile::DIRT);
         }
         let id = g.kin[0].id;
         g.ext.life.own_mut(id).heat = 55;
@@ -851,7 +898,8 @@ mod tests {
             g.kin[0].task,
             g.kin[0].thought
         );
-        assert!(t.0 > x, "a dark hole is no place to rest: {t:?} from {x}");
+        let roof = (15..=17).contains(&(t.0 - x)) && t.1 == y;
+        assert!(roof, "under the roof and not down a dark hole: {t:?} from {:?}", (x, y));
         assert_eq!(g.doing(&g.kin[0]).0, "Cooling off in the shade");
         for _ in 0..50 * 60 {
             calm(&mut g);

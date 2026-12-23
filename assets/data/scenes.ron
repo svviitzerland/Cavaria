@@ -398,4 +398,19 @@
    (w:0,t:0.0,s:2.2,d:Pant), (w:0,t:2.2,s:1.4,d:WipeBrow,say:["If I melt, keep my hat.","I am mostly soup now."]),
    (w:0,t:3.6,s:2.0,d:Fan)],
   end:[(1.0,Spirits(0,2))]),
+// ---- before the winter ----------------------------------------------------------------------------
+ (name:"smells_of_snow", kind:Antic, cast:1, when:[Surface, Lean, Day], w:3.0, rest:3.0, beats:[
+   (w:0,t:0.0,s:1.6,d:Sniff), (w:0,t:1.6,s:1.8,d:Look,say:["I can smell snow.","The air has gone thin. Winter."]),
+   (w:0,t:3.4,s:1.8,d:RubArms,say:["More wood, then.","Where is my other sock?"])],
+  end:[(1.0,Spirits(0,2))]),
+ (name:"how_much_wood", kind:Antic, cast:2, when:[Surface, Lean, Day], w:3.0, rest:3.0, beats:[
+   (w:0,t:0.0,s:1.8,d:Stare,say:["How much wood does a winter take?"]), (w:1,t:0.4,s:1.4,d:Look),
+   (w:1,t:1.8,s:1.6,d:Shrug,say:["More than that.","All of it."]),
+   (w:0,t:3.0,s:1.6,d:Slump), (w:1,t:3.4,s:1.4,d:Laugh)],
+  end:[(1.0,Bond(5)),(1.0,Spirits(1,3))]),
+ (name:"counting_sacks", kind:Kind, cast:2, when:[Lean, StockFood], w:3.0, rest:3.0, beats:[
+   (w:0,t:0.0,s:2.4,d:Point,say:["Nine sacks. Ten. Did I count that one?","Is this enough for all of us?"]),
+   (w:1,t:1.2,s:1.8,d:Look), (w:1,t:3.0,s:1.6,d:Nod,say:["Count again. I will hold your place.","If you eat like me, no."]),
+   (w:0,t:3.4,s:1.6,d:Laugh)],
+  end:[(1.0,Bond(6)),(1.0,Spirits(0,3)),(1.0,Spirits(1,2))]),
 ]
