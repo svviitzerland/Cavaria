@@ -469,8 +469,8 @@ impl Game {
         let Some(s) = self.ext.mind.site.clone() else { return };
         // As long as it grows, they keep at it.
         let left = s.phases().iter().flatten().filter(|(p, st)| !self.step_done(&s, *p, *st)).count();
-        if left != self.ext.brain.site_left {
-            self.ext.brain.site_left = left;
+        if left != self.ext.mind.site_left {
+            self.ext.mind.site_left = left;
             if let Some(s) = &mut self.ext.mind.site {
                 s.day = self.day;
             }

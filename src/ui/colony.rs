@@ -352,7 +352,7 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     let mut now: Vec<String> = vec![];
     if let Some(s) = &m.site {
         let what = s.kind.label();
-        now.push(format!("Building a {what}, {}. {} blocks to go.", place(s.at), g.ext.brain.site_left));
+        now.push(format!("Building a {what}, {}. {} blocks to go.", place(s.at), m.site_left));
     }
     if let Some(d) = &m.mine {
         now.push(format!("Digging for stone, coal and ore, {}.", place(d.at)));

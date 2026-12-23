@@ -175,7 +175,7 @@ fn trace(g: &Game) {
         g.day,
         g.time,
         m.site.as_ref().map(|s| (s.kind, s.at, s.day)),
-        b.site_left,
+        m.site_left,
         b.hunt.is_some(),
         m.mine.map(|m| (m.at, m.len)),
         m.plans.len(),

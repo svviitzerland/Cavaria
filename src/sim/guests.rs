@@ -102,6 +102,11 @@ impl Game {
         v
     }
 
+    /// Whether anyone who plays reaches into this space, whoever's turn it is.
+    pub(super) fn player_in(&self, space: &super::body::Body) -> bool {
+        space.overlaps(&self.player.body) || self.ext.guests.iter().any(|g| space.overlaps(&g.player.body))
+    }
+
     /// Runs `f` with person `who` (see `persons`) as `player`, and marks the effects it made as
     /// theirs, so a server shows that person their own hurt, pickups and words.
     pub fn as_person<T>(&mut self, who: Option<usize>, f: impl FnOnce(&mut Game) -> T) -> T {
@@ -514,6 +519,28 @@ mod tests {
         back.step(&Input::default());
         g.drop_guest(i);
         assert_eq!(g.kin.len(), kin);
+    }
+
+    /// Not by Kin who build where someone stands, and not by one player on top of another.
+    #[test]
+    fn nobody_who_plays_is_built_into_a_wall() {
+        let mut g = Game::new(5);
+        g.kin.clear();
+        g.mobs.clear();
+        let i = g.add_guest(9);
+        let (host, (x, y)) = (g.player.body.pos, g.player.body.tile());
+        g.ext.guests[i].player.teleport(host + vec2(4.0, 0.0));
+        let there = g.ext.guests[i].player.body.tile();
+        for p in [(x, y), there] {
+            g.world.set(p.0, p.1, crate::sim::db::tile::AIR);
+            g.world.set(p.0, p.1 + 1, crate::sim::db::tile::STONE);
+            assert!(g.tile_taken(p), "someone stands in {p:?}");
+            assert!(!g.can_place(item::PLANKS, p.0, p.1, false), "built into whoever stands in {p:?}");
+            let turn = g.as_person(Some(i), |g| g.can_place(item::PLANKS, p.0, p.1, false));
+            assert!(!turn, "a guest built into whoever stands in {p:?}");
+        }
+        g.ext.guests[i].player.teleport(host + vec2(4.0, -30.0));
+        assert!(g.can_place(item::PLANKS, there.0, there.1, false), "free again once they are gone");
     }
 
     #[test]
