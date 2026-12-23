@@ -1,7 +1,7 @@
 //! Packs every generated sprite and glyph into one texture pair.
 use super::canvas::Canvas;
 use super::{art, terrain};
-use crate::sim::db::{ItemId, TileId, db, item, tile, tile_def};
+use crate::sim::db::{ItemId, TileId, db, item, tile};
 use std::collections::HashMap;
 
 pub const SIZE: usize = 2048;
@@ -39,7 +39,9 @@ pub struct Atlas {
     shelf: (usize, usize, usize),
     pub white: Spr,
     pub soft: Spr,
+    /// The picture of each ground tile, and its mean colour for the walls behind.
     pub sheets: Vec<Spr>,
+    pub means: Vec<[u8; 4]>,
     pub ores: Vec<[Spr; 4]>,
     pub fringe: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
@@ -49,7 +51,7 @@ pub struct Atlas {
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
     /// The same creatures shut, asleep or in disguise, for those that do that.
-    pub rests: Vec<Option<[Spr; 4]>>,
+    pub rests: Vec<Vec<Spr>>,
     pub parts: HashMap<&'static str, Spr>,
     /// Tools and weapons as held in hand, by item; empty where the icon is used instead.
     pub held: Vec<Option<Spr>>,
@@ -89,6 +91,7 @@ impl Atlas {
             white: Spr::default(),
             soft: Spr::default(),
             sheets: vec![],
+            means: vec![],
             ores: vec![],
             fringe: vec![],
             objects: vec![],
@@ -104,6 +107,13 @@ impl Atlas {
             logo: Spr::default(),
             fonts: vec![],
         };
+        // First of all, so that the shader knows where it lies: noise in place of slopes (sprite.wgsl).
+        let grain = super::stones::grain();
+        let (ox, oy) = a.alloc(256, grain.len() / 256);
+        for (y, row) in grain.chunks(256).enumerate() {
+            let o = ((oy + y) * SIZE + ox) * 4;
+            a.normal[o..o + 1024].copy_from_slice(row.as_flattened());
+        }
         let mut w = Canvas::new(4, 4);
         w.rect(0, 0, 4, 4, [255, 255, 255]);
         a.white = a.add(&w).sub(1, 1, 2, 2);
@@ -117,11 +127,14 @@ impl Atlas {
         }
         a.soft = a.add(&soft);
         a.logo = a.add(&super::logo::wordmark());
+        let mut stones = super::stones::all();
         for (i, d) in db().tiles.iter().enumerate() {
             let t = i as TileId;
             let terrain = d.solid && !d.ore && t != tile::DOOR;
-            let s = if terrain { a.add(&terrain::sheet(t)) } else { Spr::default() };
-            a.sheets.push(s);
+            let ground = terrain.then(|| stones[i].take().unwrap_or_else(|| terrain::sheet(t)));
+            let sheet = ground.as_ref().map_or(Spr::default(), |c| a.add(c));
+            a.sheets.push(sheet);
+            a.means.push(ground.map_or([0; 4], |c| c.mean()));
             let o = if d.ore {
                 std::array::from_fn(|v| a.add(&terrain::ore(t, v as i32)))
             } else {
@@ -176,8 +189,8 @@ impl Atlas {
         for d in &db().creatures {
             let f = std::array::from_fn(|f| a.add(&art::mob(&d.name, f as i32)));
             a.mobs.push(f);
-            let r = super::far_art::rests(&d.name)
-                .then(|| std::array::from_fn(|f| a.add(&art::mob(&d.name, f as i32 + 4))));
+            let r = (0..super::far_art::rests(&d.name)).map(|f| a.add(&art::mob(&d.name, f + 4)));
+            let r = r.collect();
             a.rests.push(r);
         }
         for p in art::PARTS {
@@ -275,10 +288,6 @@ impl Atlas {
     pub fn release_pixels(&mut self) {
         self.color = Vec::new();
         self.normal = Vec::new();
-    }
-    /// Material whose sheet a tile should use; ores borrow their host rock.
-    pub fn sheet_of(&self, t: TileId, host: TileId) -> Spr {
-        if tile_def(t).ore { self.sheets[host as usize] } else { self.sheets[t as usize] }
     }
 }
 

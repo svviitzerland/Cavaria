@@ -13,9 +13,13 @@ const TUSK: Rgb = [236, 226, 206];
 const BRASS: Rgb = [224, 176, 88];
 
 /// Frames from the fifth on show a creature in its other state: shut, asleep, dressed as
-/// something else. These are the ones that have any.
-pub fn rests(name: &str) -> bool {
-    matches!(name, "brinewalker" | "stumpling" | "reedback" | "old_sleeper" | "tetherling")
+/// something else. How many there are of them.
+pub fn rests(name: &str) -> i32 {
+    match name {
+        "brinewalker" | "stumpling" | "reedback" | "tetherling" => 4,
+        "old_sleeper" => 6,
+        _ => 0,
+    }
 }
 
 pub fn object(t: TileId, v: i32) -> Option<Canvas> {
@@ -287,7 +291,7 @@ pub fn icon(id: ItemId) -> Option<Canvas> {
     Some(c.finish(1.4, true))
 }
 
-/// Creature frames: 0..4 as it moves, 4..8 at rest for those that `rests` names.
+/// Creature frames: 0..4 as it moves, from 4 on at rest for those that `rests` names.
 pub fn mob(name: &str, f: i32) -> Option<Canvas> {
     let rest = f >= 4;
     let ph = (f % 4) as f32 * FRAC_PI_2;
@@ -500,8 +504,9 @@ pub fn mob(name: &str, f: i32) -> Option<Canvas> {
             let mut c = Canvas::new(56, 44);
             let (fur, moss): (Rgb, Rgb) = ([104, 94, 96], [98, 132, 82]);
             if rest {
-                let b = k * 0.6;
-                c.oval(27.0, 31.0 - b * 0.5, 24.0, 13.0 + b, fur).oval(
+                // One breath from empty to full: the back rises, the head stays where it lies.
+                let b = (f - 4) as f32;
+                c.oval(27.0, 31.0 - b * 0.5, 24.0, 13.0 + b * 0.5, fur).oval(
                     42.0,
                     34.0,
                     11.0,

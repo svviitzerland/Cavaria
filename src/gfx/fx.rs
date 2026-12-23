@@ -1,6 +1,6 @@
 //! Client-side juice: particles, rings, floating words, shake and hit-stop.
 use super::renderer::{Batch, Look, MAX_RINGS};
-use crate::sim::body::DT;
+use crate::sim::body::{DT, glide};
 use crate::sim::clime::Falls;
 use crate::sim::db::tile_def;
 use crate::sim::game::{Fx, Sfx};
@@ -8,7 +8,7 @@ use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
 use crate::sim::season::{LANDS, table};
 use crate::sim::world::World;
-use glam::{Vec2, vec2};
+use glam::{DVec2, Vec2, vec2};
 
 pub struct Part {
     pub pos: Vec2,
@@ -36,6 +36,7 @@ pub struct Word {
     pub t: f32,
     pub life: f32,
     pub big: bool,
+    rest: DVec2,
 }
 
 pub struct Effects {
@@ -128,7 +129,7 @@ impl Effects {
             self.words.remove(0);
         }
         let vel = if big { vec2(0.0, -0.5) } else { vec2(self.rng.range(-0.6, 0.6), -2.2) };
-        self.words.push(Word { at, vel, text, color, t: 0.0, life, big });
+        self.words.push(Word { at, vel, text, color, t: 0.0, life, big, rest: DVec2::ZERO });
     }
 
     pub fn handle(&mut self, f: &Fx) {
@@ -351,7 +352,7 @@ impl Effects {
         self.rings.retain(|r| Self::ring_state(r).1 > 0.01);
         for t in &mut self.words {
             t.t += DT;
-            t.at += t.vel * DT;
+            glide(&mut t.at, &mut t.rest, t.vel * DT);
             t.vel *= 0.95;
         }
         self.words.retain(|t| t.t < t.life);

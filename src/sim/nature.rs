@@ -1,6 +1,6 @@
 //! The open world: fishing, weather, great beasts called with lures, sunken crates and old maps,
 //! fire, and the nights that are not like the others.
-use super::body::{Body, DT, GRAVITY, Move};
+use super::body::{Body, DT, GRAVITY, Move, glide};
 use super::clime::Falls;
 use super::db::{Ai, ItemId, Trick, creature, db, item, tile};
 use super::game::{DAY_SECS, Fx, Game, Sfx, tile_center};
@@ -8,7 +8,7 @@ use super::mobs::{Mob, Shot, ShotKind};
 use super::player::Player;
 use super::rng::hash2;
 use super::world::{FULL, PlaceKind, R};
-use glam::{Vec2, vec2};
+use glam::{DVec2, Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
 /// What the sky is doing. Written by the simulation (nature.rs), read by graphics and sound.
@@ -64,6 +64,9 @@ pub struct Wisp {
     pub at: Vec2,
     pub vel: Vec2,
     pub life: f32,
+    /// What rounding left out of the last step, as in a `Body`.
+    #[serde(skip)]
+    rest: DVec2,
 }
 
 /// What a great beast is doing between its phases: chosen move and how many it has made.
@@ -1252,7 +1255,7 @@ impl Game {
                 let y = self.world.surface_at(x as i32) as f32 - 0.5;
                 let vel = vec2(self.rng.range(-0.4, 0.4), -self.rng.range(0.6, 1.4));
                 let life = self.rng.range(12.0, 24.0);
-                self.ext.nature.wisps.push(Wisp { at: vec2(x, y), vel, life });
+                self.ext.nature.wisps.push(Wisp { at: vec2(x, y), vel, life, rest: DVec2::ZERO });
             }
         }
     }
@@ -1313,7 +1316,8 @@ impl Game {
         let t = self.tick as f32 * DT;
         for (i, w) in self.ext.nature.wisps.iter_mut().enumerate() {
             w.life -= DT;
-            w.at += (w.vel + vec2((t * 0.9 + i as f32).sin() * 0.5, 0.0)) * DT;
+            let sway = vec2((t * 0.9 + i as f32).sin() * 0.5, 0.0);
+            glide(&mut w.at, &mut w.rest, (w.vel + sway) * DT);
         }
         self.ext.nature.wisps.retain(|w| w.life > 0.0);
         if self.tick.is_multiple_of(20) {

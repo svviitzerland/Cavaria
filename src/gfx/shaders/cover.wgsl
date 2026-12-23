@@ -2,7 +2,7 @@
 // tile map where it lies: 1 a cell it falls through, from 2 on a cell with a floor, 120 the most.
 
 const DEPTH: f32 = 6.5; // art pixels of the deepest snow
-const WORN: f32 = 5.5;  // how round the corners of the ground are, as in terrain.rs
+const WORN: f32 = 7.5;  // how round the corners of the ground are, as in sprite.wgsl
 
 struct Bed { floor: bool, snow: f32, firm: bool };
 fn bed(t: vec2i) -> Bed {

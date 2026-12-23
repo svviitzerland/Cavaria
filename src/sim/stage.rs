@@ -544,7 +544,7 @@ impl Game {
             let dx = goal - k.body.pos.x;
             if dx.abs() > 0.06 {
                 let m = dx.clamp(-speed * DT, speed * DT);
-                k.body.pos.x += m;
+                k.body.shift(vec2(m, 0.0));
                 k.walk += m.abs() * 0.8;
                 k.body.vel.x = m / DT;
                 k.facing = dx.signum() as i8;

@@ -1730,7 +1730,7 @@ impl Game {
             if path::stands(w, x, y, awake) || cling && path::rests(w, x, y, true) {
                 let floor = (y + 1) as f32;
                 let d = floor - k.body.pos.y;
-                k.body.pos.y += d.clamp(-6.0 * DT, 10.0 * DT);
+                k.body.shift(vec2(0.0, d.clamp(-6.0 * DT, 10.0 * DT)));
                 k.body.vel = Vec2::ZERO;
                 if !w.solid(x, y + 1) && !tile_def(w.get(x, y + 1)).platform {
                     k.climbing = true;
@@ -1753,7 +1753,7 @@ impl Game {
                     && let Some(s) = [-1, 1].into_iter().find(|s| path::stands(w, x + s, y, awake))
                 {
                     let to = (x + s) as f32 + 0.5;
-                    k.body.pos.x += (to - k.body.pos.x).clamp(-3.0 * DT, 3.0 * DT);
+                    k.body.shift(vec2((to - k.body.pos.x).clamp(-3.0 * DT, 3.0 * DT), 0.0));
                 }
                 if k.body.landed > 19.0 {
                     let name = k.name.clone();
@@ -1797,8 +1797,8 @@ impl Game {
             let start = vec2(prev.0 as f32 + 0.5, prev.1 as f32 + 1.0);
             let span = target - start;
             let v = 5.4 * nimble * hurry * sad * stride;
-            let nx = k.body.pos.x + span.x.signum() * v * DT;
-            let f = ((nx - start.x) / span.x).clamp(0.0, 1.0);
+            k.body.shift(vec2(span.x.signum() * v * DT, 0.0));
+            let f = ((k.body.pos.x - start.x) / span.x).clamp(0.0, 1.0);
             // Over a gap: a long low arc. Up a ledge: up first, so the feet clear its edge.
             let (arc, rise) = if span.x.abs() > 1.5 { (0.9, f) } else { (0.2, (f * 5.0).min(1.0)) };
             k.facing = span.x.signum() as i8;
@@ -1810,7 +1810,7 @@ impl Game {
                 k.step += 1;
                 k.gear.fall = 0;
             } else {
-                k.body.pos = vec2(nx, start.y + span.y * rise - arc * 4.0 * f * (1.0 - f));
+                k.body.pos.y = start.y + span.y * rise - arc * 4.0 * f * (1.0 - f);
             }
             return;
         }
@@ -1856,7 +1856,7 @@ impl Game {
                 }
             }
         } else {
-            k.body.pos += d.normalize_or_zero() * m;
+            k.body.shift(d.normalize_or_zero() * m);
         }
         let (a, lava) = w.liquid(x, y);
         let was = k.body.wet;
