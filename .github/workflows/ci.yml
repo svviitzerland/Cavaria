@@ -33,7 +33,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --release -- -D warnings
-      - run: cargo test --release
+      # Every push runs the quick tests. The slow ones, days of a colony, run before a release.
+      - name: Quick tests
+        if: github.ref != 'refs/heads/main'
+        run: sh scripts/quick-tests.sh
+      - name: Every test
+        if: github.ref == 'refs/heads/main'
+        run: cargo test --release
       # The dedicated server builds the simulation alone, without the window or sound.
       - name: Headless build
         run: cargo build --release --no-default-features

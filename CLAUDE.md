@@ -14,7 +14,7 @@ A 2D mining and colony game in Rust (wgpu, winit). The multiplayer server lives 
 ## Before every commit
 - `cargo fmt`
 - `cargo clippy --all-targets --release -- -D warnings` must be clean. The lint rules are in `Cargo.toml` (`clippy::pedantic` on, with a few allows and their reasons). Fix the code instead of adding new allows. A new allow needs a one-line reason.
-- `cargo test --release` must pass.
+- `sh scripts/quick-tests.sh` must pass. The slow tests (`scripts/slow-tests.txt`) run only before a release: `cargo test --release`, and CI on `main`, must be green before the Release workflow is run.
 - Run cargo with `nice -n 15` and one job at a time. Do not use all the CPU.
 
 ## Rules

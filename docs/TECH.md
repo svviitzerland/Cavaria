@@ -1,7 +1,7 @@
 # Technical design
 
 ## Start here
-- `cargo run --release` starts the game, `cargo test --release` runs every test. `CAVARIA_DATA` names another data folder, so a try never touches real saves.
+- `cargo run --release` starts the game, `sh scripts/quick-tests.sh` runs the quick tests, `cargo test --release` every test (before a release). `CAVARIA_DATA` names another data folder, so a try never touches real saves.
 - `cargo run --release -- shot <scenario> out.png <seed> 1280x720` draws any scene to a file without a window. This is the quickest way to see a change.
 - The server is its own repository, `Cavaria-Server`, expected beside this one. It builds this crate with `default-features = false`: the simulation, saves and the protocol, nothing else.
 - Numbers, names and lines of text are in `assets/data/*.ron`. Look there before looking in the code.
