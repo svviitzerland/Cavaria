@@ -200,7 +200,7 @@ pub(super) fn seen(skin: &mut Skin, w: &World, murky: bool) {
     skin.retain(|&(y, x), _| {
         let (cx, cy) = (x.div_euclid(tile), y.div_euclid(tile));
         let level = i32::from(w.liquid(cx, cy).0) * tile / i32::from(FULL);
-        if murky { level >= tile - y.rem_euclid(tile) } else { !w.solid(cx, cy) }
+        !w.solid(cx, cy) && (!murky || level >= tile - y.rem_euclid(tile))
     });
 }
 

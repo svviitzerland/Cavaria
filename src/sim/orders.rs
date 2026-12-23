@@ -31,6 +31,8 @@ const CROWD: usize = 90;
 const FULL_HOUSE: usize = 40;
 /// How far a landing is looked for, and how far a fight is nearby, in tiles.
 const LAND_R: i32 = 40;
+/// Rows below the top of a column that still count as the surface.
+const UNDER: i32 = 8;
 const CALM_R: f32 = 60.0;
 /// Rows kept clear above a closed seal.
 const SEAL_GAP: i32 = 6;
@@ -149,7 +151,7 @@ impl Game {
         let beside = if off < 45 { String::new() } else { format!(", {off} {side} of home") };
         if (x - hx).abs() < 30 && (y - hy).abs() < 22 {
             "at home".into()
-        } else if y < self.world.surface_at(x) + 8 {
+        } else if y < self.world.surface_at(x) + UNDER {
             format!("on the surface{beside}")
         } else {
             let name = self.world.region_name(x, y).0;
@@ -173,12 +175,14 @@ impl Game {
     }
     /// The nearest place above row `floor` to set somebody down: firm, dry, with room to stand,
     /// away from lava and off thin ice and the lip of a drop.
-    fn footing(&self, (x, y): P, floor: i32) -> Option<P> {
+    /// `open`: up on the land, not in a hole in the side of a cliff.
+    fn footing(&self, (x, y): P, floor: i32, open: bool) -> Option<P> {
         let w = &self.world;
         let ok = |&(x, y): &P| {
             let room = Body::new(vec2(x as f32 + 0.5, y as f32 + 1.0), BODY.0, BODY.1).fits(w);
             let hot = || (-2..=2).any(|dx| (-3..=1).any(|dy| w.liquid(x + dx, y + dy).1));
             y < floor
+                && (!open || y < w.surface_at(x) + UNDER)
                 && room
                 && path::rests(w, x, y, false)
                 && path::spot(w, x, y)
@@ -555,7 +559,7 @@ fn go(g: &mut Game, by: By, r: &Read) -> Done {
     let (x, y) = p.body.tile();
     let far = upto(r.count().unwrap_or(100), FARTHEST)?;
     let tiles = (far as f32 / FATHOM).round() as i32;
-    let open = y < g.world.surface_at(x) + 8;
+    let open = y < g.world.surface_at(x) + UNDER;
     let seal = g.closed_below(y);
     let floor = if crate::sim::talk::broken("seal") { i32::MAX } else { seal.saturating_sub(SEAL_GAP) };
     let mut stopped = false;
@@ -586,7 +590,7 @@ fn go(g: &mut Game, by: By, r: &Read) -> Done {
     g.wake_ground((to.0, if up { 0 } else { to.1 }), LAND_R);
     let to = if up { (to.0, g.world.surface_at(to.0) - 1) } else { to };
     let floor = if matches!(spot, Spot::By(_)) { i32::MAX } else { floor };
-    let at = match g.footing(to, floor) {
+    let at = match g.footing(to, floor, up) {
         Some(p) => p,
         None => g.cut_room(to, floor).ok_or("There is no firm ground there.")?,
     };
@@ -624,7 +628,7 @@ fn kin(g: &mut Game, by: By, r: &Read) -> Done {
     for i in 0..n.min(room as u32) as i32 {
         let side = if i % 2 == 0 { 1 } else { -1 };
         let at = g
-            .footing((near.0 + side * (3 + i), near.1), i32::MAX)
+            .footing((near.0 + side * (3 + i), near.1), i32::MAX, false)
             .ok_or("There is no room for them here.")?;
         let k = g.spawn_kin(vec2(at.0 as f32 + 0.5, at.1 as f32 + 1.0));
         let (id, day) = (g.kin[k].id, g.day);
@@ -1010,7 +1014,8 @@ mod tests {
         // Away from home, where the surface is called by its own name.
         ask(&mut g, "/go east 600");
         let x = g.player.body.tile().0;
-        assert!(ask(&mut g, "/go surface").contains("on the surface"));
+        let said = ask(&mut g, "/go surface");
+        assert!(said.contains("on the surface"), "{said}");
         assert!((g.player.body.tile().0 - x).abs() <= LAND_R);
         assert_eq!(ask(&mut g, "/go home"), "You are at home.");
         assert_eq!(no(&mut g, "/go home 5"), "Only east, west and down take a number.");
