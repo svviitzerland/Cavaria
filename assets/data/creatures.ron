@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
 [
- (name:"woolback", label:"Woolback", hp:14.0, dmg:0.0, speed:2.2, w:0.9, h:0.8, ai:Graze, hear:6.0, biomes:[Surface], weight:8, drops:[("raw_meat",2,1.0), ("hide",1,0.8)], when:Day),
+ (name:"woolback", label:"Woolback", hp:14.0, dmg:0.0, speed:2.2, w:0.9, h:0.8, ai:Graze, hear:6.0, biomes:[Surface], weight:8, drops:[("raw_meat",2,1.0), ("hide",1,0.8)], when:Day, year:(1.25, 1.0, 1.0, 0.5), coat:(236, 232, 226)),
  (name:"grubbin", label:"Grubbin", hp:8.0, dmg:0.0, speed:1.6, w:0.8, h:0.5, ai:Graze, hear:5.0, biomes:[Rootways, Glowmoss], weight:5, drops:[("raw_meat",1,1.0)], when:Any),
  (name:"gloamling", label:"Gloamling", hp:18.0, dmg:8.0, speed:3.4, w:0.7, h:0.9, ai:Walk, hear:14.0, biomes:[Surface], weight:7, drops:[("fiber",2,0.6), ("bone",1,0.4)], when:Night),
  (name:"snapper", label:"Root Snapper", hp:22.0, dmg:9.0, speed:3.0, w:0.9, h:0.7, ai:Hop, hear:12.0, biomes:[Rootways], weight:6, drops:[("hide",1,0.5), ("fiber",2,0.7)], when:Any),
@@ -31,10 +31,10 @@
  (name:"dimmer_sapper", label:"Dimmer Sapper", hp:26.0, dmg:6.0, speed:3.4, w:0.7, h:1.1, ai:Raider, hear:20.0, biomes:[], weight:0, drops:[("rag",1,0.7), ("thunderpot",1,0.6), ("coal",3,0.7)], when:Any),
  (name:"madam_snuff", label:"Madam Snuff", hp:260.0, dmg:12.0, speed:4.0, w:0.9, h:1.9, ai:Raider, hear:30.0, biomes:[], weight:0, drops:[("snuff_cap",5,1.0), ("amber",3,1.0)], when:Any, armor:2.0),
  // more life on the hill
- (name:"hare", label:"Hill Hare", hp:7.0, dmg:0.0, speed:5.0, w:0.6, h:0.6, ai:Graze, hear:12.0, biomes:[Surface], weight:7, drops:[("raw_meat",1,1.0), ("hide",1,0.3)], when:Day),
- (name:"boar", label:"Rootboar", hp:34.0, dmg:10.0, speed:4.6, w:1.1, h:0.9, ai:Boar, hear:8.0, biomes:[Surface], weight:4, drops:[("raw_meat",3,1.0), ("hide",2,0.8)], when:Day, climates:[0,2]),
- (name:"frostwolf", label:"Frost Wolf", hp:30.0, dmg:11.0, speed:6.0, w:1.1, h:0.9, ai:Walk, hear:18.0, biomes:[Surface], weight:6, drops:[("hide",2,0.9), ("bone",1,0.4)], when:Night, climates:[1]),
- (name:"scuttler", label:"Dune Scuttler", hp:28.0, dmg:10.0, speed:4.8, w:1.0, h:0.6, ai:Walk, hear:14.0, biomes:[Surface], weight:7, drops:[("chitin",1,0.7), ("raw_meat",1,0.5)], when:Any, climates:[3]),
+ (name:"hare", label:"Hill Hare", hp:7.0, dmg:0.0, speed:5.0, w:0.6, h:0.6, ai:Graze, hear:12.0, biomes:[Surface], weight:7, drops:[("raw_meat",1,1.0), ("hide",1,0.3)], when:Day, year:(1.6, 1.0, 1.0, 0.75), coat:(238, 242, 250)),
+ (name:"boar", label:"Rootboar", hp:34.0, dmg:10.0, speed:4.6, w:1.1, h:0.9, ai:Boar, hear:8.0, biomes:[Surface], weight:4, drops:[("raw_meat",3,1.0), ("hide",2,0.8)], when:Day, climates:[0,2], year:(0.7, 0.8, 2.0, 0.5)),
+ (name:"frostwolf", label:"Frost Wolf", hp:30.0, dmg:11.0, speed:6.0, w:1.1, h:0.9, ai:Walk, hear:18.0, biomes:[Surface], weight:6, drops:[("hide",2,0.9), ("bone",1,0.4)], when:Night, climates:[1], year:(0.8, 0.5, 0.9, 1.3), roams:[0, 2, 4, 6]),
+ (name:"scuttler", label:"Dune Scuttler", hp:28.0, dmg:10.0, speed:4.8, w:1.0, h:0.6, ai:Walk, hear:14.0, biomes:[Surface], weight:7, drops:[("chitin",1,0.7), ("raw_meat",1,0.5)], when:Any, climates:[3], year:(1.0, 1.5, 1.0, 0.6)),
  // regional bosses, called with a lure
  (name:"thunderhog", label:"The Thunderhog", hp:420.0, dmg:17.0, speed:5.0, w:2.6, h:2.0, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("tusk",5,1.0), ("hide",8,1.0), ("raw_meat",10,1.0), ("trophy",1,1.0)], when:Any, boss:true),
  (name:"rime_mother", label:"The Rime Mother", hp:640.0, dmg:20.0, speed:6.4, w:2.4, h:1.8, ai:Warden, hear:60.0, biomes:[], weight:0, drops:[("rime_fang",5,1.0), ("hide",8,1.0), ("trophy",1,1.0)], when:Any, armor:2.0, light:(0.2,0.3,0.45), boss:true),
@@ -51,8 +51,8 @@
  (name:"rustback", label:"Rustback", hp:66.0, dmg:20.0, speed:3.0, w:1.2, h:1.0, ai:Hop, hear:12.0, biomes:[Rust], weight:6, drops:[("deepsteel_ore",1,0.8), ("hide",1,0.6)], when:Any),
  (name:"old_sleeper", label:"The Old Sleeper", hp:520.0, dmg:26.0, speed:3.4, w:2.8, h:2.4, ai:Giant, hear:13.0, biomes:[], weight:0, drops:[("amber",6,1.0), ("hide",6,1.0), ("quartz",8,1.0)], when:Any, armor:3.0),
  // the further lands
- (name:"heathfox", label:"Heath Fox", hp:20.0, dmg:5.0, speed:6.6, w:0.9, h:0.7, ai:Thief, hear:18.0, biomes:[Surface], weight:5, drops:[("hide",1,0.9)], when:Any, climates:[4]),
- (name:"reedback", label:"Reedback", hp:36.0, dmg:12.0, speed:3.6, w:1.1, h:0.8, ai:Lurk, hear:9.0, biomes:[Surface], weight:7, drops:[("raw_meat",2,0.9), ("hide",1,0.6)], when:Any, climates:[5]),
- (name:"cragram", label:"Crag Ram", hp:44.0, dmg:14.0, speed:5.4, w:1.1, h:1.0, ai:Boar, hear:10.0, biomes:[Surface], weight:7, drops:[("raw_meat",3,1.0), ("hide",2,0.9)], when:Any, climates:[6]),
+ (name:"heathfox", label:"Heath Fox", hp:20.0, dmg:5.0, speed:6.6, w:0.9, h:0.7, ai:Thief, hear:18.0, biomes:[Surface], weight:5, drops:[("hide",1,0.9)], when:Any, climates:[4], year:(1.0, 0.9, 1.2, 1.0), coat:(226, 222, 224)),
+ (name:"reedback", label:"Reedback", hp:36.0, dmg:12.0, speed:3.6, w:1.1, h:0.8, ai:Lurk, hear:9.0, biomes:[Surface], weight:7, drops:[("raw_meat",2,0.9), ("hide",1,0.6)], when:Any, climates:[5], year:(1.4, 1.1, 1.0, 0.3)),
+ (name:"cragram", label:"Crag Ram", hp:44.0, dmg:14.0, speed:5.4, w:1.1, h:1.0, ai:Boar, hear:10.0, biomes:[Surface], weight:7, drops:[("raw_meat",3,1.0), ("hide",2,0.9)], when:Any, climates:[6], year:(1.0, 1.1, 1.0, 0.8), coat:(230, 226, 220)),
  (name:"ashling", label:"Ashling", hp:34.0, dmg:13.0, speed:4.4, w:0.7, h:0.9, ai:Hop, hear:15.0, biomes:[Surface], weight:7, drops:[("coal",2,0.9), ("emberbloom",1,0.4)], when:Any, climates:[7], light:(0.30,0.12,0.04)),
 ]

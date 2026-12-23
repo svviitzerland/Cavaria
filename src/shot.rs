@@ -26,6 +26,7 @@ mod far;
 mod grove;
 mod life;
 mod listen;
+mod moment;
 mod perf;
 mod settle;
 mod show;
@@ -68,7 +69,7 @@ impl Studio {
             let view = (l.x + m, l.y + m, l.w - 2 * m, l.h - 2 * m);
             self.fx.weather(&g.world, &g.ext.nature.weather, view);
             if view.2 > 0 && g.tick.is_multiple_of(2) {
-                self.fx.ambient(&g.world, view);
+                self.fx.ambient(g, view);
             }
             let at = g.player.body.center();
             self.cam.follow(g, at, input.aim - at, DT);
@@ -839,9 +840,9 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
                 c.update(DT, &keys, win);
             }
         }
-        "almanac" | "items" | "creatures" | "places" | "dangers" | "controls" => {
+        "almanac" | "items" | "creatures" | "places" | "dangers" | "the_year" | "controls" => {
             c.panels.show(Screen::Almanac);
-            c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "controls"]
+            c.panels.page = ["almanac", "items", "creatures", "places", "dangers", "the_year", "controls"]
                 .iter()
                 .position(|n| *n == screen)
                 .unwrap_or(0);
@@ -1182,6 +1183,7 @@ fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
             detail: format!("Day {day}  ·  {kin} Kin  ·  {seals} of 5 seals"),
             broken: false,
             land: Some(land),
+            date: day - 1,
             stamp: seed,
         })
     };
@@ -1191,6 +1193,7 @@ fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
         detail: crate::sim::save::NEWER.into(),
         broken: true,
         land: None,
+        date: 0,
         stamp: 0,
     });
     let mut v = vec![one(11, 14, 7, 2), one(4242, 3, 4, 0), newer, None];
@@ -1552,6 +1555,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32), date: Option<f32>)
             }
         }
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("moment:") => moment::series(&n["moment:".len()..], out, &mut g, &mut s),
         n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
         n if n.starts_with("ice:") => water::series(&n["ice:".len()..], out, &mut g, &mut s),

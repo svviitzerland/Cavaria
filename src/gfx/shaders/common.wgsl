@@ -23,6 +23,8 @@ struct Globals {
   clim: vec4f,    // climate west, climate east, border world px, blend half-width
   year: array<vec4f, 2>, // what plants wear west and east: young green, turned, withered; w how much snow lies in the open
   fall: vec4f,    // how much of what falls is snow, west and east; how much is in flower, west and east
+  moment: vec4f,  // trembling air, how far a blizzard has closed in, lights in the northern sky, brightness under the open sky
+  eye: vec4f,     // where the player is in the picture, art pixels
   rings: array<vec4f, 16>,  // x, y, radius (world px), strength
   ring_c: array<vec4f, 16>, // rgb, ping
 };

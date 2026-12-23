@@ -2,7 +2,7 @@
 //! the light finds its way through the leaves. No two are alike.
 
 use super::base::{Rgb, hash, lerp, mix, rgb, smooth, tones};
-use super::brush::Dab;
+use super::brush::{Behind, Dab, Falls};
 use super::relief::LAMP;
 use std::f32::consts::{PI, TAU};
 
@@ -61,6 +61,7 @@ impl Dice {
 // ---------------- A sprite with depth ----------------
 
 /// One thing by itself, with the depth of each art pixel, so that its parts hide one another as they should.
+#[derive(Clone)]
 pub struct Sprite {
     pub w: i32,
     pub h: i32,
@@ -125,6 +126,47 @@ impl Sprite {
         }
     }
 
+    /// A line of wood one art pixel wide that only a bare tree shows (see `kept`). Fine twigs end before they run into
+    /// others: one more would only make a lump. Says whether it got to its end.
+    fn twig(&mut self, (a, b): (V3, V3), behind: Behind, own: Rgb, light: f32) -> bool {
+        let n = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0);
+        let mut last = [(i32::MIN, i32::MIN); 2];
+        for k in 0..=n as i32 {
+            let p = between(a, b, k as f32 / n);
+            let x = (self.foot.0 as f32 + 0.5 + p[0]).floor() as i32;
+            let y = (self.foot.1 as f32 + 0.5 - p[1]).floor() as i32;
+            if !(0..self.w).contains(&x) || !(0..self.h).contains(&y) {
+                return false;
+            }
+            let near = |(dx, dy): (i32, i32)| {
+                let (x, y) = (x + dx, y + dy);
+                (0..self.w).contains(&x)
+                    && (0..self.h).contains(&y)
+                    && !last.contains(&(x, y))
+                    && self.px[(y * self.w + x) as usize].0 > f32::MIN
+            };
+            let round = [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
+            if behind == Behind::Twig && k > 1 && round.into_iter().filter(|at| near(*at)).count() > 1 {
+                return false;
+            }
+            let d = Dab { own, west: light, east: light, snow: 0.2, leaf: 0.0 };
+            self.put((y * self.w + x) as usize, p[2], Dab { leaf: Falls::of(d, behind).mark(), ..d });
+            last = [(x, y), last[0]];
+        }
+        true
+    }
+    /// Every leaf of it, and every gap between them, takes on what the same tree shows there without leaves.
+    fn kept(mut self, bare: &Self) -> Self {
+        for ((near, d), (there, wood)) in self.px.iter_mut().zip(&bare.px) {
+            let mark = Falls::read(d.leaf);
+            if *there > f32::MIN && (mark.is_some() || *near == f32::MIN) {
+                let seen = Falls::read(wood.leaf).unwrap_or_else(|| Falls::of(*wood, Behind::Wood));
+                d.leaf = Falls { red: mark.is_some_and(|m| m.red), ..seen }.mark();
+            }
+        }
+        self
+    }
+
     /// One spray of leaves: a small ragged patch in one tone, its edge towards the light a little brighter.
     pub fn spray(&mut self, p: V3, size: (f32, f32), ragged: f32, d: Dab, k: i32) {
         for (i, dx, dy) in self.around(p, size.0 + 0.5, size.1 + 0.5) {
@@ -176,6 +218,19 @@ pub struct Leaf {
     pub tall: f32,
     pub ragged: f32,
     pub turn: f32,
+}
+
+/// `Leaf::turn` of leaves that have the colours of autumn all year. They fall like the others and do not turn any further.
+pub const RED: f32 = 0.99;
+
+impl Leaf {
+    fn falls(&self) -> bool {
+        self.turn >= RED
+    }
+    /// What the year does to it, for `Dab::leaf`.
+    fn mark(&self) -> f32 {
+        if self.falls() { Falls { red: self.turn < 1.0, ..Falls::default() }.mark() } else { self.turn }
+    }
 }
 
 /// Light that finds its way to a place: from the west, from the east, from the open sky.
@@ -259,7 +314,7 @@ impl Leaves {
                     west: tones(w + shift, 7.0, 0.0),
                     east: tones(e + shift, 7.0, 0.0),
                     snow: 0.35 + 0.6 * m[1].max(0.0),
-                    leaf: leaf.turn,
+                    leaf: leaf.mark(),
                 };
                 let size = dice.from(0.75, 1.3);
                 s.spray(p, (leaf.wide * 0.5 * size, leaf.tall * 0.5 * size), leaf.ragged, d, k as i32);
@@ -392,6 +447,40 @@ impl Wood {
             limb(s, (a.at, ra), (b.at, rb), (a.way, tall), bark, light, seed);
         }
     }
+
+    /// What only a bare tree shows: every bough goes on as thin wood and ends in a spray of twigs where its leaves were.
+    fn twigs(&self, s: &mut Sprite, base: f32, bark: Bark, leaves: &Leaves, beams: &[Beams], seed: u32) {
+        let mut dice = Dice::new(seed);
+        let tall = self.joints.iter().map(|j| j.at[1]).fold(1.0, f32::max);
+        for (k, b) in self.joints.iter().enumerate().skip(self.trunk) {
+            let (a, clump) = (&self.joints[b.from], &leaves.clumps[b.to]);
+            let own = skin(bark, 0.0, b.way, 0.5, b.at[1], tall, seed).0;
+            let light = 0.30 + 0.35 * beams[b.to][2];
+            if self.half(k, base) < 0.24 {
+                s.twig((a.at, b.at), Behind::Wood, own, light);
+            }
+            if b.at != clump.at {
+                continue;
+            }
+            let way = unit(add(unit(sub(b.at, a.at)), mul(unit(sub(b.at, clump.bough)), 0.8)));
+            for _ in 0..4 {
+                let to = |way: V3, bent: f32, dice: &mut Dice| {
+                    unit(std::array::from_fn(|i| {
+                        way[i] + dice.swing() * bent + if i == 1 { 0.22 } else { 0.0 }
+                    }))
+                };
+                let (one, r) = (to(way, 0.95, &mut dice), clump.r * dice.from(0.55, 0.85));
+                let knee = add(b.at, mul(one, r));
+                if !s.twig((b.at, knee), Behind::Twig, own, light) {
+                    continue;
+                }
+                for _ in 0..2 {
+                    let end = add(knee, mul(to(one, 0.70, &mut dice), r * dice.from(0.6, 1.0)));
+                    s.twig((knee, end), Behind::Twig, own, light);
+                }
+            }
+        }
+    }
 }
 
 /// One stretch of wood, round, with the shade of the leaves on it.
@@ -430,7 +519,8 @@ pub fn limb(
             own,
             west: tones(side(WEST, sw), 7.0, 0.1),
             east: tones(side(EAST, se), 7.0, 0.1),
-            snow: 0.25 + 0.7 * n[1].max(0.0),
+            // Snow lies on the upper side, all along a bough.
+            snow: 0.25 + 0.75 * smooth(0.0, 0.6, n[1]),
             leaf: 0.0,
         };
         s.put(i, lerp(a[2], b[2], t) + r * round, d);
@@ -680,11 +770,16 @@ pub fn grow(h: &Habit, leaf: Option<&Leaf>, tall: f32, seed: u32) -> Sprite {
     }
     let beams: Vec<Beams> = leaves.clumps.iter().enumerate().map(|(k, c)| leaves.beams(c.at, k)).collect();
     let mut s = Sprite::new(wide * 1.45 + lean.abs() + 4.0, tall * 1.06 + 4.0, tall * 0.05 + 2.0);
-    wood.paint(&mut s, h.trunk * tall * dice.from(0.85, 1.2), h.bark, &leaves, &beams, seed);
-    if let Some(leaf) = leaf {
-        leaves.paint(&mut s, &leaf.seen(tall), &beams, seed + 1);
-    }
-    s
+    let base = h.trunk * tall * dice.from(0.85, 1.2);
+    wood.paint(&mut s, base, h.bark, &leaves, &beams, seed);
+    let Some(leaf) = leaf else { return s };
+    let bare = leaf.falls().then(|| {
+        let mut bare = s.clone();
+        wood.twigs(&mut bare, base, h.bark, &leaves, &beams, seed + 2);
+        bare
+    });
+    leaves.paint(&mut s, &leaf.seen(tall), &beams, seed + 1);
+    if let Some(bare) = bare { s.kept(&bare) } else { s }
 }
 
 impl Habit {

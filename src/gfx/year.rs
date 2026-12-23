@@ -2,13 +2,17 @@
 //! boughs are and how much snow lies there, and what falls from its sky. It follows `World.now` and the snow of the
 //! land (sim/season.rs) and is eased, so that nothing ever jumps, whatever the calendar does.
 use super::air::smooth;
+use super::cover::{LEVEL, left_at};
 use super::flora::kinds::TREES;
 use crate::sim::clime::lapse;
 use crate::sim::game::Game;
-use crate::sim::season::{LANDS, SLEET, table};
+use crate::sim::season::{LANDS, Now, SLEET, table};
 
 /// Fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
 pub type Dress = [f32; 4];
+
+/// The same for a tree near by, and how much of it is in blossom.
+pub type Wear = [f32; 5];
 
 /// Seconds in which the picture comes after the world.
 const EASES: f32 = 5.0;
@@ -18,8 +22,10 @@ const KEEPS: f32 = 0.6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Looks {
-    /// What woods wear, near and far.
+    /// What woods wear, near by. Where only some trees shed their leaves this is the share of all of them.
     pub woods: [Dress; LANDS],
+    /// The same for the far land. It knows itself which of its trees shed, so they are as bare as the year is.
+    pub far: [Dress; LANDS],
     /// What grass, herbs and bushes wear. Bare means withered here.
     pub ground: [Dress; LANDS],
     /// How warm the air is.
@@ -34,29 +40,45 @@ pub struct Looks {
 impl Looks {
     /// What it all comes to at this moment.
     pub fn of(g: &Game) -> Self {
-        let now = &g.world.now;
-        // The cold lands never lose all of it, nor do their trees.
-        let snow: [f32; LANDS] =
-            std::array::from_fn(|i| g.ext.year.snow[i].max(TREES.lands[i].year[3] * KEEPS));
+        Self::on(&g.world.now, &g.ext.year.snow)
+    }
+    /// The same from the year alone, and how much snow lies in each land.
+    pub fn on(now: &Now, lies: &[f32; LANDS]) -> Self {
+        // The cold lands never lose all of it, nor do their trees. Boughs and open land are free before the shade is.
+        let keeps = |i: usize, snow: f32| snow.max(TREES.lands[i].year[3] * KEEPS);
+        let snow: [f32; LANDS] = std::array::from_fn(|i| keeps(i, lies[i]));
+        let open: [f32; LANDS] = std::array::from_fn(|i| keeps(i, left_at(lies[i], LEVEL)));
         let lands = &table().lands;
         // The last leaves are gone before the depth of winter, and none come before spring.
         let bare = ((1.0 - now.leaf) * 1.1).min(1.0);
         let by = |f: &dyn Fn(usize) -> f32| std::array::from_fn(f);
-        let dress = |share: &dyn Fn(usize) -> f32| {
+        let dress = |share: &dyn Fn(usize) -> f32, snow: [f32; LANDS]| {
             std::array::from_fn(|i| {
                 let k = share(i);
                 [now.fresh * k, now.turned * k, bare * k, snow[i]]
             })
         };
+        let woods: [Dress; LANDS] = dress(&|i| lands[i].sheds, open);
         Looks {
-            woods: dress(&|i| lands[i].sheds),
-            ground: dress(&|i| lands[i].grass),
+            woods,
+            far: std::array::from_fn(|i| {
+                let [fresh, turned, some, snow] = woods[i];
+                [fresh, turned, if some > 0.0 { bare } else { 0.0 }, snow]
+            }),
+            ground: dress(&|i| lands[i].grass, snow),
             air: now.air,
             // They grow where snow melts by day and freezes again by night, and are gone with the snow.
             drips: by(&|i| smooth(0.05, 0.35, snow[i]) * smooth(0.36, 0.10, (now.mean[i] + 0.24).abs())),
             bloom: by(&|i| now.bloom * lands[i].bloom),
             seen: true,
         }
+    }
+    /// What the trees near by wear.
+    pub fn trees(&self) -> [Wear; LANDS] {
+        std::array::from_fn(|i| {
+            let [fresh, turned, bare, snow] = self.woods[i];
+            [fresh, turned, bare, snow, self.bloom[i]]
+        })
     }
     /// How much of what falls from the sky of a land is snow, where the ground lies at row `y`. The land goes by the same
     /// warmth (`World::falls`). Close to freezing both come down.
@@ -79,7 +101,8 @@ impl Looks {
         }
         let k = (dt / EASES).min(1.0);
         let ease = |a: &mut f32, b: &f32| *a += (b - *a) * k;
-        for (a, b) in [(&mut self.woods, &to.woods), (&mut self.ground, &to.ground)] {
+        for (a, b) in [(&mut self.woods, &to.woods), (&mut self.far, &to.far), (&mut self.ground, &to.ground)]
+        {
             a.as_flattened_mut().iter_mut().zip(b.as_flattened()).for_each(|(a, b)| ease(a, b));
         }
         for (a, b) in [(&mut self.air, &to.air), (&mut self.drips, &to.drips), (&mut self.bloom, &to.bloom)] {
@@ -125,7 +148,19 @@ mod tests {
         assert!(winter[2] > 0.95 && winter[3] > 0.6, "{winter:?}");
         // Firs keep their needles, and palms their fronds.
         let far = Looks::of(&on(21.0));
+        // Some trees of the heath keep their needles, and the others are as bare there as anywhere.
+        assert!(far.woods[4][2] < 0.75 && far.far[4][2] > 0.95, "{:?} {:?}", far.woods[4], far.far[4]);
         assert!([1, 3, 6, 7].iter().all(|l| far.woods[*l][2] == 0.0), "{:?}", far.woods);
+    }
+
+    #[test]
+    fn the_first_morning_is_green_and_only_the_shade_keeps_snow() {
+        let looks = Looks::of(&Game::new(7));
+        for land in [0, 2, 4, 5] {
+            let [ground, woods, far] = [looks.ground, looks.woods, looks.far].map(|l| l[land]);
+            assert!(ground[3] > 0.25 && woods[3] < 0.2 && far[3] < 0.2, "{ground:?} {woods:?} {far:?}");
+            assert!(ground[0] > 0.5 && ground[2] < 0.5, "young green, not last year's grass: {ground:?}");
+        }
     }
 
     #[test]

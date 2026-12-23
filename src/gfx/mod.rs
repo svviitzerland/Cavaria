@@ -23,6 +23,7 @@ pub mod ice;
 pub mod layers;
 pub mod light;
 pub mod logo;
+pub mod moments;
 pub mod passing;
 mod pool;
 pub mod renderer;

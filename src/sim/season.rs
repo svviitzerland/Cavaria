@@ -62,6 +62,13 @@ pub struct LandDef {
     pub bloom: f32,
     pub fog: f32,
 }
+/// The spring a world begins with.
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct First {
+    snow: f32,
+    ahead: f64,
+    until: f64,
+}
 #[derive(Clone, Copy, Debug, Deserialize)]
 struct Oddity {
     one_in: u32,
@@ -85,11 +92,17 @@ pub struct Table {
     turned: Line,
     fresh: Line,
     bloom: Line,
+    first: First,
     odd: Oddity,
     seasons: [SeasonDef; 4],
     pub lands: [LandDef; LANDS],
+    /// What people call the warmth of the air, each up to so much of it, from bitter to scorching.
+    air: Vec<(f32, String)>,
 }
 impl Table {
+    pub fn air_name(&self, warm: f32) -> &str {
+        self.air.iter().find(|a| warm < a.0).or(self.air.last()).map_or("", |a| &a.1)
+    }
     /// Days in a year.
     pub fn year(&self) -> u32 {
         self.days * 4
@@ -110,10 +123,11 @@ pub(super) fn ease(v: f32) -> f32 {
 }
 /// A line of the table at `turn` (0 to 1 through the year). Each value holds at the middle of its
 /// third of a season, and the year slides from one to the next without a corner.
-fn along(l: &Line, turn: f32) -> f32 {
-    let p = turn * 12.0 - 0.5;
+fn along(l: &[f32], turn: f32) -> f32 {
+    let n = l.len();
+    let p = turn * n as f32 - 0.5;
     let i = p.floor();
-    let at = |k: i32| l[(i as i32 + k).rem_euclid(12) as usize];
+    let at = |k: i32| l[(i as i32 + k).rem_euclid(n as i32) as usize];
     let f = p - i;
     at(0) + (at(1) - at(0)) * f32::midpoint(f, ease(f))
 }
@@ -323,10 +337,35 @@ fn airs(seed: u64, long_nights: bool, t: f64) -> [f32; LANDS] {
 }
 
 impl Now {
+    /// Noon of a day of a world, counted from its first one, and the snow that lies in each land then, for a world nobody
+    /// plays yet.
+    pub fn noon(seed: u64, day: u32) -> (Now, [f32; LANDS]) {
+        let now = Now::at(&Now::default(), seed, false, f64::from(day) + 0.3);
+        let snow = now.snow();
+        (now, snow)
+    }
+    /// How deep snow lies in each land when nobody has kept count: what the frost there says. A world does not begin with
+    /// a winter: where its first day thaws little is left of it, and nothing on the next.
+    fn snow(&self) -> [f32; LANDS] {
+        let y = table();
+        let (early, left) = (self.t < f64::from(y.days), (y.first.snow * (1.0 - self.t as f32)).max(0.0));
+        let first = airs(self.of.0, self.of.1, 0.3);
+        std::array::from_fn(|i| {
+            let f = self.frost[i];
+            let lies = ((f.grown * 1.4).min(1.0) - f.melted * 5.0).clamp(0.0, 1.0);
+            if early && first[i] > y.freeze { lies.min(left) } else { lies }
+        })
+    }
+    /// Its day of the year, from 0.
+    pub fn date(&self) -> u32 {
+        table().days * self.season as u32 + self.day - 1
+    }
     /// The year at `t` days in a world. `was` saves counting from the start when it is close by.
     pub fn at(was: &Now, seed: u64, long_nights: bool, t: f64) -> Now {
         let y = table();
         let turn = turn_of(t);
+        // Leaves and young green are ahead in the first spring of a world.
+        let ahead = turn_of(t + y.first.ahead * (1.0 - t / y.first.until).clamp(0.0, 1.0));
         let third = ((turn * 12.0) as usize).min(11);
         let day = t.floor() as i64;
         let day_k = daylight((t - t.floor()) as f32, dusk(long_nights, t));
@@ -368,9 +407,9 @@ impl Now {
             wind: along(&y.wind, turn),
             grow: along(&y.grow, turn),
             berry: along(&y.berry, turn),
-            leaf: along(&y.leaf, turn),
+            leaf: along(&y.leaf, ahead),
             turned: along(&y.turned, turn),
-            fresh: along(&y.fresh, turn),
+            fresh: along(&y.fresh, ahead),
             bloom: along(&y.bloom, turn),
             day_k,
             air: a,
@@ -403,10 +442,13 @@ impl Now {
             _ => format!("Late {}", name.to_lowercase()),
         }
     }
+    /// A line of four values, each for the middle of a season, at this moment.
+    pub fn along(&self, l: &[f32; 4]) -> f32 {
+        along(l, self.turn)
+    }
     /// Days until a season next begins; 0 while it lasts.
     pub fn until(&self, s: Season) -> u32 {
-        let t = table();
-        let today = t.days * self.season as u32 + self.day - 1;
+        let (t, today) = (table(), self.date());
         let first = t.days * s as u32;
         if self.season == s { 0 } else { (first + t.year() - today) % t.year() }
     }
@@ -428,10 +470,6 @@ pub struct Year {
     pub holes: Vec<super::ice::Hole>,
 }
 
-/// How deep snow lies in a land when nobody has kept count: what the frost there says.
-fn snow_guess(f: Frost) -> f32 {
-    ((f.grown * 1.4).min(1.0) - f.melted * 5.0).clamp(0.0, 1.0)
-}
 /// Air colder than this brings snow instead of rain.
 pub const SLEET: f32 = -0.18;
 /// Seconds between looks at the snow.
@@ -457,7 +495,7 @@ impl Game {
             self.ext.year.start = Some(self.day as i32);
             self.ext.year.told = self.day;
             self.now_fit();
-            self.ext.year.snow = self.world.now.frost.map(snow_guess);
+            self.ext.year.snow = self.world.now.snow();
             self.ice_settle_all();
         }
         self.now_fit();
@@ -469,7 +507,7 @@ impl Game {
         self.ext.year.start = Some(self.day as i32 - day as i32);
         self.ext.year.told = self.day;
         self.now_fit();
-        self.ext.year.snow = self.world.now.frost.map(snow_guess);
+        self.ext.year.snow = self.world.now.snow();
         self.ice_settle_all();
     }
 
@@ -677,6 +715,28 @@ mod tests {
         assert_eq!(grown(7, 21.0).0, 0.0, "the ash never freezes");
         // The dunes: a skin before dawn, gone by noon.
         assert!(grown(3, 20.96).0 > 0.0 && grown(3, 21.5).0 == 0.0);
+    }
+
+    #[test]
+    fn a_world_begins_with_spring_and_not_with_the_end_of_a_winter() {
+        let mut g = Game::new(7);
+        // Little snow where the first day thaws. Snow country and the high peaks keep theirs.
+        let (first, warm) = (g.ext.year.snow, [0, 2, 4, 5]);
+        assert!(warm.iter().all(|i| (0.1..0.4).contains(&first[*i])), "{first:?}");
+        assert!(first[1] == 1.0 && first[6] > 0.9, "{first:?}");
+        assert!(g.world.now.leaf > 0.5 && g.world.now.fresh > 0.7);
+        // It is gone before the first night.
+        g.ext.nature.weather.rain = 0.0;
+        while g.time < 0.68 {
+            g.time += SNOW_EVERY as f32 * DT / crate::sim::game::DAY_SECS;
+            g.now_fit();
+            g.snow_tick();
+        }
+        assert!(warm.iter().all(|i| g.ext.year.snow[*i] == 0.0), "{:?}", g.ext.year.snow);
+        // The next spring comes after a winter: snow and bare boughs on its first morning.
+        g.set_date(24.03);
+        assert!(warm.iter().all(|i| g.ext.year.snow[*i] > 0.9), "{:?}", g.ext.year.snow);
+        assert!(g.world.now.leaf < 0.3);
     }
 
     #[test]

@@ -933,12 +933,12 @@ impl Game {
             }
             let wet = self.world.liquid(x, y).0 > 50;
             let grounded = self.world.solid(x, y + 1);
+            let (now, land) = ((!self.ext.year.still).then_some(&self.world.now), self.world.climate_at(x));
             let pool: Vec<(u16, u32)> = db()
                 .creatures
                 .iter()
                 .enumerate()
                 .filter(|(_, d)| d.biomes.contains(&b))
-                .filter(|(_, d)| d.climates.is_empty() || d.climates.contains(&self.world.climate_at(x)))
                 .filter(|(_, d)| match d.when {
                     When::Any => true,
                     When::Day => !night,
@@ -951,7 +951,7 @@ impl Game {
                     Ai::Burrow => grounded && self.world.solid(x, y + 2),
                     _ => grounded && !wet,
                 })
-                .map(|(i, d)| (i as u16, d.weight))
+                .map(|(i, d)| (i as u16, d.weight(now, land)))
                 .collect();
             let total: u32 = pool.iter().map(|p| p.1).sum();
             if total == 0 {
