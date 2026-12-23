@@ -5,7 +5,7 @@ use super::anim::{Act, Face};
 use super::arrive::{Pose, STAND, smooth};
 use super::atlas::Atlas;
 use super::camera::PX;
-use super::fish::{Swim, body, fish, paint};
+use super::fish::{Swim, body, fish, paint, seen};
 use super::icefish;
 use super::renderer::{Batch, Look};
 use super::scene::{Frame, Rig};
@@ -341,7 +341,8 @@ impl Frame {
             deep: if l.lava { [255, 226, 160] } else { [26, 48, 76] },
             bounds,
         };
-        let (skin, by) = body(f.def().id, &swim);
+        let (mut skin, by) = body(f.def().id, &swim);
+        seen(&mut skin, &g.world, swim.murk > 0.0);
         let end = end + by;
         super::signs::water(out, at, s, &Pool { fish: end, long, top, bed, lid: f.lid }, t);
         // Tight it runs straight, and loose it hangs in a belly down to the water.
@@ -381,7 +382,7 @@ impl Frame {
                 deep: if l.lava { [255, 236, 190] } else { [14, 24, 42] },
                 ..Swim::default()
             };
-            fish(out, at, f.def().id, &shape);
+            fish(out, at, f.def().id, &shape, Some(&g.world));
         }
         paint(out, at, &skin, swim.murk);
     }
