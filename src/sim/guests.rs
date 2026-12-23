@@ -333,7 +333,7 @@ impl Game {
             | Cmd::SetJob(id, ..)
             | Cmd::Give(id)
             | Cmd::TakeGear(id, _) => self.kin.iter().any(|k| k.id == *id) && self.seat(*id).is_none(),
-            Cmd::Rally | Cmd::Deposit => true,
+            Cmd::Rally | Cmd::Deposit | Cmd::Answer(_) => true,
             // Any colony Kin who stands and nobody steers; a Kin another person steers is not in
             // `kin` while they play, so it cannot be taken from them.
             Cmd::Take(id) => {

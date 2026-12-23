@@ -657,11 +657,7 @@ pub fn words(s: &Studio) -> crate::gfx::renderer::Batch {
     let mut b = crate::gfx::renderer::Batch::default();
     let win = vec2(s.size.0 as f32, s.size.1 as f32);
     let mut p = Pen::new(&s.atlas, &mut b, win, Pen::scale_for(win), Pointer::default(), 0.0);
-    for w in &s.fx.words {
-        let at = s.cam.to_screen(w.at, win) / p.s;
-        let a = ((w.t * 5.0).min((w.life - w.t) * 2.5).clamp(0.0, 1.0) * 255.0) as u8;
-        p.centered(at.x, at.y - 20.0, 20.0, &w.text, [w.color[0], w.color[1], w.color[2], a]);
-    }
+    crate::ui::say::words(&mut p, &s.cam, win, &s.fx.words, &s.fx.life.said, &[]);
     p.finish();
     b
 }

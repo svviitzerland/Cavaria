@@ -85,6 +85,8 @@ pub fn decode(b: &[u8]) -> Result<Game, String> {
         eprintln!("colony extras unreadable, starting them fresh: {e}");
         Ext::default()
     });
+    // How far the player had fallen is not in the file: they fall from where they are.
+    g.player.fall_from = g.player.body.pos.y;
     g.refresh();
     g.ext_fit();
     g.keep_world();

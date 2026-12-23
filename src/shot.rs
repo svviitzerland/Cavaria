@@ -22,6 +22,7 @@ use winit::keyboard::KeyCode;
 mod anim;
 mod arrive;
 mod far;
+mod life;
 mod perf;
 mod show;
 
@@ -125,7 +126,8 @@ pub fn go_climate(g: &mut Game, s: &mut Studio, climate: u8) -> bool {
     // The flattest stretch nearby makes the clearest view.
     let rough =
         |x: i32| (-3..=3).map(|k| (g.world.surface_at(x + k * 5) - g.world.surface_at(x)).abs()).sum::<i32>();
-    let x = (x - 60..x + 60).step_by(3).min_by_key(|&x| rough(x)).unwrap_or(x);
+    let inside = |x: &i32| [-24, 24].iter().all(|d| g.world.climate_at(x + d) == climate);
+    let x = (x - 60..x + 60).step_by(3).filter(inside).min_by_key(|&x| rough(x)).unwrap_or(x);
     let y = g.world.surface_at(x);
     g.player.teleport(vec2(x as f32 + 0.5, y as f32));
     g.keep_world();
@@ -1490,6 +1492,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
             }
         }
         n if n.starts_with("arrive:") => arrive::series(&n["arrive:".len()..], out, &mut g, &mut s),
+        n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.

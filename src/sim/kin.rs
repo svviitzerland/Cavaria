@@ -229,7 +229,7 @@ impl Kin {
             None => self.carry.push(Stack { id, n }),
         }
     }
-    pub(super) fn go(&mut self, route: Vec<P>, task: Task) {
+    pub fn go(&mut self, route: Vec<P>, task: Task) {
         self.gear.still = 0.0;
         self.gear.ordered = false;
         self.gear.aid = super::brain::Aid::None;
@@ -369,6 +369,9 @@ impl Game {
             k.reset_task();
             k.think("Help...");
             k.remember(self.day, cause.trim_end_matches('.').to_string());
+            // life: what to put on the stone, should it come to that.
+            let id = k.id;
+            self.ext.life.own_mut(id).blow = cause.to_string();
         }
         let name = k.name.clone();
         self.fx.push(Fx::Number { at: at - vec2(0.0, 0.8), v: d.ceil() as i32, color: [255, 150, 130] });
@@ -384,29 +387,9 @@ impl Game {
 
     fn bury(&mut self, i: usize) {
         let k = self.kin.remove(i);
-        // What brought them down, not the grief for whoever went before.
-        let cause = k
-            .memories
-            .iter()
-            .rev()
-            .find(|m| !m.1.starts_with("We lost"))
-            .map_or("Lost in the dark.".to_string(), |m| m.1.clone() + ".");
-        let (x, y) = k.tile();
-        // A grave by the Hearth, and the things they carried returned.
-        for s in &k.carry {
-            self.stores.add(s.id, s.n);
-        }
-        let (hx, hy) = self.world.hearth;
-        let spot = (0..40)
-            .map(|d| hx + if d % 2 == 0 { 14 + d } else { -14 - d })
-            .map(|x| (x, self.world.surface_at(x) - 1))
-            .find(|(x, y)| {
-                matches!(self.world.get(*x, *y), tile::AIR | tile::TALLGRASS | tile::FLOWER)
-                    && self.world.solid(*x, *y + 1)
-            })
-            .unwrap_or((hx, hy - 3));
-        self.world.set(spot.0, spot.1, tile::GRAVE);
-        self.fx.push(Fx::Burst { at: tile_center(x, y), color: [180, 190, 255], n: 30, up: 3.0 });
+        // life: the last breath, the soul, the stone and what was theirs (passing.rs).
+        let cause = self.last_words(&k);
+        self.pass_away(&k, &cause);
         let day = self.day;
         for o in &mut self.kin {
             let close = o.bond(k.id) >= 40;
@@ -545,6 +528,8 @@ impl Game {
             0.0
         };
         let cheer = self.kin.iter().any(|k| k.has(Trait::Cheerful));
+        // life: stamina and hard work.
+        let wear = self.wear(&self.kin[i]);
         let k = &mut self.kin[i];
         let glut = if k.has(Trait::Glutton) { 2.0 } else { 1.0 };
         let owl = if k.has(Trait::NightOwl) { 0.5 } else { 1.0 };
@@ -558,7 +543,7 @@ impl Game {
             k.rest = (k.rest + DT * 0.9 * (1.0 + snug)).min(100.0);
             k.hp = (k.hp + DT * 1.2).min(k.max_hp());
         } else {
-            k.rest = (k.rest - DT * 0.10 * owl).max(0.0);
+            k.rest = (k.rest - DT * 0.10 * owl * wear).max(0.0);
         }
         if k.downed <= 0.0 && k.food > 20.0 {
             // Faster resting, where the hurt go to mend.
@@ -713,7 +698,7 @@ impl Game {
             let max = (d as usize * 120).clamp(2500, 12_000);
             let w = &self.world;
             let route = self.way(p, me, max, |q| {
-                (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::stands(w, q.0, q.1, true)
+                (q.0 - me.0).abs() <= 2 && (q.1 - me.1).abs() <= 2 && path::beside(w, q, me)
             });
             if let Some(r) = route {
                 let k = &mut self.kin[i];
@@ -724,10 +709,12 @@ impl Game {
             }
             // No way on foot: lay platforms up the shaft, or dig a way through, as they would
             // to get home.
+            let swim = !path::dry(w, me.0, me.1);
             let near = move |g: &Game, q: P, laid: bool| {
                 (q.0 - me.0).abs() <= 2
                     && (q.1 - me.1).abs() <= 2
                     && (laid || path::footing(&g.world, q.0, q.1))
+                    && (swim || path::dry(&g.world, q.0, q.1))
             };
             let stuck = self.kin[i].gear.lost >= 4;
             if self.build_way(i, p, me, near) || self.dig_out(i, p, me, stuck) {
@@ -842,9 +829,39 @@ impl Game {
         if !self.kin[i].follow {
             return false;
         }
-        if !self.help_player(i, from) {
-            self.kin[i].wait = 0.4;
+        if !self.help_player(i, from) && !self.wade_out(i, from) {
+            let k = &mut self.kin[i];
+            k.wait = k.wait.max(0.4);
         }
+        true
+    }
+
+    /// Nobody waits about in water: out of it and up the bank, unless whoever they follow swims
+    /// as well.
+    fn wade_out(&mut self, i: usize, from: P) -> bool {
+        let w = &self.world;
+        if path::dry(w, from.0, from.1) {
+            return false;
+        }
+        let k = &self.kin[i];
+        let lead = self
+            .leader_of(k.id)
+            .filter(|_| k.follow)
+            .map(|p| (p.x.floor() as i32, (p.y - 0.1).floor() as i32));
+        if lead.is_some_and(|p| !path::dry(w, p.0, p.1)) {
+            return false;
+        }
+        let to = lead.unwrap_or((from.0, from.1 - 4));
+        let r = self.way(from, to, 1500, |p| path::spot(w, p.0, p.1)).or_else(|| {
+            self.way(from, to, 1500, |p| path::dry(w, p.0, p.1) && path::stands(w, p.0, p.1, true))
+        });
+        let k = &mut self.kin[i];
+        let Some(r) = r else {
+            k.wait = 1.5;
+            return false;
+        };
+        k.think("Brr. Out of here.");
+        k.go(r, Task::Walk);
         true
     }
 
@@ -869,11 +886,15 @@ impl Game {
         if (rest < 20.0 || s.night && rest < 75.0 && self.tide.is_none()) && self.go_to_bed(i, from) {
             return true;
         }
-        self.kin[i].carried() >= 24
+        // life: the ill go to bed, and somebody looks in on them.
+        if self.tide.is_none() && (self.sick_bed(i, from) || self.tend(i, from)) {
+            return true;
+        }
+        self.kin[i].carried() >= self.load_max(i)
             && self.walk_home(i, from, Task::Deposit, "My pockets are full of mountain.")
     }
 
-    fn go_to_bed(&mut self, i: usize, from: P) -> bool {
+    pub(super) fn go_to_bed(&mut self, i: usize, from: P) -> bool {
         // No bed: around the nearest campfire, as in the first days.
         let fire = self.campfire_near(from);
         let bed = self.claim_bed(i);
@@ -953,7 +974,7 @@ impl Game {
         let w = &self.world;
         let inside = post.0 - side;
         let r = self.way(from, post, 4000, |p| {
-            (p.0 - inside).abs() <= 1 && (p.1 - post.1).abs() <= 1 && path::stands(w, p.0, p.1, true)
+            (p.0 - inside).abs() <= 1 && (p.1 - post.1).abs() <= 1 && path::beside(w, p, post)
         });
         let Some(r) = r else { return false };
         let k = &mut self.kin[i];
@@ -998,6 +1019,9 @@ impl Game {
     /// Nothing asked of them: put things away, tidy, fill the larder, go along with the Lantern
     /// bearer, useful work nearby, a rest now and then, a chat or a stroll.
     fn free_time(&mut self, i: usize, from: P) -> bool {
+        if self.wade_out(i, from) {
+            return true;
+        }
         if self.kin[i].carried() > 0 && self.walk_home(i, from, Task::Deposit, "Putting things away.") {
             return true;
         }
@@ -1013,7 +1037,9 @@ impl Game {
             self.clear_idle_reason(i);
             return true;
         }
-        if !guard && self.rng.chance(0.08) && self.walk_home(i, from, Task::Rest, "A short sit down, then.") {
+        // life: the ill and the tired sit down sooner, on guard or not.
+        let sit = if guard && !self.poorly(i) { 0.0 } else { self.sits(i) };
+        if self.rng.chance(sit) && self.walk_home(i, from, Task::Rest, "A short sit down, then.") {
             return true;
         }
         self.idle(i, from);
@@ -1530,7 +1556,8 @@ impl Game {
         // Companions sprint when they fall behind.
         let gap = self.kin[i].body.pos.distance(self.player.body.pos);
         let hurry = if self.kin[i].follow { 1.35 + (gap - 4.0).clamp(0.0, 14.0) * 0.09 } else { 1.0 };
-        let sad = if self.kin[i].spirits < 20.0 { 0.7 } else { 1.0 };
+        // life: legs, tiredness, illness and low spirits.
+        let sad = self.pace(i);
         let w = &mut self.world;
         let k = &mut self.kin[i];
         let (x, y) = k.tile();
@@ -1705,6 +1732,8 @@ impl Game {
         let at = self.kin[i].body.center();
         let face = |g: &mut Game, p: P| g.kin[i].facing = if p.0 as f32 + 0.5 >= at.x { 1 } else { -1 };
         let delving = self.boons.of(Boon::Dig);
+        // life: strength, tiredness, illness and company.
+        let zeal = self.zeal(i);
         self.kin[i].work += DT;
         let work = self.kin[i].work;
         match task {
@@ -1762,7 +1791,7 @@ impl Game {
                 let strong = if k.has(Trait::Strong) { 1.4 } else { 1.0 };
                 k.cd = 1.0 / 2.6;
                 k.swing = 1.0;
-                let power = p0 / 2.6 * (1.0 + k.skills[0] * 0.06) * strong * (1.0 + delving);
+                let power = p0 / 2.6 * (1.0 + k.skills[0] * 0.06) * strong * zeal * (1.0 + delving);
                 let loud = if k.has(Trait::Booming) { 0.45 } else { 0.15 };
                 let c = tile_center(p.0, p.1);
                 let hard = self.world.hard(p.0, p.1, t);
@@ -1941,6 +1970,7 @@ impl Game {
                     k.spirits = (k.spirits + n).min(100.0);
                     k.think(format!("{}. Good.", item_def(it).label));
                     let name = k.name.clone();
+                    self.ate(i, it);
                     self.fx_at(Sfx::Eat, at);
                     if it == item::FEAST {
                         for k in &mut self.kin {
@@ -1978,7 +2008,16 @@ impl Game {
                 }
                 // A daytime rest is a short one: there is work to see to.
                 let day = self.time < self.night_start() - 0.06 && self.tide.is_none();
-                if work > if day { 8.0 } else { 14.0 } {
+                // life: the ill take a longer one.
+                if work
+                    > if self.poorly(i) {
+                        40.0
+                    } else if day {
+                        8.0
+                    } else {
+                        14.0
+                    }
+                {
                     self.kin[i].reset_task();
                 }
             }
@@ -2011,6 +2050,10 @@ impl Game {
                     let name = k.name.clone();
                     self.kin[i].add_bond(id, 30);
                     self.tell(Tale::Rescue, &helper, short(&name), "", 0);
+                    self.play_with("welcome_back", &[hid, id]);
+                } else {
+                    // life: not fallen but ill.
+                    self.nursed(i, id);
                 }
                 self.kin[i].reset_task();
             }
@@ -2030,6 +2073,10 @@ impl Game {
         let now = self.kin[i].add_bond(b, d);
         self.kin[j].add_bond(a, d);
         self.tie(i, j, now);
+        // life: words that cannot be taken back lead to a row.
+        if d < -12 {
+            self.grudge(b, a, "sharp_words", 0);
+        }
         let m = self.kin[i].spirits + d as f32 * 0.4;
         self.kin[i].spirits = m.clamp(0.0, 100.0);
     }

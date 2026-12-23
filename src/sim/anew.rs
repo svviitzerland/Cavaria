@@ -3,7 +3,7 @@
 //! had learned, and the loose things they carried, which lie where they fell. The land, homes,
 //! Stores, seals, the depth record and renown wait for whoever comes.
 use super::colony::stow;
-use super::db::{item, tile};
+use super::db::item;
 use super::game::{Fx, Game, Sfx};
 use super::player::Player;
 use super::tales::Tone;
@@ -35,6 +35,7 @@ impl Game {
             }
             if let Some(mut k) = self.ext.me.take() {
                 stow(&mut self.player, &mut k, &mut self.ext.packs, &mut self.stores);
+                k.body.pos = self.player.body.pos;
                 gone.push(k);
             }
             self.player.dead = LULL;
@@ -43,14 +44,16 @@ impl Game {
             }
         }
         gone.append(&mut self.kin);
+        // life: each of them has a farewell where they fell and a stone with their name (passing.rs),
+        // over before anyone comes. What was theirs waits in the Stores.
         for k in &gone {
-            for s in &k.carry {
-                self.stores.add(s.id, s.n);
-            }
-            for id in [k.gear.tool, k.gear.weapon, k.gear.garb].into_iter().flatten() {
+            let cause = self.last_words(k);
+            self.pass_away(k, &cause);
+        }
+        for s in self.ext.life.stones.iter_mut().rev().take(gone.len()) {
+            for id in s.things.drain(..) {
                 self.stores.add(id, 1);
             }
-            self.grave();
         }
         self.tidy_packs();
         // Nobody is left to raid, to follow, or to be cross with.
@@ -70,21 +73,6 @@ impl Game {
         self.fx.push(Fx::Alone);
         self.fx_at(Sfx::Whisper, self.player.body.center());
     }
-    /// One more stone in the row by the fire.
-    fn grave(&mut self) {
-        let (hx, _) = self.world.hearth;
-        let spot = (0..40)
-            .map(|d| hx + if d % 2 == 0 { 14 + d } else { -14 - d })
-            .map(|x| (x, self.world.surface_at(x) - 1))
-            .find(|(x, y)| {
-                matches!(self.world.get(*x, *y), tile::AIR | tile::TALLGRASS | tile::FLOWER)
-                    && self.world.solid(*x, *y + 1)
-            });
-        if let Some((x, y)) = spot {
-            self.world.set(x, y, tile::GRAVE);
-        }
-    }
-
     /// Someone new walks up to the fire and takes the Lantern of whoever's turn it is.
     pub(super) fn wanderer_comes(&mut self) {
         let (x, y) = self.home_spot();

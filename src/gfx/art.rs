@@ -1932,7 +1932,7 @@ const TEAL: Rgb = [42, 138, 142];
 
 /// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Lantern bearer,
 /// `g_` and `pg_` are worn garb laid over them.
-pub const PARTS: [&str; 45] = [
+pub const PARTS: [&str; 52] = [
     "k_head",
     "k_head_soot",
     "k_hair",
@@ -1978,6 +1978,13 @@ pub const PARTS: [&str; 45] = [
     "egg_lo",
     "k_shut",
     "k_wide",
+    "k_big",
+    "k_cross",
+    "k_sad",
+    "k_pain",
+    "k_grin",
+    "soul",
+    "soul_head",
 ];
 
 /// The pod a newcomer arrives in: a speckled egg, whole, cracked, or as its two halves.
@@ -2060,6 +2067,85 @@ pub fn part(name: &str) -> Canvas {
             c.px(11, 11, [92, 36, 44]);
             c.px(10, 12, [150, 60, 66]);
             c.px(11, 12, [92, 36, 44]);
+            return c;
+        }
+        // life: big round eyes, brows down, brows up with a small mouth, squeezed shut, and glad.
+        "k_big" => {
+            for y in 7..=9 {
+                c.px(9, y, [250, 248, 240]);
+                c.px(10, y, [250, 248, 240]);
+                c.px(11, y, [250, 248, 240]);
+            }
+            c.px(11, 8, [34, 22, 40]);
+            c.px(10, 6, [90, 60, 66]);
+            c.px(11, 6, [90, 60, 66]);
+            return c;
+        }
+        "k_cross" => {
+            c.px(8, 6, [70, 40, 48]);
+            c.px(9, 7, [70, 40, 48]);
+            c.px(10, 7, [70, 40, 48]);
+            c.px(11, 8, [70, 40, 48]);
+            c.px(10, 12, [110, 50, 56]);
+            c.px(11, 12, [110, 50, 56]);
+            return c;
+        }
+        "k_sad" => {
+            c.px(8, 8, [90, 60, 66]);
+            c.px(9, 7, [90, 60, 66]);
+            c.px(10, 6, [90, 60, 66]);
+            c.px(10, 8, SKIN);
+            c.px(9, 9, [60, 40, 52]);
+            c.px(9, 12, [110, 50, 56]);
+            c.px(10, 11, [110, 50, 56]);
+            c.px(11, 12, [110, 50, 56]);
+            return c;
+        }
+        "k_pain" => {
+            c.px(10, 8, SKIN);
+            c.px(10, 9, SKIN);
+            c.px(9, 8, [60, 40, 52]);
+            c.px(10, 9, [60, 40, 52]);
+            c.px(9, 10, [60, 40, 52]);
+            c.px(9, 12, [110, 50, 56]);
+            c.px(10, 12, [110, 50, 56]);
+            c.px(11, 11, [110, 50, 56]);
+            return c;
+        }
+        "k_grin" => {
+            c.px(10, 8, [60, 40, 52]);
+            c.px(9, 9, [60, 40, 52]);
+            c.px(11, 9, [60, 40, 52]);
+            c.px(10, 9, SKIN);
+            c.px(9, 11, [92, 36, 44]);
+            c.px(10, 12, [250, 240, 230]);
+            c.px(11, 12, [250, 240, 230]);
+            c.px(12, 11, [92, 36, 44]);
+            return c;
+        }
+        // A soul: shoulders of light and a calm face. Tinted and made to glow where drawn.
+        "soul" => {
+            for (y, a, b) in [
+                (6, 5, 10),
+                (7, 4, 11),
+                (8, 4, 11),
+                (9, 4, 11),
+                (10, 4, 11),
+                (11, 4, 11),
+                (12, 5, 11),
+                (13, 5, 11),
+            ] {
+                for x in a..=b {
+                    c.px(x, y, if y < 8 { [255; 3] } else { [232, 238, 246] });
+                }
+            }
+            return c;
+        }
+        "soul_head" => {
+            c.oval(8.0, 9.0, 4.6, 4.2, [255; 3]);
+            for (x, y) in [(9, 9), (10, 10), (12, 9), (12, 10), (9, 10)] {
+                c.px(x, y, [16, 24, 44]);
+            }
             return c;
         }
         "k_hair" => {
@@ -2484,12 +2570,7 @@ pub fn held(id: ItemId) -> Option<Canvas> {
             c.oval(5.0, 4.6, 1.2, 1.4, [255, 244, 206]);
             c
         }
-        Hold::Rod => {
-            let mut c = Canvas::new(8, 30);
-            c.line((4.0, 29.0), (4.0, 1.0), 1.1, t).rect(3, 22, 2, 3, DARKWOOD).rect(2, 23, 1, 2, METAL);
-            c.finish(0.8, true)
-        }
-        Hold::Horn | Hold::Other => return None,
+        Hold::Rod | Hold::Horn | Hold::Other => return None,
     };
     Some(c)
 }

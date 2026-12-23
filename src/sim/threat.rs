@@ -70,7 +70,7 @@ impl Game {
         let shared = || self.stores.iter().filter_map(|(it, _)| value(it)).max_by(|a, b| a.0.total_cmp(&b.0));
         let (arm, bow) = own.or_else(shared).unwrap_or((4.0 + f32::from(self.best_tier) * 2.0, false));
         let strong = if k.has(Trait::Strong) { 1.35 } else { 1.0 };
-        ((arm + k.skills[4] * 1.2) * strong * (1.0 + self.boons.of(Boon::Might)), bow)
+        ((arm + k.skills[4] * 1.2) * strong * self.brawn(i) * (1.0 + self.boons.of(Boon::Might)), bow)
     }
 
     /// Damage per second Kin `i` deals to something with this armour.
@@ -292,7 +292,7 @@ impl Game {
         let w = &self.world;
         let rules = path::Rules { max: 2500, spent: Some(&self.ext.brain.nodes), ..Default::default() };
         let r = path::route(w, from, at, &rules, |p, _| {
-            (p.0 - at.0).abs() <= 3 && (p.1 - at.1).abs() <= 2 && path::stands(w, p.0, p.1, true)
+            (p.0 - at.0).abs() <= 3 && (p.1 - at.1).abs() <= 2 && path::beside(w, p, at)
         });
         let Some((r, _)) = r else { return false };
         let k = &mut self.kin[i];

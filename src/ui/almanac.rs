@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 pub const PAGES: [&str; 6] = ["Getting Started", "Items", "Creatures", "Places", "Dangers", "Controls"];
 
-const START: [(&str, &str); 12] = [
+const START: [(&str, &str); 16] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
@@ -60,12 +60,28 @@ const START: [(&str, &str); 12] = [
         "The world goes on. After a while a wanderer finds the fire and takes up the Lantern. Homes, Stores, seals and renown stay as they were. Only the people and what they had learned are gone. The first days after are quiet.",
     ),
     (
+        "Bodies, sleep and illness",
+        "No two Kin are built alike. The Kin panel shows strength, stamina and health, and each grows with use. Tired Kin slow down, yawn and stumble, so let them sleep. Illness has a cause: cold and wet, doubtful food, spores, a wound left alone, the Hush, or no sleep. You can see it on them. Rest in a warm room, tea or soup, and a friend at the bedside mend it. Stand beside them with something that helps and press E to give it. Only long neglect can kill, and never without warning.",
+    ),
+    (
+        "Friends and quarrels",
+        "Kin remember what others did. Sharp words, a lost thing or a hard day can start a quarrel, and a sulk slows shared work. Most make up on their own. Stand between two who are quarrelling and press E to help them along. Friends seek each other out and work faster side by side.",
+    ),
+    (
+        "When a Kin asks",
+        "Now and then a Kin comes over with something to ask: food, a walk, a race, a better bed, help for a friend. Press E beside them to agree, or X for not now. They remember a promise kept, and a promise forgotten. Some say thanks with a gift.",
+    ),
+    (
+        "Fishing",
+        "Cast with a rod and click when the float dips. Small fish come straight in. A big one fights: hold the mouse to reel, ease off before the line turns red, and do what the words by the fish say. A and D lean the rod against a run. Every fish has its own temper and may change it. Friends nearby come to haul. Bait, hour, rain and depth decide what bites.",
+    ),
+    (
         "The Stir",
         "Noise underground raises the Stir bar. When it is high, things come looking, and the Listener hunts by ear: stand still. Quiet lets it settle.",
     ),
 ];
 
-const DANGERS: [(&str, &str); 5] = [
+const DANGERS: [(&str, &str); 6] = [
     (
         "Dimmer raids",
         "Start on Day 2 in the afternoon, then come about every 3 days, never on a Hush night. A horn sounds and you hear from which side. They go for a storeroom or a home near the surface, take up to a quarter of a pile from the Stores and run. A raid lasts about two minutes. Kill a thief before it gets away to win back what it carried. The first campfire burns raiders that come close, harder for each Kin standing by it. Raids grow as days pass and seals break. Emptying Dimmer Warrens makes them smaller.",
@@ -81,6 +97,10 @@ const DANGERS: [(&str, &str); 5] = [
     (
         "Defences",
         "Bolt Posts shoot raiders and beasts by themselves, using arrows from the Stores. Spike Traps hurt whatever walks over them. Bulwark blocks take raiders a long time to break. Doors hold them a while. Chatterstones draw anything that hunts by ear. Give Guards a bow or blade: they patrol and stand in front. Light keeps the Hush back. Rally (K) brings everyone to the fire.",
+    ),
+    (
+        "When someone dies",
+        "Their light goes back to the land and something grows there. A stone stays where they fell. Press E beside it to read who they were and to take back what they carried. Friends grieve for a while and visit. It passes, sooner in good company.",
     ),
     (
         "The deep",

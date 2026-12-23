@@ -184,6 +184,8 @@ pub struct Ext {
     /// Where each player was over the last few seconds, for what follows them (denizens.rs).
     #[serde(skip)]
     pub trails: Vec<std::collections::VecDeque<Vec2>>,
+    /// Bodies, illness, feelings, scenes, asks, stones and catches (life.rs).
+    pub life: super::life::Life,
 }
 
 /// The pack of a Kin nobody steers right now: what fills the bag and the charms they wear.
@@ -614,6 +616,9 @@ impl Game {
         let what = |p: P| tile_def(self.world.get(p.0, p.1)).label.to_lowercase();
         if k.downed > 0.0 {
             return ("Down! Needs help".into(), "!");
+        }
+        if let Some(w) = self.life_words(k) {
+            return w;
         }
         if k.asleep {
             return ("Sleeping".into(), "z");

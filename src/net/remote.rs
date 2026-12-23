@@ -799,7 +799,13 @@ impl Remote {
                 })
                 .collect();
         }
-        if let Some((line, floating)) = t.line {
+        if let Some((mut line, floating)) = t.line {
+            if let (Some(new), Some(old)) = (&mut line, g.ext.nature.line)
+                && let (Some(f), Some(mine)) = (&mut new.fight, old.fight)
+            {
+                f.settle(&mine);
+                new.bobber = old.bobber;
+            }
             (g.ext.nature.line, g.ext.nature.floating) = (line, floating);
         }
         g.tick = t.tick;

@@ -38,6 +38,7 @@ What the game does and why. Numbers come from the tests and benches named beside
 ## Saves
 - **One file per world.** `CAVR`, a version, then lz4 of: the `Game` (postcard), the regions of band 0 (`Parts`), `Ext` as named fields (RON), all further ground (`Far`), and the number of the generator. Written to a temporary file and renamed, so a crash never damages a save. Autosave every morning and on opening the pause menu.
 - **Version 2.** Version 1 is v0.1.0 and ends after `Ext`. It still opens. `Game`, `Player`, `Kin` and `World` keep their postcard layout. New saved state goes in `Ext` (`src/sim/colony.rs`) with `#[serde(default)]`, so adding a field never breaks a save. If `Ext` cannot be read the colony extras start fresh rather than losing the world.
+- **A fall starts where a save is opened.** How far somebody had fallen is not in the file. It read as a fall from the top of the world, 250 harm on the first landing, so opening a world could kill the Lantern on its first tick, and on a server the host.
 - **A world from a newer version says so.** It shows in the world list as "This world was saved by a newer version. Update Cavaria to open it." A damaged one is shown as damaged. Neither opens and neither is ever overwritten: a new world goes to a free slot. Deleting it is the player's choice. `tests/newer_world.rs` checks this through the real menu.
 - **A save holds the number of its generator** (`worldgen::GENERATOR`). Far land is kept as the changes made to what the seed makes of it, so other ground from the same seed would bring all of it back wrong. `land_of_this_generator_never_changes` compares the ground with `tests/fixtures/generator-1-land.txt`. To change ground once a release has the number: raise it, keep the old ground for worlds with the old number, keep the old file for its test, and add a new one. Before that: delete the file and write it again with `WRITE_LAND=1`.
 
@@ -49,7 +50,7 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Costs:** Workbench 12 planks + 4 wood. Flint pick 14 stone, 4 wood, 4 fibre. Forge 40 stone, 14 clay, 6 coal. A silver bar is 4 ore. From silver up, tools need the bars of the tier below and something from another layer.
 - **Scarcity:** a tree gives two logs in three. Metal ore never lies within 24 tiles of the grass. The home copper seam is 28+ deep. Torches cost resin or coal. Fresh food loses a sixth each dawn.
 - **Raids:** Dimmers are thieves. When a raid ends, Kin they knocked down near home get back up, so an undefended colony loses Stores, not everyone.
-- **Seals:** `balance_of_seals` holds each shrine with a plain bot and the right gear. It must win at least half its fights on every layer. The fourth seal is the close one: 20 of 32 worlds are won, but from 3 to 8 of eight in a row. So it is fought in 32 worlds, the others in 8.
+- **Seals:** `balance_of_seals` holds each shrine with a plain bot and the right gear. It must win at least half its fights on every layer. The last two are close: 35 and 39 of 48 worlds are won, but any eight in a row may give from 3 to 8. So these two are fought in 48 worlds, the others in 8.
 - **Beasts:** `balance_of_beasts` fights each lured beast six times with copper or silver. The bot must win at least half, and every beast has to bring it below half its health.
 
 ## Depth and distance
@@ -110,6 +111,28 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **Thinking within a budget.** New thinks stop once a tick has used 6,000 route tiles; one think may use 12,000 (about 3 ms) before it is cut and tried again. After three cuts in a row one runs to the end. A spot no route reached is skipped for 30 s by Kin nearby. Fleeing and getting out of lava are never cut. `bench_kin_thinking`: with 30 Kin, about 113,000 ticks a second and a worst tick of 5.7 ms.
 - **Short lines.** Bubbles say what they are doing in a few words. The full reason is in the Kin panel.
 - **Each Kin keeps their own pack** (`Ext::packs`). Leading a Kin hands you their tool, weapon, garb and pack; letting go leaves yours with them. When the one you steer falls, the pack goes with the Lantern.
+
+## The life of the Kin
+Before building, we looked at what players praise and dislike in colony and fishing games. Loved: people who act on each other, stories you can retell, a calm wait and then a rush. Disliked: one bad mood that topples a colony, events and lines that repeat, fishing that starts too hard or strains the hand.
+
+- **State in `Ext::life`, never in `Kin`.** Saves of v0.1.0 open as they are (`tests/old_save.rs`, with a world made by that release). Bodies are read from id and traits, so they need no saving.
+- **Nothing piles up.** Pace takes the worst of tired, sad and ill. Grudges fade within about two days. Illness does not lower spirits. This is the answer to the toppling colony.
+- **Illness is a warning, not a dice roll.** Only three of six ailments can kill, only when neglected for well over a day, and the colony is told first. Any care stops it: bed, food or remedy.
+- **Players do not fall ill.** A cough on your own hands is a chore, not a story. Caring for others is the player's part in it.
+- **One scheduler for all small events.** It keeps quiet between scenes, skips what was shown lately and never plays in danger or during needed work. Requests have their own clock so a joke never eats a plea.
+- **Scenes are data.** A scene is a cast, places, beats, words and an end. The client turns beats into poses, so a new scene needs no code.
+- **An asker is held for a moment.** Without it a Kin could pick up a job between wanting something and setting off, and the request vanished.
+- **The soul is drawn in the glow layer.** The world layer has no blending, so anything see-through there would punch holes in the picture.
+- **Stones keep the gear.** What the dead carried waits at their stone, so a death costs a friend, not a pick.
+- **A fish fight is one small struct with its own seed.** Server and guest play the same fish. The guest feels the line at once and the server sends the fish's changes of mind and a word twice a second. The server gives the catch.
+- **People cross water, nobody stops in it.** Whoever follows, hauls or idles beside an angler stands on dry ground (`path::beside`), and someone left in the water walks out. They swim along only when the one they follow swims.
+- **The rod is drawn, not a picture.** One pixel wide along a curve that turns from the hand towards whatever pulls, the same for players and Kin (`gfx/angling.rs`). A stiff picture of a rod looked like a sword and could not show how hard the fish pulls.
+- **Losing a big fish costs only the fish.** No broken rods, no lost bait beyond the one used.
+- **Ready for seasons.** `Game::feel` alone says how cold or hot it is where someone stands. Scenes and ailments take conditions from data (`when`), clothes have an extra layer (`Wear`), and a line can be cast, fought and landed through a one tile hole in ice.
+- **Creatures react on screen only** (`gfx/beasts.rs`): a start when they notice someone, a sniff, sleep at night. What sleeps in its hollow or stands there as a stump gives nothing away.
+- **Illnesses are spaced out.** About every third day at most in a colony of five, more often in a large one. Without this a cold land gave one colony ten in twelve days. The ill rest instead of standing about, which also mends them sooner.
+- **Balance tests measure, they do not roll once.** The same colony with one throw of the dice changed is idle for 36 to 43% of the day, and the fourth seal was won 28 times in 48 before any of this. So the close seals are fought 48 times, and a colony over the idle limit is judged by the mean of three histories. The limits are the same as before.
+- **Protocol 2.** New effects, one new command and new shared state.
 
 ## Arrivals and animation
 - **Each arrival has its own moment.** You drop from the sky as an ember with a flip and a hero landing. A guest does the same with a trail in their colour. A newcomer drops in a pod that cracks open. Someone cut from a Silk Cocoon bursts out. Taking the Lantern is a small hop.

@@ -648,6 +648,14 @@ impl Client {
             }
             return;
         }
+        // life: not now, thank you.
+        if keys.took(KeyCode::KeyX) && self.game.asking_me().is_some() {
+            self.command(Cmd::Answer(false));
+            // Together, the server's word takes a moment: the prompt need not wait for it.
+            if self.net.is_some() {
+                self.game.ext.life.ask = None;
+            }
+        }
         if keys.took(KeyB) {
             self.plan = if self.plan.is_some() { None } else { Some(MarkKind::Dig) };
             self.drag = None;
@@ -770,6 +778,11 @@ impl Client {
         let ear = self.game.player.body.center();
         self.audio.ear = ear;
         self.fx.ear = Some(ear);
+        if self.menus.is_empty() {
+            for (c, at, id) in std::mem::take(&mut self.fx.life.cues) {
+                self.audio.cue(c, at, id);
+            }
+        }
         for f in std::mem::take(&mut self.game.fx) {
             if self.menus.is_empty() {
                 self.audio.handle(&f);
@@ -966,6 +979,7 @@ impl Client {
                 aim,
                 plan: self.plan,
                 words: &self.fx.words,
+                life: &self.fx.life,
                 fps: self.settings.fps.then_some((self.fps, self.work)),
                 net: self
                     .net
