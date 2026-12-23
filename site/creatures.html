@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-idv="3bd758f2">
+<html lang="en" data-idv="1a029b28">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,9 +20,9 @@
 <link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
 <link rel="apple-touch-icon" href="img/logo/icon-256.png">
 <link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/site.css?v=9da44621">
+<link rel="stylesheet" href="css/site.css?v=f2441be8">
 <script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
-<script src="js/site.js?v=3110cf59" defer></script>
+<script src="js/site.js?v=e890a931" defer></script>
 </head>
 <body data-page="creatures">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -37,7 +37,9 @@
       <a href="creatures.html" aria-current="page"><span data-i18n="nav.creatures">Creatures</span></a>
       <a href="recipes.html"><span data-i18n="nav.recipes">Recipes</span></a>
       <a href="colony.html"><span data-i18n="nav.colony">Colony</span></a>
+      <a href="kin.html"><span data-i18n="nav.kin">Kin</span></a>
       <a href="world.html"><span data-i18n="nav.world">World</span></a>
+      <a href="year.html"><span data-i18n="nav.year">Seasons</span></a>
     </nav>
     <div class="tools">
       <button class="ibtn" type="button" data-search aria-label="Search the wiki" data-i18n-a="aria-label:search.open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><kbd>/</kbd></button>
@@ -60,8 +62,10 @@
     <a href="blocks.html"><span class="ico"><img class="px fit" src="img/icons/t_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.blocks">Blocks</b><small data-i18n="sub.blocks">Stone, ore, plants</small></span></a>
     <a href="creatures.html" aria-current="page"><span class="ico"><img class="px fit" src="img/icons/c_woolback.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.creatures">Creatures</b><small data-i18n="sub.creatures">Beasts and thieves</small></span></a>
     <a href="recipes.html"><span class="ico"><img class="px fit" src="img/icons/i_planks.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.recipes">Recipes</b><small data-i18n="sub.recipes">What you can make</small></span></a>
-    <a href="colony.html"><span class="ico"><img class="px fit" src="img/icons/i_garb_miner.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.colony">Colony</b><small data-i18n="sub.colony">Kin, jobs, raids</small></span></a>
-    <a href="world.html"><span class="ico"><img class="px fit" src="img/icons/t_trunk.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.world">World</b><small data-i18n="sub.world">Layers and nights</small></span></a>
+    <a href="colony.html"><span class="ico"><img class="px fit" src="img/icons/i_garb_miner.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.colony">Colony</b><small data-i18n="sub.colony">Jobs, homes, raids</small></span></a>
+    <a href="kin.html"><span class="ico"><img class="px fit" src="img/icons/i_tea.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.kin">Kin</b><small data-i18n="sub.kin">Moods, trips, goodbyes</small></span></a>
+    <a href="world.html"><span class="ico"><img class="px fit" src="img/icons/t_trunk.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.world">World</b><small data-i18n="sub.world">Lands, layers, places</small></span></a>
+    <a href="year.html"><span class="ico"><img class="px fit" src="img/icons/t_flower.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.year">Seasons</b><small data-i18n="sub.year">Harvest, lakes, ice</small></span></a>
   </nav>
   <div class="menu-foot">
     <button class="btn ghost" type="button" data-lang><span data-i18n="lang.name">Bahasa Indonesia</span></button>
@@ -88,7 +92,7 @@
   <div class="cards" id="cards"></div>
 </main>
 <dialog id="sheet" aria-labelledby="sheet-title"><div class="sheet" id="sheet-body"></div></dialog>
-<script src="js/catalog.js?v=b588c3e8" defer></script>
+<script src="js/catalog.js?v=b77d4378" defer></script>
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand">
@@ -96,7 +100,7 @@
       <p data-i18n="foot.what">A 2D mining and colony game.</p>
       <p class="dim" data-i18n="foot.data">Every number here comes from the game's own data.</p>
     </div>
-    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li></ul></nav>
+    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
     <nav aria-label="Wiki" data-i18n-a="aria-label:foot.wiki"><h2 class="ft" data-i18n="foot.wiki">Wiki</h2><ul><li><a href="items.html" data-i18n="nav.items">Items</a></li><li><a href="blocks.html" data-i18n="nav.blocks">Blocks</a></li><li><a href="creatures.html" data-i18n="nav.creatures">Creatures</a></li><li><a href="recipes.html" data-i18n="nav.recipes">Recipes</a></li></ul></nav>
     <nav aria-label="Project" data-i18n-a="aria-label:foot.project"><h2 class="ft" data-i18n="foot.project">Project</h2><ul>
       <li><a href="https://github.com/svviitzerland/Cavaria">GitHub</a></li>

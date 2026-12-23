@@ -1,13 +1,16 @@
 //! Staged scenes for the store page and the README: `cavaria shot show:<name> out.png 7 3200x1440`.
 //! Each one builds its own set, places the crew, runs the game a little so swings, sparks and
-//! flames are live, and frames the camera on the action.
-use super::Studio;
+//! flames are live, and frames the camera on the action. `land<n>`, `cave_<biome>` and `lake` stand
+//! in ground as the seed made it.
+use super::{Studio, far, go_climate};
 use crate::sim::body::DT;
-use crate::sim::db::{creature, item, tile};
+use crate::sim::db::{BiomeId, creature, db, item, tile};
+use crate::sim::fishing::{Fight, Mood};
 use crate::sim::game::Game;
 use crate::sim::kin::{Kin, Role, Task};
 use crate::sim::player::Input;
 use crate::sim::rng::hash2;
+use crate::sim::stage::Do;
 use crate::sim::world::FULL;
 use glam::{Vec2, vec2};
 
@@ -22,7 +25,6 @@ struct Actor {
     weapon: Option<u16>,
     garb: Option<u16>,
     task: Task,
-    asleep: bool,
     climbing: bool,
     walking: bool,
     /// Blows a second, for swings the game would not start on its own (hammers, fights).
@@ -42,7 +44,6 @@ fn actor(x: f32, y: i32, facing: i8, role: Role, look: u32) -> Actor {
         weapon: None,
         garb: None,
         task: Task::Idle,
-        asleep: false,
         climbing: false,
         walking: false,
         swing: 0.0,
@@ -64,11 +65,6 @@ impl Actor {
     }
     fn task(mut self, t: Task) -> Self {
         self.task = t;
-        self
-    }
-    fn asleep(mut self) -> Self {
-        self.asleep = true;
-        self.task = Task::Sleep;
         self
     }
     fn climbing(mut self) -> Self {
@@ -139,11 +135,11 @@ fn hold(k: &mut Kin, a: &Actor, t: f32) {
         // Each swinger keeps their own beat.
         k.swing = 1.0 - (t * a.swing + (a.look % 7) as f32 * 0.13).fract();
     }
-    k.asleep = a.asleep;
+    k.asleep = false;
     k.climbing = a.climbing;
     k.hp = k.max_hp();
     k.food = 90.0;
-    k.rest = if a.asleep { 20.0 } else { 90.0 };
+    k.rest = 90.0;
     k.downed = 0.0;
     k.follow = false;
 }
@@ -283,8 +279,12 @@ fn tunnel(g: &mut Game, x0: i32, x1: i32, y: i32, h: i32) {
 
 /// The scenes. Returns false for an unknown name.
 pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
-    // `name@secs` runs the scene longer, to pick the moment.
+    // `name@secs` runs the scene longer, to pick the moment. A land takes the hour.
     let (name, extra) = name.split_once('@').map_or((name, 0.0), |(n, t)| (n, t.parse().unwrap_or(0.0)));
+    // High summer unless a day was asked for: a new world begins with frost, and water would have ice on it.
+    if g.world.now.t < 1.0 {
+        g.set_date(9.3);
+    }
     g.next_tide = 99;
     g.mobs.clear();
     match name {
@@ -296,7 +296,16 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
         "home" => home(g, s),
         "fell_snow" => fell(g, s, 1, extra),
         "fell_red" => fell(g, s, 2, extra),
-        "fishing" => fishing(g, s, extra),
+        "fishing" => fishing(g, s, extra, false),
+        "angler" => fishing(g, s, extra, true),
+        "fireside" => fireside(g, s, extra),
+        "farewell" => farewell(g, s, extra),
+        "lake" => lake(g, s),
+        n if n.starts_with("cave_") => cavern(g, s, &n[5..], extra),
+        n if n.starts_with("land") => match n[4..].parse() {
+            Ok(climate) => land(g, s, climate, extra),
+            Err(_) => return false,
+        },
         _ => return false,
     }
     true
@@ -397,7 +406,7 @@ fn hero(g: &mut Game, s: &mut Studio, close: bool) {
         actor((h0 + 5) as f32 + 0.5, y, 1, Role::Helper, 31).task(Task::Cook(item::STEW)),
         actor((l + 22) as f32 + 0.3, y, 1, Role::Helper, 47).tool(AXE_SILVER).task(Task::Chop((l + 24, y))),
         actor(sx as f32 + 0.5, top + 6, 1, Role::Digger, 53).climbing(),
-        actor((l + 2) as f32 + 0.8, top + 4, -1, Role::Digger, 61).asleep(),
+        actor((l + 3) as f32 + 0.6, top + 4, 1, Role::Digger, 61),
         actor((l + 15) as f32 + 0.5, top + 4, 1, Role::Builder, 71).tool(SHOVEL_STEEL).walking(),
         actor((l + 21) as f32 + 0.5, top + 4, 1, Role::Digger, 13)
             .tool(PICK_COPPER)
@@ -423,6 +432,7 @@ fn hero(g: &mut Game, s: &mut Studio, close: bool) {
     s.cam.pos =
         if close { vec2((l + 20) as f32, top as f32 + 2.0) } else { vec2((l + 20) as f32, top as f32 + 2.4) };
     let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    act(g, 5, Do::Stretch);
     roll(g, s, 3.0, &actors, &idle);
     let lurk = g.spawn_mob(creature("shade"), vec2((l + 1) as f32 + 0.5, (top + 10) as f32), false);
     roll(g, s, 0.05, &actors, &idle);
@@ -639,6 +649,7 @@ fn fight(g: &mut Game, s: &mut Studio, beast: &str, extra: f32) {
     g.player.invuln = 0.0;
     s.fx.hurt = 0.0;
     s.fx.words.retain(|w| w.color != [255, 96, 88]);
+    s.fx.rings.clear();
 }
 
 /// A spot well inside a country of the given climate, nearest the Hearth.
@@ -821,10 +832,11 @@ fn raid(g: &mut Game, s: &mut Studio, extra: f32) {
     g.player.invuln = 0.0;
     s.fx.hurt = 0.0;
     s.fx.words.retain(|w| w.color != [255, 96, 88]);
+    s.fx.rings.clear();
 }
 
 /// Home at dusk: a two-storey house cut open, someone cooking, someone at the bench, someone at
-/// the table, someone asleep upstairs.
+/// the table. Upstairs one reads and one is ready for bed.
 fn home(g: &mut Game, s: &mut Studio) {
     use crate::sim::db::item::HAMMER_COPPER;
     let (hx, hy) = g.world.hearth;
@@ -873,8 +885,8 @@ fn home(g: &mut Game, s: &mut Studio) {
             .task(Task::Build((h0 + 10, y)))
             .tool(HAMMER_COPPER)
             .swing(1.2),
-        actor(x + 4.8, up, -1, Role::Digger, 61).asleep(),
-        actor(x + 10.4, up, -1, Role::Helper, 73).walking(),
+        actor(x + 6.2, up, -1, Role::Digger, 61),
+        actor(x + 10.7, up, -1, Role::Helper, 73),
         actor(x + 7.5, y - 2, 1, Role::Digger, 87).climbing(),
     ];
     cast(g, &actors);
@@ -886,6 +898,8 @@ fn home(g: &mut Game, s: &mut Studio) {
     s.cam.zoom = 6.0;
     s.cam.pos = vec2(x + 6.5, y as f32 - 3.4);
     let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    act(g, 3, Do::Yawn);
+    act(g, 4, Do::Read);
     roll(g, s, 2.0, &actors, &idle);
 }
 
@@ -938,7 +952,8 @@ fn fell(g: &mut Game, s: &mut Studio, climate: u8, extra: f32) {
 }
 
 /// Dawn at a lake: the player fishing off a pier, a Kin by the fire, fireflies over the water.
-fn fishing(g: &mut Game, s: &mut Studio, extra: f32) {
+/// `big`: later in the day, with a heavy trout at the top of its leap.
+fn fishing(g: &mut Game, s: &mut Studio, extra: f32, big: bool) {
     let (hx, hy) = g.world.hearth;
     let top = hy + 1;
     let y = top - 1;
@@ -971,22 +986,252 @@ fn fishing(g: &mut Game, s: &mut Studio, extra: f32) {
     let fx = x0 as f32;
     let actors = [
         actor(fx - 4.4, y, 1, Role::Grower, 19).task(Task::Rest),
-        actor(fx - 1.4, y, -1, Role::Helper, 33).task(Task::Eat),
+        actor(fx - 1.4, y, if big { 1 } else { -1 }, Role::Helper, 33).task(Task::Eat),
     ];
     cast(g, &actors);
     g.player.teleport(vec2(fx + 5.2, top as f32));
     g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_WOOD, n: 1 });
     g.player.sel = 0;
     g.player.facing = 1;
-    g.time = 0.975;
+    g.time = if big { 0.1 } else { 0.975 };
     sky(g, 0.0, 0.1, 0.0);
     g.keep_world();
     s.cam.zoom = 6.0;
-    s.cam.pos = vec2(fx + 4.0, top as f32 - 2.6);
+    s.cam.pos = vec2(fx + if big { 6.4 } else { 4.0 }, top as f32 - 2.6);
     let water = vec2(fx + 13.0, top as f32 + 1.0);
     let look = Input { aim: water, ..Default::default() };
     roll(g, s, 0.5, &actors, &look);
     roll(g, s, DT * 1.01, &actors, &Input { aim: water, main: true, main_hit: true, ..Default::default() });
-    roll(g, s, 1.6 + extra, &actors, &look);
-    fireflies(s, fx - 5.0, top as f32 - 4.0, fx + 14.0, top as f32 - 0.5, 22);
+    roll(g, s, 1.6 + if big { 0.0 } else { extra }, &actors, &look);
+    if !big {
+        fireflies(s, fx - 5.0, top as f32 - 4.0, fx + 14.0, top as f32 - 0.5, 22);
+        return;
+    }
+    if let Some(l) = &mut g.ext.nature.line {
+        let mut f = Fight::new(0, 8.6, 7.0, l.bobber, 3);
+        (f.mood, f.next, f.left, f.ten) = (Mood::Jump, Mood::Run, 1.0, 0.55);
+        l.fight = Some(f);
+    }
+    pose(g, &[Do::Point, Do::Cheer], 3.0);
+    roll(g, s, 0.5 + extra, &actors, &look);
+}
+
+/// Has one of the cast do something for as long as a scene runs.
+fn act(g: &mut Game, n: usize, what: Do) {
+    let id = g.kin[n].id;
+    g.act(id, what, 30.0);
+}
+
+/// Has the crew do something for a while, the first in the cast the first thing and so on.
+fn pose(g: &mut Game, what: &[Do], secs: f32) {
+    let ids: Vec<u32> = g.kin.iter().map(|k| k.id).collect();
+    for (id, act) in ids.into_iter().zip(what) {
+        g.act(id, *act, secs);
+    }
+}
+
+/// An evening by the fire. Two dance, others clap, laugh and warm their hands. One sulks further
+/// off, and a friend is on the way with something to eat.
+fn fireside(g: &mut Game, s: &mut Studio, extra: f32) {
+    let (hx, hy) = g.world.hearth;
+    let top = hy + 1;
+    let y = top - 1;
+    ground(g, hx - 30, hx + 30, top, 10, 26);
+    g.world.put(hx, y, tile::HEARTH);
+    for (dx, h) in [(-15, 6), (-10, 8), (11, 7), (16, 6)] {
+        crate::sim::worldgen::grow_tree(&mut g.world, hx + dx, y, h);
+    }
+    for (dx, t) in [
+        (-8, tile::TALLGRASS),
+        (-7, tile::BARREL),
+        (3, tile::TABLE),
+        (6, tile::FLOWER),
+        (9, tile::LAMPPOST),
+        (13, tile::TALLGRASS),
+    ] {
+        g.world.put(hx + dx, y, t);
+    }
+    let x = hx as f32 + 0.5;
+    let actors = [
+        actor(x - 4.9, y, 1, Role::Digger, 13),
+        actor(x - 3.5, y, -1, Role::Helper, 31),
+        actor(x - 1.5, y, 1, Role::Grower, 45),
+        actor(x + 1.6, y, -1, Role::Builder, 29),
+        actor(x + 2.9, y, -1, Role::Guard, 23),
+        actor(x + 5.6, y, 1, Role::Helper, 66),
+        actor(x + 7.3, y, 1, Role::Digger, 97),
+    ];
+    cast(g, &actors);
+    g.ext.life.stage.next = u64::MAX;
+    g.player.teleport(vec2(x - 6.6, top as f32));
+    g.player.facing = 1;
+    g.time = g.night_start() + 0.02;
+    sky(g, 0.0, 0.2, 0.0);
+    g.keep_world();
+    s.cam.zoom = 6.0;
+    s.cam.pos = vec2(x + 0.4, top as f32 - 2.9);
+    let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    roll(g, s, 1.0, &actors, &idle);
+    let acts = [Do::Dance, Do::Dance, Do::WarmHands, Do::Clap, Do::Laugh, Do::Offer, Do::Sulk];
+    pose(g, &acts, 9.0);
+    roll(g, s, 1.5 + extra, &actors, &idle);
+}
+
+/// A farewell at nightfall: the light leaves the body and rises, two friends beside it.
+fn farewell(g: &mut Game, s: &mut Studio, extra: f32) {
+    let (hx, hy) = g.world.hearth;
+    let top = hy + 1;
+    let y = top - 1;
+    ground(g, hx - 10, hx + 60, top, 10, 26);
+    let x0 = hx + 24;
+    for (dx, h) in [(-11, 7), (-6, 8), (8, 9), (13, 6)] {
+        crate::sim::worldgen::grow_tree(&mut g.world, x0 + dx, y, h);
+    }
+    for (dx, t) in [(-4, tile::FLOWER), (4, tile::TALLGRASS), (6, tile::FLOWER), (-9, tile::TALLGRASS)] {
+        g.world.put(x0 + dx, y, t);
+    }
+    let x = x0 as f32 + 0.5;
+    let actors = [
+        actor(x, y, 1, Role::Digger, 61),
+        actor(x - 2.2, y, 1, Role::Helper, 31),
+        actor(x + 2.3, y, -1, Role::Grower, 45),
+    ];
+    cast(g, &actors);
+    g.ext.life.stage.next = u64::MAX;
+    g.player.teleport(vec2(x - 4.4, top as f32));
+    g.player.facing = 1;
+    g.time = g.night_start() + 0.03;
+    sky(g, 0.0, 0.1, 0.0);
+    g.keep_world();
+    s.cam.zoom = 6.0;
+    s.cam.pos = vec2(x + 0.6, top as f32 - 2.9);
+    let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    roll(g, s, 0.5, &actors, &idle);
+    g.lay_to_rest(0);
+    pose(g, &[Do::Mourn, Do::Mourn], 9.0);
+    roll(g, s, 3.0 + extra, &actors[1..], &idle);
+}
+
+/// Open land as it was made, on a dry day, with the player and two of the crew on the way through
+/// it. `land<n>@<hour>`, from 0, green woods, to 7, ash.
+fn land(g: &mut Game, s: &mut Studio, climate: u8, hour: f32) {
+    go_climate(g, s, climate);
+    let near = g.player.body.tile().0;
+    let w = &g.world;
+    let step = |x: i32| (w.surface_at(x) - w.surface_at(x + 1)).abs();
+    let taken = |x: i32| {
+        w.places.iter().any(|p| (p.x - x).abs() < 34 && p.y < w.surface_at(p.x) + 6)
+            || (x - 34..x + 34).step_by(17).any(|x| w.climate_at(x) != climate)
+            || (x - 6..x + 3).any(|x| step(x) > 1 || w.liquid(x, w.surface_at(x) - 1).0 > 0)
+    };
+    // Easy to walk where they are, a bit of up and down around them, and a few trees.
+    let dull = |x: &i32| {
+        let ups: i32 = (x - 15..x + 15).map(step).sum();
+        let trees = (x - 15..x + 15).filter(|x| w.get(*x, w.surface_at(*x) - 1) == tile::TRUNK).count();
+        (ups - 7).abs() + (trees as i32 - 4).abs() * 2
+    };
+    let x = (near - 150..near + 150).filter(|x| !taken(*x)).min_by_key(dull).unwrap_or(near);
+    let row = |x: f32| w.surface_at(x.floor() as i32) - 1;
+    let fx = x as f32 + 0.5;
+    let actors = [
+        actor(fx - 2.3, row(fx - 2.3), 1, Role::Guard, 23).walking(),
+        actor(fx - 4.0, row(fx - 4.0), 1, Role::Digger, 13).walking(),
+    ];
+    let feet = row(fx) + 1;
+    cast(g, &actors);
+    g.mobs.clear();
+    g.player.teleport(vec2(fx, feet as f32));
+    g.player.facing = 1;
+    g.time = if hour > 0.0 { hour } else { 0.22 };
+    sky(g, 0.0, 0.2, 0.0);
+    g.keep_world();
+    s.cam.zoom = 4.0;
+    s.cam.pos = vec2(fx + 2.0, feet as f32 - 3.6);
+    let idle = Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
+    roll(g, s, 3.0, &actors, &idle);
+}
+
+/// The roomiest cavern of a biome that is not far from home, and three who have stopped there for
+/// a rest by a fire.
+fn cavern(g: &mut Game, s: &mut Studio, biome: &str, extra: f32) {
+    let named = |b: &BiomeId| format!("{b:?}").to_lowercase() == biome;
+    let want = db().biomes.iter().map(|b| b.id).find(named).expect("a biome");
+    let regions = (0..30).flat_map(|r| [r, -r]).flat_map(|r| (0..8).map(move |k| (r, k)));
+    // `cave_ember@2` is the second one found.
+    let found = regions.filter_map(|k| {
+        g.world.ensure(k);
+        far::floor_in(g, k, |x, y| y > g.world.surface_at(x) + 30 && g.world.biome_at(x, y) == want)
+    });
+    let Some((x, y)) = found.take(extra.max(1.0) as usize).last() else { return };
+    g.player.teleport(vec2(x as f32 + 0.5, y as f32 + 1.0));
+    g.keep_world();
+    let w = &g.world;
+    let floor =
+        |x: i32| (y - 4..y + 5).find(|&y| !w.solid(x, y) && w.solid(x, y + 1) && w.liquid(x, y).0 == 0);
+    let spots: Vec<_> = [2, -3, 4].into_iter().filter_map(|d| Some((x + d, floor(x + d)?))).collect();
+    let actors: Vec<_> = spots[1.min(spots.len())..]
+        .iter()
+        .zip([23, 45])
+        .map(|(p, look)| {
+            let to = if p.0 < x { 1 } else { -1 };
+            actor(p.0 as f32 + 0.5, p.1, to, Role::Digger, look).tool(item::PICK_STEEL).task(Task::Rest)
+        })
+        .collect();
+    if let Some(p) = spots.first() {
+        g.world.put(p.0, p.1, tile::CAMPFIRE);
+    }
+    cast(g, &actors);
+    g.mobs.clear();
+    g.player.facing = 1;
+    s.cam.zoom = 4.0;
+    s.cam.pos = vec2(x as f32 + 1.0, y as f32 - 2.2);
+    let idle = Input { aim: g.player.body.center() + vec2(3.0, -1.0), ..Default::default() };
+    roll(g, s, 2.0, &actors, &idle);
+}
+
+/// The nearest lake or pond in the green woods, with a camp on its bank. In summer somebody swims, and with
+/// `day=21` they cross the ice and drill it.
+fn lake(g: &mut Game, s: &mut Studio) {
+    let home = g.world.hearth.0;
+    let woods = |x: i32| g.world.climate_at(x) == 0;
+    let near = g.world.waters_near(home - 20_000, home + 20_000).into_iter();
+    let Some(k) = near
+        .filter(|k| matches!(format!("{:?}", k.kind).as_str(), "Pond" | "Lake"))
+        .filter(|k| [k.x - k.half - 20, k.x, k.x + k.half + 20].into_iter().all(woods))
+        .min_by_key(|k| (k.x - home).abs())
+    else {
+        return;
+    };
+    // The west bank: people stand a row higher there than on the ice.
+    let (x0, ice) = (k.x - k.half, k.level);
+    g.player.teleport(vec2(x0 as f32 - 1.5, ice as f32 - 1.0));
+    g.keep_world();
+    g.time = 0.12;
+    let frozen = g.world.solid(x0 + 5, ice);
+    let row = |x: i32| g.world.surface_at(x) - 1;
+    let fx = x0 as f32;
+    let mut actors = vec![actor(fx - 4.4, row(x0 - 5), 1, Role::Grower, 45).task(Task::Rest)];
+    let fire = (x0 - 3, row(x0 - 3));
+    if frozen {
+        actors.push(actor(fx + 10.6, ice - 1, -1, Role::Digger, 13).walking());
+        actors.push(actor(fx + 2.2, ice - 1, 1, Role::Helper, 31));
+    } else {
+        actors.push(actor(fx - 1.2, row(x0 - 2), 1, Role::Helper, 31));
+    }
+    g.world.put(fire.0, fire.1, tile::CAMPFIRE);
+    cast(g, &actors);
+    g.mobs.clear();
+    sky(g, 0.0, 0.1, 0.0);
+    s.cam.zoom = 5.0;
+    s.cam.pos = vec2(fx + 4.5, ice as f32 - 2.6);
+    if frozen {
+        g.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ICE_AUGER, n: 1 });
+        g.player.sel = 0;
+        g.player.teleport(vec2(fx + 4.75, ice as f32));
+    } else {
+        g.player.teleport(vec2(fx + 4.5, ice as f32 + 0.8));
+    }
+    g.player.facing = 1;
+    let turn = Input { aim: vec2(fx + 5.5, ice as f32 + 0.5), main: frozen, ..Default::default() };
+    roll(g, s, 1.6, &actors, &turn);
 }

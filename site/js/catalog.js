@@ -149,7 +149,8 @@
         if (x.stack > 1) st.push(stat("stack", x.stack));
         h += `<div class="stats">${st.join("")}</div>`;
         const fx = [];
-        if (s.tool) fx.push(T(`Alat: ${w(s.tool)}. Tier ${s.tier} bisa menggali bahan sampai tier ${s.tier}.`, `Tool: ${w(s.tool)}. Tier ${s.tier} breaks materials up to tier ${s.tier}.`));
+        if (s.tool === "Ice") fx.push(T("Alat: mengebor lubang di es.", "Tool: drills holes in ice."));
+        else if (s.tool) fx.push(T(`Alat: ${w(s.tool)}. Tier ${s.tier} bisa menggali bahan sampai tier ${s.tier}.`, `Tool: ${w(s.tool)}. Tier ${s.tier} breaks materials up to tier ${s.tier}.`));
         if (s.charm && CHARM[s.charm]) fx.push(`${T("Jimat, klik kanan untuk memakai", "Charm, right-click to wear")}: ${pick(CHARM[s.charm])}`);
         if (s.buff && BUFF[s.buff]) fx.push(`${pick(BUFF[s.buff])}, ${s.secs} ${T("detik", "s")}`);
         if (s.pot && POT[s.pot]) fx.push(pick(POT[s.pot]));
