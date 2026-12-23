@@ -28,7 +28,7 @@ pub struct Weather {
 }
 
 /// A fishing line in the water.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     pub bobber: Vec2,
     pub vel: Vec2,
@@ -38,6 +38,9 @@ pub struct Line {
     /// Something big is on the hook (fishing.rs).
     #[serde(default)]
     pub fight: Option<super::fishing::Fight>,
+    /// Who has come to the bait through a hole in the ice, by row of fish.ron (icefish.rs).
+    #[serde(default)]
+    pub who: Option<u8>,
 }
 
 /// What kind of night it is.
@@ -87,7 +90,7 @@ pub struct Nature {
     pub line: Option<Line>,
     /// The bobber has landed and floats.
     pub floating: bool,
-    /// Seconds the cast has been flying.
+    /// Seconds the cast has been flying. Once it lies on ice or is fast in it, whether that was said.
     pub flight: f32,
     /// Weather spell: 0 clear, 1 rain, 2 storm; and seconds until the sky changes its mind.
     pub sky: u8,
@@ -1604,14 +1607,14 @@ mod tests {
         let (mut g, water) = pond(12);
         let mut seen = std::collections::BTreeMap::new();
         for _ in 0..400 {
-            let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, lava: false, fight: None };
+            let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, ..Line::default() };
             *seen.entry(item_def(g.catch(l)).name.clone()).or_insert(0) += 1;
         }
         println!("{seen:?}");
         assert!(seen.get("crate").is_some_and(|n| (12..60).contains(n)), "crates about 8%");
         assert!(seen.contains_key("old_boot"));
         assert!(!seen.contains_key("deepfish"));
-        let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, lava: true, fight: None };
+        let l = Line { bobber: water, vel: Vec2::ZERO, wait: -0.1, lava: true, ..Line::default() };
         let lava = g.catch(l);
         assert!(lava == item::EMBERLING || lava == item::OBSIDIAN);
     }

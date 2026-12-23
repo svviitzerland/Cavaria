@@ -24,6 +24,8 @@
 
 **In the water** weeds grow in patches and lean with it, tall and green in summer, brown and low in winter. A fish now and then passes as a shadow.
 
+**A line in a hole** lies on the ice, bends over the edge and goes on down into the dark to the hook. Shadows come to the bait, round it and closer each time, four small ones or a long one. Where the line saws at the rim fine shavings fly, and it gets threads. Whoever stands at an empty hole sees now and then who is about there (`gfx/icefish.rs`).
+
 **A fish on the line** shows its mood without a word, and begins to before it comes (`gfx/signs.rs`).
 - *Run:* it coils like a bow, then a wave goes before its nose, and the reel buzzes.
 - *Dive:* nose down, bubbles, rings that close in on the water. The rod is dragged down and creaks.

@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 pub const PAGES: [&str; 7] =
     ["Getting Started", "Items", "Creatures", "Places", "Dangers", "The Year", "Controls"];
 
-const START: [(&str, &str); 19] = [
+const START: [(&str, &str); 20] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
@@ -88,6 +88,10 @@ const START: [(&str, &str); 19] = [
     (
         "Fishing",
         "Cast with a rod and click when the float dips. Small fish come straight in. A big one fights: hold the mouse to reel, ease off before the line turns red, and watch the fish. It shows what it will do. A wave at its nose means a run, so lean the other way with A or D. Nose down, hold on. In a cloud of mud, wiggle the rod. When the water swells it will jump, so ease off. White water needs short pulls. A loose line means it swims at you, so reel fast. On its side it is tired, so bring it in. Every fish has its own temper and may change it. Friends nearby come to haul. Bait, hour, rain and depth decide what bites.",
+    ),
+    (
+        "Fishing through the ice",
+        "Make a hole first: any tool does it, an Ice Auger in two seconds. A cast on closed ice only slides. Bites are slow and quiet down there. A float that trembles has a fish on it, and so has one that lies too still. Look into the hole: a shadow comes before the bite. Every fish has its own hour and its own place, by the bank or far out. In a fight the edge of the hole wears the line, so lean against a run. A big fish needs a wider hole. Hold the right mouse button to widen it while the fish hangs there, or let a friend do it. When the hole freezes over, click to break it.",
     ),
     (
         "The Stir",

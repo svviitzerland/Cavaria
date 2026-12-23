@@ -521,7 +521,9 @@ impl Part {
         let n = self.pcm.len() / 2;
         for (i, v) in self.pcm.chunks_mut(2).enumerate() {
             let k = (i.min(n - 1 - i) as f32 / soft as f32).min(1.0);
-            v.iter_mut().for_each(|v| *v *= k);
+            for v in v {
+                *v *= k;
+            }
         }
         let bytes: Vec<u8> = self.pcm.iter().flat_map(|v| v.to_le_bytes()).collect();
         std::fs::write(&self.sound, bytes).expect("write the sound");

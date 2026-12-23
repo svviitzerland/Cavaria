@@ -351,7 +351,7 @@ impl Game {
         let odds = match it {
             item::RAW_MEAT => 0.10,
             item::MUSHROOM => 0.035,
-            item::DEEPFISH | item::MUDCAT | item::TROUT => 0.03,
+            item::DEEPFISH | item::MUDCAT | item::TROUT | item::BURBOT | item::RIME_PIKE => 0.03,
             item::GLOWCAP => 0.012,
             _ => 0.0,
         };

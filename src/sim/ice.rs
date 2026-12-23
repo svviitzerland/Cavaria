@@ -412,7 +412,7 @@ impl Game {
         let due = self.ice_wanted(x, s)?;
         self.world.ice_step(x, s, due, sky)
     }
-    fn hole_at(&self, x: i32, y: i32) -> Option<usize> {
+    pub(super) fn hole_at(&self, x: i32, y: i32) -> Option<usize> {
         self.ext.year.holes.iter().position(|h| h.x == x && (h.y - y).abs() < 2)
     }
     /// How thick the ice of a column should be: what the calendar says, or what has grown over an
@@ -700,13 +700,14 @@ impl Game {
         if quarter(now) > quarter(was) {
             self.fx_at(if now < 0.5 { Sfx::IceCreak } else { Sfx::IceCrack }, at);
             self.fx.push(Fx::Burst { at, color: [236, 246, 252], n: 3, up: 1.2 });
+            self.ice_tells(at, now);
         }
         if now >= 1.0 || at_once {
             self.ice_gives(x, y);
         }
     }
     /// Ice breaks into the water it was, with a splash, and weakens what is beside it.
-    fn ice_gives(&mut self, x: i32, y: i32) {
+    pub(super) fn ice_gives(&mut self, x: i32, y: i32) {
         let t = self.world.get(x, y);
         let at = tile_center(x, y);
         self.world.set(x, y, tile::AIR);
@@ -1206,13 +1207,15 @@ mod tests {
         let y = k.level as f32;
         assert_eq!(g.world.get(k.x, k.level), tile::THIN_ICE);
         g.player.teleport(vec2(k.x as f32 + 0.5, y));
-        let (mut t, mut said, mut fell) = (0.0f32, None, None);
+        let (mut t, mut said, mut fell, mut words) = (0.0f32, None, None, vec![]);
         while t < 6.0 && fell.is_none() {
             g.step(&Input::default());
             t += DT;
             for f in g.fx.drain(..) {
-                if let Fx::Sound(Sfx::IceCreak | Sfx::IceCrack, _) = f {
-                    said = said.or(Some(t));
+                match f {
+                    Fx::Sound(Sfx::IceCreak | Sfx::IceCrack, _) => said = said.or(Some(t)),
+                    Fx::Say { text, .. } if text.contains("Step back") => words.push(t),
+                    _ => {}
                 }
             }
             if g.player.body.wet {
@@ -1222,6 +1225,7 @@ mod tests {
         let (said, fell) = (said.expect("a creak"), fell.expect("a fall"));
         assert!((1.2..2.4).contains(&fell), "it broke after {fell:.2} s");
         assert!(fell - said > 0.8, "warned at {said:.2} s, broke at {fell:.2} s");
+        assert!(words.len() == 1 && fell - words[0] > 0.8, "told at {words:?}, broke at {fell:.2} s");
         // From the first creak there is time to think, and to get off to where it is thicker.
         let (mut g, k) = iced(GREEN, 0.12);
         g.player.teleport(vec2(k.x as f32 + 0.5, y));
@@ -1441,28 +1445,24 @@ mod tests {
             (0.1..1.5).contains(&t) && g.world.get(x, k.level) == tile::LAKE_ICE,
             "shut after {t:.2} days"
         );
-        // A fire on a slab beside it, or somebody's line in it, and it stays as it is.
-        for keeper in ["a fire", "a line", "a guest's line", "a fish under the ice"] {
+        // A fire on a slab beside it, or somebody's fish on a line through it, and it stays as it is.
+        for keeper in ["a fire", "a guest's fish", "a fish under the ice"] {
             let (mut g, k) = pond(21.0);
             let x = k.x + 1;
             cut(&mut g, &k, x);
             let hook = vec2(x as f32 + 0.5, k.level as f32);
-            let line = Line { bobber: hook, vel: Vec2::ZERO, wait: 99.0, lava: false, fight: None };
+            // It swims about, and the line still runs through the hole it was hooked in.
+            let mut fight = Fight::new(0, 3.0, 6.0, hook, 5);
+            fight.lid = true;
+            let line = Line { bobber: hook + vec2(-3.0, 1.0), fight: Some(fight), ..Line::default() };
             let i = g.add_guest(9);
             match keeper {
                 "a fire" => {
                     g.world.put(x + 2, k.level - 1, tile::STONE);
                     g.world.put(x + 2, k.level - 2, tile::CAMPFIRE);
                 }
-                "a line" => g.ext.nature.line = Some(line),
-                "a guest's line" => g.ext.guests[i].line = Some(line),
-                _ => {
-                    // It swims about, and the line still runs through the hole it was hooked in.
-                    let mut fight = Fight::new(0, 3.0, 6.0, hook, 5);
-                    fight.lid = true;
-                    let bobber = hook + vec2(-3.0, 1.0);
-                    g.ext.nature.line = Some(Line { bobber, fight: Some(fight), ..line });
-                }
+                "a guest's fish" => g.ext.guests[i].line = Some(line),
+                _ => g.ext.nature.line = Some(line),
             }
             wait(&mut g, 1.5, 60, &k);
             let o = g.opening(x, k.level).unwrap_or_else(|| panic!("{keeper} did not keep it open"));

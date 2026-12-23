@@ -356,7 +356,7 @@ mod tests {
     fn on(day: f32) -> (Game, [i32; 2]) {
         let mut g = Game::new(3);
         g.set_date(day);
-        g.ext.nature.weather = Default::default();
+        g.ext.nature.weather = crate::sim::nature::Weather::default();
         let land =
             |c: u8| (0..12_000).step_by(20).flat_map(|d| [d, -d]).find(|x| g.world.climate_at(*x) == c);
         let at = [land(0), land(1)].map(|x| x.expect("both lands are near"));

@@ -217,9 +217,9 @@ impl Effects {
 
     /// Small things that live around lamps, water and caves, under trees and in the night.
     pub fn ambient(&mut self, g: &Game, view: (i32, i32, i32, i32)) {
+        use crate::sim::db::tile::{CRYSTAL, EMBERBLOOM, FORGE, GLOWCAP, HEARTH, LEAVES, TORCH, WAYSTONE};
         let (w, looks) = (&g.world, Looks::of(g));
         self.night = (Moment::at(g, &looks, view.0 + view.2 / 2).flies, view);
-        use crate::sim::db::tile::{CRYSTAL, EMBERBLOOM, FORGE, GLOWCAP, HEARTH, LEAVES, TORCH, WAYSTONE};
         for _ in 0..40 {
             let x = view.0 + self.rng.int(0, view.2);
             let y = view.1 + self.rng.int(0, view.3);

@@ -240,4 +240,7 @@
  (name:"warm_coat", label:"Warm Coat", kind:Clothes(cold:0.55, hot:1.4), stack:9, desc:"Lined, long and a little too big. Everyone looks the same in it, which is to say warm."),
  (name:"warm_hat", label:"Warm Hat", kind:Clothes(cold:0.80, hot:1.2), stack:9, desc:"With flaps for the ears. You will not hear a word, and you will not mind."),
  (name:"straw_hat", label:"Straw Hat", kind:Clothes(cold:1.0, hot:0.60), stack:9, desc:"A small shade to carry about."),
+ (name:"smelt", label:"Tinsel Smelt", kind:Food(heal:3.0, buff:None, secs:0.0, nourish:1.0), stack:999, desc:"Never alone. Where there is one, stay."),
+ (name:"burbot", label:"Night Burbot", kind:Food(heal:8.0, buff:None, secs:0.0, nourish:2.5), stack:999, desc:"Wakes up when everyone else goes in to get warm."),
+ (name:"rime_pike", label:"Rime Pike", kind:Food(heal:9.0, buff:None, secs:0.0, nourish:3.0), stack:999, desc:"All teeth and patience."),
 ]

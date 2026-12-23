@@ -61,7 +61,7 @@ pub mod item {
         RESIN
         STORECHEST KEY_ROOT KEY_VEIN KEY_DEEP KEY_EMBER KEY_HEART
         THREADSTONE SALTSTONE BARKSTONE RUSTSTONE CLOUDSTONE HARKSTONE SALT SKYBLOOM SALT_MEAT ASH
-        ICE_AUGER WARM_COAT WARM_HAT STRAW_HAT
+        ICE_AUGER WARM_COAT WARM_HAT STRAW_HAT SMELT BURBOT RIME_PIKE
     }
 }
 
@@ -662,6 +662,9 @@ mod tests {
             item::MUDCAT,
             item::GLOWFIN,
             item::EMBERLING,
+            item::SMELT,
+            item::BURBOT,
+            item::RIME_PIKE,
             item::OLD_BOOT,
             item::CRATE,
             item::OLD_MAP,

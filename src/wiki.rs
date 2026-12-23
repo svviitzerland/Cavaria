@@ -74,7 +74,9 @@ fn sprite_png(at: &Atlas, sp: Spr, under: Option<Spr>, path: &Path) {
 
 /// Ways to get an item, as tagged records the site words in either language.
 fn sources(id: ItemId) -> String {
-    use item::{BARLEY, CRATE, EMBERLING, GLOWFIN, MUDCAT, OLD_BOOT, OLD_MAP, RESIN, TROUT};
+    use item::{
+        BARLEY, BURBOT, CRATE, EMBERLING, GLOWFIN, MUDCAT, OLD_BOOT, OLD_MAP, RESIN, RIME_PIKE, SMELT, TROUT,
+    };
     let d = db();
     let mut out = vec![];
     let made = d.recipes.iter().any(|r| r.out == id);
@@ -121,7 +123,7 @@ fn sources(id: ItemId) -> String {
     let extra = match id {
         BARLEY => Some("farm"),
         RESIN => Some("tree"),
-        TROUT | MUDCAT | GLOWFIN | OLD_BOOT | CRATE | OLD_MAP => Some("fish"),
+        TROUT | MUDCAT | GLOWFIN | SMELT | BURBOT | RIME_PIKE | OLD_BOOT | CRATE | OLD_MAP => Some("fish"),
         EMBERLING => Some("fish_lava"),
         _ => None,
     };

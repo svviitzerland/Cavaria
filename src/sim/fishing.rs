@@ -90,6 +90,9 @@ pub struct FishDef {
     pub giant: f32,
     pub max: f32,
     tempers: Vec<(Temper, f32)>,
+    /// At home under the ice, and how it lives there.
+    #[serde(default)]
+    pub ice: Option<super::icefish::Haunt>,
     #[serde(skip)]
     pub id: ItemId,
 }
@@ -189,6 +192,8 @@ pub struct Fight {
     pub lid: bool,
     /// Rows of that lid below the top of the water: the ice around a hole.
     pub under: u8,
+    /// What that ice does to the fight.
+    pub ice: super::icefish::Under,
 }
 
 /// What a step of a fight brought.
@@ -308,10 +313,10 @@ impl Fight {
             Mood::Jump => 1.4,
             _ => 0.0,
         };
-        self.off = (self.off + f32::from(self.side) * v * DT).clamp(-4.5, 4.5);
+        self.off = (self.off + f32::from(self.side) * v * DT).clamp(-self.roams(), self.roams());
         if self.lid && (self.mood == Mood::Jump || self.warns() == Some(Mood::Jump)) {
-            // Only the opening lets it out.
-            self.off -= self.off * DT * 8.0;
+            // Only an opening lets it out.
+            self.off += (self.way_up() - self.off) * DT * 8.0;
         } else if v == 0.0 {
             self.off -= self.off * DT * 0.5;
         }
@@ -358,7 +363,7 @@ impl Fight {
         if self.lean != 0 {
             self.was = self.lean;
         }
-        self.idle = if self.reel || self.lean != 0 { 0.0 } else { self.idle + DT };
+        self.idle = if self.reel || self.lean != 0 || self.ice.chop { 0.0 } else { self.idle + DT };
         if self.idle > PATIENCE {
             return Some(Turned::Left);
         }
@@ -376,9 +381,11 @@ impl Fight {
         };
         // Giving line always saves it, unless you lean the wrong way as well.
         let want = if self.reel { 0.34 + pull * 0.66 } else { (pull * 0.5).min(0.92) } * lean;
+        // Nothing pulls a fish through a hole it does not fit.
+        let want = if self.ice.stuck && self.reel { want + 0.2 } else { want };
         self.ten += (want - self.ten) * (DT * 3.6);
         self.ten = self.ten.clamp(0.0, 1.05);
-        self.over = if self.ten >= 1.0 { self.over + DT } else { (self.over - DT).max(0.0) };
+        self.over = if self.ten >= self.holds() { self.over + DT } else { (self.over - DT).max(0.0) };
         if self.over > SNAP {
             return Some(Turned::Snapped);
         }
@@ -416,6 +423,7 @@ impl Fight {
         if self.mood == Mood::Rest {
             tire = if self.reel { 0.03 } else { -0.03 };
         }
+        self.under_ice();
         self.sta = (self.sta - tire * DT).clamp(0.0, 1.0);
         if self.mood == Mood::Sulk && wiggle {
             // It stirs sooner, and still shows first what it will do.
@@ -475,7 +483,7 @@ impl Fight {
             let (a, b) = Mood::Jump.secs();
             let part = (self.left / ((a + b) * 0.5)).clamp(0.0, 1.0);
             // Under a lid it comes up through the opening, and not far out of it.
-            let high = if self.lid { f32::from(self.under) + 1.5 } else { 1.7 };
+            let high = if self.lid { f32::from(self.under) + self.leaps() } else { 1.7 };
             return vec2(x, top - high * 4.0 * part * (1.0 - part));
         }
         vec2(x, top + self.deep)
@@ -552,6 +560,7 @@ fn play_on(w: &World, line: &mut Line, hand: Vec2, rod: f32) {
     let Some(f) = &mut line.fight else { return };
     let before = *f;
     f.bank = if hand.x < f.hook.x { -1 } else { 1 };
+    f.feel(w);
     if matches!(f.step(rod), Some(Turned::Landed | Turned::Snapped | Turned::Slipped | Turned::Left)) {
         *f = before;
     }
@@ -582,6 +591,8 @@ impl Game {
         } else {
             0
         };
+        // The other hand is free for the ice.
+        f.ice.chop = input.alt && f.ice.stuck;
         Some(Input { aim: input.aim, call_hit: input.call_hit, ..Input::default() })
     }
     /// A guest's own screen: the fight goes on without waiting for the server's word.
@@ -601,8 +612,10 @@ impl Game {
                     play_on(&self.world, line, k.body.center(), 1.0);
                 }
             } else if c.floats {
-                line.wait -= DT;
-            } else {
+                if super::icefish::fast(&self.world, line).is_none() {
+                    line.wait -= DT;
+                }
+            } else if line.vel.y != 0.0 || !super::icefish::slide(&self.world, line) {
                 line.vel.y += GRAVITY * DT;
                 line.bobber += line.vel * DT;
             }
@@ -625,17 +638,21 @@ impl Game {
             } else {
                 to.normalize_or_zero() * (7.0 + to.length() * 1.1).min(20.0) + vec2(0.0, -5.0)
             };
-            self.ext.nature.line = Some(Line { bobber: hand, vel: v, wait: 99.0, lava: false, fight: None });
+            self.ext.nature.line = Some(Line { bobber: hand, vel: v, wait: 99.0, ..Line::default() });
             self.ext.nature.floating = false;
             self.ext.nature.flight = 0.0;
             self.fx_at(Sfx::Cast, at);
             self.player.swing = 1.0;
             return;
         };
-        if line.fight.is_some() {
+        if line.fight.is_some() || self.breaks_skin(&line) {
             return;
         }
         self.ext.nature.line = None;
+        if !self.ext.nature.floating && line.vel.y == 0.0 {
+            // Off the ice again.
+            return;
+        }
         self.fx_at(Sfx::Splash, line.bobber);
         if !self.ext.nature.floating {
             return;
@@ -650,13 +667,14 @@ impl Game {
     /// Something bit and the strike was in time.
     fn hook(&mut self, line: Line) {
         let at = self.player.body.center();
-        let mut what = self.catch(line);
+        let mut what = line.who.map_or_else(|| self.catch(line), |n| data().fish[usize::from(n)].id);
         let bait = self.bait();
         if let Some(b) = bait {
             self.player.bag.take_slot(self.player.sel + 1, 1);
-            // Someone came for exactly this.
-            if fish_def(what).is_some() && b.fan == item::EMBERLING && line.lava
-                || fish_def(what).is_some() && !line.lava && b.fan != item::EMBERLING
+            // Someone came for exactly this. Under the ice that was settled before the bite.
+            if line.who.is_none()
+                && (fish_def(what).is_some() && b.fan == item::EMBERLING && line.lava
+                    || fish_def(what).is_some() && !line.lava && b.fan != item::EMBERLING)
             {
                 let lives = self.lives_here(line, b.fan);
                 if lives && self.ext.life.dice().chance(0.55) {
@@ -706,7 +724,7 @@ impl Game {
         }
         self.ext.nature.line = Some(Line { fight: Some(f), ..line });
         if kg >= d.big {
-            self.call_haulers();
+            self.call_haulers(false);
         }
     }
 
@@ -810,10 +828,11 @@ impl Game {
     }
 
     /// Friends nearby with nothing better to do come running for a big one.
-    fn call_haulers(&mut self) {
+    /// `sure`: they are needed now, and not only for the fun of it.
+    pub(super) fn call_haulers(&mut self, sure: bool) {
         let at = self.player.body.pos;
         let me = self.player.body.tile();
-        if self.tense() || !self.ext.life.dice().chance(0.6) {
+        if self.tense() || !sure && !self.ext.life.dice().chance(0.6) {
             return;
         }
         let mut near: Vec<usize> = (0..self.kin.len())
@@ -823,12 +842,16 @@ impl Game {
             self.kin[*a].body.pos.distance(at).total_cmp(&self.kin[*b].body.pos.distance(at))
         });
         let mut taken = vec![me];
+        // At a hole in the ice they stay behind the angler: the far rim may have to go.
+        let hole = self.ext.nature.line.and_then(|l| l.fight).filter(|f| f.under > 0).map(|f| f.hook.x);
+        let ahead = hole.map_or(0, |x| if x < at.x { -1 } else { 1 });
         for (n, i) in near.into_iter().take(2).enumerate() {
             let w = &self.world;
             let from = self.kin[i].tile();
             let r = self.way(from, me, 2500, |p| {
                 (p.0 - me.0).abs() <= 1 + n as i32
                     && p.1 == me.1
+                    && (p.0 - me.0) * ahead <= 0
                     && !taken.contains(&p)
                     && super::path::spot(w, p.0, p.1)
             });
@@ -884,6 +907,7 @@ impl Game {
             item::TROUT => {
                 self.world.biome_at(x, y) == BiomeId::Surface && matches!(self.world.climate_at(x), 0 | 2)
             }
+            item::SMELT | item::BURBOT | item::RIME_PIKE => self.ice_hole(line.bobber).is_some(),
             _ => true,
         }
     }
@@ -891,8 +915,16 @@ impl Game {
     /// What one of the Kin brings up from the bank at `at`.
     pub(super) fn shore_fish(&mut self, at: P, dir: i8, _size: u8) -> ItemId {
         let water = vec2((at.0 + i32::from(dir) * 2) as f32 + 0.5, at.1 as f32 + 1.5);
-        let line = Line { bobber: water, vel: Vec2::ZERO, wait: 0.0, lava: false, fight: None };
-        let kinds = [item::TROUT, item::MUDCAT, item::GLOWFIN, item::DEEPFISH];
+        let line = Line { bobber: water, ..Line::default() };
+        let kinds = [
+            item::TROUT,
+            item::MUDCAT,
+            item::GLOWFIN,
+            item::DEEPFISH,
+            item::SMELT,
+            item::BURBOT,
+            item::RIME_PIKE,
+        ];
         let w: Vec<f32> = kinds
             .iter()
             .map(|k| if self.lives_here(line, *k) { if *k == item::MUDCAT { 1.0 } else { 2.0 } } else { 0.0 })
@@ -918,7 +950,7 @@ impl Game {
     }
 
     /// The hour when fish are hungriest: around dawn and dusk.
-    fn twilight(&self) -> bool {
+    pub(super) fn twilight(&self) -> bool {
         let (t, n) = (self.time, self.night_start());
         !(0.08..=0.95).contains(&t) || (t > n - 0.08 && t < n + 0.03)
     }
@@ -971,22 +1003,23 @@ impl Game {
         }
     }
 
-    /// Is a line of anybody in the water of this column? It keeps a hole in the ice open (ice.rs).
+    /// Does a fish fight on a line of anybody through this column? That keeps a hole in the ice open (ice.rs). A line
+    /// that only waits does not: the hole skins over around it.
     pub(super) fn line_in(&self, x: i32) -> bool {
         let guests = self.ext.guests.iter().filter_map(|g| g.line);
-        guests.chain(self.ext.nature.line).any(|l| l.column() == x)
+        guests.chain(self.ext.nature.line).any(|l| l.fight.is_some() && l.column() == x)
     }
     /// A gap with water in it, or right under it.
     fn gap(&self, x: i32, y: i32) -> bool {
         !self.world.solid(x, y) && (self.world.liquid(x, y).0 >= 20 || self.world.liquid(x, y + 1).0 >= 20)
     }
     /// Tells a fight what lies over the water it was hooked in.
-    fn lay_lid(&self, f: &mut Fight) {
+    pub(super) fn lay_lid(&self, f: &mut Fight) {
         f.lid = self.lidded(f.hook);
         f.under = self.ice_hole(f.hook).map_or(0, |o| o.thick as u8);
     }
     /// The hole in the ice that a float at `at` lies in.
-    fn ice_hole(&self, at: Vec2) -> Option<super::ice::Opening> {
+    pub(super) fn ice_hole(&self, at: Vec2) -> Option<super::ice::Opening> {
         self.opening(at.x.floor() as i32, at.y.floor() as i32)
     }
     /// Whether the water at `at` lies under a lid, open only here: any gap one tile wide, or a hole
@@ -1017,7 +1050,7 @@ impl Game {
     }
 
     /// Seconds until a bite: the rod, bait, rain, the hour, the water and the Angler charm.
-    fn bite_wait(&mut self, at: Vec2, lava: bool) -> f32 {
+    pub(super) fn bite_wait(&mut self, at: Vec2, lava: bool) -> f32 {
         let power = self.rod_power().map_or(1.0, |r| r.1);
         let size = self.pool_size(at.x.floor() as i32, at.y.floor() as i32, lava, 300);
         let mut p = power * (size as f32 / 100.0).clamp(0.45, 1.0);
@@ -1044,6 +1077,10 @@ impl Game {
         }
         let (bx, by) = (line.bobber.x.floor() as i32, line.bobber.y.floor() as i32);
         if !self.ext.nature.floating {
+            if line.vel.y == 0.0 {
+                self.lie_on(line);
+                return;
+            }
             self.ext.nature.flight += DT;
             line.vel.y += GRAVITY * DT;
             line.bobber += line.vel * DT;
@@ -1063,7 +1100,7 @@ impl Game {
                 }
                 line.vel = Vec2::ZERO;
                 line.lava = lava;
-                line.wait = self.bite_wait(line.bobber, lava);
+                self.next_bite(&mut line);
                 self.ext.nature.floating = true;
                 self.fx_at(Sfx::Splash, line.bobber);
                 self.fx.push(Fx::Burst { at: line.bobber, color: [170, 210, 240], n: 8, up: 2.0 });
@@ -1073,7 +1110,7 @@ impl Game {
                 // On the rim of an opening: it tips over the edge.
                 line.bobber = vec2(x as f32 + 0.5, by as f32 + 0.1);
                 line.vel = vec2(0.0, 3.0);
-            } else if self.world.solid(bx, by) || self.ext.nature.flight > 3.0 {
+            } else if (self.world.solid(bx, by) || self.ext.nature.flight > 3.0) && !self.skids(&mut line) {
                 self.ext.nature.line = None;
                 self.fx.push(Fx::Burst { at: line.bobber, color: [200, 190, 170], n: 4, up: 1.0 });
                 return;
@@ -1083,6 +1120,9 @@ impl Game {
         }
         if line.fight.is_some() {
             self.fight_on(line, rod.map_or(1.0, |r| r.1));
+            return;
+        }
+        if self.frozen_in(&line) {
             return;
         }
         // Floating: ride the top of the water.
@@ -1098,17 +1138,14 @@ impl Game {
         let before = line.wait;
         line.wait -= DT;
         if before > 0.0 && line.wait <= 0.0 {
-            self.fx_at(Sfx::Nibble, line.bobber);
-            self.fx.push(Fx::Burst { at: line.bobber, color: [190, 220, 245], n: 6, up: 2.5 });
+            self.bites(&line);
         }
-        if line.wait < -WINDOW {
+        if line.wait < -line.bite().window() {
             self.say(line.bobber - vec2(0.0, 1.0), "It got away", [200, 210, 230]);
-            line.wait = self.bite_wait(line.bobber, line.lava);
+            self.next_bite(&mut line);
         }
         let level = y as f32 + 1.0 - f32::from(a) / f32::from(FULL);
-        let dip = if line.wait < 0.0 { 0.35 } else { 0.0 };
-        let bob = (self.tick as f32 * 0.08).sin() * 0.05;
-        line.bobber.y = level + 0.05 + bob + dip;
+        line.bobber.y = level + 0.05 + line.ride(self.tick);
         self.ext.nature.line = Some(line);
     }
 
@@ -1125,6 +1162,7 @@ impl Game {
         }
         self.player.facing = if line.bobber.x >= me.x { 1 } else { -1 };
         f.bank = if me.x < f.hook.x { -1 } else { 1 };
+        self.below_ice(&mut f);
         let out = f.step(rod);
         line.bobber = swims(&self.world, &mut f, me);
         line.fight = Some(f);
@@ -1166,6 +1204,7 @@ impl Game {
             Turned::Snapped | Turned::Slipped | Turned::Left => {
                 self.ext.nature.line = None;
                 let text = match out {
+                    Turned::Snapped if f.ice.fray > 0.4 => "The ice cut the line",
                     Turned::Snapped => "The line snapped",
                     Turned::Slipped => "It shook the hook",
                     _ => "It swam off",
@@ -1272,7 +1311,7 @@ mod tests {
                 }
             }
             let at = vec2(x0 as f32 + 20.5, top as f32 + 0.1);
-            let line = Line { bobber: at, vel: Vec2::ZERO, wait: 0.0, lava: false, fight: None };
+            let line = Line { bobber: at, ..Line::default() };
             g.ext.life.dice = Some(Dice::new(9));
             let d = &data().fish[0];
             let kg: Vec<f32> = (0..4000).map(|_| g.weigh(d, line, 0.0)).collect();
@@ -1428,7 +1467,7 @@ mod tests {
         for seed in 0..60u32 {
             let hook = vec2(x0 as f32 + 6.0, top as f32 + 0.3);
             let fight = Some(Fight::new(1, data().fish[1].big * 1.4, 6.5, hook, seed * 97 + 1));
-            g.ext.nature.line = Some(Line { bobber: hook, vel: Vec2::ZERO, wait: 0.0, lava: false, fight });
+            g.ext.nature.line = Some(Line { bobber: hook, fight, ..Line::default() });
             g.ext.nature.floating = true;
             // The run it is on: which one, which way it showed before, and where it began.
             let (mut run, mut shown) = (None, 0);

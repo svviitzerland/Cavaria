@@ -94,8 +94,8 @@ fn ore_homes(t: u8) -> Vec<&'static str> {
 
 fn build_sources(id: ItemId) -> Vec<String> {
     use crate::sim::db::item::{
-        BARLEY, BOW_LARK, CHARM_LARK, CHARM_PLAIT, CHARM_REED, CRATE, EMBERLING, FALCHION_BRASS, GLOWFIN,
-        MUDCAT, OLD_BOOT, OLD_MAP, PAPERLAMP, TROUT,
+        BARLEY, BOW_LARK, BURBOT, CHARM_LARK, CHARM_PLAIT, CHARM_REED, CRATE, EMBERLING, FALCHION_BRASS,
+        GLOWFIN, MUDCAT, OLD_BOOT, OLD_MAP, PAPERLAMP, RIME_PIKE, SMELT, TROUT,
     };
     let d = db();
     let mut out = vec![];
@@ -154,6 +154,9 @@ fn build_sources(id: ItemId) -> Vec<String> {
         TROUT | MUDCAT | GLOWFIN | OLD_BOOT | CRATE | OLD_MAP => {
             Some("Caught with a fishing rod: hold it and click on water")
         }
+        SMELT => Some("Caught through a hole in the ice, near the bank by day"),
+        BURBOT => Some("Caught through a hole in the ice, over deep water at night"),
+        RIME_PIKE => Some("Caught through a hole in the ice, far from the bank at dawn or dusk"),
         EMBERLING => Some("Caught in lava with an Emberglass Rod"),
         FALCHION_BRASS | BOW_LARK | CHARM_REED | CHARM_PLAIT | CHARM_LARK | PAPERLAMP => {
             Some("Traded from another clan at their Hold")

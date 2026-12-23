@@ -29,6 +29,7 @@ pub mod guests;
 pub mod help;
 pub mod homes;
 pub mod ice;
+pub mod icefish;
 pub mod inv;
 pub mod kin;
 pub mod landforms;

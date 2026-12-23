@@ -84,7 +84,7 @@ impl Falls {
             as f32
     }
     fn bits(leaf: f32) -> Option<u32> {
-        (leaf >= 2.0).then(|| (leaf - 2.0) as u32)
+        (leaf >= 2.0).then_some((leaf - 2.0) as u32)
     }
     pub fn read(leaf: f32) -> Option<Self> {
         let n = Self::bits(leaf)?;

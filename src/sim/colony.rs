@@ -336,8 +336,17 @@ impl Home {
 }
 
 /// Fresh food that goes off; the Kin cook it into something that keeps.
-pub const SPOILS: [ItemId; 6] =
-    [item::BERRY, item::RAW_MEAT, item::MUSHROOM, item::DEEPFISH, item::TROUT, item::MUDCAT];
+pub const SPOILS: [ItemId; 9] = [
+    item::BERRY,
+    item::RAW_MEAT,
+    item::MUSHROOM,
+    item::DEEPFISH,
+    item::TROUT,
+    item::MUDCAT,
+    item::SMELT,
+    item::BURBOT,
+    item::RIME_PIKE,
+];
 
 impl Game {
     /// Fills in what a new or loaded world works out rather than saves.

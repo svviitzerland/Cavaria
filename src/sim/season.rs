@@ -468,6 +468,9 @@ pub struct Year {
     pub told: u32,
     /// Openings somebody made in the ice (ice.rs).
     pub holes: Vec<super::ice::Hole>,
+    /// When thin ice was last told of in words.
+    #[serde(skip)]
+    pub warned: Option<u64>,
 }
 
 /// Air colder than this brings snow instead of rain.

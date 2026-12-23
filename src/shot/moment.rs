@@ -56,7 +56,7 @@ pub fn series(name: &str, out: &str, g: &mut Game, s: &mut Studio) {
     }
     let sky = |g: &mut Game, sky: u8| (g.ext.nature.sky, g.ext.nature.spell) = (sky, 900.0);
     sky(g, 0);
-    g.ext.nature.weather = Default::default();
+    g.ext.nature.weather = crate::sim::nature::Weather::default();
     match name {
         "blossom" => {
             // A row of trees on level ground, where the nearest grove of cherries grows.

@@ -1,16 +1,18 @@
 //! Open water on a day of the year: `cavaria shot water:<kind>:<day> out.png 7 1280x720`. Kinds are
 //! pond, lake, river, spring, sea and fens. Day 9 is high summer, day 21 the depth of winter.
 //!
-//! And its ice frame by frame, `ice:<what>` writes `out-0.png`, `out-1.png`...: grow, thaw, crack, hole, cut, bore, fire.
+//! And its ice frame by frame, `ice:<what>` writes `out-0.png`, `out-1.png`...: grow, thaw, crack, hole, line, snag, cut, bore, fire.
 //! `ICE_ZOOM` sets another zoom than 4.
 use super::{Studio, go_climate, series_path};
 use crate::gfx::renderer::Batch;
 use crate::gfx::scene::Overlay;
 use crate::sim::body::DT;
 use crate::sim::db::{ItemId, item, tile};
+use crate::sim::fishing::{Fight, Mood, data};
 use crate::sim::game::Game;
 use crate::sim::ice::is_ice;
 use crate::sim::inv::Stack;
+use crate::sim::nature::Line;
 use crate::sim::player::Input;
 use crate::sim::waters::Water;
 use glam::{Vec2, vec2};
@@ -120,6 +122,78 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
             for t in [2, 24, 24, 18, 14, 12, 8, 12, 50, 60] {
                 ticks(g, s, t, if t >= 50 { &out } else { &still });
                 snap(g, s, mid);
+            }
+        }
+        // A cast that slides on closed ice, an empty hole, and then each fish of the winter at the bait: far, near, and as
+        // it bites.
+        "line" => {
+            g.set_date(21.0);
+            hold(g, item::ROD_SILVER);
+            let x = k.x - k.half + 4;
+            let look = vec2(x as f32 - 1.5, k.level as f32 + 0.8);
+            let shut = Input { aim: vec2(x as f32 - 1.5, k.level as f32), ..still };
+            ticks(g, s, 30, &shut);
+            ticks(g, s, 1, &Input { main: true, main_hit: true, ..shut });
+            for n in [16, 14, 60] {
+                ticks(g, s, n, &shut);
+                snap(g, s, look);
+            }
+            g.ext.nature.line = None;
+            cut(g, x);
+            for _ in 0..2 {
+                ticks(g, s, 100, &shut);
+                snap(g, s, look);
+            }
+            let there = Input { aim: vec2(x as f32 + 0.5, k.level as f32 + 0.5), ..still };
+            ticks(g, s, 1, &Input { main: true, main_hit: true, ..there });
+            ticks(g, s, 60, &there);
+            let winter = data().fish.iter().enumerate().filter(|f| f.1.ice.is_some());
+            for (who, wait) in winter.flat_map(|f| [5.0, 1.6, 0.05].map(|w| (f.0 as u8, w))) {
+                if let Some(l) = &mut g.ext.nature.line {
+                    (l.who, l.wait) = (Some(who), wait);
+                }
+                ticks(g, s, 20, &there);
+                snap(g, s, look);
+            }
+        }
+        // A big one under the ice: off to a side with the line at the rim, below a hole too small for it, the hole being
+        // hewn wider, and out of another hole.
+        "snag" => {
+            g.set_date(21.0);
+            hold(g, item::ROD_SILVER);
+            g.player.bag.0[1] = Some(Stack { id: item::PICK_COPPER, n: 1 });
+            let x = k.x - k.half + 4;
+            let look = vec2(x as f32, k.level as f32 + 0.8);
+            cut(g, x);
+            let there = Input { aim: vec2(x as f32 + 0.5, k.level as f32 + 0.5), ..still };
+            ticks(g, s, 30, &there);
+            ticks(g, s, 1, &Input { main: true, main_hit: true, ..there });
+            ticks(g, s, 60, &there);
+            let Some(l) = g.ext.nature.line else { return };
+            let row = data().fish.len() - 1;
+            let mut f = Fight::new(row, data().fish[row].big * 1.4, 6.0, l.bobber, 5);
+            (f.lid, f.under) =
+                (true, (0..4).filter(|d| is_ice(g.world.get(x + 1, k.level + d))).count() as u8);
+            let set = |g: &mut Game, f: Fight| g.ext.nature.line = Some(Line { fight: Some(f), ..l });
+            for (off, ten, fray) in [(1.5, 0.6, 0.0), (4.6, 0.85, 0.5)] {
+                (f.off, f.ten, f.ice.fray, f.mood, f.left) = (off, ten, fray, Mood::Run, 1.5);
+                (f.side, f.dist, f.deep) = (1, 6.0, 1.2);
+                set(g, f);
+                ticks(g, s, 12, &Input { main: true, ..there });
+                snap(g, s, look);
+            }
+            (f.off, f.dist, f.sta, f.mood, f.left) = (0.2, 0.9, 0.2, Mood::Rest, 2.4);
+            set(g, f);
+            for n in [30, 40, 70, 60, 60] {
+                ticks(g, s, n, &Input { alt: n != 30, main: g.tick % 40 < 20, ..there });
+                snap(g, s, look);
+            }
+            cut(g, x + 5);
+            (f.off, f.dist, f.sta, f.mood, f.left, f.ten) = (5.0, 6.0, 0.9, Mood::Jump, 0.62, 0.5);
+            set(g, f);
+            for n in [6, 14, 10] {
+                ticks(g, s, n, &there);
+                snap(g, s, look);
             }
         }
         "hole" => {
