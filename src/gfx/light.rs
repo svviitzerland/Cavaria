@@ -2,6 +2,7 @@
 use super::renderer::LightMap;
 use crate::sim::db::{tile, tile_def};
 use crate::sim::world::World;
+use std::ops::Range;
 
 /// Extra tiles around the view so off-screen lamps still reach in.
 pub const MARGIN: i32 = 20;
@@ -250,19 +251,22 @@ impl Light {
         }
     }
 
-    /// Whether the open sky, and whether a far view below the ground, can be seen anywhere in the picture.
-    pub fn behind(&self) -> (bool, bool) {
+    /// Between which rows of tiles the open sky, and a far view below the ground, can be seen in the picture, if they
+    /// can be seen at all.
+    pub fn behind(&self) -> [Option<Range<i32>>; 2] {
         let m = MARGIN as usize - 1;
         let (w, h) = (self.w as usize, self.h as usize);
-        let rows = self.map.tiles.chunks(w.max(1)).take(h.saturating_sub(m)).skip(m);
-        let mut seen = rows.flat_map(|r| &r[m.min(w)..w.saturating_sub(m).max(m.min(w))]);
-        let (mut sky, mut deep) = (false, false);
-        // A far view needs room around it, as `behind` in rock.wgsl has it.
-        while let Some(t) = seen.next().filter(|_| !(sky && deep)) {
-            sky |= t[2] == SKY;
-            deep |= t[2] != SKY && t[3] > 125;
+        let mut seen = [None::<Range<i32>>, None];
+        for (j, row) in self.map.tiles.chunks(w.max(1)).enumerate().take(h.saturating_sub(m)).skip(m) {
+            let row = &row[m.min(w)..w.saturating_sub(m).max(m.min(w))];
+            // A far view needs room around it, as `behind` in rock.wgsl has it.
+            let here = [row.iter().any(|t| t[2] == SKY), row.iter().any(|t| t[2] != SKY && t[3] > 125)];
+            let y = self.y + j as i32;
+            for (rows, _) in seen.iter_mut().zip(here).filter(|(_, here)| *here) {
+                rows.get_or_insert(y..y).end = y + 1;
+            }
         }
-        (sky, deep)
+        seen
     }
 
     /// Brightness of a tile after the last compute, used to mark the map as seen.
@@ -308,5 +312,22 @@ mod tests {
         assert_eq!(seen[2], "ooooooo-----");
         assert_eq!(seen[3], "-ooooo------");
         assert_eq!(seen[4], "------------");
+    }
+
+    #[test]
+    fn it_is_known_between_which_rows_something_far_can_be_seen() {
+        let (w, h) = (MARGIN * 2 + 10, MARGIN * 2 + 12);
+        let mut l = Light { y: 100, w, h, ..Default::default() };
+        l.map.tiles = vec![[0; 4]; (w * h) as usize];
+        assert_eq!(l.behind(), [None, None]);
+        let mut put = |x: i32, y: i32, t: [u8; 4]| l.map.tiles[((MARGIN + y) * w + MARGIN + x) as usize] = t;
+        // Sky on two rows, a roomy cavern, a narrow one, and sky outside of the picture.
+        put(3, 2, [0, 0, SKY, 0]);
+        put(8, 5, [0, 0, SKY, 255]);
+        put(1, 9, [0, 0, 0, 200]);
+        put(1, 11, [0, 0, 0, 90]);
+        put(4, -5, [0, 0, SKY, 0]);
+        let at = 100 + MARGIN;
+        assert_eq!(l.behind(), [Some(at + 2..at + 6), Some(at + 9..at + 10)]);
     }
 }

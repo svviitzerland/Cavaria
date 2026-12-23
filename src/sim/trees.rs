@@ -39,6 +39,8 @@ impl Game {
         }
         if stump && self.world.solid(x, y + 1) {
             self.world.set(x, y, tile::STUMP);
+            // The stump remembers its tree.
+            self.world.set_meta(x, y, h as u8);
         }
         let mut leaves = vec![];
         for ty in y - h - 5..=y {
@@ -199,6 +201,7 @@ mod tests {
         g.break_tile(x, hy, 0, true);
         assert_eq!(g.ext.trees.len(), 1);
         assert_eq!(g.world.get(x, hy), tile::STUMP);
+        assert_eq!(g.world.meta(x, hy), 7, "the stump knows how tall its tree was");
         assert!((hy - 10..hy).all(|ty| g.world.get(x, ty) != tile::TRUNK));
         let mut ticks = 0;
         while !g.ext.trees.is_empty() {

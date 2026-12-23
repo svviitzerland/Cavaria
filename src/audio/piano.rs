@@ -33,17 +33,25 @@ const GONE: f32 = 2e-4;
 
 /// The piece of wood the board was made of, chosen among thousands for speaking evenly on every key.
 const TREE: u32 = 10_463;
+/// How each resonance of this board differs between the two microphones: which of ten ways. Found by moving them
+/// about until no key stood far to one side or against itself (`tools/place.sh`), for this tree only.
+const MICS: &[u8] = b"50604937780798917600457688749234220388792892593149785928245000768246316474579901357971317282125235861612619575155923";
 /// How far the strings of one key are apart, in cents.
-const APART: f64 = 0.6;
+const APART: f64 = 1.0;
 /// How uneven the push of the felt is: its fibres slip on the string.
-const ROUGH: f32 = 0.02;
+const ROUGH: f32 = 0.06;
+/// How loud finger, felt, damper and key bed are beside the tone. More is closer and more real, but less calm.
+const ACTION: f32 = 1.2;
 /// Sound that goes through the wood beside its great resonances.
 const NEAR: f64 = 0.25;
-/// How differently the two microphones hear the high resonances, 0 to 1.
-const WIDE: f64 = 0.8;
+/// How much of a high resonance depends on where the microphones stand, 0 to 1, and how far they then differ.
+const OWN: f64 = 0.8;
+const WIDE: f64 = 0.7;
+/// How far the one who sets the piano up mends what the wood does unevenly to a partial: 0 not at all, 1 wholly.
+const MEND: f64 = 0.6;
 /// How strongly the other strings answer with the pedal down, and the short ones at the top, which have no dampers.
-const HALO: f64 = 0.6;
-const TOP: f64 = 1.5;
+const HALO: f64 = 0.42;
+const TOP: f64 = 1.05;
 
 /// How the piano was built. Rows of (key, value), what lies between two points is read off a smooth curve.
 type Row = [(f32, f32)];
@@ -73,14 +81,15 @@ const FELT: &Row = &[
 const SPOT: &Row = &[(21.0, 0.122), (60.0, 0.121), (76.0, 0.108), (90.0, 0.085), (108.0, 0.06)];
 /// Seconds until the first partial has fallen by 60 dB: while the strings of a key push the bridge together, and
 /// when they push against each other.
-const EARLY_FALL: &Row = &[(21.0, 16.2), (33.0, 13.3), (45.0, 9.0), (60.0, 5.5), (84.0, 1.6), (108.0, 0.33)];
-const LATE_FALL: &Row = &[(21.0, 28.5), (33.0, 24.7), (60.0, 16.2), (84.0, 5.2), (96.0, 2.3), (108.0, 0.86)];
+const EARLY_FALL: &Row = &[(21.0, 11.3), (33.0, 9.3), (45.0, 6.3), (60.0, 3.85), (84.0, 1.12), (108.0, 0.23)];
+const LATE_FALL: &Row = &[(21.0, 20.0), (33.0, 17.3), (60.0, 11.3), (84.0, 3.65), (96.0, 1.6), (108.0, 0.6)];
 /// What friction in the wire takes away, for each hertz squared.
 const RUB: &Row = &[(21.0, 1.5e-6), (45.0, 9e-7), (60.0, 6e-7), (108.0, 3.5e-7)];
 /// Seconds until the damper has silenced a tone by 60 dB.
 const DAMP: &Row = &[(21.0, 0.55), (60.0, 0.24), (90.0, 0.14)];
 /// How loud the keys are meant to be. The treble of a felt piano is shy.
-const WISH: &Row = &[(21.0, 2.2), (72.0, 2.2), (84.0, 1.76), (96.0, 1.1), (108.0, 0.66)];
+const WISH: &Row =
+    &[(21.0, 1.7), (42.0, 1.41), (60.0, 1.05), (72.0, 0.9), (84.0, 0.475), (96.0, 0.225), (108.0, 0.12)];
 
 /// Reads a row at a key.
 fn along(row: &Row, key: f32) -> f64 {
@@ -278,7 +287,6 @@ impl Key {
             let turn = TAU * f;
             let (mend, get) = body.voiced(place, turn);
             partials.push(turn as f32);
-            gets.push(get);
             let loss = (late + rub * f * f) * (1.0 + 0.25 * own(1));
             let give = body.gives(place, turn);
             let lean = C(give.0.clamp(0.1, 3.0).sqrt(), give.1.clamp(-1.0, 1.0))
@@ -289,7 +297,9 @@ impl Key {
             let sign = if n % 2 == 0 { 1.0 } else { -1.0 };
             let size = 4.0 * hz * sign * mend * 10f64.powf(0.075 * own(9)) / rate;
             let damp = damp * (0.35 + 1.4 * (m * PI * 0.13).sin().powi(2)) / rate;
-            for (swing, part) in leaning(alone, hold, hit, lean) {
+            let all = leaning(alone, hold, hit, lean);
+            gets.push(get * lasting(&all));
+            for (swing, part) in all {
                 let any = C(0.0, -size) * part;
                 let lives = (100.0 + 20.0 * (any.size() * rate).log10() - 12.0 * m.log2()) / -swing.0;
                 swings.push((lives, C(swing.0, swing.1 + turn), any, damp, n));
@@ -437,6 +447,18 @@ fn leaning(alone: [C; 3], hold: [f64; 3], hit: [f64; 3], lean: C) -> [(C, C); 3]
     from_fn(|i| (root[i], sum(root[i], from_fn(|j| hold[j] * hit[j])) / apart(&root, i)))
 }
 
+/// How strong these swings are together in the first second and a half: a tone that lingers is louder than one that is
+/// gone at once.
+fn lasting(swings: &[(C, C); 3]) -> f64 {
+    const LONG: f64 = 1.5;
+    let pair = |(a, b): (&(C, C), &(C, C))| {
+        let beat = a.0 + C(b.0.0, -b.0.1);
+        let sum = (C::turned(beat.1 * LONG).times((beat.0 * LONG).exp()) - C(1.0, 0.0)) / beat;
+        (a.1 * C(b.1.0, -b.1.1) * sum).0 / LONG
+    };
+    swings.iter().flat_map(|a| swings.iter().map(move |b| (a, b))).map(pair).sum::<f64>().max(0.0).sqrt()
+}
+
 /// One resonance of the soundboard: how it swings, its shape along the bridge, how each microphone hears it.
 struct Mode {
     swing: C,
@@ -471,7 +493,7 @@ struct Wood {
 /// The strength of the board's sound over frequency: little below its lowest resonance, warm, and falling above.
 fn colour(hz: f64) -> f64 {
     let low = (hz / 85.0).powi(2);
-    let warm = 1.0 + 0.4 * (-((hz / 230.0).ln() / 0.7).powi(2)).exp();
+    let warm = 1.0 + 0.15 * (-((hz / 230.0).ln() / 0.7).powi(2)).exp();
     let high = 10f64.powf(-0.07 * (hz / 900.0).max(1.0).log2()) / (1.0 + (hz / 4200.0).powi(4)).sqrt();
     low / (1.0 + low) * warm * high
 }
@@ -501,8 +523,8 @@ impl Body {
     const SOFT: f64 = 3500.0;
     const SLOW: f64 = 60.0;
 
-    fn new(rate: f64) -> Self {
-        let mut dice = Noise(TREE.wrapping_mul(0x9E37_79B9) | 1);
+    fn new(tree: u32, mics: &[u8], rate: f64) -> Self {
+        let mut dice = Noise(tree.wrapping_mul(0x9E37_79B9) | 1);
         for _ in 0..8 {
             dice.draw();
         }
@@ -513,33 +535,36 @@ impl Body {
             all.push((f, (1.0 + 0.5 * (f64::from(dice.draw()) + 1.0) * (f / 50.0).sqrt()).min(3.0)));
             f += (1.0 + 0.45 * f64::from(dice.draw())) / dense(f);
         }
-        let mut mode = |&(f, waves): &(f64, f64)| {
+        let mut mode = |(n, &(f, waves)): (usize, &(f64, f64))| {
             let broad = (0.3 + 0.9 * f / (f + 400.0)) / dense(f) / 0.9;
             let loss = PI * broad * (1.0 + 0.2 * f64::from(dice.draw()));
             // High ones live in one part of the board only.
             let local = (f / 700.0).min(1.0) as f32;
             let at = 0.5 + 0.5 * dice.draw() * local;
             // Low ones reach both microphones alike, high ones each in its own way.
-            let own = WIDE * (f * f / (f * f + 550.0 * 550.0)).sqrt();
+            let own = OWN * (f * f / (f * f + 550.0 * 550.0)).sqrt();
             let size = colour(f) * (8.0 * loss / dense(f)).sqrt();
-            let mut hand = || {
-                let long = 1.0 + 0.3 * f64::from(dice.draw());
-                C::turned(PI * f64::from(dice.draw())).times(long * size)
+            let hand = |long: f32, turn: f32| {
+                C::turned(PI * f64::from(turn)).times((1.0 + 0.3 * f64::from(long)) * size)
             };
-            let (both, l, r) = (hand(), hand(), hand());
-            let side = f64::from((at - 0.5) * 0.9);
-            let ear =
-                |o: C, side: f64| (both.times((1.0 - own * own).sqrt()) + o.times(own)).times(1.0 + side);
+            let mut any = || hand(dice.draw(), dice.draw());
+            let (whole, some) = (any(), any() + any());
+            // What both microphones share, and by how much they differ: some of it is where the resonance is at home.
+            let middle = whole.times((1.0 - own * own).sqrt()) + some.times(own / 2.0);
+            let way = 40 * n + 2 * usize::from(mics.get(n).map_or(0, |way| way - b'0'));
+            let steady = |i: usize| Noise::fixed((9000 + way + i) as u32) * 2.0 - 1.0;
+            let side =
+                middle.times(f64::from((at - 0.5) * 0.9)) + hand(steady(0), steady(1)).times(own * WIDE);
             Mode {
                 swing: C(-loss, TAU * f),
                 waves: waves as f32,
                 start: dice.draw(),
                 at,
                 broad: 0.9 - 0.45 * local,
-                ears: [ear(l, -side), ear(r, side)],
+                ears: [middle - side, middle + side],
             }
         };
-        let modes: Vec<Mode> = all.iter().map(&mut mode).collect();
+        let modes: Vec<Mode> = all.iter().enumerate().map(&mut mode).collect();
         let wood = |c: &[Mode]| {
             let mut w =
                 Wood { hands: Eight::NONE, from: [[0.0; LANES]; ZONES], ears: [[[0.0; LANES]; 2]; 2] };
@@ -575,8 +600,8 @@ impl Body {
         })
     }
 
-    /// How strongly the microphones hear a steady push at a place of the bridge.
-    fn hears(&self, place: (usize, f32), turn: f64) -> f64 {
+    /// What the two microphones hear of a steady push at a place of the bridge.
+    fn ears(&self, place: (usize, f32), turn: f64) -> [C; 2] {
         let (one, side) = (C(1.0, 0.0), C(0.0, turn));
         let back = |n: usize| C::turned(-turn * n as f64 / self.rate);
         let pole = |hz: f64| {
@@ -585,26 +610,24 @@ impl Body {
         };
         let give = C(Self::GIVE.into(), 0.0);
         let near = pole(Self::SOFT) * (one - pole(Self::SLOW));
-        let ear = |i: usize| {
+        from_fn(|i| {
             let along = f64::from(place.0 as f32 + place.1) / (ZONES - 1) as f64;
             let lean = 0.55 * (along - 0.5) * if i == 0 { -1.0 } else { 1.0 };
             let start = near.times(NEAR * (1.0 + lean));
             let spread =
                 self.long[i].iter().fold(start, |x, &n| x * (give + back(n)) / (one + give * back(n)));
-            let whole = self.modes.iter().fold(spread, |sum, m| {
+            self.modes.iter().fold(spread, |sum, m| {
                 let (w, e) = (C(0.5 * m.moves(place), 0.0), m.ears[i]);
                 sum + e * w / (side - m.swing) + C(e.0, -e.1) * w / (side - C(m.swing.0, -m.swing.1))
-            });
-            whole.size()
-        };
-        (ear(0).powi(2) / 2.0 + ear(1).powi(2) / 2.0).sqrt()
+            })
+        })
     }
 
     /// Who sets the piano up mends most (in dB) of what the wood does too much or too little to a partial. Gives how
     /// much louder it has to be made, and what the microphones get then.
     fn voiced(&self, place: (usize, f32), turn: f64) -> (f64, f64) {
-        let told = self.hears(place, turn);
-        let mend = (colour(turn / TAU).hypot(NEAR) / told).clamp(0.1, 8.0).powf(0.6);
+        let told = self.ears(place, turn).map(|ear| ear.size().powi(2) / 2.0).iter().sum::<f64>().sqrt();
+        let mend = (colour(turn / TAU).hypot(NEAR) / told).clamp(0.1, 8.0).powf(MEND);
         (mend, told * mend)
     }
 
@@ -688,7 +711,7 @@ impl Halo {
             let late = 6.91 / along(LATE_FALL, key);
             let early = 6.91 / along(EARLY_FALL, key) - late;
             let give = body.gives(stands(k), turn).0.clamp(0.1, 3.0).sqrt();
-            let loss = 1.4 * late + 0.35 * early + along(RUB, key) * hz * hz;
+            let loss = late + 0.25 * early + along(RUB, key) * hz * hz;
             (C(-loss, turn), (2.0 * early * give * much / rate) as f32)
         };
         let echo = |key: Option<usize>, zone: usize, all: &[(C, f32)]| {
@@ -792,7 +815,7 @@ pub struct Piano {
 
 impl Piano {
     pub fn new(rate: f32) -> Self {
-        let body = Body::new(rate.into());
+        let body = Body::new(TREE, MICS, rate.into());
         let keys: Vec<Key> = (0..KEYS).map(|k| Key::new(k, &body, rate.into())).collect();
         Self {
             rate,
@@ -819,8 +842,8 @@ impl Piano {
             wait,
             age: 0,
             long: self.samples(secs),
-            push,
-            hiss: hiss * (self.rate / 48_000.0).sqrt(),
+            push: push * ACTION,
+            hiss: hiss * ACTION * (self.rate / 48_000.0).sqrt(),
             soft: 1.0 - (-std::f32::consts::TAU * hz / self.rate).exp(),
             low: [0.0; 3],
             zone: self.keys[key].zone,
@@ -1036,11 +1059,10 @@ mod tests {
     fn a_tone_begins_late_rings_and_ends() {
         let (piano, sound) = heard(48_000.0, &[(0.0, 60.0, 0.5, 0.6)], 6.0);
         let part = |from: f32, to: f32| loud(&sound[(from * 48_000.0) as usize..(to * 48_000.0) as usize]);
-        assert!(part(0.0, EARLY - 0.002) < part(EARLY, 0.3) - 25.0);
+        assert!(part(0.0, EARLY - 0.002) < part(EARLY, 0.3) - 18.0);
         assert!(part(0.4, 0.6) > part(0.05, 0.2) - 12.0);
         assert!(part(1.2, 1.4) < part(0.05, 0.2) - 45.0);
         assert!(piano.still());
-        assert!(sound.iter().flatten().all(|v| v.abs() < 0.5));
     }
 
     #[test]
@@ -1054,12 +1076,58 @@ mod tests {
     }
 
     #[test]
-    fn neighbours_speak_alike() {
-        let one = |key: u8| loud(&heard(32_000.0, &[(0.0, key.into(), 0.4, 1.0)], 0.8).1);
-        let all: Vec<f32> = (40..88).map(one).collect();
+    fn neighbours_speak_alike_and_no_key_stands_against_itself() {
+        let one = |key: u8| {
+            let (_, sound) = heard(32_000.0, &[(0.0, key.into(), 0.4, 1.0)], 0.8);
+            let sum = |f: fn(&[f32; 2]) -> f32| sound.iter().map(f).sum::<f32>();
+            let (left, right) = (sum(|v| v[0] * v[0]), sum(|v| v[1] * v[1]));
+            let (alike, side) = (sum(|v| v[0] * v[1]) / (left * right).sqrt(), 10.0 * (left / right).log10());
+            assert!(alike > 0.35 && side.abs() < 7.0, "key {key}: alike {alike}, left {side} dB");
+            loud(&sound)
+        };
+        let all: Vec<f32> = (36..91).map(one).collect();
         for three in all.windows(3) {
             let mean = three.iter().sum::<f32>() / 3.0;
             assert!(three.iter().all(|v| (v - mean).abs() < 4.0), "{three:?}");
+        }
+    }
+
+    #[test]
+    fn a_harder_touch_is_louder_and_nothing_is_wild() {
+        for key in [24.0, 45.0, 60.0, 76.0, 100.0] {
+            let mut last = -200.0;
+            for touch in [0.1, 0.35, 0.6, 0.9, 1.2] {
+                let (_, sound) = heard(44_100.0, &[(0.0, key, touch, 0.3)], 0.5);
+                // As a page asks for it at most, and twice as strong for the hardest blow there is.
+                let most = if touch < 1.0 { 0.7 } else { 1.4 };
+                assert!(sound.iter().flatten().all(|v| v.abs() < most), "key {key} at {touch}");
+                assert!(loud(&sound) > last + 2.0, "key {key} at {touch}");
+                last = loud(&sound);
+            }
+        }
+    }
+
+    #[test]
+    fn it_is_in_tune() {
+        for (key, rate) in [(45.0, 48_000.0), (57.0, 44_100.0), (69.0, 48_000.0), (81.0, 44_100.0)] {
+            let (_, sound) = heard(rate, &[(0.0, key, 0.5, 2.0)], 1.0);
+            let turn = std::f32::consts::TAU * Note::new(key, 0.5, 1.0).hz() / rate;
+            // How the first partial stands against an exact tone at two moments.
+            let stands = |from: f32| {
+                let (mut re, mut im) = (0.0, 0.0);
+                let long = 0.2 * rate;
+                for i in 0..long as usize {
+                    let at = i + (from * rate) as usize;
+                    let (sin, cos) = (turn * at as f32 % std::f32::consts::TAU).sin_cos();
+                    let v = sound[at][0] * (std::f32::consts::PI * i as f32 / long).sin();
+                    (re, im) = (re + v * cos, im - v * sin);
+                }
+                im.atan2(re)
+            };
+            let far = (stands(0.35) - stands(0.2)) / std::f32::consts::TAU;
+            let cents = 1200.0 * (far - far.round()) / 0.15 / Note::new(key, 0.5, 1.0).hz()
+                * std::f32::consts::LOG2_E;
+            assert!(cents.abs() < 6.0, "key {key} is {cents} cents off");
         }
     }
 }

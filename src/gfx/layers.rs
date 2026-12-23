@@ -109,6 +109,14 @@ impl Layers {
     }
     pub fn draw(&self, p: &mut RenderPass, b: &Backdrop, i: usize) {
         let below = i >= b.sheet.open_count();
+        // Only as many rows as there is something on.
+        let (w, h) = self.stack.res;
+        let [from, to] = b.sheet.rows(i);
+        let (from, to) = (from.floor().max(0.0) as u32, (to.ceil().max(0.0) as u32).min(h));
+        if from >= to {
+            return;
+        }
+        p.set_scissor_rect(0, from, w, to - from);
         p.set_pipeline(if below { &self.deep } else { &self.open });
         let of = |s: usize| self.strips[s].as_ref().unwrap_or(&self.blank);
         let bind = if below { &self.deep_bind } else { &b.uses[i].map_or(&self.blank, of).bind };

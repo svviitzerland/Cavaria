@@ -16,7 +16,7 @@ struct Globals {
   surface: f32,      // ground level in tiles near the camera
   ring_n: f32,
   flash: f32,
-  _a: f32, _b: f32,
+  lamp: vec2f,       // the light of the hour: 0 from the west .. 1 from the east, how hard its shadows are
   cave: vec4f, // old shape, new shape, progress
   weather: vec4f, // rain, wind, fog, storm
   bolt: vec4f,    // lightning: screen x fraction, seed, strength; w = wind drift (integral of wind)

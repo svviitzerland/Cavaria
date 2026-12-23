@@ -5,6 +5,8 @@
 //! drawn by `layers.rs`. The land on them is painted by `vista.rs`, on a thread of its own.
 use super::air::{Air, Now, smooth};
 use super::vista::{self, LAYERS, Place, Strip};
+use crate::sim::game::DAY_SECS;
+use crate::sim::rng::Rng;
 use crate::sim::world::World;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec2, dvec2};
@@ -12,8 +14,8 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 
-/// Layers there can be at once: the sky, clouds, two countries, and what lies below the ground.
-pub const MOST: usize = 18;
+/// Layers there can be at once: the sky, clouds, birds, two countries, and what lies below the ground.
+pub const MOST: usize = 19;
 /// Strips of clouds.
 pub const CLOUDS: usize = 3;
 /// The sheets of strips on the GPU: one for each of two countries, and one for the clouds.
@@ -30,7 +32,11 @@ enum Kind {
     DeepFar,
     DeepNear,
     Specks,
+    Birds,
 }
+
+/// Rows of a picture or a strip: the first one, and the one after the last.
+type Rows = [f32; 2];
 
 /// One layer as the shaders want it.
 #[repr(C)]
@@ -52,6 +58,9 @@ pub struct Lay {
     /// 1 when it lies beside the next layer, not before it.
     pair: f32,
     more: [f32; 3],
+    /// Between which rows of the picture there is anything to see of it. Nothing is drawn above and below.
+    rows: Rows,
+    pad: [f32; 2],
     /// Its own share of the year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
     year: [f32; 4],
     /// A tone that lies over its colours, and how much of it.
@@ -74,6 +83,10 @@ impl Sheet {
     pub fn open_count(&self) -> usize {
         self.open_n as usize
     }
+    /// Between which rows of the picture there is anything to see of a layer.
+    pub fn rows(&self, layer: usize) -> Rows {
+        self.lays[layer].rows
+    }
 }
 
 /// What the far country depends on.
@@ -90,9 +103,9 @@ pub struct Sight {
     pub beyond: Option<Place>,
     pub now: Now,
     pub wind: f32,
-    /// Whether any of the open sky, or of the far views below, can be seen.
-    pub open: bool,
-    pub deep: bool,
+    /// Between which rows of the picture the open sky, and the far views below, can be seen, if at all.
+    pub open: Option<Rows>,
+    pub deep: Option<Rows>,
 }
 
 /// The land around a column: both sides of the nearest border, and what comes on the other side.
@@ -220,11 +233,23 @@ fn work(job: Job) -> Strip {
     }
 }
 
-/// How far each strip of a sheet has come up out of the haze. None: it is not painted yet.
+/// The rows of a strip that have anything on them. Clouds hold the deck of a rain front besides.
+fn filled(strip: &Strip) -> Rows {
+    let has = |y: &usize| {
+        let row = y * vista::W..(y + 1) * vista::W;
+        strip.color[row.clone()].iter().any(|c| c[3] > 0) || strip.form[row].iter().any(|f| f[2] > 0)
+    };
+    let first = (0..vista::H).find(has).unwrap_or(vista::H);
+    let last = (first..vista::H).rfind(has).map_or(first, |y| y + 1);
+    [first as f32, last as f32]
+}
+
+/// How far each strip of a sheet has come up out of the haze, and its rows. None: it is not painted yet.
 #[derive(Clone, Copy, Default)]
 struct Up {
     place: Place,
     shown: [Option<f32>; LAYERS],
+    rows: [Rows; LAYERS],
 }
 
 #[derive(Default)]
@@ -262,7 +287,12 @@ fn split(p: DVec2) -> ([f32; 2], [f32; 2]) {
 impl Lay {
     fn new(kind: Kind, at: DVec2) -> Self {
         let (whole, frac) = split(at);
-        Lay { whole, frac, kind: f32::from(kind as u8), shown: 1.0, ..Default::default() }
+        let rows = [f32::MIN, f32::MAX];
+        Lay { whole, frac, kind: f32::from(kind as u8), shown: 1.0, rows, ..Default::default() }
+    }
+    /// There is something on these rows of its own space only.
+    fn on(&mut self, rows: Rows) {
+        self.rows = rows.map(|y| y - self.whole[1]);
     }
 }
 
@@ -278,14 +308,29 @@ impl Backdrop {
         let now = Now { view, horizon: horizon as f32, ..s.now };
         self.sheet.air = Air::new(&now);
         self.uses.clear();
-        if s.open {
+        if let Some(rows) = s.open {
             self.open(s, up, horizon, half);
+            self.clip(0, rows);
         }
         self.sheet.open_n = self.uses.len() as f32;
-        if s.deep {
+        if let Some(rows) = s.deep {
             self.below(s.at - half, s.now.seed);
+            self.clip(self.sheet.open_count(), rows);
         }
         self.sheet.all_n = self.uses.len() as f32;
+    }
+
+    /// Where the light of the hour comes from, 0 the west .. 1 the east, and how hard its shadows are.
+    pub fn lamp(&self) -> [f32; 2] {
+        let air = &self.sheet.air;
+        [air.even[3], 1.0 - air.glow[3] * 0.8]
+    }
+
+    /// Of all layers from `first` on nothing is needed but these rows.
+    fn clip(&mut self, first: usize, rows: Rows) {
+        for l in &mut self.sheet.lays[first..self.uses.len()] {
+            l.rows = [l.rows[0].max(rows[0]), l.rows[1].min(rows[1])];
+        }
     }
 
     fn push(&mut self, l: Lay, sheet: Option<usize>) {
@@ -303,9 +348,8 @@ impl Backdrop {
                 }
                 let place = s.lands[i];
                 let sheet = self.lands.iter().position(|u| u.is_some_and(|u| u.place == place));
-                let Some((sheet, shown)) = sheet.and_then(|n| Some((n, self.lands[n]?.shown[k]?))) else {
-                    continue;
-                };
+                let Some((sheet, strips)) = sheet.and_then(|n| Some((n, self.lands[n]?))) else { continue };
+                let Some(shown) = strips.shown[k] else { continue };
                 let st = vista::stand(model(place), k);
                 let pace = f64::from(st.pace);
                 // The border crosses the picture within some hundred tiles, and is softer the farther off it is.
@@ -320,6 +364,8 @@ impl Backdrop {
                 let mut l = Lay::new(Kind::Land, dvec2(x, vista::H as f64 - foot));
                 (l.slot, l.foot, l.haze) = (k as f32, st.foot, st.haze);
                 l.shown = smooth(0.0, 1.0, shown);
+                // Under its last row there is mist, as far down as one can see.
+                l.on([strips.rows[k][0], f32::MAX]);
                 (l.year, l.tone) = fit(place.land, self.year);
                 if bordered {
                     (l.edge, l.soft, l.side) = (edge as f32, soft as f32, side as f32);
@@ -330,6 +376,7 @@ impl Backdrop {
                 self.sheet.lays[first].pair = 1.0;
             }
         }
+        self.birds(s, horizon, half.x * 2.0);
         for k in (0..CLOUDS).rev() {
             let Some(shown) = self.clouds.shown[k] else { continue };
             let (pace, drift) = ([0.010, 0.022, 0.045][k], [0.5, 0.75, 1.0][k]);
@@ -340,10 +387,35 @@ impl Backdrop {
             let at = dvec2(x.rem_euclid(vista::W as f64), vista::H as f64 - horizon);
             let mut l = Lay::new(Kind::Cloud, at);
             (l.slot, l.haze, l.shown) = (k as f32, [0.10, 0.34, 0.08][k], smooth(0.0, 1.0, shown));
+            l.on(self.clouds.rows[k]);
             self.push(l, Some(SKY_SHEET));
         }
         // The stars turn a little in a night.
         self.push(Lay::new(Kind::Dome, dvec2(f64::from(s.now.clock) * 120.0, 400.0 - horizon)), None);
+    }
+
+    /// Birds far off, now and then while the sun is up and it is dry. The day and its hour say where they are, so
+    /// that everybody in this world sees the same ones. A flock gives way to the next one outside of the picture.
+    fn birds(&mut self, s: &Sight, horizon: f64, wide: f64) {
+        const APART: f64 = 2200.0;
+        let days = f64::from(s.now.day) + f64::from(s.now.clock);
+        let secs = days * f64::from(DAY_SECS);
+        // One way today, the other way tomorrow. They turn in the night: a new day is counted after sunrise.
+        let way = if ((days + 0.2) as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
+        // Every world has them at other hours.
+        let gone = way * secs * 13.0 + (s.now.seed % APART as u64) as f64 - s.at.x * 0.05;
+        let mut die =
+            Rng::new(s.now.seed ^ ((gone / APART).floor() as i64).cast_unsigned().wrapping_mul(0x9E37_79B9));
+        let shown = smooth(0.25, 0.6, self.sheet.air.sun[2]);
+        if shown <= 0.0 || die.chance(0.35) {
+            return;
+        }
+        let high = f64::from(die.range(70.0, 125.0)) + (secs * 0.11).sin() * 4.0;
+        let at = dvec2(gone.rem_euclid(APART) - (APART - wide) * 0.5, horizon - high);
+        let mut l = Lay::new(Kind::Birds, -at);
+        (l.shown, l.more) = (shown, [die.int(3, 10) as f32, die.range(1.0, 90.0), way as f32]);
+        l.on([-40.0, 41.0]);
+        self.push(l, None);
     }
 
     /// The far views below the ground. `corner` is the upper left of the picture in the world.
@@ -396,6 +468,7 @@ impl Backdrop {
             // The land may have changed while it was painted.
             if let Some(up) = up.filter(|u| u.place == job.place) {
                 up.shown[job.layer] = Some(if self.patient { 1.0 } else { 0.0 });
+                up.rows[job.layer] = filled(&strip);
                 self.fresh.push(Painted { sheet, layer: job.layer, strip });
             }
         }
@@ -455,7 +528,7 @@ mod tests {
 
     /// A backdrop whose strips are all there, without painting them.
     fn painted(lands: [u8; 2]) -> Backdrop {
-        let up = |place| Up { place, shown: [Some(1.0); LAYERS] };
+        let up = |place| Up { place, shown: [Some(1.0); LAYERS], ..Default::default() };
         Backdrop { lands: lands.map(|l| Some(up(place(l)))), clouds: up(place(0)), ..Default::default() }
     }
     fn place(land: u8) -> Place {
@@ -469,8 +542,8 @@ mod tests {
             lands: [place(0); 2],
             border: 1e9,
             now,
-            open: true,
-            deep: true,
+            open: Some([0.0, VIEW.y]),
+            deep: Some([0.0, VIEW.y]),
             ..Default::default()
         }
     }
@@ -600,6 +673,33 @@ mod tests {
     }
 
     #[test]
+    fn birds_come_and_go_outside_of_the_picture() {
+        let mut b = painted([0, 1]);
+        let (mut was, mut seen, mut all) = (None, 0, 0);
+        for i in 0..(3.0 * DAY_SECS * 2.0) as i32 {
+            // Twice a second for three days, while somebody walks.
+            let t = i as f32 / (DAY_SECS * 2.0);
+            let mut s = sight(dvec2(f64::from(i) * 9.0, -40.0));
+            (s.now.day, s.now.clock) = (t as u32, t.fract());
+            b.plan(&s, VIEW, 0.0);
+            let bird = b.sheet.lays[..b.uses.len()].iter().find(|l| l.kind == f32::from(Kind::Birds as u8));
+            let x = bird.map(|l| (-l.whole[0] - l.frac[0], l.shown));
+            let inside =
+                |v: Option<(f32, f32)>| v.is_some_and(|(x, up)| up > 0.05 && x > -60.0 && x < VIEW.x + 60.0);
+            if inside(x) || inside(was) {
+                let (a, b) = (was.expect("they came from nowhere"), x.expect("they are gone at once"));
+                assert!((a.0 - b.0).abs() < 9.0, "{a:?} {b:?}");
+                seen += 1;
+            }
+            all += 1;
+            was = x;
+        }
+        // Rare enough to look up for.
+        let share = seen as f32 / all as f32;
+        assert!((0.04..0.25).contains(&share), "{share}");
+    }
+
+    #[test]
     fn two_countries_share_every_layer_at_their_border() {
         let mut b = painted([0, 3]);
         for d in (-1700..1700).step_by(50) {
@@ -634,7 +734,46 @@ mod tests {
             VIEW,
             0.0,
         );
-        assert_eq!(b.sheet.open_count(), LAYERS + CLOUDS + 1);
+        let lands = b.sheet.lays[..b.sheet.open_count()].iter().filter(|l| l.kind == 2.0).count();
+        assert_eq!(lands, LAYERS);
+    }
+
+    #[test]
+    fn nothing_is_drawn_where_nothing_can_be_seen() {
+        // A strip with one tree top on row 100 and land from row 250 on.
+        let mut strip =
+            Strip { color: vec![[0; 4]; vista::W * vista::H], form: vec![[0; 4]; vista::W * vista::H] };
+        assert_eq!(filled(&strip), [vista::H as f32; 2]);
+        strip.color[100 * vista::W + 7][3] = 200;
+        strip.color[250 * vista::W..].fill([9, 9, 9, 255]);
+        assert_eq!(filled(&strip), [100.0, vista::H as f32]);
+
+        let mut b = painted([0, 1]);
+        for up in b.lands.iter_mut().flatten().chain([&mut b.clouds]) {
+            up.rows = [filled(&strip); LAYERS];
+        }
+        // The ground hides everything from row 220 on, and far below it there is a cavern.
+        let s = Sight { open: Some([0.0, 220.0]), deep: Some([300.0, 340.0]), ..sight(dvec2(640.0, -40.0)) };
+        b.plan(&s, VIEW, 0.0);
+        let open = b.sheet.open_count();
+        for (i, l) in b.sheet.lays[..b.uses.len()].iter().enumerate() {
+            let [from, to] = b.sheet.rows(i);
+            if i >= open {
+                assert_eq!([from, to], [300.0, 340.0]);
+                continue;
+            }
+            assert!(from >= 0.0 && to <= 220.0, "{i}: {from} {to}");
+            if l.kind == 2.0 {
+                // From the tip of the tree, or the upper edge of the picture, down to the ground.
+                let foot = 180.0 + vista::stand(place(0), l.slot as usize).foot;
+                assert!((from - (foot - 220.0).max(0.0)).abs() < 2.0 && to == 220.0, "{i}: {from} {to}");
+            } else if l.kind == 1.0 {
+                assert!(to < 182.0, "clouds end at the horizon: {to}");
+            }
+        }
+        // Nothing far to be seen, nothing to draw.
+        b.plan(&Sight { open: None, deep: None, ..s }, VIEW, 0.0);
+        assert!(b.uses.is_empty());
     }
 
     #[test]

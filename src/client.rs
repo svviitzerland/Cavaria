@@ -1065,7 +1065,7 @@ impl Client {
         let ov = self.overlay(aim, title);
         let g = self.frame.build(&mut self.game, &self.atlas, &mut self.cam, &self.fx, &ov, win, pos, dt);
         let f = &mut self.frame;
-        gpu.frame(&g, &mut f.far, &f.light.map, [&f.world, &f.glow, &self.hud], out);
+        gpu.frame(&g, &mut f.far, &mut f.grove, &f.light.map, [&f.world, &f.glow, &self.hud], out);
         self.ambient();
     }
     fn ambient(&mut self) {

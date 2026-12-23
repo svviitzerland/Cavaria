@@ -1,6 +1,7 @@
 //! GPU side: pipelines, targets and the frame graph. Works with or without a window.
 use super::atlas::{Atlas, SIZE, Spr};
 use super::backdrop::Backdrop;
+use super::flora::grove::{Grove, ROWS};
 use super::layers::Layers;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
@@ -38,7 +39,8 @@ pub struct Globals {
     pub surface: f32,
     pub ring_n: f32,
     pub flash: f32,
-    pub pad: [f32; 2],
+    /// The light of the hour: 0 from the west .. 1 from the east, and how hard its shadows are.
+    pub lamp: [f32; 2],
     pub cave: [f32; 4],
     /// Rain 0..1, wind -1..1, fog 0..1, storm 0 or 1.
     pub weather: [f32; 4],
@@ -57,7 +59,8 @@ pub struct Quad {
     uv: [f32; 4],
     color: [u8; 4],
     misc: [f32; 4],
-    _pad: [f32; 3],
+    /// How a tree stands in the wind: its lean, its own beat, and the row of its foot on the sheet. 0: no tree.
+    tree: [f32; 3],
 }
 
 /// A list of sprites in draw order.
@@ -97,7 +100,18 @@ impl Batch {
             ],
             color: l.color,
             misc: [l.rot, l.glow, 1.0, l.white],
-            _pad: [0.0; 3],
+            tree: [0.0; 3],
+        });
+    }
+    /// The picture of a tree centred on a point, with room for the wind around it. `cut`: one sees the wood at its end.
+    pub fn tree(&mut self, s: Spr, c: Vec2, slack: f32, tree: [f32; 3], cut: bool, l: Look) {
+        let (w, h) = (f32::from(s.w), f32::from(s.h));
+        self.0.push(Quad {
+            rect: [c.x, c.y, w + slack * 2.0, h + slack * 2.0],
+            uv: [f32::from(s.x), f32::from(s.y), w, h],
+            color: l.color,
+            misc: [l.rot, slack, if cut { 0.0 } else { 1.0 }, l.white],
+            tree,
         });
     }
     /// Sprite at native size centred on a point.
@@ -125,6 +139,8 @@ pub struct Gpu {
     pub queue: Queue,
     pub format: TextureFormat,
     globals: Buffer,
+    /// Colour and relief of all sprites, those of the trees on the last rows.
+    sheets: [Texture; 2],
     sprite_bg: [BindGroup; 3],
     gbuf: RenderPipeline,
     add: RenderPipeline,
@@ -150,8 +166,8 @@ pub struct LightMap {
     pub tiles: Vec<[u8; 4]>,
 }
 
-const QUAD_ATTR: [VertexAttribute; 4] =
-    vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Float32x4];
+const QUAD_ATTR: [VertexAttribute; 5] =
+    vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Float32x4, 4 => Float32x3];
 pub(super) const HDR: TextureFormat = TextureFormat::Rgba16Float;
 const ALBEDO: TextureFormat = TextureFormat::Rgba8UnormSrgb;
 pub(super) const NORMAL: TextureFormat = TextureFormat::Rgba8Unorm;
@@ -200,8 +216,13 @@ pub(super) fn upload_layer(q: &Queue, t: &Texture, layer: u32, data: &[u8]) {
     );
 }
 fn upload(q: &Queue, t: &Texture, w: u32, h: u32, bpp: u32, data: &[u8]) {
+    upload_at(q, t, (0, 0), (w, h), bpp, data);
+}
+fn upload_at(q: &Queue, t: &Texture, at: (u32, u32), (w, h): (u32, u32), bpp: u32, data: &[u8]) {
+    let mut to = t.as_image_copy();
+    (to.origin.x, to.origin.y) = at;
     q.write_texture(
-        t.as_image_copy(),
+        to,
         data,
         TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: None },
         Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -316,9 +337,9 @@ impl Gpu {
         let layers = Layers::new(&device, &globals, far_open, far_deep);
         let (s, rows) = (SIZE as u32, atlas.rows() as u32);
         let bind = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
-        let at = tex(&device, s, rows, ALBEDO, bind);
+        let at = tex(&device, s, rows + ROWS as u32, ALBEDO, bind);
         upload(&queue, &at, s, rows, 4, &atlas.color);
-        let nt = tex(&device, s, rows, NORMAL, bind);
+        let nt = tex(&device, s, rows + ROWS as u32, NORMAL, bind);
         upload(&queue, &nt, s, rows, 4, &atlas.normal);
         let (av, nv) = (view(&at), view(&nt));
         let sprite_bg = [
@@ -358,6 +379,7 @@ impl Gpu {
             last,
             layers,
             samp,
+            sheets: [at, nt],
             light,
             tiles,
             targets: None,
@@ -434,6 +456,7 @@ impl Gpu {
         &mut self,
         g: &Globals,
         far: &mut Backdrop,
+        grove: &mut Grove,
         map: &LightMap,
         batches: [&Batch; 3],
         out: &TextureView,
@@ -448,6 +471,12 @@ impl Gpu {
         let moved = self.layers.load(&self.device, &self.queue, &self.globals, far, res);
         if moved || self.targets.as_ref().is_none_or(|t| t.res != res) {
             self.targets = Some(self.make_targets(res.0, res.1));
+        }
+        for (s, p) in grove.fresh.drain(..) {
+            let (at, size) = ((u32::from(s.x), u32::from(s.y)), (u32::from(s.w), u32::from(s.h)));
+            for (sheet, data) in self.sheets.iter().zip([&p.color, &p.relief]) {
+                upload_at(&self.queue, sheet, at, size, 4, bytemuck::cast_slice(data));
+            }
         }
         upload(&self.queue, &self.light.0, map.w, map.h, 8, bytemuck::cast_slice(&map.light));
         upload(&self.queue, &self.tiles, map.w, map.h, 4, bytemuck::cast_slice(&map.tiles));

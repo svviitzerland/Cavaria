@@ -23,11 +23,13 @@ The sim talks outwards only through a queue of `Fx` events; the client talks inw
 1. CPU flood-fill light (RGB, tile resolution, view plus margin).
 2. G-buffer at art resolution: albedo, normal + ore mask, emissive.
 3. Near picture at art resolution: light sampled bicubically, normals lit from the light gradient, contact shadow, water, weather, echo rings. It goes into two targets, its own light and how much of what lies behind comes through.
-4. Far layers at art resolution, each into a picture of its own at a whole pixel offset: the land behind, clouds, the sky, the far views below the ground (`gfx/backdrop.rs` plans, `gfx/layers.rs` draws).
+4. Far layers at art resolution, each into a picture of its own at a whole pixel offset: the land behind, clouds, the sky, the far views below the ground (`gfx/backdrop.rs` plans, `gfx/layers.rs` draws). Only the rows on which something of a layer can be seen are drawn and looked up (`Light::behind`, `Lay::rows`).
 5. Bloom chain, then everything is put together at window resolution, each picture with the rest of its own offset. Grade, Hush desaturation.
 6. UI at native resolution.
 
 The land behind is painted by code (`gfx/vista.rs` and `gfx/vista/`). Dice set by the seed, the land and the stretch draw a plan: which horizon, which rock, which trees, where water runs. The plan is then painted as five strips of 2048 by 320 pixels, and the sky gets three strips of clouds. That happens on a thread of its own, in about a third of a second for each strip. What was painted waits packed for the next time. `assets/data/sky.ron` holds the light of every hour. The menus show the same land in small (`gfx/glimpse.rs`).
+
+Trees are painted while the game runs (`gfx/flora/`), each a picture of its own, on a thread and some 26 tiles before it comes into view. `grow.rs` grows the wood and the clumps of leaves, `wood.rs` and `leaves.rs` paint them, `grove.rs` keeps the pictures on 768 rows below the atlas (12 MB on the GPU, whatever the wood) and throws out the farthest. The sprite shader moves them in the wind and turns their light with the hour. `assets/data/trees.ron` lists the kinds, the groups they stand in and what the year has done to them in each land. `cavaria shot grove` shows a row of them for every land, `cavaria shot perf parts` measures them.
 
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
