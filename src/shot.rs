@@ -1547,6 +1547,10 @@ pub fn main(args: &[String]) {
         listen::run(scene, &out, n(2).map_or(7, |v| v as u64), n(3).unwrap_or(60.0));
         return;
     }
+    if let Some(dir) = name.strip_prefix("sounds:") {
+        listen::sounds(std::path::Path::new(dir));
+        return;
+    }
     if let Some(file) = name.strip_prefix("page:") {
         listen::page(file, args.get(1).map_or("shots/page.wav", |s| s));
         return;

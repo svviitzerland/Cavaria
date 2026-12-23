@@ -1,22 +1,26 @@
 //! Game audio: recorded sounds for the world, ambience loops and a quiet score.
 //!
 //! Everything physical (digging, steps, trees, water, doors, blows) is a real recording from
-//! `assets/sounds`, picked by material. The synthesiser is kept for what has no recording: magic,
-//! chimes and laughs. The score is played by a band of its own: felt piano, muted strings, guitar, harp
-//! and celesta (`seats.rs`) in one hall (`hall.rs`) at one desk (`desk.rs`), from pages of text (`page.rs`).
-//! It is worked out ahead of time (`score.rs`), and `director.rs` decides which piece plays when.
+//! `assets/sounds`, made kinder to the ear on load (`soften.rs`) and picked by material. The synthesiser is
+//! kept for what has no recording: magic, chimes, laughs and the crickets close by. The score is played by
+//! a band of its own: felt piano, muted strings, guitar, harp and celesta (`seats.rs`) in one hall
+//! (`hall.rs`) at one desk (`desk.rs`), from pages of text (`page.rs`). It is worked out ahead of time
+//! (`score.rs`), and `director.rs` decides which piece plays when.
 pub mod adpcm;
 pub mod band;
 pub mod bank;
+mod crickets;
 pub mod desk;
 pub mod director;
 pub mod hall;
 mod life;
+pub mod meter;
 pub mod page;
 pub mod piano;
 pub mod plucked;
 pub mod score;
 pub mod seats;
+mod soften;
 pub mod strings;
 pub mod synth;
 #[cfg(test)]
@@ -28,8 +32,9 @@ use crate::sim::db::{BiomeDef, TileId, tile, tile_def};
 use crate::sim::game::{Fx, Sfx};
 use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
-use bank::{G, bank};
+use bank::{AMB, G, bank};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use crickets::{CLOSE, Cricket};
 use director::{Cue, Director};
 use glam::Vec2;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -42,7 +47,12 @@ pub enum Msg {
     Space(f32),
     Volumes([f32; 3]),
     Stop(Bus),
-    Ambience([f32; 7]),
+    Ambience([f32; AMB.len()]),
+    /// How far under the ground the listener stands, 0 to 1, and on which side the fire burns, -1 to 1.
+    Stand {
+        under: f32,
+        fire: f32,
+    },
     Score(Cue),
     /// The score steps back while this holds.
     Back(bool),
@@ -78,6 +88,8 @@ pub struct Mood<'a> {
     pub water: f32,
     /// Near the Hearth.
     pub home: bool,
+    /// The nearest fire: how near it is, 0 to 1, and on which side, -1 to 1.
+    pub fire: (f32, f32),
     /// How many birds and crickets there are at this time of the year, 0 to 1.
     pub life: f32,
 }
@@ -162,7 +174,10 @@ pub struct Audio {
     /// The take each group played last, so the next one differs.
     last: Vec<u16>,
     /// How loud each ambience loop is asked to be, in the order of `bank::AMB`.
-    pub amb: [f32; 7],
+    pub amb: [f32; AMB.len()],
+    /// How far the night is, 0 to 1: everything the hands do is softer then.
+    calm: f32,
+    crickets: [Cricket; CLOSE],
     flash: f32,
     director: Director,
     /// Seconds until the score comes forward again after a foe was seen.
@@ -238,24 +253,37 @@ fn sh(vol: f32) -> Shot {
     Shot { vol, ..Default::default() }
 }
 
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+/// 0 under the open sky .. 1 a dozen tiles down.
+fn under(m: &Mood) -> f32 {
+    smooth((m.depth - 3.0) / 10.0)
+}
+/// How much of the day has gone by between two moments, 0 to 1.
+fn gone(m: &Mood, from: f32, to: f32) -> f32 {
+    smooth((m.time - from) / (to - from))
+}
+/// 0 by day .. 1 from soon after dark until the first light.
+fn night(m: &Mood) -> f32 {
+    gone(m, m.dusk - 0.02, m.dusk + 0.05) - gone(m, 0.94, 0.97)
+}
+
 /// What each ambience loop should be doing for a mood, in the order of `bank::AMB`.
-pub fn ambience(m: &Mood) -> [f32; 7] {
+pub fn ambience(m: &Mood) -> [f32; AMB.len()] {
     let w = &m.weather;
-    let smooth = |x: f32| {
-        let x = x.clamp(0.0, 1.0);
-        x * x * (3.0 - 2.0 * x)
-    };
-    // 0 under the open sky .. 1 a dozen tiles down.
-    let under = smooth((m.depth - 3.0) / 10.0);
+    let under = under(m);
     let deep = ((m.depth - 12.0) / 160.0).clamp(0.0, 1.0);
     let sky = 1.0 - under;
     let rain = w.rain.clamp(0.0, 1.0);
     let high = ((-m.depth - 6.0) / 24.0).clamp(0.0, 1.0);
-    let life = sky * m.life.clamp(0.0, 1.0) * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
+    // Few of them live where snow falls.
+    let life = m.life.clamp(0.0, if m.snow { 0.2 } else { 1.0 });
+    let life = sky * life * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
     // The birds go to rest one by one before dark, and after a quiet moment the crickets begin.
-    let gone = |from: f32, to: f32| smooth((m.time - from) / (to - from));
-    let birds = 1.0 - gone(m.dusk - 0.06, m.dusk + 0.01) + gone(0.955, 0.985);
-    let crickets = gone(m.dusk - 0.02, m.dusk + 0.05) - gone(0.94, 0.97);
+    let birds = 1.0 - gone(m, m.dusk - 0.06, m.dusk + 0.01) + gone(m, 0.955, 0.985);
+    let crickets = night(m);
     // Rain is still faintly heard just under the ground.
     let roof = (sky + 0.15 * (1.0 - (m.depth / 30.0).clamp(0.0, 1.0))).min(1.0);
     let (snow, rain) = if m.snow { (rain, 0.0) } else { (0.0, rain) };
@@ -277,6 +305,7 @@ pub fn ambience(m: &Mood) -> [f32; 7] {
         under * (0.55 + 0.45 * deep),
         under * (0.25 + 0.75 * deep) * (0.6 + 0.4 * m.space),
         m.water.clamp(0.0, 1.0),
+        smooth(m.fire.0),
     ]
     .map(|v| v * quiet)
 }
@@ -317,7 +346,9 @@ impl Audio {
             beat_t: 0.0,
             beat: 0,
             last: vec![u16::MAX; G::ALL.len()],
-            amb: [0.0; 7],
+            amb: [0.0; AMB.len()],
+            calm: 0.0,
+            crickets: Default::default(),
             flash: 0.0,
             director: Director::new(seed),
             foe_t: 0.0,
@@ -390,11 +421,12 @@ impl Audio {
         self.last[g as usize] = i as u16;
         i as u16
     }
-    /// Plays a recording, slightly varied in pitch and level, from a place in the world or everywhere.
+    /// Plays a recording, slightly varied in pitch, level and colour, from a place in the world or everywhere.
     fn rec(&mut self, at: Option<Vec2>, g: G, mut s: Shot) {
         s.clip = self.take(g);
         s.rate *= self.rng.range(0.94, 1.06);
-        s.vol *= self.rng.range(0.85, 1.0);
+        s.vol *= self.rng.range(0.85, 1.0) * (1.0 - 0.2 * self.calm);
+        s.cut = s.cut.min(self.rng.range(4500.0, 12000.0) * (1.0 - 0.5 * self.calm));
         if let Some(p) = at {
             let Some((gain, pan, cut, wet)) = self.place(p) else { return };
             s.pan = (s.pan + pan).clamp(-0.85, 0.85);
@@ -616,6 +648,9 @@ impl Audio {
             Sfx::Footstep(t) => {
                 let (g, v, rate) = step_of(t);
                 self.rec(p, g, Shot { rate, ..sh(v) });
+                // The foot rolls: the toes follow the heel, softer and never quite alike.
+                let (delay, rate) = (self.rng.range(0.05, 0.085), rate * self.rng.range(1.0, 1.15));
+                self.rec(p, g, Shot { rate, delay, ..sh(v * 0.35) });
             }
             Sfx::Jump => self.rec(p, G::StepDirt, Shot { rate: 1.1, cut: 3000.0, ..sh(0.6) }),
             Sfx::Land => self.rec(p, G::Land, sh(1.0)),
@@ -626,7 +661,11 @@ impl Audio {
                 self.rec(p, G::Flesh, Shot { rate: 0.85, ..sh(0.9) });
                 self.rec(p, G::Land, Shot { rate: 0.8, delay: 0.16, ..sh(0.8) });
             }
-            Sfx::Pickup => self.rec(p, G::Pickup, sh(1.0)),
+            // Small things and bigger ones.
+            Sfx::Pickup => {
+                let rate = self.rng.range(0.9, 1.14);
+                self.rec(p, G::Pickup, Shot { rate, ..sh(1.0) });
+            }
             Sfx::Eat => {
                 for i in 0..3 {
                     self.rec(p, G::Bite, Shot { delay: i as f32 * 0.13, ..sh(1.0) });
@@ -786,11 +825,11 @@ impl Audio {
                         ..d
                     },
                 );
-                self.rec(p, G::GlassHit, Shot { rate: 0.5, cut: 2200.0, wet: 0.5, ..sh(0.4) });
+                self.rec(p, G::GlassHit, Shot { rate: 0.6, cut: 2200.0, wet: 0.5, ..sh(0.5) });
             }
             // A crack running through it: sharp, then ringing away over the lake.
             Sfx::IceCrack => {
-                self.rec(p, G::GlassHit, Shot { rate: 0.72, wet: 0.5, ..sh(0.8) });
+                self.rec(p, G::GlassHit, Shot { rate: 0.85, wet: 0.5, ..sh(1.1) });
                 self.rec(p, G::StoneHit, Shot { rate: 1.3, delay: 0.02, ..sh(0.5) });
                 self.at(
                     at,
@@ -857,27 +896,17 @@ impl Audio {
         }
     }
 
-    /// Interface clicks; higher for opening, lower for closing.
+    /// Interface clicks: a knuckle on wood with a short warm note in it, higher for opening, lower for
+    /// closing, and always in tune with what plays.
     pub fn click(&mut self, up: bool) {
-        self.play(Voice {
-            wave: Wave::Fm(1.41, 0.8),
-            freq: if up { 520.0 } else { 390.0 },
-            vol: 0.08,
-            dec: 0.06,
-            wet: 0.1,
-            ..Default::default()
-        });
+        let (note, rate) = if up { (4, 1.4) } else { (2, 1.2) };
+        self.rec(None, G::WoodHit, Shot { rate, cut: 2200.0, wet: 0.05, ..sh(0.125) });
+        let freq = pitch(self.deg(note));
+        self.play(Voice { freq, atk: 0.006, dec: 0.18, vol: 0.022, wet: 0.1, ..Default::default() });
     }
-    /// A soft tick as the menu selection moves.
+    /// A fingertip on the same wood as the menu selection moves.
     pub fn hover(&mut self) {
-        self.play(Voice {
-            wave: Wave::Fm(2.0, 0.4),
-            freq: 780.0,
-            vol: 0.03,
-            dec: 0.03,
-            wet: 0.1,
-            ..Default::default()
-        });
+        self.rec(None, G::WoodHit, Shot { rate: 1.9, cut: 2200.0, wet: 0.05, ..sh(0.05) });
     }
     pub fn fanfare(&mut self) {
         for (i, k) in [0, 2, 4, 7].into_iter().enumerate() {
@@ -904,6 +933,9 @@ impl Audio {
         self.send(Msg::Space(mood.space));
         self.amb = ambience(mood);
         self.send(Msg::Ambience(self.amb));
+        self.send(Msg::Stand { under: under(mood), fire: mood.fire.1 });
+        self.calm = night(mood);
+        self.meadow(dt, self.amb[1]);
         let w = mood.weather;
         if w.storm && self.flash > 0.0 && (w.flash <= 0.0 || w.flash > self.flash + 0.5) {
             // Thunder rolls in after the flash, muffled under the ground.
@@ -974,10 +1006,10 @@ impl Default for Audio {
 
 /// Renders sounds off-line to stereo samples at 48 kHz; used by tests and tools.
 pub fn bounce(sounds: &[Sound], secs: f32) -> Vec<f32> {
-    bounce_with(sounds, [0.0; 7], secs)
+    bounce_with(sounds, [0.0; AMB.len()], secs)
 }
 /// Like `bounce`, with ambience loops held at the given levels.
-pub fn bounce_with(sounds: &[Sound], amb: [f32; 7], secs: f32) -> Vec<f32> {
+pub fn bounce_with(sounds: &[Sound], amb: [f32; AMB.len()], secs: f32) -> Vec<f32> {
     let mut s = Synth::new(48000.0);
     s.space = 0.6;
     s.ambience(amb);

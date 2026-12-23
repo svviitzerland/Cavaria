@@ -9,7 +9,7 @@ use crate::gfx::scene::{Frame, Overlay, RoomShow};
 use crate::net::remote::{self, JoinError, Joining, Link, Remote, Session};
 use crate::sim::body::DT;
 use crate::sim::clime::Falls;
-use crate::sim::db::{Ai, item_def, tile_def};
+use crate::sim::db::{Ai, item_def, tile, tile_def};
 use crate::sim::game::{Cmd, Fx, Game, MarkKind, Panel, Sfx};
 use crate::sim::inv::HOTBAR;
 use crate::sim::mobs::Mob;
@@ -895,12 +895,21 @@ impl Client {
             self.last_layer = Some(l);
         }
         let hunted = g.mobs.iter().any(|m| m.def().boss || m.def().ai == Ai::Listener);
-        // Water within a few tiles feeds the water ambience.
-        let mut wet = 0;
-        for y in ty - 4..=ty + 4 {
-            for x in tx - 6..=tx + 6 {
-                let (l, lava) = g.world.liquid(x, y);
-                wet += u32::from(l > 0 && !lava);
+        // Water within a few tiles feeds the water ambience, and the nearest fire is heard from its place.
+        let (mut wet, mut fire) = (0, (0.0, 0.0));
+        for y in ty - 5..=ty + 5 {
+            for x in tx - 10..=tx + 10 {
+                if (x - tx).abs() <= 6 && (y - ty).abs() <= 4 {
+                    let (l, lava) = g.world.liquid(x, y);
+                    wet += u32::from(l > 0 && !lava);
+                }
+                if matches!(g.world.get(x, y), tile::HEARTH | tile::CAMPFIRE) {
+                    let d = vec2(x as f32 + 0.5, y as f32 + 0.5) - c;
+                    let near = 1.0 - d.length() / 11.0;
+                    if near > fire.0 {
+                        fire = (near, d.x / 12.0);
+                    }
+                }
             }
         }
         let (hx, hy) = g.world.hearth;
@@ -919,6 +928,7 @@ impl Client {
             weather: g.ext.nature.weather,
             depth: c.y - g.world.surface_at(tx) as f32,
             water: (wet as f32 / 14.0).min(1.0),
+            fire,
             home: c.distance(vec2(hx as f32, hy as f32)) < 14.0,
             biome: g.world.biome_def_at(tx, ty),
             stir: g.stir,

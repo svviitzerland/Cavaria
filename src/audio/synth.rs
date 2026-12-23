@@ -1,10 +1,11 @@
 //! The mixer: a small software synthesiser plus playback of recorded clips and ambience loops, with
 //! the score under them.
 use super::Msg;
-use super::bank::{AMB, Bank, G, bank};
+use super::adpcm::Clip;
+use super::bank::{AMB, Bank, DRIFT, G, bank};
 use super::director::Cue;
 use super::score::Score;
-use std::f32::consts::TAU;
+use std::f32::consts::{SQRT_2, TAU};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Wave {
@@ -127,11 +128,59 @@ struct LiveShot {
     amp: f32,
 }
 
+/// One stretch of an ambience loop, read from somewhere in it.
+pub(super) struct Stretch {
+    pub pos: f64,
+    step: f64,
+    vol: f32,
+    /// How much of it is over, from 0 to 1, and how much goes by with each sample. In 32 bits the rounding
+    /// adds up until a stretch lasts longer than the recording.
+    pub t: f64,
+    by: f64,
+}
+impl Stretch {
+    /// The longest one, in seconds. A short recording gives shorter ones, so that there is a choice.
+    const LONGEST: f32 = 9.0;
+    fn secs(c: &Clip) -> f32 {
+        (c.data.len() as f32 / c.rate as f32 * 0.6).min(Self::LONGEST)
+    }
+    /// Three dice from 0 to 1 say how fast it goes, where it begins, and how much softer it is, up to `drift`.
+    pub fn new(c: &Clip, rate: f32, drift: f32, [pace, place, soft]: [f32; 3]) -> Self {
+        let pace = 0.96 + 0.08 * pace;
+        let room = c.data.len() as f32 - Self::secs(c) * pace * c.rate as f32 - 8.0;
+        Stretch {
+            pos: f64::from(place * room.max(0.0)),
+            step: f64::from(c.rate as f32 * pace) / f64::from(rate),
+            vol: 1.0 - drift * soft,
+            t: 0.0,
+            by: 1.0 / (f64::from(rate) * f64::from(Self::secs(c))),
+        }
+    }
+    /// Begins anywhere.
+    fn anywhere(c: &Clip, rate: f32, drift: f32, noise: &mut u32) -> Self {
+        Self::new(c, rate, drift, std::array::from_fn(|_| f32::midpoint(1.0, rand(noise))))
+    }
+    /// The next sample. It swells and fades in a bow, and two that are half a stretch apart are always
+    /// as loud together.
+    pub fn next(&mut self, c: &Clip) -> f32 {
+        let (i, k) = (self.pos as usize, self.pos.fract() as f32);
+        let [a, b] = [i, i + 1].map(|i| c.data.get(i).copied().unwrap_or(0.0));
+        let bow = 4.0 * (self.t * (1.0 - self.t)) as f32;
+        self.pos += self.step;
+        self.t += self.by;
+        (a + (b - a) * k) * bow * self.vol
+    }
+}
+
+/// An ambience loop. It does not go round: each ear hears one stretch after the other from anywhere in the
+/// recording, and each fades into the next. So no gust comes back in time, and no evening is like the last.
 struct Loop {
     clip: usize,
-    pos: f64,
     gain: f32,
     want: f32,
+    ears: [[Stretch; 2]; 2],
+    /// Low-pass state of both ears.
+    lp: [f32; 2],
 }
 
 struct Live {
@@ -147,6 +196,14 @@ struct Live {
     gl: f32,
     gr: f32,
     fg: [f32; 3],
+}
+
+/// White noise, -1 to 1.
+fn rand(noise: &mut u32) -> f32 {
+    *noise ^= *noise << 13;
+    *noise ^= *noise >> 17;
+    *noise ^= *noise << 5;
+    *noise as f32 / u32::MAX as f32 * 2.0 - 1.0
 }
 
 /// Low-pass step for a cutoff, and the left and right gains for a pan.
@@ -171,7 +228,7 @@ pub const MAX_SHOTS: usize = 40;
 pub const MAX_PER_GROUP: usize = 4;
 const LINES: [usize; 4] = [1687, 2053, 2477, 2903];
 /// Level of the score with its slider all the way up. With the usual settings a piece is heard
-/// near -29 LUFS, 4 dB under the desk of the band: about as loud as the birds, and well under digging and steps.
+/// near -29 LUFS, 4 dB under the desk of the band: about as loud as the birds, and well under digging.
 const SCORE: f32 = 1.8;
 /// The share left of it when it steps back.
 const BACK: f32 = 0.3;
@@ -193,6 +250,11 @@ pub struct Synth {
     bank: &'static Bank,
     shots: Vec<LiveShot>,
     loops: Vec<Loop>,
+    /// How far under the ground the listener is, 0 to 1, and on which side the fire burns.
+    under: f32,
+    under_now: f32,
+    fire: f32,
+    fire_now: f32,
     pub score: Score,
     /// Level of the score: what it follows the slider with, and how far it has stepped back.
     score_now: f32,
@@ -203,10 +265,19 @@ pub struct Synth {
 impl Synth {
     pub fn new(rate: f32) -> Self {
         let k = rate / 48000.0;
+        let mut noise = 0x1234_5678;
+        let mut begin = |g: &G, drift: f32| {
+            let clip = bank().first(*g);
+            let mut half =
+                |t: f64| Stretch { t, ..Stretch::anywhere(&bank().clips[clip], rate, drift, &mut noise) };
+            let ears = [[half(0.0), half(0.5)], [half(0.0), half(0.5)]];
+            Loop { clip, gain: 0.0, want: 0.0, ears, lp: [0.0; 2] }
+        };
+        let loops = AMB.iter().zip(DRIFT).map(|(g, drift)| begin(g, drift)).collect();
         Synth {
             rate,
             live: Vec::with_capacity(MAX_VOICES),
-            noise: 0x1234_5678,
+            noise,
             lines: LINES.map(|n| vec![0.0; ((n as f32 * k) as usize).max(8)]),
             at: [0; 4],
             damp: [0.0; 4],
@@ -218,10 +289,11 @@ impl Synth {
             limit: 1.0,
             bank: bank(),
             shots: Vec::with_capacity(MAX_SHOTS * 2),
-            loops: AMB
-                .iter()
-                .map(|g| Loop { clip: bank().first(*g), pos: 0.0, gain: 0.0, want: 0.0 })
-                .collect(),
+            loops,
+            under: 0.0,
+            under_now: 0.0,
+            fire: 0.0,
+            fire_now: 0.0,
             score: Score::new(rate),
             score_now: 0.0,
             back: false,
@@ -241,6 +313,7 @@ impl Synth {
             Msg::Volumes([m, s, u]) => (self.master, self.sfx, self.music) = (m, s, u),
             Msg::Stop(b) => self.stop(b),
             Msg::Ambience(a) => self.ambience(a),
+            Msg::Stand { under, fire } => (self.under, self.fire) = (under, fire),
             Msg::Score(Cue::Play(p)) => self.score.play(p),
             Msg::Score(Cue::Fade(secs)) => self.score.fade(secs),
             Msg::Back(b) => self.back = b,
@@ -288,7 +361,7 @@ impl Synth {
         });
     }
     /// Sets how loud each ambience loop should be; they glide there over a second or two.
-    pub fn ambience(&mut self, want: [f32; 7]) {
+    pub fn ambience(&mut self, want: [f32; AMB.len()]) {
         for (l, w) in self.loops.iter_mut().zip(want) {
             l.want = w.clamp(0.0, 2.0);
         }
@@ -337,6 +410,11 @@ impl Synth {
         // The score comes first, with its own room; everything else is laid over it.
         out.fill(0.0);
         self.score.render(out);
+        // Weather is dull when it is heard through the ground.
+        self.under_now += (self.under - self.under_now) * (out.len() as f32 * dt).min(1.0);
+        self.fire_now += (self.fire - self.fire_now) * (out.len() as f32 * dt * 2.0).min(1.0);
+        let (dull, ..) = shape(self.rate, 14000.0 * (1.0 - self.under_now).powi(3) + 420.0, 0.0);
+        let (_, fl, fr) = shape(self.rate, 1.0, self.fire_now);
         for frame in out.as_chunks_mut::<2>().0 {
             let back = if self.back { BACK } else { 1.0 };
             self.back_now += (back - self.back_now) * dt * if self.back { 0.9 } else { 0.3 };
@@ -370,12 +448,7 @@ impl Synth {
                     Wave::Sine => (p * TAU).sin(),
                     Wave::Tri => 1.0 - 4.0 * (p - 0.5).abs(),
                     Wave::Saw => 1.0 - 2.0 * p,
-                    Wave::Noise => {
-                        self.noise ^= self.noise << 13;
-                        self.noise ^= self.noise >> 17;
-                        self.noise ^= self.noise << 5;
-                        self.noise as f32 / u32::MAX as f32 * 2.0 - 1.0
-                    }
+                    Wave::Noise => rand(&mut self.noise),
                     Wave::Fm(ratio, depth) => {
                         let m = (a.t * f * ratio * TAU).sin() * depth * env;
                         (p * TAU + m).sin()
@@ -424,23 +497,35 @@ impl Synth {
                 r += s * a.gr;
                 send += s * a.s.wet;
             }
-            for a in &mut self.loops {
+            for (i, a) in self.loops.iter_mut().enumerate() {
                 if a.gain < 1e-5 && a.want < 1e-5 {
                     continue;
                 }
                 a.gain += (a.want - a.gain) * dt * 0.7;
                 let c = &self.bank.clips[a.clip];
-                let n = c.data.len();
-                // Reading the loop again half its length away gives a wide, uncorrelated stereo bed.
-                let read = |p: f64| {
-                    let i = p as usize % n;
-                    let fr = p.fract() as f32;
-                    c.data[i] + (c.data[(i + 1) % n] - c.data[i]) * fr
-                };
+                let mut heard = [0.0; 2];
+                for (ear, v) in a.ears.iter_mut().zip(&mut heard) {
+                    for s in ear {
+                        *v += s.next(c);
+                        if s.t >= 1.0 {
+                            *s = Stretch::anywhere(c, self.rate, DRIFT[i], &mut self.noise);
+                        }
+                    }
+                }
                 let g = a.gain * self.sfx * 0.75;
-                l += read(a.pos) * g;
-                r += read(a.pos + (n / 2) as f64) * g;
-                a.pos = (a.pos + f64::from(c.rate) / f64::from(self.rate)) % n as f64;
+                match AMB[i] {
+                    // A fire burns in one place, everything else is all around.
+                    G::AmbFire => heard = [fl, fr].map(|side| heard[0] * side * SQRT_2),
+                    G::AmbDay | G::AmbNight | G::AmbRain | G::AmbWind => {
+                        for (v, lp) in heard.iter_mut().zip(&mut a.lp) {
+                            *lp += (*v - *lp) * dull;
+                            *v = *lp;
+                        }
+                    }
+                    _ => {}
+                }
+                l += heard[0] * g;
+                r += heard[1] * g;
             }
             // Feedback delay network with a Householder mix.
             self.space_now += (self.space - self.space_now) * dt * 1.5;

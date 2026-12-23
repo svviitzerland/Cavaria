@@ -1,6 +1,7 @@
 use super::bank::AMB;
 use super::bank::{EFFECT_REF, LOOP_REF, files, loudest, rms};
-use super::synth::{MAX_PER_GROUP, MAX_SHOTS};
+use super::meter::Meter;
+use super::synth::{MAX_PER_GROUP, MAX_SHOTS, Stretch};
 use super::*;
 use crate::gfx::acts;
 use crate::sim::db::db;
@@ -78,6 +79,7 @@ pub(super) fn mood(depth: f32, night: bool, weather: Weather) -> Mood<'static> {
         depth,
         water: 0.0,
         home: false,
+        fire: (0.0, 0.0),
     }
 }
 /// Where `CAVARIA_AUDIO_DUMP` points, test mixes are written as WAV files for analysis.
@@ -105,7 +107,7 @@ fn every_recording_decodes() {
         assert!(clipped * 1000 <= c.data.len(), "{name}: {clipped} samples clipped");
         n += 1;
     }
-    assert_eq!(n, 80);
+    assert_eq!(n, 81);
 }
 
 #[test]
@@ -243,55 +245,6 @@ fn digging(a: &mut Audio, secs: f32) -> Vec<Sound> {
     out
 }
 use glam::vec2;
-
-/// Measures loudness in LUFS (ITU-R BS.1770, at 48 kHz): weighted like the ear, silence left out.
-#[derive(Default)]
-struct Meter {
-    held: [[[f64; 4]; 2]; 2],
-    power: f64,
-    frames: usize,
-    /// Power of every tenth of a second.
-    parts: Vec<f64>,
-}
-impl Meter {
-    const WEIGHTS: [[f64; 5]; 2] = [
-        [
-            1.535_124_859_586_97,
-            -2.691_696_189_406_38,
-            1.198_392_810_852_85,
-            -1.690_659_293_182_41,
-            0.732_480_774_215_85,
-        ],
-        [1.0, -2.0, 1.0, -1.990_047_454_833_98, 0.990_072_250_366_21],
-    ];
-    fn hear(&mut self, stereo: &[f32]) {
-        for frame in stereo.as_chunks::<2>().0 {
-            for (s, held) in frame.iter().zip(&mut self.held) {
-                let mut v = f64::from(*s);
-                for ([b0, b1, b2, a1, a2], h) in Self::WEIGHTS.iter().zip(held) {
-                    let out = b0 * v + b1 * h[0] + b2 * h[1] - a1 * h[2] - a2 * h[3];
-                    *h = [v, h[0], out, h[2]];
-                    v = out;
-                }
-                self.power += v * v / 4800.0;
-            }
-            self.frames += 1;
-            if self.frames.is_multiple_of(4800) {
-                self.parts.push(std::mem::take(&mut self.power));
-            }
-        }
-    }
-    /// Of the whole, and of its loudest 0.4 seconds.
-    fn loudness(&self) -> [f32; 2] {
-        let blocks: Vec<f64> = self.parts.windows(4).map(|w| w.iter().sum::<f64>() / 4.0).collect();
-        let db = |p: f64| -0.691 + 10.0 * p.log10();
-        let mean = |floor: f64| {
-            let v: Vec<f64> = blocks.iter().copied().filter(|p| db(*p) > floor).collect();
-            v.iter().sum::<f64>() / v.len().max(1) as f64
-        };
-        [mean(db(mean(-70.0)) - 10.0), blocks.iter().copied().fold(0.0, f64::max)].map(|p| db(p) as f32)
-    }
-}
 
 /// The score is a guest: heard, never louder than the world, and gone when it is turned off.
 #[test]
@@ -637,4 +590,164 @@ fn materials_strike_alike() {
         let floor = if *name == "hush" { 16.0 } else { 9.0 };
         assert!(loud - db < floor, "{name} is {:.1} dB quieter than the loudest", loud - db);
     }
+}
+
+/// What is heard a thousand times a day neither clicks nor hisses: no peak stands high above the sound
+/// it belongs to, and little of it lies where the ear is hurt.
+#[test]
+fn the_everyday_is_soft() {
+    let b = bank();
+    for (i, c) in b.clips.iter().enumerate() {
+        let (g, name) = (b.group_of[i], b.names[i]);
+        let mut ear = Meter::default();
+        c.data.iter().for_each(|v| ear.hear(&[*v, *v]));
+        let crest = 20.0 * (peak(&c.data) / loudest(c)).log10();
+        let hz = ear.brightness() * c.rate as f32 / 48000.0;
+        println!("{name:14} crest {crest:4.1} dB, {hz:5.0} Hz");
+        if matches!(g, G::Thunder | G::TreeCrack | G::CaveIn | G::Boom) {
+            // Rare and great, they may startle.
+            continue;
+        }
+        let most = match g {
+            G::GlassHit | G::GlassBreak => 6200.0,
+            G::Leaves | G::Bite => 4800.0,
+            _ => 3700.0,
+        };
+        assert!(crest < 14.0, "{name} clicks: its peak is {crest:.1} dB above it");
+        assert!(hz < most, "{name} hisses: {hz:.0} Hz");
+    }
+    // The menu is made of the same wood, and nearly as quiet as a thought.
+    let mut a = Audio::recorder();
+    a.click(true);
+    a.click(false);
+    a.hover();
+    let log = take_log(&mut a);
+    let wood = |s: &&Sound| matches!(s, Sound::Shot(s) if b.group_of[s.clip as usize] == G::WoodHit);
+    assert_eq!(log.iter().filter(wood).count(), 3);
+    assert!(peak(&bounce(&log[..2], 1.0)) < 0.06);
+}
+
+/// The places never come round: whoever stands at a river for a while hears no pattern in it.
+#[test]
+fn no_place_comes_round() {
+    for (i, g) in AMB.iter().enumerate() {
+        let mut level = [0.0; AMB.len()];
+        level[i] = 1.0;
+        // How loud one ear hears each fiftieth of a second.
+        let env: Vec<f32> =
+            bounce_with(&[], level, 60.0)[8 * 96_000..].chunks(1920).map(|p| rms(p).ln()).collect();
+        let mean = env.iter().sum::<f32>() / env.len() as f32;
+        let env: Vec<f32> = env.iter().map(|v| v - mean).collect();
+        let like = |lag: usize| {
+            let (a, b) = (&env[lag..], &env[..env.len() - lag]);
+            let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>();
+            dot(a, b) / (dot(a, a) * dot(b, b)).sqrt()
+        };
+        let (most, lag) =
+            (60..1500).map(|l| (like(l), l)).max_by(|a, b| a.0.total_cmp(&b.0)).expect("some lags");
+        println!("{g:?}: after {:.2} s it is {most:.2} like itself", lag as f32 / 50.0);
+        assert!(most < 0.7, "{g:?} comes round after {:.2} s ({most:.2})", lag as f32 / 50.0);
+    }
+}
+
+/// The latest and fastest stretch ends before its recording does, whatever the rate of the device.
+#[test]
+fn no_stretch_runs_out() {
+    for g in AMB {
+        let c = &bank().clips[bank().first(g)];
+        for rate in [22050.0, 44100.0, 48000.0, 96000.0, 192_000.0] {
+            let mut s = Stretch::new(c, rate, 0.0, [1.0; 3]);
+            while s.t < 1.0 {
+                s.next(c);
+            }
+            let left = c.data.len() as f64 - s.pos;
+            assert!((1.0..400.0).contains(&left), "{g:?} at {rate} Hz: {left:.0} samples left");
+        }
+    }
+}
+
+/// By night the crickets are the softest place of all, and hands and feet are softer than by day.
+#[test]
+fn the_night_is_the_softest() {
+    let loud = |i: usize| {
+        let mut level = [0.0; AMB.len()];
+        level[i] = 1.0;
+        let mut ear = Meter::default();
+        ear.hear(&bounce_with(&[], level, 40.0)[8 * 96_000..]);
+        ear.loudness()[0]
+    };
+    let all: Vec<f32> = (0..AMB.len()).map(loud).collect();
+    println!("{AMB:?} {all:.1?} LUFS");
+    let crickets = all[1];
+    assert!(all.iter().enumerate().all(|(i, v)| i == 1 || *v > crickets + 1.0), "{all:?}");
+    let steps = |night: bool| {
+        let mut a = Audio::recorder();
+        a.tick(0.1, &mood(0.0, night, Weather::default()));
+        take_log(&mut a);
+        (0..60).for_each(|_| a.effect(Sfx::Footstep(tile::GRASS), Vec2::ZERO));
+        let mut ear = Meter::default();
+        for s in take_log(&mut a) {
+            ear.hear(&bounce(&[s], 0.4));
+        }
+        (ear.loudness()[0], ear.brightness())
+    };
+    let (day, dark) = (steps(false), steps(true));
+    println!("steps by day {day:.1?}, by night {dark:.1?}");
+    assert!(dark.0 < day.0 - 1.5 && dark.1 < day.1 * 0.95);
+}
+
+/// Rain on the roof of the mountain is a dull murmur, not the hiss of the open land.
+#[test]
+fn weather_is_dull_under_the_ground() {
+    let rain = |under: f32| {
+        let mut s = Synth::new(48000.0);
+        let mut level = [0.0; AMB.len()];
+        level[2] = 1.0;
+        s.ambience(level);
+        s.obey(Msg::Stand { under, fire: 0.0 });
+        let mut out = vec![0.0; 12 * 96_000];
+        out.chunks_mut(1600).for_each(|p| s.render(p));
+        let mut ear = Meter::default();
+        ear.hear(&out[6 * 96_000..]);
+        ear.brightness()
+    };
+    let (open, deep) = (rain(0.0), rain(1.0));
+    println!("rain: {open:.0} Hz in the open, {deep:.0} Hz underneath");
+    assert!(deep < open * 0.6);
+}
+
+/// A fire is heard near it, from the side where it burns.
+#[test]
+fn a_fire_crackles_where_it_burns() {
+    use crate::client::{Client, Keys};
+    use crate::sim::body::DT;
+    use crate::sim::game::Game;
+    use crate::ui::menu::Settings;
+    let (audio, heard) = Audio::piped();
+    let mut c = Client::new(audio, Settings::default());
+    c.save_enabled = false;
+    let mut g = Game::new(7);
+    let (hx, hy) = g.world.hearth;
+    g.player.teleport(vec2(hx as f32 + 30.0, hy as f32 - 40.0));
+    c.enter(g, None);
+    let listen = |c: &mut Client| {
+        c.update(DT, &Keys::default(), vec2(1280.0, 720.0));
+        let side =
+            heard.try_iter().filter_map(|m| if let Msg::Stand { fire, .. } = m { Some(fire) } else { None });
+        (c.audio.amb[AMB.len() - 1], side.last().expect("where one stands"))
+    };
+    assert_eq!(listen(&mut c), (0.0, 0.0));
+    let at = c.game.player.body.center();
+    c.game.world.set(at.x as i32 - 4, at.y as i32, tile::CAMPFIRE);
+    let (near, side) = listen(&mut c);
+    assert!(near > 0.5 && side < -0.2, "{near:.2} on side {side:.2}");
+    let mut s = Synth::new(48000.0);
+    let mut level = [0.0; AMB.len()];
+    level[AMB.len() - 1] = near;
+    s.ambience(level);
+    s.obey(Msg::Stand { under: 0.0, fire: side });
+    let mut out = vec![0.0; 6 * 96_000];
+    out.chunks_mut(1600).for_each(|p| s.render(p));
+    let ear = |i: usize| rms(&out[96_000..].iter().skip(i).step_by(2).copied().collect::<Vec<_>>());
+    assert!(ear(0) > ear(1) * 1.2 && ear(1) > 0.0, "left {:.4}, right {:.4}", ear(0), ear(1));
 }

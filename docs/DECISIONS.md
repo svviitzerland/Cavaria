@@ -217,6 +217,15 @@ The server lives in `../Cavaria-Server` and depends on this crate by path.
 - **Worked out ahead.** The band takes about 7% of a 2.3 GHz core while it plays and 13% in its fullest second, more than a sound thread may spend, and less than 10 MB of memory with the five seconds it is ahead. It is first heard once a second and a half of sound is ready, so a piece may come a moment late, which nobody notices after minutes of silence. A fade happens on the sound thread, so it is heard at once.
 - **A busy machine hears a rest.** When the worker is late the piece dies away over half a second and comes back after the five seconds are full again, so there are never short bits of music. After the third time it is let go. The worker rests as long as it works, so it leaves the core to the game.
 
+## Sounds of every day
+- **Softened on load, not in the files.** The recordings stay as they were cut, and a row in `bank.rs` says how each group is softened. So a sound is tuned by changing a number, and nothing is lost by encoding it twice. All groups are worked out at the same time on threads of their own.
+- **As loud as before, but round.** Digging and steps were tiring because of their edges: single peaks up to 19 dB above the sound itself, and much of it between 3 and 7 kHz. Now none stands more than 14 dB above it, and most sounds lie at half the height they had. Loudness to the ear stays, so the music has not moved.
+- **Round, not dull.** A first try took more away, and then grass, soil and leaves could hardly be told apart. So these keep their air, and only their peaks are pressed. Rock rings only a little, because with more of it a step on stone sounded like a knock on wood.
+- **No circles.** The wind was one gust that came back every five seconds, the water three seconds long, the crickets ten. Longer recordings would have made the game bigger, so the mixer reads the short ones in stretches from anywhere.
+- **The crickets were the loudest thing of a calm night,** one steady band at 4 to 5 kHz. Now they lie lower, are darker, breathe, and are softer than any other place. What makes them alive are the few close by, who rest most of the time.
+- **A softer night.** People want peace at night most of all. Hands and feet lose 2 dB and some of their brightness then. The growls of foes stay as loud as by day.
+- **The fire is the only place that is no recording.** There was none in the packs. It is worked out once by the script that cuts the others and lies beside them as a file, so the game spends nothing on it.
+
 ## Performance
 Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a storm and a flooded pit). The bench prints checksums of the world and the sound, so a faster build is shown to play and sound the same.
 
