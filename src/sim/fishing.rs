@@ -296,6 +296,10 @@ impl Fight {
     fn choose(&self) -> Mood {
         let m = self.of().moods;
         let mut w = [m.0, m.1, m.2, m.3, m.4, m.5, m.6];
+        if self.ice.other != 0 {
+            // It knows another way out.
+            w[4] += 2.0;
+        }
         // Never the same twice running, and after three hard ones it must breathe.
         w[self.mood as usize] = 0.0;
         if self.sta < 0.4 {
@@ -1131,7 +1135,8 @@ impl Game {
         if self.frozen_in(&line) {
             return;
         }
-        // Floating: ride the top of the water.
+        // Floating: ride the top of the water. One that trembles comes a hair out of it.
+        let by = (line.bobber.y + 0.1).floor() as i32;
         let mut y = by;
         while self.world.liquid(bx, y - 1).0 > 0 && y > by - 4 {
             y -= 1;
@@ -1511,7 +1516,7 @@ pub(super) mod tests {
         g.kin.clear();
         let aim = vec2(x0 as f32 + 6.0, top as f32);
         let (mut runs, mut true_ones, mut deep) = (0, 0, 0.0f32);
-        for seed in 0..60u32 {
+        for seed in 0..90u32 {
             let hook = vec2(x0 as f32 + 6.0, top as f32 + 0.3);
             let fight = Some(Fight::new(1, data().fish[1].big * 1.4, 6.5, hook, seed * 97 + 1));
             g.ext.nature.line = Some(Line { bobber: hook, fight, ..Line::default() });

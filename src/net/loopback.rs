@@ -401,6 +401,7 @@ mod tests {
     fn a_line_that_waits_is_hardly_told() {
         use crate::sim::nature::Line;
         let mut l = Loopback::new(5);
+        l.lag = 8;
         let i = l.guest();
         l.server.keep_world();
         l.server.set_date(9.4);
