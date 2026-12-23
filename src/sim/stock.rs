@@ -177,8 +177,9 @@ mod tests {
     #[test]
     fn what_is_shortest_comes_first() {
         let mut g = Game::new(3);
-        for s in &kin_data().stock {
-            g.stores.add(s.item, g.want(s.item).full);
+        // Among them the coats, for this colony begins in the snow.
+        for it in kin_data().stock.iter().map(|s| s.item).chain(CLOTHES) {
+            g.stores.add(it, g.want(it).full);
         }
         assert!(g.lacking().is_empty() && g.room_for().is_empty());
         for (it, left) in [(item::STONE, 60), (item::COAL, 10)] {

@@ -57,9 +57,7 @@ fn roof_gaps(w: &World, bed: P) -> Vec<(P, TileId)> {
         for x in bed.0 - SPAN.0..=bed.0 + SPAN.0 {
             let Some(laid) = block(x - 1, y) else { continue };
             let wide = (0..=GAP).take_while(|n| block(x + n, y).is_none()).count() as i32;
-            let hole = |x: i32| {
-                (y < w.surface_at(x) || mutant("shaft")) && sky(x, y) && gaps.iter().all(|g| g.0.0 != x)
-            };
+            let hole = |x: i32| y < w.surface_at(x) && sky(x, y) && gaps.iter().all(|g| g.0.0 != x);
             if (1..=GAP).contains(&wide) && (x..x + wide).all(hole) {
                 gaps.extend((x..x + wide).map(|x| ((x, y), laid)));
             }
@@ -71,14 +69,11 @@ fn roof_gaps(w: &World, bed: P) -> Vec<(P, TileId)> {
     if gaps.len() > MOST { vec![] } else { gaps }
 }
 
-pub(super) fn mutant(name: &str) -> bool {
-    std::env::var("MUT").is_ok_and(|v| v.split(',').any(|v| v == name))
-}
 impl Game {
     /// Of the days ahead, those on which nothing grows under the open sky. It goes up from the end
     /// of summer, is nearly six when winter begins, and goes down as winter passes.
     pub fn lean_days(&self) -> f32 {
-        if self.ext.year.still || mutant("lean") {
+        if self.ext.year.still {
             return 0.0;
         }
         let rests = |n: &u32| self.world.now.rests(f64::from(*n) / f64::from(LOOKS));
@@ -91,7 +86,7 @@ impl Game {
     /// The last days before the land goes to rest.
     fn harvest_time(&self) -> bool {
         let now = &self.world.now;
-        !self.ext.year.still && now.rests(HARVEST) && !now.rests(0.0) && !mutant("harvest")
+        !self.ext.year.still && now.rests(HARVEST) && !now.rests(0.0)
     }
 
     /// A field in winter: nobody digs or sows there, for nothing would come of it before spring.
@@ -129,9 +124,7 @@ impl Game {
         let said = &mut self.ext.year.said;
         let mut turn = (0..lines.len()).map(|n| (first + n) % lines.len());
         if let Some(n) = turn.find(|n| !said.contains(&(about as u8, *n as u8))) {
-            if !mutant("said") {
-                said.push((about as u8, n as u8));
-            }
+            said.push((about as u8, n as u8));
             self.kin[i].think(lines[n].as_str());
         }
     }
@@ -165,14 +158,14 @@ impl Game {
                 self.chronicle.push((self.day, t, Tone::Home));
             }
             Season::Spring => {
-                if now.day == 1 && (now.year > 1 || mutant("first")) {
+                if now.day == 1 && now.year > 1 {
                     self.winter_is_over();
                 }
                 self.ext.year.mended.clear();
             }
             _ => {}
         }
-        if now.until(Season::Winter) <= ROOFS && !mutant("roofs") {
+        if now.until(Season::Winter) <= ROOFS {
             self.look_over_roofs();
         }
     }
@@ -203,7 +196,7 @@ impl Game {
             .collect();
         for bed in beds {
             for (p, t) in roof_gaps(&self.world, bed) {
-                if !self.ext.year.mended.contains(&p) || mutant("again") {
+                if !self.ext.year.mended.contains(&p) {
                     self.ext.year.mended.push(p);
                     self.note_repair(p.0, p.1, t);
                 }
@@ -297,23 +290,24 @@ mod tests {
 
     #[test]
     fn the_harvest_comes_in_before_the_frost_however_full_the_larder_is() {
-        let left = |g: &Game, ears: &[P]| {
-            let ripe = |p: &&P| g.world.get(p.0, p.1) == tile::BARLEY && g.world.meta(p.0, p.1) >= 3;
-            ears.iter().filter(ripe).count()
-        };
+        let ripe = |g: &Game, p: &P| g.world.get(p.0, p.1) == tile::BARLEY && g.world.meta(p.0, p.1) >= 3;
         // In summer it can wait: nobody needs it.
         let (mut g, ears) = field(8.1);
-        assert!(!wait(&mut g, 8, |g| left(g, &ears) < ears.len()), "picked for a full larder");
-        let (mut g, ears) = field(16.1);
-        let out = |g: &Game| g.kin.iter().filter(|k| matches!(k.task, Task::Gather(_))).count();
-        let mut most = 0;
-        let hours = (0..14).find(|_| {
-            wait(&mut g, 1, |_| false);
-            most = most.max(out(&g));
-            left(&g, &ears) == 0
-        });
-        println!("in after {hours:?} hours, {most} at once");
-        assert!(hours.is_some(), "{} ears are still out there", left(&g, &ears));
+        assert!(!wait(&mut g, 8, |g| !ears.iter().all(|p| ripe(g, p))), "picked for a full larder");
+        // A cut plant grows again and is soon ripe in these last mild days, so every ear counts once.
+        let (mut g, mut ears) = field(16.1);
+        let (mut most, mut looks) = (0, 0);
+        while looks < 14 * 15 && !ears.is_empty() {
+            for _ in 0..100 {
+                g.mobs.clear();
+                g.step(&Input::default());
+            }
+            ears.retain(|p| ripe(&g, p));
+            most = most.max(g.kin.iter().filter(|k| matches!(k.task, Task::Gather(_))).count());
+            looks += 1;
+        }
+        println!("in after {} hours, {most} at once", looks / 15);
+        assert!(ears.is_empty(), "{} ears are still out there", ears.len());
         assert!(most <= 3, "{most} of 6 left their work for it");
     }
 
@@ -359,7 +353,9 @@ mod tests {
     fn a_hole_in_the_roof_is_closed_before_winter() {
         let (mut g, bed, roof) = house(12.9);
         let hole = [(bed.0 + 1, roof), (bed.0 + 2, roof)];
-        hole.iter().for_each(|p| g.world.put(p.0, p.1, tile::AIR));
+        for p in hole {
+            g.world.put(p.0, p.1, tile::AIR);
+        }
         g.rooms_now();
         assert!(g.ext.rooms.of(bed).is_none(), "it rains in");
         assert_eq!(roof_gaps(&g.world, bed), hole.map(|p| (p, tile::PLANKS)));
