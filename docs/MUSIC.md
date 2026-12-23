@@ -1,13 +1,13 @@
 # Music
 
-All music of Cavaria is written for it and played by its own code. There are no recordings of instruments. A piece is a page of text in `assets/music`, and a small band plays it: a felt piano, violins, violas, cellos and basses with mutes, a solo cello and a solo viola, a nylon guitar, a harp and a celesta, all in one warm hall. When a piece is heard is told in [ART_AUDIO.md](ART_AUDIO.md).
+All music of Cavaria is written for it and played by its own code. There are no recordings of instruments. A piece is a page of text in `assets/music`, and a small band plays it: a felt piano, violins, violas, cellos and basses with mutes, a nylon guitar, a harp and a celesta, all in one warm hall. When a piece is heard is told in [ART_AUDIO.md](ART_AUDIO.md).
 
 ## What a piece should be
 - **Calm.** Slow, warm and soft, with rests. Night is the calmest: lower, wider apart, one could fall asleep to it. No drums, no climax, no sudden loud note.
 - **Written.** A theme one can hum, an answer, a turn, a return that is not the same, an end. Every note stands where it stands for a reason.
 - **Related.** All pieces grow from one small motif, the home motif: a fifth up, a step down, a fourth down (F# C# B F# in D). It is turned over, stretched and hidden, seldom played plainly.
 - **Short.** A night lasts under three minutes, so a piece for the night may last 2:45 at most, and one for the evening 2:20.
-- **Quiet enough.** The desk gives about -24 LUFS and peaks below -6 dBFS. The mixer takes 3 dB off that at the usual volume, so steps, digging and crickets are always clear.
+- **Quiet enough.** The desk gives about -24 LUFS and peaks below -6 dBFS. The mixer takes 4 dB off that at the usual volume, so steps, digging and crickets are always clear.
 
 ## How a page is written
 ```
@@ -18,7 +18,7 @@ pace    1=66 7=66 8.3=54 9=66   ; beats a minute at a bar (8.3 is the third beat
 phrase  1=6 5=6 9=8             ; a phrase begins here and is this many per cent quicker and louder in its middle
 wait    9=0.4                   ; seconds of holding still just before this place
 loud    1=100 9=120 17=80       ; all touches in per cent, gliding. Also for one part: loud violin1 1=60 5=100
-melody  1=right 9=solocello     ; who carries the melody from this bar on
+melody  1=right 9=cello         ; who carries the melody from this bar on
 shift   2                       ; everything two half tones higher
 mix     harp level=-2 hall=3    ; at the desk, against the usual: level, hall, room, high in dB, place and width in %
 
@@ -29,7 +29,7 @@ pedal     | new:4                             | new:2 new:2              |
 strings   | (D3+A3+F#4+A4:4@16-32-22          | G2+D3+B3+F#4:4@22-32-24) |
 ```
 - **Bars.** `bar N` begins a block of lines. Every bar must be full, and all lines of a block are equally long. An empty bar or `-` is a rest, `=` the bar before again, `=5@80` bar 5 again at 80% of its touch.
-- **Lines.** `right`, `inner`, `left` and `pedal` are the piano. Then `violin1`, `violin2`, `viola`, `cello`, `bass`, `solocello`, `soloviola`, `guitar`, `harp`, `celesta`. `strings` deals a chord out to the sections.
+- **Lines.** `right`, `inner`, `left` and `pedal` are the piano. Then `violin1`, `violin2`, `viola`, `cello`, `bass`, `guitar`, `harp`, `celesta`. `strings` deals a chord out to the sections.
 - **Notes.** `F#4:1.5/3@45` is F sharp 4, 1.5 beats until the next note, held for 3, touch 45%. What is left out stays as it was in the note before.
 
 | written | means |

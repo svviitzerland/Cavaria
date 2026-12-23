@@ -207,9 +207,10 @@ fn heard(modes: &[Mode], hz: f32, ways: &Ways) -> f32 {
     sum.iter().map(|o| 0.5 * (o[0] * o[0] + o[1] * o[1])).sum()
 }
 
-/// How loud a note of these partials will be, let go with this push: what a player knows of their instrument.
-fn loudness(modes: &[Mode], parts: &[Partial], push: &[f32], ways: &Ways, rate: f32) -> f32 {
-    let power = |p: &Partial| {
+/// How loud a note will be, let go with this push: what a player knows of their instrument. A note that rings on is louder
+/// than one that is gone at once, so what counts is the first second and a half of the partials in both planes.
+fn loudness(modes: &[Mode], planes: [(&[Partial], &Ways); 2], push: &[f32], rate: f32) -> f32 {
+    let power = |(p, ways): (&Partial, &Ways)| {
         let turn = TAU * p.hz / rate;
         let (mut re, mut im, mut last) = (0.0, 0.0, 1.0);
         for (i, v) in push.iter().chain(&[0.0]).enumerate() {
@@ -218,11 +219,13 @@ fn loudness(modes: &[Mode], parts: &[Partial], push: &[f32], ways: &Ways, rate: 
             im += (v - last) * s;
             last = *v;
         }
-        // The ear hears little below 80 Hz and a bit more above 1.5 kHz.
-        let ear = p.hz * p.hz / (p.hz * p.hz + 6400.0) * (1.0 + 1.5 * p.hz / (p.hz + 1500.0));
-        (re * re + im * im) * p.size * p.size * heard(modes, p.hz, ways) * ear
+        // The ear hears little below 200 Hz and a bit more above 1.5 kHz.
+        let ear = (p.hz * p.hz / (p.hz * p.hz + 40_000.0)).powi(2) * (1.0 + 1.5 * p.hz / (p.hz + 1500.0));
+        let rings = (1.0 - (-3.0 * p.loss).exp()) / (3.0 * p.loss);
+        (re * re + im * im) * p.size * p.size * heard(modes, p.hz, ways) * ear * rings
     };
-    parts.iter().take(14).map(power).sum::<f32>().sqrt()
+    let parts = planes.iter().flat_map(|(parts, ways)| parts.iter().take(14).map(move |p| (p, *ways)));
+    parts.map(power).sum::<f32>().sqrt()
 }
 
 /// Eight modes of the wood side by side.
@@ -299,6 +302,8 @@ impl Wood {
 #[derive(Default)]
 struct Strand {
     key: f32,
+    /// How firmly it was struck.
+    touch: f32,
     up: Tones,
     side: Tones,
     /// The push of the finger, sample by sample.
@@ -381,8 +386,14 @@ impl Strand {
         self.hold == 0
     }
 
-    fn still(&self) -> bool {
-        self.up.live == 0 && self.side.live == 0
+    /// Is it at rest? What its stretched wire still held on the wood goes out of `last` then, so that the wood feels no jerk.
+    fn rests(&self, last: &mut Ways) -> bool {
+        let still = self.up.live == 0 && self.side.live == 0;
+        if still {
+            let held = self.slant * self.drawn[0] * self.drawn[0];
+            last.iter_mut().zip(self.ways[0]).for_each(|(l, g)| *l += g * held);
+        }
+        still
     }
 }
 
@@ -566,7 +577,7 @@ const GUITAR_LOW: [[f32; 7]; 11] = [
     [273.0, 24.0, 0.45, 1.45, 0.55, 0.60, 1.60],
     [338.0, 22.0, 1.00, 0.35, 0.45, 0.70, -0.30],
     [389.0, 25.0, 1.20, 0.30, 0.50, -0.80, 0.25],
-    [447.0, 27.0, 0.75, 1.20, 0.45, 0.70, 1.20],
+    [447.0, 27.0, 0.75, 1.20, 0.45, 0.70, 0.70],
     [506.0, 27.0, 1.10, 0.40, 0.40, 0.75, -0.35],
     [556.0, 29.0, 1.60, 0.35, 0.50, -0.80, 0.20],
     [607.0, 30.0, 1.20, 0.70, 0.40, 0.65, 0.60],
@@ -717,22 +728,24 @@ impl Guitar {
         tones
     }
 
-    /// The string a guitarist would take: near the hand, and one that is free.
-    fn choose(&self, key: f32) -> usize {
+    /// The string a guitarist would take: near the hand, and one that is free or at least softer than the new note, so that a
+    /// tune rings on over its own accompaniment.
+    fn choose(&self, note: &Note) -> usize {
         let cost = |s: usize| {
-            let fret = key - GUITAR[s].key;
+            let fret = note.key - GUITAR[s].key;
             if s > 0 && fret < -0.5 || fret > 19.5 {
                 return 1000.0 + fret.abs();
             }
             let reach = if fret > 0.5 { 0.2 * fret + 0.5 * (fret - self.hand).abs() } else { 0.0 };
             let busy = self.strings[s].as_ref().map_or(0.0, |o| {
-                if (o.key - key).abs() < 0.5 {
+                if (o.key - note.key).abs() < 0.5 {
                     -8.0
                 } else if o.hold == usize::MAX {
                     0.8
                 } else {
-                    5.0 + 4.0 * (o.hold as f32 / self.rate / 2.0).min(1.0)
-                        + 3.0 * (-(o.age as f32) / self.rate).exp()
+                    let left = (o.hold as f32 / self.rate / 2.0).min(1.0);
+                    (5.0 + 4.0 * left + 3.0 * (-(o.age as f32) / self.rate).exp())
+                        * (o.touch / note.touch.max(0.02)).powi(2).clamp(0.5, 3.0)
                 }
             });
             reach + busy
@@ -747,8 +760,16 @@ impl Voice for Guitar {
         let reach =
             |s: &usize| self.strings[*s].is_some() && (-0.1..19.0).contains(&(note.key - GUITAR[*s].key));
         let same = self.near.filter(|s| note.bound && reach(s));
-        let s = same.unwrap_or_else(|| self.choose(note.key));
+        let s = same.unwrap_or_else(|| self.choose(note));
         self.near = Some(s);
+        // Where two voices meet on one note the string is plucked once, as firmly as the stronger one asks.
+        let hold = |secs: f32| (secs * self.rate) as usize + wait + (LANDS * self.rate) as usize + 1;
+        if let Some(old) = self.strings[s].as_mut().filter(|o| {
+            (o.key - note.key).abs() < 0.5 && o.touch >= note.touch && (o.age as f32) < 0.04 * self.rate
+        }) {
+            old.hold = old.hold.max(hold(note.secs));
+            return;
+        }
         let slur = same.is_some();
         let g = &GUITAR[s];
         let fret = note.key - g.key;
@@ -791,7 +812,7 @@ impl Voice for Guitar {
             old.damp(150.0, 60.0, self.rate);
             self.ending.push(old);
         }
-        let mut new = Strand { key: note.key, ways, ..Strand::default() };
+        let mut new = Strand { key: note.key, touch: note.touch, ways, ..Strand::default() };
         // The higher the note, the quicker the finger is gone.
         let soft = if thumb { 850.0 } else { 1250.0 }
             * (hz / 196.0).powf(0.35)
@@ -799,9 +820,10 @@ impl Voice for Guitar {
             * (1.0 + 0.12 * d(4));
         finger(&mut new.push, 0, soft, 0.0, &mut self.noise, self.rate);
         // Notes that the wood gives weakly are played harder, and loud ones softer, but not all the way.
-        let even = (0.9 * force(touch) / loudness(&self.modes, &up, &new.push, &ways[0], self.rate))
-            .clamp(0.1, 10.0)
-            .powf(0.75);
+        let even = (0.31 * force(touch)
+            / loudness(&self.modes, [(&up, &ways[0]), (&side, &ways[1])], &new.push, self.rate))
+        .clamp(0.1, 10.0)
+        .powf(0.85);
         up.iter_mut().chain(&mut side).for_each(|p| p.size *= even);
         new.up.put(&up, self.rate);
         new.side.put(&side, self.rate);
@@ -821,7 +843,7 @@ impl Voice for Guitar {
             along: if thumb { 760.0 } else { 1640.0 } * SCALE / length,
             ..Skin::default()
         };
-        new.hold = (note.secs * self.rate) as usize + wait + lands + 1;
+        new.hold = hold(note.secs);
         new.stretch = 6e-4 * force(touch).min(3.0);
         new.slant = 0.13 / (1.0 + force(touch));
         new.open = fret < 0.5;
@@ -850,11 +872,11 @@ impl Voice for Guitar {
         self.echoes.play(&moved, |i| strings[i].is_none(), &mut bus[0]);
         self.wood.play(&bus, out);
         for s in &mut self.strings {
-            if s.as_ref().is_some_and(Strand::still) {
+            if s.as_ref().is_some_and(|s| s.rests(&mut self.last)) {
                 *s = None;
             }
         }
-        self.ending.retain(|s| !s.still());
+        self.ending.retain(|s| !s.rests(&mut self.last));
     }
 
     fn still(&self) -> bool {
@@ -885,15 +907,16 @@ fn harp_string(key: f32) -> [f32; 5] {
     std::array::from_fn(|k| HARP[i][k].powf(1.0 - f) * HARP[i + 1][k].powf(f))
 }
 
-/// The sound board of a harp: long and narrow, thin at the high strings. Its modes are waves along the row of strings.
+/// The sound board of a harp: long and narrow, thin at the high strings. Its modes are waves along the row of strings, a
+/// fixed series, chosen among many so that no string sticks out or sits on one side.
 fn harp_wood() -> Vec<Mode> {
     let (mut modes, mut hz, mut n) = (Vec::new(), 96.0f32, 0);
     while hz < 10_000.0 {
-        let r = |k: u32| differs(n + 3000, k);
+        let r = |k: u32| differs(n + 45_227, k);
         let gap = 34.0 + 190.0 * ((hz - 1500.0) / 4500.0).clamp(0.0, 1.0);
         hz += gap * (1.0 + 0.4 * r(0));
         let mut take = [0.0; WAYS];
-        let main = ((Noise::fixed(n + 77_000) * 4.0) as usize).min(3);
+        let main = ((Noise::fixed(n + 119_227) * 4.0) as usize).min(3);
         let main = if hz < 260.0 { n as usize % 2 } else { main };
         for (w, t) in take.iter_mut().enumerate() {
             *t = if w == main { 1.15 + 0.4 * r(1) } else { 0.32 * r(8 + w as u32) };
@@ -1073,12 +1096,13 @@ impl Voice for Harp {
         let drift = 0.24 * (1.0 + 0.2 * d(3));
         let mut up = plane(1.0, 0.0, 1.0);
         let mut side = plane(0.25, drift, 0.28 - 0.42 * bloom);
-        let mut new = Strand { key: note.key, ways: [ways, ways], ..Strand::default() };
+        let mut new = Strand { key: note.key, touch: note.touch, ways: [ways, ways], ..Strand::default() };
         let soft = 1000.0 * (hz / 196.0).powf(0.27) * (touch / 0.5).powf(0.9) * (1.0 + 0.12 * d(4));
         finger(&mut new.push, 0, soft, 0.0, &mut self.noise, self.rate);
-        let even = (0.9 * force(touch) / loudness(&self.modes, &up, &new.push, &ways, self.rate))
-            .clamp(0.05, 20.0)
-            .powf(0.8);
+        let even = (0.275 * force(touch)
+            / loudness(&self.modes, [(&up, &ways), (&side, &ways)], &new.push, self.rate))
+        .clamp(0.05, 20.0)
+        .powf(0.88);
         up.iter_mut().chain(&mut side).for_each(|p| p.size *= even);
         new.up.put(&up, self.rate);
         new.side.put(&side, self.rate);
@@ -1128,7 +1152,7 @@ impl Voice for Harp {
         let free = |i: usize| strings.iter().all(|s| s.key.round() as i32 != Self::key_of(pedals, i));
         self.echoes.play(&moved, free, &mut bus[0]);
         self.wood.play(&bus, out);
-        self.strings.retain(|s| !s.still());
+        self.strings.retain(|s| !s.rests(&mut self.last));
     }
 
     fn still(&self) -> bool {
@@ -1344,8 +1368,8 @@ mod tests {
         ]
     }
 
-    /// Plays notes (seconds, note) and gives the sum of both microphones.
-    fn play(voice: &mut dyn Voice, notes: &[(f32, Note)], secs: f32, rate: f32) -> Vec<f32> {
+    /// Plays notes (seconds, note) and gives what both microphones hear.
+    fn stereo(voice: &mut dyn Voice, notes: &[(f32, Note)], secs: f32, rate: f32) -> Vec<[f32; 2]> {
         let (mut out, mut next) = (Vec::new(), 0);
         while (out.len() as f32) < secs * rate {
             while next < notes.len() && ((notes[next].0 * rate) as usize) < out.len() + BLOCK {
@@ -1354,9 +1378,14 @@ mod tests {
             }
             let mut block: Block = [[0.0; 2]; BLOCK];
             voice.play(&mut block);
-            out.extend(block.iter().map(|s| 0.5 * (s[0] + s[1])));
+            out.extend(block);
         }
         out
+    }
+
+    /// The same, as the sum of both.
+    fn play(voice: &mut dyn Voice, notes: &[(f32, Note)], secs: f32, rate: f32) -> Vec<f32> {
+        stereo(voice, notes, secs, rate).iter().map(|s| 0.5 * (s[0] + s[1])).collect()
     }
 
     /// The strength of one height in a piece of sound.
@@ -1385,7 +1414,7 @@ mod tests {
                     let note = Note::new(key, 0.5, 3.0);
                     let x = play(voice.as_mut(), &[(0.0, note)], 6.0, rate);
                     let x = &x[(0.2 * rate) as usize..(1.4 * rate) as usize];
-                    let cents = (-80..=80).map(|c| c as f32 * 0.1);
+                    let cents = (-16..=16).map(|c| c as f32 * 0.5);
                     let best = cents.max_by(|a, b| {
                         at(x, note.hz() * (a / 1200.0).exp2(), rate).total_cmp(&at(
                             x,
@@ -1450,6 +1479,31 @@ mod tests {
     }
 
     #[test]
+    fn the_tune_of_a_guitar_is_not_cut_by_softer_notes() {
+        // A4 and G4 ring when E4 comes. The nearest string has the A4 on it: a guitarist takes the string of the soft C4.
+        let rate = 32_000.0;
+        let hums = |others: &[(f32, Note)]| {
+            let notes: Vec<_> = [(0.0, Note::new(69.0, 0.47, 3.2))].iter().chain(others).copied().collect();
+            let x = play(&mut Guitar::new(rate), &notes, 2.2, rate);
+            20.0 * at(&x[(1.5 * rate) as usize..(2.1 * rate) as usize], 440.0, rate).log10()
+        };
+        let soft = [(0.01, 53.0, 0.3, 3.2), (0.8, 60.0, 0.25, 2.4)];
+        let mut others = soft.map(|(from, key, touch, secs)| (from, Note::new(key, touch, secs))).to_vec();
+        others.extend([(0.8, Note::new(67.0, 0.43, 2.4)), (1.2, Note::new(64.0, 0.42, 2.0))]);
+        let (alone, together) = (hums(&[]), hums(&others));
+        assert!(together > alone - 6.0, "the tune falls from {alone} to {together} dB");
+    }
+
+    #[test]
+    fn two_voices_on_one_note_of_the_guitar_are_one_pluck() {
+        let rate = 32_000.0;
+        let level = |notes: &[(f32, Note)]| loud(&play(&mut Guitar::new(rate), notes, 0.5, rate));
+        let tune = (0.0, Note::new(57.0, 0.45, 1.0));
+        let (alone, both) = (level(&[tune]), level(&[tune, (0.012, Note::new(57.0, 0.22, 1.0))]));
+        assert!((alone - both).abs() < 0.5, "{alone} dB alone, {both} dB with the soft voice");
+    }
+
+    #[test]
     fn a_harder_touch_is_louder_and_brighter() {
         // Not the celesta: its felt and wood stand out more in a soft note.
         let rate = 48_000.0;
@@ -1463,6 +1517,52 @@ mod tests {
             let ((soft, dark), (hard, bright)) = (play_at(0.25), play_at(0.8));
             assert!(hard > soft + 12.0, "{k}: {soft} and {hard}");
             assert!(bright > dark, "{k}: {dark} and {bright}");
+        }
+    }
+
+    #[test]
+    fn a_string_goes_silent_without_a_click() {
+        // Every note leaves something on the wood when it ends. That must not jump: a bend of the line that is far sharper than
+        // all around it would be heard.
+        let rate = 48_000.0;
+        for k in 0..3 {
+            for key in [45.0, 57.0, 70.0] {
+                let (name, mut voice) = all(rate).into_iter().nth(k).unwrap();
+                let x = play(voice.as_mut(), &[(0.0, Note::new(key, 0.4, 0.5))], 4.0, rate);
+                let bends: Vec<f32> = x.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).collect();
+                let top =
+                    |from: usize| bends[from * 96..(from + 1) * 96].iter().fold(0.0f32, |m, v| m.max(*v));
+                for n in (0.6 * rate) as usize / 96..bends.len() / 96 - 1 {
+                    let around = top(n - 1).max(top(n + 1)) + 1e-6;
+                    assert!(top(n) < 4.0 * around, "{name} {key} clicks after {} s", n as f32 * 96.0 / rate);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_note_sticks_out_or_stands_against_itself() {
+        let rate = 32_000.0;
+        for (k, keys) in [(0, 40..80), (1, 33..90), (2, 65..97)] {
+            let levels: Vec<f32> = keys
+                .map(|key| {
+                    let (name, mut voice) = all(rate).into_iter().nth(k).unwrap();
+                    let x = stereo(voice.as_mut(), &[(0.0, Note::new(key as f32, 0.4, 0.5))], 0.6, rate);
+                    let sum = |f: fn(&[f32; 2]) -> f32| x.iter().map(f).sum::<f32>();
+                    let (left, right) = (sum(|v| v[0] * v[0]), sum(|v| v[1] * v[1]));
+                    let (alike, side) =
+                        (sum(|v| v[0] * v[1]) / (left * right).sqrt(), 10.0 * (left / right).log10());
+                    assert!(
+                        alike > 0.3 && side.abs() < 8.0,
+                        "{name} {key}: sides alike {alike}, {side} dB left"
+                    );
+                    10.0 * (left + right).log10()
+                })
+                .collect();
+            for three in levels.windows(3) {
+                let mean = three.iter().sum::<f32>() / 3.0;
+                assert!(three.iter().all(|v| (v - mean).abs() < 5.0), "{k}: {three:?}");
+            }
         }
     }
 }

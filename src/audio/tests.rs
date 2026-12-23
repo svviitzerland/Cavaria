@@ -319,7 +319,7 @@ fn the_score_stays_under_the_world() {
                 println!("{name:8} {secs:.0} s, {all:.1} LUFS, at most {most:.1}, peak {top:.1} dB, digging {dig:.1}");
                 assert!((-31.0..-25.0).contains(&all), "{name}: {all:.1} LUFS at the usual volume");
                 assert!(most < all + 9.0 && top < -10.0, "{name}: too loud a moment: {most:.1} LUFS, {top:.1} dB");
-                assert!(all < dig - 5.0 && most < dig + 1.0, "{name} covers the digging");
+                assert!(all < dig - 6.0 && most < dig + 1.0, "{name} covers the digging");
             });
         }
     });

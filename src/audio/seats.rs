@@ -3,7 +3,7 @@
 use super::desk::{Seat, Strip};
 use super::piano::Piano;
 use super::plucked::{Celesta, Guitar, Harp};
-use super::strings::{Basses, Cello, Cellos, FirstViolins, SecondViolins, Viola, Violas};
+use super::strings::{Basses, Cellos, FirstViolins, SecondViolins, Violas};
 
 /// The usual place: in the middle, a little of both rooms.
 const USUAL: Strip = Strip {
@@ -18,7 +18,7 @@ const USUAL: Strip = Strip {
     gap: 10.0,
 };
 
-pub const SEATS: [Seat; 11] = [
+pub const SEATS: [Seat; 9] = [
     Seat {
         name: "piano",
         make: |r| Box::new(Piano::new(r)),
@@ -36,7 +36,7 @@ pub const SEATS: [Seat; 11] = [
         make: |r| Box::new(FirstViolins::new(r)),
         early: 0.0,
         strip: Strip {
-            level: -5.1,
+            level: -4.4,
             place: -0.15,
             cut: 160.0,
             hills: [(420.0, -1.0, 0.8), (1700.0, -3.0, 0.6)],
@@ -52,7 +52,7 @@ pub const SEATS: [Seat; 11] = [
         make: |r| Box::new(SecondViolins::new(r)),
         early: 0.0,
         strip: Strip {
-            level: -6.6,
+            level: -7.2,
             place: -0.3,
             cut: 150.0,
             hills: [(420.0, -1.0, 0.8), (1700.0, -3.0, 0.6)],
@@ -68,7 +68,7 @@ pub const SEATS: [Seat; 11] = [
         make: |r| Box::new(Violas::new(r)),
         early: 0.0,
         strip: Strip {
-            level: -9.3,
+            level: -10.9,
             place: 0.12,
             cut: 100.0,
             hills: [(350.0, -1.0, 0.8), (1700.0, -3.0, 0.6)],
@@ -84,7 +84,7 @@ pub const SEATS: [Seat; 11] = [
         make: |r| Box::new(Cellos::new(r)),
         early: 0.0,
         strip: Strip {
-            level: -4.0,
+            level: -8.8,
             place: 0.05,
             cut: 50.0,
             hills: [(200.0, -1.5, 0.9), (1700.0, -3.0, 0.6)],
@@ -99,26 +99,14 @@ pub const SEATS: [Seat; 11] = [
         name: "bass",
         make: |r| Box::new(Basses::new(r)),
         early: 0.0,
-        strip: Strip { level: -7.9, width: 0.4, hall: -7.5, room: -40.0, gap: 0.0, ..USUAL },
-    },
-    Seat {
-        name: "solocello",
-        make: |r| Box::new(Cello::new(r)),
-        early: 0.0,
-        strip: Strip { level: 1.7, place: 0.12, cut: 50.0, hall: -7.5, gap: 6.0, ..USUAL },
-    },
-    Seat {
-        name: "soloviola",
-        make: |r| Box::new(Viola::new(r)),
-        early: 0.0,
-        strip: Strip { level: -0.7, place: -0.1, cut: 90.0, hall: -7.5, gap: 6.0, ..USUAL },
+        strip: Strip { level: -15.8, width: 0.4, hall: -7.5, room: -40.0, gap: 0.0, ..USUAL },
     },
     Seat {
         name: "guitar",
         make: |r| Box::new(Guitar::new(r)),
         early: 0.0,
         strip: Strip {
-            level: -5.0,
+            level: -5.4,
             place: 0.32,
             cut: 70.0,
             hills: [(190.0, -1.5, 0.9), (3000.0, -2.0, 0.7)],
@@ -132,7 +120,7 @@ pub const SEATS: [Seat; 11] = [
         name: "harp",
         make: |r| Box::new(Harp::new(r)),
         early: 0.0,
-        strip: Strip { level: -5.9, place: -0.42, cut: 45.0, hall: -6.5, gap: 5.0, ..USUAL },
+        strip: Strip { level: -6.5, place: -0.42, cut: 45.0, hall: -6.5, gap: 5.0, ..USUAL },
     },
     Seat {
         name: "celesta",

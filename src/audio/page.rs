@@ -38,7 +38,7 @@ const fn part(
 ) -> Part {
     Part { name, seat, range, roll, under, way }
 }
-pub const PARTS: [Part; 13] = [
+pub const PARTS: [Part; 11] = [
     part("right", "piano", [21, 108], 11.0, 0.74, Way::Keys),
     part("inner", "piano", [21, 108], 12.0, 0.84, Way::Keys),
     part("left", "piano", [21, 108], 15.0, -0.84, Way::Keys),
@@ -47,8 +47,6 @@ pub const PARTS: [Part; 13] = [
     part("viola", "viola", [48, 91], 0.0, 1.0, Way::Bows(130.0)),
     part("cello", "cello", [36, 81], 0.0, 1.0, Way::Bows(170.0)),
     part("bass", "bass", [28, 67], 0.0, 1.0, Way::Bows(170.0)),
-    part("solocello", "solocello", [36, 81], 0.0, 1.0, Way::Bows(70.0)),
-    part("soloviola", "soloviola", [48, 91], 0.0, 1.0, Way::Bows(70.0)),
     part("guitar", "guitar", [38, 86], 24.0, 0.84, Way::Rings),
     part("harp", "harp", [24, 103], 42.0, 0.84, Way::Rings),
     part("celesta", "celesta", [60, 108], 14.0, 0.8, Way::Rings),
@@ -370,7 +368,7 @@ impl Reader {
             "lead" => self.lead = number(rest, word)? / 1000.0,
             "melody" => {
                 for w in rest.split_whitespace() {
-                    let (at, who) = w.split_once('=').ok_or("write it like: melody 1=right 9=solo")?;
+                    let (at, who) = w.split_once('=').ok_or("write it like: melody 1=right 9=cello")?;
                     let who = part_of(who).ok_or_else(|| format!("who is {who}?"))?;
                     self.piece.melody.push((self.beat(at)?, who));
                 }
