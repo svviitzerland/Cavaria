@@ -15,6 +15,7 @@ struct Hour {
     haze: [f32; 3],
     mist: [f32; 3],
     thick: f32,
+    reach: f32,
     even: [f32; 3],
     beam: [f32; 3],
     glow: [f32; 3],
@@ -81,6 +82,7 @@ impl Hour {
             haze: mix(self.haze, b.haze, t),
             mist: mix(self.mist, b.mist, t),
             thick: lerp(self.thick, b.thick, t),
+            reach: lerp(self.reach, b.reach, t),
             even: mix(self.even, b.even, t),
             beam: mix(self.beam, b.beam, t),
             glow: mix(self.glow, b.glow, t),
@@ -135,6 +137,7 @@ pub struct Now {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Debug, Default)]
 pub struct Air {
+    /// w how much air the eye goes through on its way to the far country, 1 on a clear day.
     pub sky: [[f32; 4]; 4],
     /// w how much mist there is.
     pub haze: [f32; 4],
@@ -210,7 +213,8 @@ impl Air {
             .mix(&clear.dimmed(1.0 / bright.max(0.02)), 0.12)
             .dimmed(bright * (1.0 - 0.3 * n.storm));
         let mut a = clear.mix(&grey, wet).mix(&TABLE.sand.dimmed(bright), sand * 0.7);
-        a.thick = (a.thick + n.fog * 0.5).min(1.25);
+        a.thick += n.fog * 1.5;
+        a.reach += n.fog * 5.0 + n.storm;
         // Fog has no colour of its own.
         let pale = lum(a.mist);
         a.haze = mix(a.haze, mix([pale; 3], a.mist, 0.5), n.fog * 0.6);
@@ -228,7 +232,7 @@ impl Air {
         let risen = |y: f32| smooth(8.0, -10.0, y - n.horizon) * through;
         let night = smooth(1.02, 1.12, at) * smooth(1.98, 1.90, at);
         Air {
-            sky: a.sky.map(|c| lit(c, 0.0)),
+            sky: a.sky.map(|c| lit(c, a.reach)),
             haze: lit(a.haze, a.thick),
             mist: lit(a.mist, a.stars * (1.0 - wet) * (1.0 - n.fog * 0.6)),
             even: lit(a.even, side),

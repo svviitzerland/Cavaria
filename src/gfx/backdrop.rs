@@ -10,6 +10,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec2, dvec2};
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
 
 /// Layers there can be at once: the sky, clouds, two countries, and what lies below the ground.
 pub const MOST: usize = 18;
@@ -143,59 +144,79 @@ struct Job {
     place: Place,
     layer: usize,
 }
-/// Strips that were painted before, packed. Who turns back sees the old land at once.
-#[derive(Default)]
+/// Strips that were painted before, packed. Who turns back sees the old land at once, and a new world has the land
+/// ready that was shown in the menu.
+static SHELF: Mutex<Shelf> = Mutex::new(Shelf(VecDeque::new()));
 struct Shelf(VecDeque<(Place, usize, [Vec<u8>; 2])>);
 impl Shelf {
-    /// As many as five countries have.
-    const ROOM: usize = 5 * LAYERS;
+    /// As many as six countries have.
+    const ROOM: usize = 6 * LAYERS;
 
-    fn strip(&mut self, place: Place, layer: usize) -> Strip {
-        let at = self.0.iter().position(|(p, l, _)| (*p, *l) == (place, layer));
-        let kept = at.and_then(|i| self.0.remove(i)).and_then(|kept| {
-            let [color, form] = [0, 1].map(|i| {
-                let raw = lz4_flex::decompress_size_prepended(&kept.2[i]).ok()?;
-                Some(raw.as_chunks().0.to_vec())
-            });
-            let strip = Strip { color: color?, form: form? };
-            self.0.push_back(kept);
-            Some(strip)
+    fn take(&mut self, place: Place, layer: usize) -> Option<Strip> {
+        let at = self.0.iter().position(|(p, l, _)| (*p, *l) == (place, layer))?;
+        let kept = self.0.remove(at)?;
+        let [color, form] = [0, 1].map(|i| {
+            let raw = lz4_flex::decompress_size_prepended(&kept.2[i]).ok()?;
+            Some(raw.as_chunks().0.to_vec())
         });
-        kept.unwrap_or_else(|| {
-            let strip = vista::paint(place, layer);
-            let pack = |v: &[[u8; 4]]| lz4_flex::compress_prepend_size(v.as_flattened());
-            self.0.push_back((place, layer, [pack(&strip.color), pack(&strip.form)]));
-            if self.0.len() > Self::ROOM {
-                self.0.pop_front();
-            }
-            strip
-        })
+        self.0.push_back(kept);
+        Some(Strip { color: color?, form: form? })
+    }
+    fn put(&mut self, place: Place, layer: usize, strip: &Strip) {
+        let pack = |v: &[[u8; 4]]| lz4_flex::compress_prepend_size(v.as_flattened());
+        self.0.push_back((place, layer, [pack(&strip.color), pack(&strip.form)]));
+        if self.0.len() > Self::ROOM {
+            self.0.pop_front();
+        }
     }
 }
-/// Paints strips on a thread of its own, one after the other.
-struct Painter {
-    ask: Sender<Job>,
-    done: Receiver<(Job, Strip)>,
-    /// It has a strip in hand.
+/// The strip of a place, from the shelf or painted now. That takes a third of a second or so.
+pub fn strip(place: Place, layer: usize) -> Strip {
+    let shelf = || SHELF.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = shelf().take(place, layer);
+    kept.unwrap_or_else(|| {
+        let strip = vista::paint(model(place), layer);
+        shelf().put(place, layer, &strip);
+        strip
+    })
+}
+
+/// Does one piece of work after the other on a thread of its own.
+pub struct Worker<J, R> {
+    ask: Sender<J>,
+    done: Receiver<(J, R)>,
     busy: bool,
 }
-impl Painter {
-    fn new() -> Self {
-        let (ask, asked) = channel::<Job>();
+impl<J: Copy + Send + 'static, R: Send + 'static> Worker<J, R> {
+    pub fn new(work: impl Fn(J) -> R + Send + 'static) -> Self {
+        let (ask, asked) = channel::<J>();
         let (tell, done) = channel();
         std::thread::spawn(move || {
-            let mut shelf = Shelf::default();
             for job in asked {
-                let strip = match job.sheet {
-                    Some(SKY_SHEET) => vista::clouds(job.place.seed, job.layer),
-                    _ => shelf.strip(job.place, job.layer),
-                };
-                if tell.send((job, strip)).is_err() {
+                if tell.send((job, work(job))).is_err() {
                     break;
                 }
             }
         });
-        Painter { ask, done, busy: false }
+        Worker { ask, done, busy: false }
+    }
+    /// Hands over a job, unless there is one in hand. So a change of plan costs at most one that nobody needs.
+    pub fn give(&mut self, job: J) {
+        if !self.busy {
+            self.busy = self.ask.send(job).is_ok();
+        }
+    }
+    /// The job that is done, if there is one. `wait` waits for the one in hand.
+    pub fn take(&mut self, wait: bool) -> Option<(J, R)> {
+        let got = if wait && self.busy { self.done.recv().ok() } else { self.done.try_recv().ok() };
+        self.busy &= got.is_none();
+        got
+    }
+}
+fn work(job: Job) -> Strip {
+    match job.sheet {
+        Some(SKY_SHEET) => vista::clouds(job.place.seed, job.layer),
+        _ => strip(job.place, job.layer),
     }
 }
 
@@ -217,7 +238,7 @@ pub struct Backdrop {
     pub patient: bool,
     /// The year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
     pub year: [f32; 4],
-    painter: Option<Painter>,
+    painter: Option<Worker<Job, Strip>>,
     lands: [Option<Up>; 2],
     clouds: Up,
     /// The country that is painted ahead, and how many of its strips are put by.
@@ -231,8 +252,10 @@ fn give(v: f64, up: f64, down: f64) -> f64 {
     let most = if v < 0.0 { up } else { down };
     most * (v / most).tanh()
 }
-/// Whole art pixels and the rest.
+/// Whole art pixels and the rest, in steps small enough for the eye and large enough for the shader's numbers. Else
+/// a rest just under one would come out as one.
 fn split(p: DVec2) -> ([f32; 2], [f32; 2]) {
+    let p = (p * 4096.0).round() / 4096.0;
     let whole = p.floor();
     (whole.as_vec2().into(), (p - whole).as_vec2().into())
 }
@@ -283,7 +306,7 @@ impl Backdrop {
                 let Some((sheet, shown)) = sheet.and_then(|n| Some((n, self.lands[n]?.shown[k]?))) else {
                     continue;
                 };
-                let st = vista::stand(place, k);
+                let st = vista::stand(model(place), k);
                 let pace = f64::from(st.pace);
                 // The border crosses the picture within some hundred tiles, and is softer the farther off it is.
                 let edge = half.x + (s.border - s.at.x) * pace.max(0.5);
@@ -292,10 +315,10 @@ impl Backdrop {
                 if bordered && hidden {
                     continue;
                 }
-                let foot = horizon + f64::from(st.foot) + give(up * pace * 0.16, 24.0, 60.0);
+                let foot = horizon + f64::from(st.foot) + give(up * pace * 0.14, 24.0, 60.0);
                 let x = (s.at.x * pace - half.x + start(place, k)).rem_euclid(vista::W as f64);
                 let mut l = Lay::new(Kind::Land, dvec2(x, vista::H as f64 - foot));
-                (l.slot, l.foot, l.haze) = (k as f32, st.foot, lost(st.haze, k, &s.now));
+                (l.slot, l.foot, l.haze) = (k as f32, st.foot, st.haze);
                 l.shown = smooth(0.0, 1.0, shown);
                 (l.year, l.tone) = fit(place.land, self.year);
                 if bordered {
@@ -316,7 +339,7 @@ impl Backdrop {
                 - half.x;
             let at = dvec2(x.rem_euclid(vista::W as f64), vista::H as f64 - horizon);
             let mut l = Lay::new(Kind::Cloud, at);
-            (l.slot, l.haze, l.shown) = (k as f32, [0.35, 0.40, 0.10][k], smooth(0.0, 1.0, shown));
+            (l.slot, l.haze, l.shown) = (k as f32, [0.10, 0.34, 0.08][k], smooth(0.0, 1.0, shown));
             self.push(l, Some(SKY_SHEET));
         }
         // The stars turn a little in a night.
@@ -361,15 +384,10 @@ impl Backdrop {
         if self.ahead.0 != s.beyond {
             self.ahead = (s.beyond, 0);
         }
-        // One strip at a time, so that a change of plan costs at most one that nobody needs.
         while let Some(job) = self.next(want) {
-            let painter = self.painter.get_or_insert_with(Painter::new);
-            if !painter.busy {
-                painter.busy = painter.ask.send(job).is_ok();
-            }
-            let got = if self.patient { painter.done.recv().ok() } else { painter.done.try_recv().ok() };
-            let Some((job, strip)) = got else { break };
-            painter.busy = false;
+            let painter = self.painter.get_or_insert_with(|| Worker::new(work));
+            painter.give(job);
+            let Some((job, strip)) = painter.take(self.patient) else { break };
             let Some(sheet) = job.sheet else {
                 self.ahead.1 += usize::from(self.ahead.0 == Some(job.place));
                 continue;
@@ -402,15 +420,17 @@ impl Backdrop {
     }
 }
 
-/// How the paintings are made to fit a country that has none of its own yet: its share of the year, and a tone
-/// over all of it. Behind snow lies snow, behind sand lies sand.
+/// The place whose painting is taken. The high peaks have none of their own yet and stand in the snow.
+fn model(p: Place) -> Place {
+    Place { land: if p.land == 6 { 1 } else { p.land }, ..p }
+}
+/// How the woods are made to fit a country that has no painting of its own yet: its share of the year, and a tone
+/// over all of it. Behind sand lies sand.
 fn fit(land: u8, year: [f32; 4]) -> ([f32; 4], [f32; 4]) {
     let (least, tone) = match land {
-        1 | 6 => ([0.0, 0.0, 0.0, 0.88], [0.0; 4]),
-        2 => ([0.0, 1.0, 0.0, 0.0], [0.0; 4]),
         3 => ([0.0, 0.0, 1.0, 0.0], [0.80, 0.56, 0.29, 0.85]),
-        4 => ([0.0, 0.5, 0.2, 0.0], [0.42, 0.25, 0.28, 0.35]),
-        5 => ([0.0, 0.2, 0.3, 0.0], [0.24, 0.27, 0.17, 0.30]),
+        4 => ([0.0, 0.5, 0.0, 0.0], [0.42, 0.25, 0.28, 0.35]),
+        5 => ([0.0, 0.2, 0.0, 0.0], [0.24, 0.27, 0.17, 0.30]),
         7 => ([0.0, 0.0, 1.0, 0.0], [0.23, 0.21, 0.22, 0.75]),
         _ => ([0.0; 4], [0.0; 4]),
     };
@@ -418,19 +438,13 @@ fn fit(land: u8, year: [f32; 4]) -> ([f32; 4], [f32; 4]) {
 }
 
 /// Where in a layer's strip the middle of the world is, in whole art pixels. Another place, another view.
-fn start(p: Place, layer: usize) -> f64 {
+pub fn start(p: Place, layer: usize) -> f64 {
     let mut n = p.seed;
     for v in [u64::from(p.land), u64::from(p.stretch as u32), layer as u64] {
         n = (n ^ v).wrapping_add(0x9E37_79B9_7F4A_7C15).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         n ^= n >> 29;
     }
     (n >> 20) as u32 as usize as f64 % vista::W as f64
-}
-
-/// How much of a layer is lost in the air. Fog and rain take the far ones first.
-fn lost(haze: f32, layer: usize, now: &Now) -> f32 {
-    let far = [1.0, 0.85, 0.62, 0.40, 0.22][layer.min(4)];
-    1.0 - (1.0 - haze) * (-(now.fog * 1.7 + now.rain * 0.55 + now.storm * 0.25) * far).exp()
 }
 
 #[cfg(test)]
@@ -543,13 +557,20 @@ mod tests {
 
     #[test]
     fn what_was_painted_is_kept() {
-        let mut shelf = Shelf::default();
-        let was = shelf.strip(place(0), 0);
-        assert_eq!(shelf.0.len(), 1);
-        let again = shelf.strip(place(0), 0);
-        let new = vista::paint(place(0), 0);
-        assert!(was.color == again.color && was.form == again.form && was.color == new.color);
-        assert_eq!(shelf.0.len(), 1);
+        let mut shelf = Shelf(VecDeque::new());
+        assert!(shelf.take(place(0), 0).is_none());
+        let new = strip(place(0), 0);
+        shelf.put(place(0), 0, &new);
+        let again = shelf.take(place(0), 0).expect("it was put there");
+        assert!(new.color == again.color && new.form == again.form);
+        assert!(shelf.take(place(1), 0).is_none() && shelf.take(place(0), 1).is_none());
+        // What was not looked at for longest goes first.
+        let none = Strip { color: Vec::new(), form: Vec::new() };
+        for stretch in 1..100 {
+            shelf.put(Place { stretch, ..place(0) }, 0, &none);
+        }
+        assert_eq!(shelf.0.len(), Shelf::ROOM);
+        assert!(shelf.take(place(0), 0).is_none());
     }
 
     #[test]

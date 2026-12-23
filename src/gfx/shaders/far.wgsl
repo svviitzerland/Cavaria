@@ -48,15 +48,6 @@ fn halo(p: vec2f) -> vec3f {
   return a.beam.rgb * (0.30 * exp(-s / 12.0) + 0.16 * exp(-s / 70.0)) * a.sun.z
        + vec3f(0.10, 0.12, 0.17) * (exp(-m / 10.0) + 0.4 * exp(-m / 50.0)) * a.moon.z;
 }
-// The underside of a closed cover of cloud: long low folds, closer together towards the horizon.
-fn ceiling(p: vec2f) -> f32 {
-  let up = max(far.air.beam.w - p.y, 0.0);
-  let far_off = 160.0 / (up + 34.0);
-  let x = p.x + g.bolt.w * 3.0 + g.time * 1.5;
-  let fold = vnoise(vec2f(x / 210.0, far_off * 3.4)) * 0.60 + vnoise(vec2f(x / 74.0 + 9.0, far_off * 8.0)) * 0.28
-           + vnoise(vec2f(x / 27.0 + 4.0, far_off * 17.0)) * 0.12;
-  return (fold - 0.5) * smoothstep(0.0, 60.0, up);
-}
 
 // Lightning: a jagged stroke from the clouds to the land, with one fork.
 fn jag(y: f32, seed: f32) -> f32 {
@@ -83,25 +74,34 @@ fn stroke(p: vec2f) -> vec3f {
   return vec3f(1.6, 1.7, 2.4) * v * s;
 }
 
-fn dome(q: vec2f, p: vec2f) -> vec3f {
+// The sky without any light in it.
+fn sky(p: vec2f) -> vec3f {
   let s = far.air.sky;
   let t = clamp(p.y / far.air.beam.w, 0.0, 1.0);
   var c = mix(s[0].rgb, s[1].rgb, smoothstep(-0.15, 0.42, t));
   c = mix(c, s[2].rgb, clamp((t - 0.42) / 0.34, 0.0, 1.0));
   c = mix(c, s[3].rgb, smoothstep(0.76, 1.02, t));
-  c *= 1.0 + ceiling(p) * 0.80 * far.air.glow.w;
-  return c + glow_at(p) + stars(q, p) + halo(p) + stroke(p);
+  return c + glow_at(p);
+}
+fn dome(q: vec2f, p: vec2f) -> vec3f {
+  return sky(p) + stars(q, p) + halo(p) + stroke(p);
 }
 
-// A strip of clouds. Thin ones let the sky behind them through.
-fn cloud(l: Lay, q: vec2f) -> vec4f {
+// A strip of clouds. Its last row lies on the horizon. The lower they are the more they sink into the sky behind
+// them. `form` holds the deck of a rain front besides: its cover and its light. It closes as far as it rains.
+fn cloud(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   let size = vec2i(textureDimensions(ink));
-  let at = vec2i(i32(q.x) % size.x, i32(q.y));
-  if (at.y < 0 || at.y >= size.y) { return vec4f(0.0); }
+  let at = vec2i(i32(q.x) % size.x, max(i32(q.y), 0));
+  if (at.y >= size.y) { return vec4f(0.0); }
   let c = textureLoad(ink, at, i32(l.slot), 0);
   let f = textureLoad(form, at, i32(l.slot), 0);
-  let v = c.rgb * shine(mix(f.r, f.g, far.air.even.w)) * (1.0 - l.haze) + far.air.haze.rgb * l.haze * 0.5;
-  return vec4f(v, 1.0 - l.haze * 0.5) * c.a * l.shown;
+  let wet = far.air.glow.w;
+  let low = 1.0 - smoothstep(0.0, 60.0, f32(size.y - 1 - at.y));
+  let v = mix(c.rgb * shine(mix(f.r, f.g, far.air.even.w)), sky(p), min(l.haze + 0.5 * low, 1.0));
+  let heap = c.a * (1.0 - 0.85 * wet);
+  let grey = mix(far.air.sky[0].rgb, far.air.sky[3].rgb, f.a * 1.25) * (0.55 + 0.75 * f.a);
+  let deck = f.b * wet;
+  return vec4f(mix(v * heap, grey, deck), 1.0 - (1.0 - heap) * (1.0 - deck)) * l.shown;
 }
 
 // ---------------- Land ----------------
@@ -122,6 +122,18 @@ fn share(l: Lay, x: f32) -> f32 {
   let m = smoothstep(-l.soft, l.soft, (x - l.edge) * l.side);
   return select(m, 1.0, l.side == 0.0);
 }
+// How much of a layer the air takes, `over` rows over the horizon. The way through the air counts: rain takes the
+// ridges and hardly touches the trees next to us. Under the horizon the land is the nearer the lower it lies.
+fn veil(l: Lay, over: f32) -> f32 {
+  let near = 1.0 / (1.0 + max(-over, 0.0) / (l.foot * 1.2 + 20.0));
+  return 1.0 - pow(1.0 - l.haze, far.air.sky[0].w * near);
+}
+// Mist in the low country, thickest at the horizon, thinner with the height and with the nearness.
+fn mist(l: Lay, over: f32) -> f32 {
+  let most = 1.0 - pow(1.0 - l.haze, 2.6 * far.air.haze.w);
+  let above = exp(-pow(max(over, 0.0) / (20.0 + l.foot * 0.08), 1.4));
+  return most * above / (1.0 + max(-over, 0.0) / (12.0 + l.foot * 0.14));
+}
 fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   let size = vec2i(textureDimensions(ink));
   let row = i32(q.y);
@@ -131,13 +143,16 @@ fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   let k = c.a * share(l, p.x) * l.shown;
   if (k <= 0.0) { return vec4f(0.0); }
   let f = textureLoad(form, at, i32(l.slot), 0);
+  // Trees that shed their leaves grow thin, clump by clump.
+  if (f.a > 0.99 && vnoise(vec2f(at) / 3.0) < l.year.z * 0.68) { return vec4f(0.0); }
   let glow = glow_at(p) * 0.8;
   var v = year(c.rgb, l.year, l.tone, f.a, f.b) * shine(mix(f.r, f.g, far.air.even.w));
-  // Air between, then mist that lies thick at the feet of each layer. Under them there is nothing else.
-  v = mix(v, far.air.haze.rgb + glow, l.haze);
+  // Air between, then mist. Under the last row there is nothing else.
   let up = f32(size.y - 1 - row);
-  let lies = exp(-pow(max(up, 0.0) / (14.0 + l.foot * 0.16), 2.0)) * far.air.haze.w;
-  v = mix(v, far.air.mist.rgb + glow, max(min(lies, 0.96), smoothstep(0.0, 36.0, -up)));
+  // Rain clouds hang low, and what reaches up to them takes their colour.
+  let dark = 1.0 - 0.45 * far.air.glow.w * smoothstep(5.0, 120.0, up - l.foot);
+  v = mix(v, far.air.haze.rgb * dark + glow, veil(l, up - l.foot));
+  v = mix(v, far.air.mist.rgb + glow, max(mist(l, up - l.foot), smoothstep(0.0, 36.0, -up)));
   return vec4f(v, 1.0) * k;
 }
 
@@ -146,7 +161,7 @@ fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   let q = floor(v.pos.xy) + l.whole;
   let p = v.pos.xy - l.frac;
   switch i32(l.kind) {
-    case CLOUD: { return cloud(l, q); }
+    case CLOUD: { return cloud(l, q, p); }
     case LAND: { return land(l, q, p); }
     default: { return vec4f(dome(q, p), 1.0); }
   }

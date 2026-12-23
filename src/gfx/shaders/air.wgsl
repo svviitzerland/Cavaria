@@ -1,6 +1,6 @@
 // The air of this moment and the list of far layers (air.rs, backdrop.rs).
 struct Air {
-  sky: array<vec4f, 4>, // from overhead down to the horizon
+  sky: array<vec4f, 4>, // from overhead down to the horizon, w how much air there is on the way to the far country
   haze: vec4f, // the air between here and there, w how much mist there is
   mist: vec4f, // what lies low, w how many stars show
   even: vec4f, // light from the whole sky, w 0 when the beam comes from the west .. 1 from the east

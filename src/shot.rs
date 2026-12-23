@@ -92,6 +92,7 @@ fn quiet_client() -> Client {
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
     c.frame.far.patient = true;
+    c.state.glimpses.patient = true;
     c
 }
 fn teleport(g: &mut Game, s: &mut Studio, x: i32, y: i32) {

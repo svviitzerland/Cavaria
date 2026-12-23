@@ -1,6 +1,7 @@
 //! Title screen, worlds, new world, loading, pause menu, settings and help.
 use super::pen::{BAD, DIM, GOLD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::servers::{self, ConnView, Form, Servers};
+use crate::gfx::glimpse::{Glimpses, H, HORIZON, Home, W};
 use crate::sim::game::Game;
 use crate::sim::worldgen::{Preview, preview};
 use glam::{Vec2, vec2};
@@ -157,6 +158,8 @@ pub struct MenuState {
     pub load: LoadView,
     /// The seed the preview was made for, and the preview.
     seen: Option<(String, Preview)>,
+    /// What lies behind the homes that are shown.
+    pub glimpses: Glimpses,
     pub servers: Servers,
     pub servers_changed: bool,
     pub form: Form,
@@ -360,7 +363,7 @@ fn country(c: u8) -> ([u8; 4], [u8; 4], Rgb, Option<Rgb>) {
 
 /// The surface around home as a little painted strip: sky, hills, woods and the hearth's glow.
 /// `part` is how much of the land around home to show, 0 to 1.
-fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
+fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32, far: &mut Glimpses) {
     p.solid(r, [16, 10, 18]);
     let r = r.inset(2.0);
     let (top, bottom, _, _) = country(v.climate);
@@ -380,16 +383,13 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
     let lo = h.iter().copied().fold(f32::MAX, f32::min);
     let cw = r.w / n as f32;
     let deep = (r.y + r.h * 0.84).round();
-    let k = r.h * 0.6 / 70.0;
-    let sy = |g: f32| (r.y + r.h * 0.42 + (g - lo) * k).round();
-    // Far hills first: the same land, raised and paled by distance.
-    let far: Rgb =
-        std::array::from_fn(|j| ((i32::from(top[j]) + i32::from(bottom[j]) * 2) / 3 - 34).max(0) as u8);
-    for i in 0..n {
-        let x0 = (r.x + i as f32 * cw).round();
-        let x1 = (r.x + (i + 1) as f32 * cw).round();
-        let y = sy(h[(i * 7 / 5 + n / 3) % n]) - r.h * 0.16;
-        p.solid(rect(x0, y, x1 - x0, deep - y), far);
+    // The ground lies low, so that one sees the land behind it.
+    let k = r.h * 0.34 / 70.0;
+    let sy = |g: f32| (r.y + r.h * 0.60 + (g - lo) * k).round();
+    // The far land first, as it will be seen from home. Until it is painted there is only haze.
+    if let Some((blocks, up)) = far.of(Home { seed: v.seed, land: v.climate, x: v.home }, p.time) {
+        let horizon = sy(h[n / 2]) - cw * 3.0;
+        behind(p, Rect { h: deep - r.y, ..r }, (blocks, up), n, horizon);
     }
     for i in 0..n {
         let x0 = (r.x + i as f32 * cw).round();
@@ -401,8 +401,8 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
         if let Some(t) = tree
             && hsh.is_multiple_of(5)
         {
-            let th = (r.h * 0.07).max(4.0) + (hsh % 3) as f32 * 2.0;
-            let tw = (r.h * 0.035).max(2.0).round();
+            let th = (r.h * 0.05).max(3.0) + (hsh % 3) as f32;
+            let tw = (r.h * 0.02).max(1.0).round();
             let tx = (f32::midpoint(x0, x1) - tw * 0.5).round();
             p.solid(rect(tx, y - th, tw, th), t);
             p.solid(rect(tx - tw * 0.5, y - th * 0.55, tw * 2.0, th * 0.45), t);
@@ -416,6 +416,30 @@ fn land(p: &mut Pen, r: Rect, v: &Preview, part: f32) {
     let (hx, hy) = (r.x + (mid as f32 + 0.5) * cw, sy(h[mid]));
     p.glow(vec2(hx, hy - 3.0), r.h * 0.2, [255, 170, 80, 210]);
     p.solid(rect(hx - 2.0, hy - 4.0, 4.0, 4.0), [255, 236, 170]);
+}
+
+/// The far land in the middle `n` columns of `r`. Blocks of one colour that lie on each other are drawn as one.
+fn behind(p: &mut Pen, r: Rect, (blocks, up): (&[[u8; 4]], f32), n: usize, horizon: f32) {
+    let size = r.w / n as f32;
+    let row = |y: usize| (horizon + (y as f32 - HORIZON as f32) * size).round().max(r.y);
+    for i in 0..n.min(W) {
+        let (x0, x1) = ((r.x + i as f32 * size).round(), (r.x + (i + 1) as f32 * size).round());
+        let of = |y: usize| blocks[y * W + (W - n.min(W)) / 2 + i];
+        let mut from = 0;
+        for y in 1..=H {
+            if y < H && of(y) == of(from) {
+                continue;
+            }
+            let [red, green, blue, cover] = of(from);
+            // Below the last row the land goes on.
+            let end = if y == H { r.y + r.h } else { row(y) };
+            if cover > 0 && end > row(from) {
+                let all = (f32::from(cover) * up) as u8;
+                p.fill(rect(x0, row(from), x1 - x0, end - row(from)), [red, green, blue, all]);
+            }
+            from = y;
+        }
+    }
 }
 
 /// A cross for letting a world go.
@@ -523,7 +547,7 @@ pub fn draw(
                 if let Some(s) = &slot {
                     let thumb = rect(r.x + 10.0, r.y + 10.0, 120.0, 60.0);
                     match &s.land {
-                        Some(v) => land(p, thumb, v, 0.4),
+                        Some(v) => land(p, thumb, v, 0.4, &mut st.glimpses),
                         None => p.solid(thumb, [24, 17, 30]),
                     }
                     p.text(r.x + 148.0, r.y + 10.0, 30.0, &s.name, if s.broken { BAD } else { INK });
@@ -601,7 +625,7 @@ pub fn draw(
             let strip = rect(f.x + 30.0, f.y + 72.0, f.w - 60.0, 150.0);
             let pv = st.preview().cloned();
             if let Some(v) = &pv {
-                land(p, strip, v, 1.0);
+                land(p, strip, v, 1.0, &mut st.glimpses);
             } else {
                 p.solid(strip, [16, 10, 18]);
                 p.gradient(strip.inset(2.0), [40, 30, 52, 255], [24, 17, 30, 255]);
