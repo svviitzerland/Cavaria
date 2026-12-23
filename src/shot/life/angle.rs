@@ -69,13 +69,16 @@ fn side_by_side(
     crowd(g, ways.len());
     let still = Input { aim: g.player.body.center(), ..Input::default() };
     let place = |n: usize| x - 12 + 7 * n as i32;
+    // Earth behind all of the water, as in a pond that was always there.
+    let earth = (4..16).map(|dy| g.world.wall(x, y + dy)).find(|w| *w != 0).unwrap_or(0);
     for n in 0..ways.len() {
         for (dx, dy) in (2..=4).flat_map(|dx| (1..4).map(move |dy| (dx, dy))) {
             g.world.set(place(n) + dx, y + dy, tile::AIR);
             g.world.set_liquid(place(n) + dx, y + dy, 255, false);
+            g.world.put_wall(place(n) + dx, y + dy, earth);
         }
     }
-    let mut run = |g: &mut Game, s: &mut Studio, ticks: usize| {
+    let run = |g: &mut Game, s: &mut Studio, ticks: usize| {
         for _ in 0..ticks {
             for (n, k) in g.kin.iter_mut().enumerate().take(ways.len()) {
                 k.reset_task();

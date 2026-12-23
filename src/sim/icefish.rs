@@ -27,7 +27,7 @@ pub const ROAM: f32 = 6.5;
 const SNAG: f32 = 0.85;
 const AWAY: f32 = 1.6;
 /// What a second of hard sawing at the rim takes off a line, and how much less a worn out one holds.
-const WEAR: f32 = 0.07;
+const WEAR: f32 = 0.6;
 const WORN: f32 = 0.4;
 /// Ticks between two blows at the rim, and columns a friend gets through in a second.
 const BLOW: u64 = 24;
