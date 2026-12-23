@@ -32,6 +32,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// How long joining may take, including receiving the world.
@@ -179,7 +180,10 @@ struct Conn {
     out: Sender<Vec<u8>>,
     rx: Receiver<Result<Down, String>>,
     stream: TcpStream,
+    writer: JoinHandle<()>,
 }
+/// The longest a goodbye may take, on a line that no longer answers.
+const FAREWELL: Duration = Duration::from_millis(400);
 
 struct Rejoin {
     since: Instant,
@@ -379,7 +383,7 @@ fn open(
     let (out, queue) = channel::<Vec<u8>>();
     let mut w = BufWriter::new(stream.try_clone()?);
     let sent = bytes_out.clone();
-    std::thread::spawn(move || {
+    let writer = std::thread::spawn(move || {
         let mut pinged = Instant::now().checked_sub(HEARTBEAT).unwrap_or_else(Instant::now);
         loop {
             let mut frames = match queue.recv_timeout(HEARTBEAT / 2) {
@@ -400,7 +404,7 @@ fn open(
             }
         }
     });
-    Ok(Conn { out, rx, stream: stream.try_clone()? })
+    Ok(Conn { out, rx, stream: stream.try_clone()?, writer })
 }
 
 /// Joining in the background, so an interface can show "Connecting..." and offer Cancel.
@@ -542,9 +546,20 @@ impl Remote {
     pub fn leave(&mut self) {
         self.send(&Up::Bye);
         if let Some(c) = self.conn.take() {
-            // Let the writer deliver the goodbye before the socket closes.
+            // The goodbye goes out, and the server hangs up when it has read it. Closing before that can
+            // throw the goodbye away, and the server would keep the seat for somebody who left.
             drop(c.out);
-            std::thread::sleep(Duration::from_millis(20));
+            let until = Instant::now() + FAREWELL;
+            while !c.writer.is_finished() && Instant::now() < until {
+                while c.rx.try_recv().is_ok() {}
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let _ = c.stream.shutdown(Shutdown::Write);
+            while let Ok(Ok(_)) = c.rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                if Instant::now() >= until {
+                    break;
+                }
+            }
             let _ = c.stream.shutdown(Shutdown::Both);
         }
         if let Some(j) = self.rejoin.take().and_then(|r| r.joining) {
@@ -1072,7 +1087,8 @@ mod tests {
         let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = TcpStream::connect(door.local_addr().unwrap()).unwrap();
         let (tx, rx) = channel();
-        (Remote { conn: Some(Conn { out: channel().0, rx, stream }), ..offline() }, tx)
+        let writer = std::thread::spawn(|| {});
+        (Remote { conn: Some(Conn { out: channel().0, rx, stream, writer }), ..offline() }, tx)
     }
 
     /// The ground of a far place comes just ahead of the word that we are there, and is never sent
