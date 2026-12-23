@@ -125,14 +125,18 @@ impl Game {
     pub(super) fn lay_way(&mut self, i: usize, from: P, s: Situation) -> bool {
         let Some(w) = self.ext.mind.way.clone() else { return false };
         let late = s.dusk || s.evening || s.night || s.hungry;
-        if late || self.taken(i, w.to) || !self.wood_for_ways() {
+        if late || self.taken(i, w.to) || self.shunned(w.from) || !self.wood_for_ways() {
             return false;
         }
         let side = if w.to.0 > self.world.hearth.0 { "east" } else { "west" };
         let why = format!("a cliff shuts the land in to the {side}");
         if apart(from, w.from) > NEAR && apart(from, w.to) > NEAR + BEYOND {
             let Some(r) = self.way(from, w.from, 6000, |p| apart(p, w.from) <= 2) else {
-                self.ext.mind.way = None;
+                // A house going up may stand in between today: they look again in a while, and give the
+                // way up only when nobody has laid anything for a day.
+                if !self.ext.brain.refused.get() {
+                    self.skip(w.from);
+                }
                 return false;
             };
             let me = &mut self.kin[i];

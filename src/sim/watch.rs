@@ -408,9 +408,7 @@ impl Game {
         let it = if self.stores.get(it) > 0 { it } else { nice[n as usize % 3] };
         if self.stores.get(it) == 0 {
             let r = super::db::db().recipes.iter().position(|r| r.out == it && self.station_near_home(r.at));
-            return r.is_some_and(|r| {
-                self.may_spend(&super::db::db().recipes[r].needs, 1) && self.kin_craft(i, from, r)
-            });
+            return r.is_some_and(|r| self.may_make(r) && self.kin_craft(i, from, r));
         }
         if !self.can_place(it, p.0, p.1, false) {
             self.skip(p);

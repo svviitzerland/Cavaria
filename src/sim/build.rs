@@ -190,7 +190,8 @@ fn is_done(w: &World, p: P, s: Step) -> bool {
             let light = |t| tile_def(t).light.iter().sum::<f32>() > 0.9;
             t == want
                 || want == tile::DOOR && t == tile::DOOR_OPEN
-                || tile_def(want).solid && tile_def(t).solid
+                // A block in the doorway is no door: it would shut the room for good.
+                || want != tile::DOOR && tile_def(want).solid && tile_def(t).solid
                 || light(want) && light(t)
                 || !tile_def(want).solid && t != tile::AIR && !tile_def(t).frail
         }
@@ -568,8 +569,10 @@ impl Game {
     pub fn is_back(&self, p: P) -> bool {
         self.own_plan(p)
             && self.ext.mind.site.as_ref().is_some_and(|s| {
-                let done_floor = !s.dug && (s.at.0..s.at.0 + s.w).contains(&p.0);
-                done_floor && (s.at.1 - TALL + 1..=s.at.1).contains(&p.1) && self.world.wall(p.0, p.1) == 0
+                let inside =
+                    (s.at.0..s.at.0 + s.w).contains(&p.0) && (s.at.1 - TALL + 1..=s.at.1).contains(&p.1);
+                let doorway = p.1 == s.at.1 && (p.0 == s.at.0 - 1 || p.0 == s.at.0 + s.w);
+                !s.dug && (inside || doorway) && self.world.wall(p.0, p.1) == 0
             })
     }
     /// May the Kin use one more of this for work of their own?
@@ -635,9 +638,10 @@ impl Game {
         }
         // What can be made right now goes before what must be gathered for.
         let ready = |it: ItemId| {
-            db().recipes
-                .iter()
-                .any(|r| r.out == it && self.station_near_home(r.at) && self.may_spend(&r.needs, 1))
+            (0..db().recipes.len()).any(|n| {
+                let r = &db().recipes[n];
+                r.out == it && self.station_near_home(r.at) && self.may_make(n)
+            })
         };
         need.sort_by_key(|n| !ready(n.0));
         for (it, n) in need {
@@ -970,6 +974,15 @@ mod tests {
                         g.world.put(x + 2, y + 3, tile::AIR);
                     }
                 }
+                g.ext.mind.site = Some(s.clone());
+                for (p, st) in s.phases().into_iter().flatten() {
+                    if matches!(st, Step::Back(_)) && g.world.wall(p.0, p.1) == 0 {
+                        g.ext.mind.plans.insert(p);
+                        assert!(g.is_back(p), "seed {seed}: {p:?} would be shut with a block, {s:?}");
+                    }
+                }
+                g.ext.mind.plans.clear();
+                g.ext.mind.site = None;
                 raise_backwards(&mut g, &s);
                 assert_eq!(gaps(&g.world, &s), [], "seed {seed}: {s:?}");
             }

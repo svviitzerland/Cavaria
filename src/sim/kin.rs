@@ -1189,13 +1189,13 @@ impl Game {
         // Rock, trees and marked blocks may be worked hanging on; anything else from a floor.
         let (k, d) = (self.world.get(t.0, t.1), tile_def(self.world.get(t.0, t.1)));
         let grip = d.solid || d.choppable || d.frail || k == tile::AIR || self.marks.contains_key(&t);
-        // Searches from the same 8 by 8 stretch to the same spot fail alike. Marked spots are
-        // not remembered: a way to them is often made by building or digging first.
+        // Searches from the same 8 by 8 stretch to the same spot fail alike. A marked spot is remembered for
+        // a moment only, as a way to it is often made by building or digging: just long enough that a
+        // think cut short goes on with that, and does not spend its room on the same vain search again.
         let area = (from.0 >> 3, from.1 >> 3);
         let tick = self.tick;
         let marked = self.marks.contains_key(&t);
-        if !marked && self.ext.brain.unreached.borrow().iter().any(|u| u.0 == t && u.1 == area && u.2 > tick)
-        {
+        if self.ext.brain.unreached.borrow().iter().any(|u| u.0 == t && u.1 == area && u.2 > tick) {
             return None;
         }
         let spots = self.work_spots();
@@ -1215,8 +1215,9 @@ impl Game {
         // a player asked for it or it brings them home.
         let r = r.filter(|r| r.len() <= self.worth(from, t));
         // Remember a real failure, not one refused for the tick's budget.
-        if r.is_none() && !marked && !self.ext.brain.cut.get() {
-            self.ext.brain.unreached.borrow_mut().push((t, area, tick + UNREACHED_FOR));
+        if r.is_none() && !self.ext.brain.refused.get() {
+            let long = if marked { u64::from(super::brain::CUTS) } else { UNREACHED_FOR };
+            self.ext.brain.unreached.borrow_mut().push((t, area, tick + long));
         }
         r
     }
@@ -1284,11 +1285,7 @@ impl Game {
             }
             // Never strand anyone: others come for them (aims.rs), and where nobody can, home calls
             // them back after a while. Counted apart from `work`, which any chat or stroll at the
-            // bottom of a chasm starts again. A search cut short for the tick's
-            // budget is no failure as long as the thought comes back in the next one.
-            if self.ext.brain.cut.get() && self.kin[i].gear.cuts < 2 * super::brain::CUTS {
-                return false;
-            }
+            // bottom of a chasm starts again.
             let k = &mut self.kin[i];
             k.think("I cannot find the way home.");
             k.gear.lost = k.gear.lost.saturating_add(1);

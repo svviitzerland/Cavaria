@@ -691,7 +691,7 @@ impl Game {
                 .collect();
             rs.sort_unstable();
             for (_, r) in rs {
-                if making && self.may_spend(&db().recipes[r].needs, 1) {
+                if making && self.may_make(r) {
                     continue;
                 }
                 if self.craft_or_gather(i, from, r, t == Tool::Axe, 2) {
@@ -740,13 +740,13 @@ impl Game {
     /// can itself be made from what they can spare. Never gathers.
     fn craft_chain(&mut self, i: usize, from: P, r: usize, depth: u8) -> bool {
         let rec = &db().recipes[r];
-        if self.may_spend(&rec.needs, 1) {
+        if self.may_make(r) {
             return self.kin_craft(i, from, r);
         }
         if depth == 0 {
             return false;
         }
-        let keep = |it: ItemId| kin_data().keep(it) + self.ordered(it);
+        let keep = |it: ItemId| self.floor_for(r, it);
         let short: Vec<ItemId> =
             rec.needs.iter().filter(|(it, n)| self.stores.get(*it) < n + keep(*it)).map(|s| s.0).collect();
         short.into_iter().any(|it| {
@@ -761,10 +761,10 @@ impl Game {
     /// can get. Only the floor the player keeps (`kin.ron`) is never touched.
     pub(super) fn craft_or_gather(&mut self, i: usize, from: P, r: usize, hands: bool, depth: u8) -> bool {
         let rec = &db().recipes[r];
-        if self.may_spend(&rec.needs, 1) {
+        if self.may_make(r) {
             return self.kin_craft(i, from, r);
         }
-        let keep = |it: ItemId| kin_data().keep(it) + self.ordered(it);
+        let keep = |it: ItemId| self.floor_for(r, it);
         let short: Vec<(ItemId, u32)> = rec
             .needs
             .iter()
@@ -1192,7 +1192,7 @@ impl Game {
             // Never drain one stock line to fill another: what goes in must stay the fuller of
             // the two.
             let spare = |g: &Game, r: usize| {
-                g.may_spend(&db().recipes[r].needs, 1)
+                g.may_make(r)
                     && db().recipes[r].needs.iter().all(|(n, k)| {
                         let line = g.want(*n).line;
                         let left = g.stores.get(*n).saturating_sub(*k);
@@ -1242,9 +1242,7 @@ impl Game {
             if open && self.stores.get(item::FARMSOIL) == 0 {
                 let rec =
                     db().recipes.iter().position(|r| r.out == item::FARMSOIL && self.station_near_home(r.at));
-                return rec.is_some_and(|r| {
-                    self.may_spend(&db().recipes[r].needs, 1) && self.kin_craft(i, from, r)
-                });
+                return rec.is_some_and(|r| self.may_make(r) && self.kin_craft(i, from, r));
             }
             let Some(r) = self.route_beside(from, p, 3000) else {
                 self.skip(p);

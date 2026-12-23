@@ -9,6 +9,9 @@ use glam::Vec2;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+/// Fibre in a coat stuffed with grass, the most any warm thing takes.
+const ONE_COAT: u32 = 14;
+
 /// Why a Kin left something alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Never {
@@ -242,6 +245,23 @@ impl Game {
     pub fn may_spend(&self, needs: &[(ItemId, u32)], times: u32) -> bool {
         let k = kin_data();
         needs.iter().all(|(it, n)| self.stores.get(*it) >= n * times + k.keep(*it) + self.ordered(*it))
+    }
+
+    /// What stays in the Stores when the Kin make recipe `r` for themselves. Something warm for a person who has
+    /// none goes before the player's floor, and before the next warm thing is sewn nothing else but a tool takes
+    /// the fibre for it.
+    pub(super) fn floor_for(&self, r: usize, it: ItemId) -> u32 {
+        let out = db().recipes[r].out;
+        if super::feel::CLOTHES[..2].contains(&out) {
+            return self.ordered(it);
+        }
+        let sew = it == item::FIBER && super::db::item_def(out).kind.tool().is_none();
+        let sew = if sew { self.to_sew().min(ONE_COAT) } else { 0 };
+        kin_data().keep(it) + self.ordered(it) + sew
+    }
+    /// Can the Kin make recipe `r` for themselves from what the Stores can spare?
+    pub(super) fn may_make(&self, r: usize) -> bool {
+        db().recipes[r].needs.iter().all(|(it, n)| self.stores.get(*it) >= n + self.floor_for(r, *it))
     }
 
     /// How much of an item the player's station orders will take.

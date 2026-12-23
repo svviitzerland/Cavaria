@@ -527,7 +527,7 @@ impl Game {
             if self.kin.iter().any(|k| matches!(k.task, Task::Cook(r) if rs.contains(&usize::from(r)))) {
                 return false;
             }
-            if let Some(r) = rs.iter().copied().find(|r| self.may_spend(&db().recipes[*r].needs, 1)) {
+            if let Some(r) = rs.iter().copied().find(|r| self.may_make(*r)) {
                 let ok = self.kin_craft(i, from, r);
                 if ok {
                     self.remark(i, About::Coat);
