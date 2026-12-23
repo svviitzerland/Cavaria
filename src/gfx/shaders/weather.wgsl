@@ -51,17 +51,23 @@ fn weather_over(n0: Near, p: vec2f, world: vec2f, l: vec3f) -> Near {
     let cl = i32(select(g.clim.x, g.clim.y, s == 1));
     let wgt = select(1.0 - ct, ct, s == 1);
     if (wgt <= 0.001 || rain < 0.01) { continue; }
-    if (cl == 1) {
-      let fl = max(precip_snow(world, 1.0, rain), precip_snow(p + g.cam * 0.6, 0.0, rain) * 0.6);
-      n = veil(n, vec3f(0.92, 0.95, 1.0) * (lit * 1.3 + 0.04), fl * wgt * 0.9);
-    } else if (cl == 3) {
+    if (cl == 3) {
       let sd = max(precip_sand(world, 1.0, rain), precip_sand(p + g.cam * 0.6, 0.0, rain) * 0.6);
       let sandc = vec3f(0.78, 0.56, 0.32);
       n = veil(n, sandc * (lit + 0.03), clamp(rain * 0.14 * wgt, 0.0, 1.0));
       n = veil(n, sandc * (lit * 1.4 + 0.05), sd * wgt * 0.8);
     } else {
-      let st = max(precip_rain(world, 1.0, rain), precip_rain(p + g.cam * 0.6, 0.0, rain) * 0.55);
-      n = veil(n, vec3f(0.62, 0.72, 0.86) * (lit * 1.5 + 0.04), st * wgt * 0.75);
+      // Around freezing both come down together.
+      let white = select(g.fall.x, g.fall.y, s == 1);
+      if (white > 0.01) {
+        let fl = max(precip_snow(world, 1.0, rain * white), precip_snow(p + g.cam * 0.6, 0.0, rain * white) * 0.6);
+        n = veil(n, vec3f(0.92, 0.95, 1.0) * (lit * 1.3 + 0.04), fl * wgt * 0.9);
+      }
+      if (white < 0.99) {
+        let wet = rain * (1.0 - white);
+        let st = max(precip_rain(world, 1.0, wet), precip_rain(p + g.cam * 0.6, 0.0, wet) * 0.55);
+        n = veil(n, vec3f(0.62, 0.72, 0.86) * (lit * 1.5 + 0.04), st * wgt * 0.75);
+      }
     }
   }
   // Fog banks drift with the wind.

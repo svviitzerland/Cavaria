@@ -1,5 +1,5 @@
 //! Turns the simulation into sprites, light and globals for one frame.
-use super::air::Now;
+use super::air::{Now, Season, smooth};
 use super::anim::{self, Blow, Ctx, Face, Fig};
 use super::arrive::{self as arrival, Pose};
 use super::art::{self, Hold};
@@ -10,6 +10,7 @@ use super::canvas::mix;
 use super::fx::Effects;
 use super::light::{Lamp, Light};
 use super::renderer::{Batch, Globals, Look, MAX_RINGS};
+use super::year::Looks;
 use crate::sim::anew;
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, BiomeId, ItemId, ItemKind, TileId, item_def, tile, tile_def};
@@ -20,6 +21,12 @@ use crate::sim::rng::hash2;
 use crate::sim::world::World;
 use glam::{Vec2, vec2};
 use std::f32::consts::FRAC_PI_2;
+
+/// How the tiles of the world are drawn. Their cover is a little under full: that tells the shader that snow lies on
+/// them (cover.wgsl), and not on people, creatures and trees.
+const OPEN_AIR: Look = Look { color: [255, 255, 255, 250], rot: 0.0, flip: false, glow: 0.0, white: 0.0 };
+/// Tiles on either side of a border over which one land gives way to the next.
+const MEET: f32 = 18.0;
 
 #[derive(Default)]
 pub struct Frame {
@@ -35,6 +42,8 @@ pub struct Frame {
     drift: f32,
     /// The far country.
     pub far: Backdrop,
+    /// What the year has made of every land.
+    pub year: Looks,
     /// life: where the tip of the steered person's rod is this frame, in pixels.
     pub(super) rod_tip: Option<Vec2>,
     /// The trees of the near one.
@@ -232,6 +241,8 @@ impl Frame {
     ) -> Globals {
         self.world.0.clear();
         self.glow.0.clear();
+        self.year.follow(g, dt);
+        (self.far.year, self.grove.season) = (self.year.woods, self.year.woods);
         // Leaves and grass follow the wind, but never snap to a new one.
         let wx0 = g.ext.nature.weather;
         let ease = |v: &mut f32, to: f32, secs: f32| *v += (to - *v) * (dt / secs).min(1.0);
@@ -257,14 +268,16 @@ impl Frame {
         let t = g.time;
         let n = g.night_start();
         let bump = |c: f32, w: f32| (1.0 - ((t - c) / w).abs()).clamp(0.0, 1.0);
-        let dusk = bump(n - 0.03, 0.10).max(bump(0.0, 0.05)).max(bump(1.0, 0.04));
+        let turn = (!g.ext.year.still).then_some(g.world.now.turn);
+        let season = Season::at(turn);
+        let dusk = bump(n - 0.03, 0.10 + 0.05 * season.evening).max(bump(0.0, 0.05)).max(bump(1.0, 0.04));
         let warm = [1.0 + dusk * 0.15, 0.96 - dusk * 0.26, 0.90 - dusk * 0.42];
         let wx = g.ext.nature.weather;
         // Cloud cover dims and cools daylight; lightning floods the open air for an instant.
         let overcast = 1.0 - wx.rain * 0.38 - if wx.storm { 0.14 } else { 0.0 };
         let strike = fx.bolt[2] * fx.bolt[2];
         let sky: [f32; 3] = std::array::from_fn(|i| {
-            let c = (warm[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90;
+            let c = (warm[i] * season.near[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90;
             let grey = (warm[0] + warm[1] + warm[2]) / 3.0 * day * 0.9;
             (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike
         });
@@ -279,11 +292,22 @@ impl Frame {
             }
         }
 
+        let land = around(&g.world, cam.pos.x as i32);
+        let lands = land.lands.map(|l| usize::from(l.land));
+        // Two lands meet softly, over as many tiles as in the shaders.
+        let year = self.year;
+        let between =
+            |x: i32, v: [f32; 2]| v[0] + (v[1] - v[0]) * smooth(-MEET, MEET, (x - land.border) as f32 + 0.5);
+        let snow =
+            |x| [between(x, lands.map(|l| year.ground[l][3])), between(x, lands.map(|l| year.woods[l][2]))];
+        super::cover::lay(&mut self.light, &g.world, snow);
+        self.tracks(at.white, &fx.tracks);
         // The light knows which holes are closed.
         let light = std::mem::take(&mut self.light);
         self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
         self.tiles(&g.world, at, &light, (x0, y0, nx, ny), fx.time);
         self.light = light;
+        self.icicles(&g.world, at, (x0, y0, nx, ny), |x| between(x, lands.map(|l| year.drips[l])));
         self.steam(g, at, (x0, y0, nx, ny), fx.time);
         self.falling(g, fx.time);
         self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
@@ -295,7 +319,6 @@ impl Frame {
         }
 
         let ground = level(&g.world, cam.exact().x, 48);
-        let land = around(&g.world, cam.pos.x as i32);
         // The rows of the picture behind which something far can be seen, with a tile to spare.
         let row = |y: i32| (y as f32 * PX - origin.y).clamp(0.0, res.y);
         let [open, deep] = self.light.behind().map(|r| r.map(|r| [row(r.start - 1), row(r.end + 1)]));
@@ -308,6 +331,7 @@ impl Frame {
             now: Now {
                 clock: t,
                 night: n,
+                turn,
                 rain: calm[1],
                 storm: calm[2],
                 fog: wx.fog,
@@ -399,8 +423,14 @@ impl Frame {
                 f32::from(land.lands[0].land),
                 f32::from(land.lands[1].land),
                 land.border as f32 * PX,
-                18.0 * PX,
+                MEET * PX,
             ],
+            year: lands.map(|l| self.year.ground[l]),
+            fall: {
+                let [a, b] = lands;
+                let row = ground as i32;
+                [year.flakes(a, row), year.flakes(b, row), year.bloom[a], year.bloom[b]]
+            },
             rings,
             ring_c,
         }
@@ -515,29 +545,22 @@ impl Frame {
                     continue;
                 }
                 let host = if d.ore { w.biome_def_at(x, y).stone_id } else { t };
-                self.blocky(at.sheet_of(t, host), x, y, x, y, Look::default(), &solid);
+                self.blocky(at.sheet_of(t, host), x, y, x, y, OPEN_AIR, &solid);
                 let (px, py) = (x as f32 * PX, y as f32 * PX);
                 if d.ore {
                     let v = (hash2(x, y) % 4) as usize;
                     let flip = hash2(y, x) & 1 == 1;
-                    self.world.rect(
-                        at.ores[t as usize][v],
-                        px,
-                        py,
-                        PX,
-                        PX,
-                        Look { flip, ..Default::default() },
-                    );
+                    self.world.rect(at.ores[t as usize][v], px, py, PX, PX, Look { flip, ..OPEN_AIR });
                 }
                 if t == tile::GRASS && !w.solid(x, y - 1) {
                     let deep = y > w.surface_at(x) + 14;
                     let set = if deep { super::terrain::LANDS } else { w.climate_at(x) };
                     let s = at.fringe[usize::from(set)][(hash2(x, 3) % 4) as usize];
-                    self.world.rect(s, px, py - 5.0, 16.0, 12.0, Look::default());
+                    self.world.rect(s, px, py - 5.0, 16.0, 12.0, OPEN_AIR);
                 }
                 if let Some(dm) = w.damage.get(&(x, y)) {
                     let k = ((dm / w.hard(x, y, t).max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
-                    self.world.rect(at.cracks[k], px, py, PX, PX, Look::default());
+                    self.world.rect(at.cracks[k], px, py, PX, PX, OPEN_AIR);
                 }
             }
         }
@@ -631,7 +654,11 @@ impl Frame {
             _ if hangs => y as f32 * PX + f32::from(s.h) * 0.5,
             _ => floor - f32::from(s.h) * 0.5,
         };
-        let mut look = Look { flip: h & 8 == 8 && !tile_def(t).wide, rot: sway, ..Default::default() };
+        let mut look = Look { flip: h & 8 == 8 && !tile_def(t).wide, rot: sway, ..OPEN_AIR };
+        // No snow on a flame.
+        if t == tile::TORCH {
+            look.color[3] = 255;
+        }
         // A torch on a wall leans out from it.
         if t == tile::TORCH && !w.solid(x, y + 1) {
             if w.solid(x - 1, y) {

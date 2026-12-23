@@ -156,6 +156,42 @@ pub fn quick() {
     stroll();
 }
 
+/// The same wood in a wet summer and in a snowstorm: what a frame takes to put together, and to draw.
+pub fn year() {
+    use crate::gfx::renderer::Batch;
+    use crate::gfx::scene::Overlay;
+    let mut s = Studio::new((1280, 720));
+    let mut g = Game::new(7);
+    super::go_climate(&mut g, &mut s, 0);
+    let (win, ov, ui) = (vec2(1280.0, 720.0), Overlay::default(), Batch::default());
+    let target = s.gpu.offscreen(1280, 720);
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    for (name, day) in [("summer", 9.3), ("winter", 21.3), ("summer", 9.3), ("winter", 21.3)] {
+        g.set_date(day);
+        g.ext.nature.weather.rain = 0.8;
+        let still = Input { aim: g.player.body.center(), ..Default::default() };
+        s.run(&mut g, 2.0, &still);
+        let (mut built, mut drawn) = (vec![], vec![]);
+        for k in 0..70 {
+            let t = Instant::now();
+            let pos = g.player.body.pos;
+            let long = if k == 0 { 60.0 } else { DT };
+            let globals = s.frame.build(&mut g, &s.atlas, &mut s.cam, &s.fx, &ov, win, pos, long);
+            let there = Instant::now();
+            let f = &mut s.frame;
+            s.gpu.frame(&globals, &mut f.far, &mut f.grove, &f.light.map, [&f.world, &f.glow, &ui], &view);
+            s.gpu.read(&target);
+            // The first frames wait for the painters.
+            if k >= 10 {
+                built.push(ms(there - t));
+                drawn.push(ms(there.elapsed()));
+            }
+        }
+        let ((b, b9), (d, d9)) = (spread(built), spread(drawn));
+        println!("{name}: built in {b:.2} ms (slowest {b9:.2}), drawn in {d:.1} ms (slowest {d9:.1})");
+    }
+}
+
 /// The sound thread: plays twenty seconds of what the busy colony asks for through the mixer
 /// and reports its share of one core, with a checksum of the samples.
 fn mixer(base: &[u8]) {

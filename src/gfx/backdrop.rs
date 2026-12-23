@@ -5,8 +5,10 @@
 //! drawn by `layers.rs`. The land on them is painted by `vista.rs`, on a thread of its own.
 use super::air::{Air, Now, smooth};
 use super::vista::{self, LAYERS, Place, Strip};
+use super::year::Dress;
 use crate::sim::game::DAY_SECS;
 use crate::sim::rng::Rng;
+use crate::sim::season::LANDS;
 use crate::sim::world::World;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec2, dvec2};
@@ -259,8 +261,8 @@ pub struct Backdrop {
     pub fresh: Vec<Painted>,
     /// Waits for the painter instead of letting the land come up out of the haze. For pictures.
     pub patient: bool,
-    /// The year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
-    pub year: [f32; 4],
+    /// What the year has done to the woods of every land.
+    pub year: [Dress; LANDS],
     painter: Option<Worker<Job, Strip>>,
     lands: [Option<Up>; 2],
     clouds: Up,
@@ -364,7 +366,7 @@ impl Backdrop {
                 l.shown = smooth(0.0, 1.0, shown);
                 // Under its last row there is mist, as far down as one can see.
                 l.on([strips.rows[k][0], f32::MAX]);
-                l.year = self.year;
+                l.year = self.year[usize::from(place.land)];
                 if bordered {
                     (l.edge, l.soft, l.side) = (edge as f32, soft as f32, side as f32);
                 }

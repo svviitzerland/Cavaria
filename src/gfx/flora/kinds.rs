@@ -1,6 +1,8 @@
 //! Which trees there are and where they grow: `assets/data/trees.ron`.
 use super::grow::TILE;
+use crate::gfx::year::Dress;
 use crate::sim::rng::Rng;
+use crate::sim::season::LANDS;
 use glam::{Vec2, Vec3, vec2};
 use serde::Deserialize;
 use std::sync::LazyLock;
@@ -144,10 +146,15 @@ pub static TREES: LazyLock<Table> = LazyLock::new(|| {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Year([u8; 4]);
 impl Year {
-    /// The share of a land and the season of the world together.
-    pub fn new(land: u8, season: [f32; 4]) -> Self {
+    /// The share of a land and the season of the world together. Every tree takes its steps at a moment of its own, so
+    /// a wood changes tree by tree and is never painted anew all at once.
+    pub fn new(land: u8, season: &[Dress; LANDS], seed: u32) -> Self {
         let own = TREES.lands[usize::from(land)].year;
-        Self(std::array::from_fn(|i| (own[i].max(season[i]).clamp(0.0, 1.0) * 16.0).round() as u8))
+        let to = season[usize::from(land)];
+        Self(std::array::from_fn(|i| {
+            let late = (seed >> (i * 8) & 255) as f32 / 256.0;
+            (own[i].max(to[i]).clamp(0.0, 1.0) * 16.0 + late).min(16.0) as u8
+        }))
     }
     pub fn parts(self) -> [f32; 4] {
         self.0.map(|v| f32::from(v) / 16.0)

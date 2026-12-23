@@ -7,6 +7,7 @@ use crate::gfx::camera::Camera;
 use crate::gfx::fx::Effects;
 use crate::gfx::renderer::{Batch, Gpu};
 use crate::gfx::scene::{Frame, Overlay};
+use crate::gfx::year::Looks;
 use crate::sim::body::DT;
 use crate::sim::db::{creature, item, tile};
 use crate::sim::game::{Cmd, Game};
@@ -168,6 +169,13 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
         "night" => {
             g.time = 0.8;
             s.run(g, 3.0, &aim(g, vec2(3.0, 0.0)));
+        }
+        "tracks" => {
+            // Somebody walks to and fro and comes to rest: with `day=21` their steps show in the snow.
+            g.time = 0.3;
+            for (x, secs) in [(1.0, 1.6), (-1.0, 0.5), (0.0, 0.8)] {
+                s.run(g, secs, &Input { x, ..aim(g, vec2(3.0, 0.0)) });
+            }
         }
         "dig" => {
             g.time = 0.3;
@@ -724,14 +732,15 @@ fn colony_setup(g: &mut Game) {
     r.primed = true;
 }
 
-fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32)) {
+fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<f32>) {
     let mut it = spec.split(':');
     let screen = it.next().unwrap_or("");
     // The Colony panel reads best over a colony with rooms in it.
     let scene = it.next().unwrap_or(if screen == "colony" { "outpost" } else { "village" });
     let mut s = Studio::new(size);
-    let mut g = Game::new(seed);
+    let mut g = world(seed, date);
     stage(scene, &mut g, &mut s);
+    to_hour(&mut g, &mut s, date);
     let win = vec2(size.0 as f32, size.1 as f32);
     for (i, n) in [(item::DIRT, 180), (item::COPPER_ORE, 14), (item::WOOD, 60), (item::THUNDERPOT, 3)] {
         g.player.bag.add(i, n);
@@ -1438,10 +1447,28 @@ fn series_path(out: &str, tag: &str) -> String {
     }
 }
 
-/// Scenarios that write several frames. Returns false for any other name.
-fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
-    let mut s = Studio::new(size);
+/// A new world, moved to a day of the year if one is asked for (0 is the first of spring, 21 the depth of winter).
+/// The hour stays with the scene.
+fn world(seed: u64, date: Option<f32>) -> Game {
     let mut g = Game::new(seed);
+    if let Some(day) = date {
+        let hour = g.time;
+        g.set_date(day.floor() + hour);
+    }
+    g
+}
+/// The hour of a date that has one, as in `day=21.4`, after the scene has been set.
+fn to_hour(g: &mut Game, s: &mut Studio, date: Option<f32>) {
+    if let Some(hour) = date.map(f32::fract).filter(|h| *h > 0.0) {
+        g.time = hour;
+        s.run(g, 0.5, &Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() });
+    }
+}
+
+/// Scenarios that write several frames. Returns false for any other name.
+fn series(name: &str, out: &str, seed: u64, size: (u32, u32), date: Option<f32>) -> bool {
+    let mut s = Studio::new(size);
+    let mut g = world(seed, date);
     let idle = |g: &Game| Input { aim: g.player.body.center() + vec2(3.0, 0.0), ..Default::default() };
     match name {
         "fell" => {
@@ -1509,6 +1536,24 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
         n if n.starts_with("life:") => life::series(&n["life:".len()..], out, &mut g, &mut s),
         n if n.starts_with("anim:") => anim::series(&n["anim:".len()..], out, &mut g, &mut s),
         n if n.starts_with("grove") => grove::series(n.trim_start_matches("grove:"), out, &mut g, &mut s),
+        n if n.starts_with("year") => {
+            // The same place on twelve days of the year, one for each third of a season: `year` near the Hearth, or
+            // `year:<land>`.
+            let land = n.split_once(':').and_then(|(_, l)| l.parse().ok());
+            if land.is_some_and(|c| !go_climate(&mut g, &mut s, c)) {
+                return true;
+            }
+            for day in (1..24).step_by(2) {
+                g.set_date(day as f32 + 0.3);
+                g.keep_world();
+                let i = idle(&g);
+                s.run(&mut g, 1.5, &i);
+                let (looks, land) = (Looks::of(&g), g.world.climate_at(g.player.body.pos.x as i32));
+                println!("day {day}: {:.2?}", looks.woods[usize::from(land)]);
+                let to = series_path(out, &format!("d{day:02}"));
+                s.snap(&mut g, &Overlay::default(), &Batch::default(), &to);
+            }
+        }
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
             let time = n.split_once(':').and_then(|(_, t)| t.parse().ok()).unwrap_or(0.3);
@@ -1528,6 +1573,9 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
 }
 
 pub fn main(args: &[String]) {
+    // `day=21.4` anywhere among the others: the day of the year, with the hour as its fraction.
+    let (dates, args): (Vec<String>, Vec<String>) = args.iter().cloned().partition(|a| a.starts_with("day="));
+    let date = dates.first().and_then(|d| d["day=".len()..].parse::<f32>().ok());
     if args.first().is_some_and(|a| a == "bench") {
         bench((2560, 1440));
         return;
@@ -1536,6 +1584,7 @@ pub fn main(args: &[String]) {
         match args.get(1).map(String::as_str) {
             Some("mem") => perf::memory(),
             Some("parts") => perf::quick(),
+            Some("year") => perf::year(),
             _ => perf::run(),
         }
         return;
@@ -1566,27 +1615,28 @@ pub fn main(args: &[String]) {
         return;
     }
     if name == "hold" {
-        client_shot("clan:hold", &out, seed, size);
+        client_shot("clan:hold", &out, seed, size, date);
         return;
     }
     if name.starts_with("rooms:") {
-        client_shot(name, &out, seed, size);
+        client_shot(name, &out, seed, size, date);
         return;
     }
     if let Some(spec) = name.strip_prefix("ui:") {
-        client_shot(spec, &out, seed, size);
+        client_shot(spec, &out, seed, size, date);
         return;
     }
     if name.starts_with("craft_") {
-        client_shot(name, &out, seed, size);
+        client_shot(name, &out, seed, size, date);
         return;
     }
-    if series(name, &out, seed, size) {
+    if series(name, &out, seed, size, date) {
         return;
     }
     let mut s = Studio::new(size);
-    let mut g = Game::new(seed);
+    let mut g = world(seed, date);
     stage(name, &mut g, &mut s);
+    to_hour(&mut g, &mut s, date);
     let ui = if name.starts_with("show:") { show::words(&s) } else { Batch::default() };
     s.snap(&mut g, &Overlay::default(), &ui, &out);
 }

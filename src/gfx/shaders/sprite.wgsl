@@ -81,17 +81,37 @@ fn tree(v: V) -> GBuf {
   let own = t.rgb * lin(v.color.rgb) * (0.16 + 1.62 * k) * mix(vec3f(0.86, 0.97, 1.12), vec3f(1.10, 1.03, 0.86), smoothstep(0.15, 0.9, k));
   return GBuf(vec4f(mix(own, vec3f(1.0), v.misc.w), v.color.a), vec4f(d * 0.5 + 0.5, 0.0, 0.0));
 }
+// What the year makes of grass, herbs and bushes, spot by spot, each in its own time. The atlas marks them (atlas.rs):
+// what is green has a cover of 0.9, petals have 0.8. `at` is the place in the world, `uv` the one in the picture.
+fn grown(own: vec3f, mark: f32, at: vec2f, uv: vec2f) -> vec3f {
+  let east = smoothstep(g.clim.z - g.clim.w, g.clim.z + g.clim.w, at.x);
+  let y = mix(g.year[0], g.year[1], east);
+  let l = lum(own);
+  let spot = vnoise(vec2f(at.x / 29.0, 3.0)) * 0.62 + vnoise(at / 4.0) * 0.38;
+  let dry = smoothstep(spot - 0.22, spot + 0.22, y.y * 1.44 - 0.22);
+  let dead = smoothstep(spot - 0.22, spot + 0.22, y.z * 1.44 - 0.22);
+  if (mark < 0.85) { return mix(own, vec3f(1.30, 0.98, 0.62) * l * 0.55, dead); }
+  var c = mix(own, own * vec3f(1.42, 1.26, 0.80), y.x * (0.45 + 0.55 * spot));
+  c = mix(c, vec3f(1.46, 0.98, 0.28) * l, dry * 0.88);
+  c = mix(c, vec3f(1.25, 0.98, 0.62) * l * 0.86, dead * 0.88);
+  let bloom = mix(g.fall.z, g.fall.w, east);
+  let seed = hash(floor(uv) + floor(at / 16.0) * 7.0);
+  if (seed < bloom * 0.030) { return mix(vec3f(0.80, 0.74, 0.70), vec3f(0.78, 0.42, 0.55), step(0.5, fract(seed * 977.0))); }
+  return c;
+}
 @fragment fn fs_gbuf(v: V) -> GBuf {
   if (v.tree.z > 0.0) { return tree(v); }
-  let t = textureLoad(atlas, vec2i(v.uv), 0);
+  var t = textureLoad(atlas, vec2i(v.uv), 0);
   if (t.a < 0.5) { discard; }
+  if (t.a < 0.95) { t = vec4f(grown(t.rgb, t.a, floor(v.pos.xy) + g.cam, v.uv), 1.0); }
   let n = textureLoad(atlas_n, vec2i(v.uv), 0);
   var d = (n.xy * 255.0 - 128.0) / 127.0;
   d.x *= v.flip;
   let cs = cos(v.misc.x); let sn = sin(v.misc.x);
   d = vec2f(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
   var o: GBuf;
-  o.albedo = vec4f(mix(t.rgb * lin(v.color.rgb), vec3f(1.0), v.misc.w), v.color.a);
+  // The dark rim of a tile (terrain.rs) is told on, for the snow that lies over it.
+  o.albedo = vec4f(mix(t.rgb * lin(v.color.rgb), vec3f(1.0), v.misc.w), v.color.a - 0.016 * step(t.a, 0.98));
   o.normal = vec4f(d * 0.5 + 0.5, n.z, clamp(n.w + v.misc.y, 0.0, 1.0));
   return o;
 }
