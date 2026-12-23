@@ -22,6 +22,7 @@ use winit::keyboard::KeyCode;
 
 mod anim;
 mod arrive;
+mod clock;
 mod far;
 mod film;
 mod grove;
@@ -1662,6 +1663,10 @@ pub fn main(args: &[String]) {
             Some("mem") => perf::memory(),
             Some("parts") => perf::quick(),
             Some("year") => perf::year(),
+            Some("clock") => clock::main(
+                args.get(2).map_or("list", String::as_str),
+                args.get(3).map_or("", String::as_str),
+            ),
             _ => perf::run(),
         }
         return;

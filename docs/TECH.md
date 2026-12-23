@@ -49,6 +49,8 @@ Lying people and souls are pictures written as letters, one a pixel (`gfx/rest.r
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
 
+`cavaria shot perf clock <scene>` times the ticks and the frames of one scene and prints one line of a table, so two versions can be laid side by side. `list` names the scenes, and `road` walks 64,000 tiles and watches the memory.
+
 ## Films
 `src/shot/film.rs` plays a script take by take with the studio of the screenshots: the world steps, the script holds everybody to their marks (`Play::hold`), and what they act is handed to the figures as `Life::staged`, which is drawn instead of whatever they would do by themselves. Outside of a film that list is empty. Pictures go as raw pixels straight into `ffmpeg`, sound through the game's own mixer into a file. Every scene is a part of its own, so scenes can be made side by side and joined. `film/set.rs` finds and evens the places, `film/things.rs` draws what no simulation brings on the beat (a ball of snow, a hat without a head).
 
