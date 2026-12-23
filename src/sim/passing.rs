@@ -116,8 +116,9 @@ pub fn ground_at(g: &Game, x: i32, y: i32) -> &'static Ground {
     let all = &grounds().grounds;
     all.iter().find(|g| g.at.contains(&on)).unwrap_or(&all[0])
 }
-/// How much snow has to lie on a country to make it one of snow, 0 to 1.
-const SNOWED: f32 = 0.3;
+/// How much snow has to lie on a country to make it one of snow, 0 to 1. With less of it level ground is bare already
+/// (`gfx/cover.rs`), as on the first morning of a world.
+const SNOWED: f32 = 0.45;
 /// Ground that things grow in by themselves, not what somebody laid or tends.
 pub fn wild(w: &World, x: i32, y: i32) -> bool {
     use tile::{ASH, CLAY, CLOUDSTONE, DIRT, GRASS, MOSSLOAM, SAND, SNOW, STONE};
@@ -606,6 +607,11 @@ mod tests {
             let winter = if [3, 6, 7].contains(&climate) { climate } else { 1 };
             assert_eq!(row(21.0, climate), On::Land(winter), "in winter");
         }
+        // A world begins with the last snow in the shade and green ground beside it.
+        let g = Game::new(3);
+        let (x, y) = (g.world.hearth.0, g.world.surface_at(g.world.hearth.0) - 1);
+        assert!(g.ext.year.snow[usize::from(g.world.climate_at(x))] > 0.0);
+        assert_eq!(ground_at(&g, x, y).at[0], On::Land(g.world.climate_at(x)), "on the first morning");
     }
 
     /// What stays belongs to that country, begins where they lay, and never stands like something
