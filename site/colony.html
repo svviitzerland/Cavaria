@@ -1,16 +1,16 @@
 <!DOCTYPE html>
-<html lang="en" data-idv="3bd758f2">
+<html lang="en" data-idv="1a029b28">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title data-i18n-title="title.colony">Colony · Cavaria wiki</title>
-<meta name="description" content="The Kin, their jobs, the Lantern, raids and other clans.">
+<meta name="description" content="Run a colony in Cavaria: the Lantern, jobs and orders, raids, homes and other clans.">
 <meta name="theme-color" content="#120d1a">
 <link rel="canonical" href="https://svviitzerland.github.io/Cavaria/colony.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Cavaria">
 <meta property="og:title" content="Colony · Cavaria wiki">
-<meta property="og:description" content="The Kin, their jobs, the Lantern, raids and other clans.">
+<meta property="og:description" content="Run a colony in Cavaria: the Lantern, jobs and orders, raids, homes and other clans.">
 <meta property="og:url" content="https://svviitzerland.github.io/Cavaria/colony.html">
 <meta property="og:image" content="https://svviitzerland.github.io/Cavaria/img/logo/social.png">
 <meta property="og:locale" content="en_US">
@@ -20,9 +20,9 @@
 <link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
 <link rel="apple-touch-icon" href="img/logo/icon-256.png">
 <link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/site.css?v=9da44621">
+<link rel="stylesheet" href="css/site.css?v=f2441be8">
 <script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
-<script src="js/site.js?v=3110cf59" defer></script>
+<script src="js/site.js?v=e890a931" defer></script>
 </head>
 <body data-page="colony">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -37,7 +37,9 @@
       <a href="creatures.html"><span data-i18n="nav.creatures">Creatures</span></a>
       <a href="recipes.html"><span data-i18n="nav.recipes">Recipes</span></a>
       <a href="colony.html" aria-current="page"><span data-i18n="nav.colony">Colony</span></a>
+      <a href="kin.html"><span data-i18n="nav.kin">Kin</span></a>
       <a href="world.html"><span data-i18n="nav.world">World</span></a>
+      <a href="year.html"><span data-i18n="nav.year">Seasons</span></a>
     </nav>
     <div class="tools">
       <button class="ibtn" type="button" data-search aria-label="Search the wiki" data-i18n-a="aria-label:search.open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><kbd>/</kbd></button>
@@ -60,8 +62,10 @@
     <a href="blocks.html"><span class="ico"><img class="px fit" src="img/icons/t_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.blocks">Blocks</b><small data-i18n="sub.blocks">Stone, ore, plants</small></span></a>
     <a href="creatures.html"><span class="ico"><img class="px fit" src="img/icons/c_woolback.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.creatures">Creatures</b><small data-i18n="sub.creatures">Beasts and thieves</small></span></a>
     <a href="recipes.html"><span class="ico"><img class="px fit" src="img/icons/i_planks.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.recipes">Recipes</b><small data-i18n="sub.recipes">What you can make</small></span></a>
-    <a href="colony.html" aria-current="page"><span class="ico"><img class="px fit" src="img/icons/i_garb_miner.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.colony">Colony</b><small data-i18n="sub.colony">Kin, jobs, raids</small></span></a>
-    <a href="world.html"><span class="ico"><img class="px fit" src="img/icons/t_trunk.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.world">World</b><small data-i18n="sub.world">Layers and nights</small></span></a>
+    <a href="colony.html" aria-current="page"><span class="ico"><img class="px fit" src="img/icons/i_garb_miner.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.colony">Colony</b><small data-i18n="sub.colony">Jobs, homes, raids</small></span></a>
+    <a href="kin.html"><span class="ico"><img class="px fit" src="img/icons/i_tea.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.kin">Kin</b><small data-i18n="sub.kin">Moods, trips, goodbyes</small></span></a>
+    <a href="world.html"><span class="ico"><img class="px fit" src="img/icons/t_trunk.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.world">World</b><small data-i18n="sub.world">Lands, layers, places</small></span></a>
+    <a href="year.html"><span class="ico"><img class="px fit" src="img/icons/t_flower.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.year">Seasons</b><small data-i18n="sub.year">Harvest, lakes, ice</small></span></a>
   </nav>
   <div class="menu-foot">
     <button class="btn ghost" type="button" data-lang><span data-i18n="lang.name">Bahasa Indonesia</span></button>
@@ -74,7 +78,7 @@
     <span class="slot big"><img class="px fit" src="img/icons/i_garb_miner.png" alt="" data-box="48" width="48" height="48" loading="lazy" decoding="async"></span>
     <div>
       <p class="kicker" data-i18n="colony.eyebrow">Guide</p>
-      <h1 data-i18n="colony.h1">Colony and Kin</h1>
+      <h1 data-i18n="colony.h1">Run a colony</h1>
       <p class="lead" data-i18n="colony.lead">The Kin are your people. They dig, build, farm, cook and fight.</p>
     </div>
   </div>
@@ -115,6 +119,9 @@
     <div class="card"><h3 data-i18n="o2.h">Hand out gear</h3><p data-i18n="o2.p">Each Kin can hold a tool, a weapon and garb. Use "Give what I'm holding" in the Kin panel.</p></div>
     <div class="card"><h3 data-i18n="o3.h">Follow and Rally</h3><p data-i18n="o3.p">Up to three Kin can follow you. Rally calls everyone home.</p></div>
     <div class="card"><h3 data-i18n="o4.h">Why someone is idle</h3><p data-i18n="o4.p">The Kin panel always shows what each Kin is doing, and why someone is idle.</p></div>
+    <div class="card"><h3 data-i18n="o5.h">Rooms of their own</h3><p data-i18n="o5.p">When beds are missing, the Kin build or dig simple rooms near home, then a storeroom, a kitchen and a workshop. Their plans look like your marks. Clear one and they stop.</p></div>
+    <div class="card"><h3 data-i18n="o6.h">Expeditions</h3><p data-i18n="o6.p">With five Kin and enough food and torches, two or three go out on a quiet morning and bring back ore and news. They never pass a closed seal. Rally calls them home.</p></div>
+    <div class="card"><h3 data-i18n="o7.h">You decide</h3><p data-i18n="o7.p">Your marks and orders always come first. In the Colony panel (T), under Plans, you can switch building and expeditions off.</p></div>
   </div>
 
   <h2 id="people" data-i18n="people.h">Newcomers and needs</h2>
@@ -124,13 +131,13 @@
       <li><img class="px fit" src="img/icons/i_bed.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"><span data-i18n="people.n2">They only come when a bed in a room is free.</span></li>
       <li><img class="px fit" src="img/icons/i_silk.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"><span data-i18n="people.n3">Silk cocoons underground hold people. Press E to cut them free.</span></li>
     </ul></div>
-    <div class="card"><h3 data-i18n="people.needs.h">Needs</h3><p data-i18n="people.needs.p">Each Kin has a name, two traits, skills that grow, hunger, rest, spirits, friends and memories. They need food, a bed in a room and light.</p><p class="dim"><span data-i18n="people.skills">Skills</span>: <span id="skills"></span></p></div>
+    <div class="card"><h3 data-i18n="people.needs.h">Needs</h3><p data-i18n="people.needs.p">Each Kin has a name, two traits, skills that grow, hunger, rest, spirits, friends and memories. They need food, a bed in a room and light.</p><p class="dim"><span data-i18n="people.skills">Skills</span>: <span id="skills"></span></p><p><a class="more" href="kin.html"><span data-i18n="people.more">The life of the Kin</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></p></div>
   </div>
 
   <h2 id="danger" data-i18n="danger.h">Raids</h2>
   <div class="grid two">
     <div class="card"><h3><img class="px fit" src="img/icons/c_dimmer.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="raid.h">Dimmer raids</span></h3><ul>
-      <li data-i18n="raid.1">First on the afternoon of Day 2, then about every 3 days. Never on a Hush night.</li>
+      <li data-i18n="raid.1">First on the afternoon of Day 2, then about every 3 days. Never on a Hush night or in a storm.</li>
       <li data-i18n="raid.2">They go for a storeroom or a home near the surface, take up to a quarter of a pile and flee. A raid lasts about two minutes.</li>
       <li data-i18n="raid.3">Kill a thief before it escapes to win back what it carried.</li>
       <li data-i18n="raid.4">Madam Snuff leads every third raid from the fourth on.</li>
@@ -143,7 +150,12 @@
       <li data-i18n="tide.4">Stay home with light, walls and company. Hold until dawn.</li>
     </ul></div>
   </div>
-  <div class="card" style="margin-top:14px"><h3 data-i18n="def.h">Defences</h3>
+  <div class="grid two beside" style="margin-top:12px">
+  <figure class="shot">
+  <picture><source type="image/webp" srcset="img/shots/raid-600.webp 600w, img/shots/raid.webp 1200w" sizes="(max-width: 760px) 100vw, 580px"><img src="img/shots/raid-600.webp" width="600" height="338" alt="Dimmers storming the house on a rainy night" data-i18n-a="alt:alt.raid" loading="lazy" decoding="async"></picture>
+  <figcaption><span data-i18n="cap.raid">A raid at night</span></figcaption>
+</figure>
+  <div class="card"><h3 data-i18n="def.h">Defences</h3>
     <ul class="facts">
       <li><img class="px fit" src="img/icons/i_turret.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"><span data-i18n="def.1">Bolt Posts shoot raiders and beasts by themselves, using arrows from the Stores.</span></li>
       <li><img class="px fit" src="img/icons/i_thorns.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"><span data-i18n="def.2">Spike Traps hurt whatever walks over them.</span></li>
@@ -152,21 +164,39 @@
       <li><img class="px fit" src="img/icons/i_bow_wood.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"><span data-i18n="def.5">Give Guards a bow or a blade. They work near home and stand in front when danger comes.</span></li>
     </ul>
   </div>
+  </div>
 
   <h2 id="clans" data-i18n="clans.h">Other clans</h2>
-  <p class="dim" data-i18n="clans.p">Walk far along the surface, east or west, to find the Holds of other clans. They barter by tally, never with money. Trust grows from Stranger to Known, Friend and then Ally. Allies fight beside you in raids.</p>
-  <div class="grid" id="clans-list"></div>
+  <div class="grid two beside">
+    <figure class="shot">
+  <picture><source type="image/webp" srcset="img/shots/hold-600.webp 600w, img/shots/hold.webp 1200w" sizes="(max-width: 760px) 100vw, 580px"><img src="img/shots/hold-600.webp" width="600" height="338" alt="Guests in the village of another clan: a brick house, a long table and people in green hoods" data-i18n-a="alt:alt.hold" loading="lazy" decoding="async"></picture>
+  <figcaption><span data-i18n="cap.hold">A Hold on the heath</span></figcaption>
+</figure>
+    <div class="card">
+      <h3 data-i18n="clans.a.h">Holds</h3><p data-i18n="clans.a.p">Walk far along the surface, east or west, and you come to the villages of other clans.</p>
+      <h3 data-i18n="clans.b.h">Barter</h3><p data-i18n="clans.b.p">They trade by tally, never with money. Each clan makes things of its own.</p>
+      <h3 data-i18n="clans.c.h">Trust</h3><p data-i18n="clans.c.p">A Stranger becomes Known, then a Friend, then an Ally. Allies fight beside you in raids.</p>
+    </div>
+  </div>
+  <div class="grid jobs" id="clans-list" style="margin-top:12px"></div>
 
   <h2 id="homes" data-i18n="homes.h">Homes and renown</h2>
-  <div class="grid two">
+  <div class="grid two beside">
+    <figure class="shot">
+  <picture><source type="image/webp" srcset="img/shots/home-600.webp 600w, img/shots/home.webp 1200w" sizes="(max-width: 760px) 100vw, 580px"><img src="img/shots/home-600.webp" width="600" height="338" alt="A two-storey house cut open: a kitchen, a workshop and beds, lamps in every room" data-i18n-a="alt:alt.home" loading="lazy" decoding="async"></picture>
+  <figcaption><span data-i18n="cap.home">A house with a room for everything</span></figcaption>
+</figure>
     <div class="card"><h3 data-i18n="homes.rooms.h">Rooms anywhere</h3><p data-i18n="homes.p1">Close in a space with walls, floor and roof, give it a door, ladder or platform and a light, and it becomes a room. It works on the hill or deep underground.</p>
     <p data-i18n="homes.p2">Furniture names the room: a bed makes a Bedroom, a Store Chest a Storeroom, a Workbench a Workshop. Bigger, brighter and nicer rooms help more. Press B to see them.</p>
     <p data-i18n="homes.p3">Each Kin makes a bed in a room their home. They put things away and eat at the nearest storeroom, so Kin who live deep work deep.</p></div>
+  </div>
+  <div class="grid two" style="margin-top:12px">
     <div class="card"><h3 data-i18n="homes.renown.h">Renown and seals</h3><p data-i18n="homes.p4">Goals bring renown. Each level brings a newcomer, room for one more Kin and a choice of three perks. Press T for the Colony panel.</p>
-    <p data-i18n="homes.p5">Each layer is shut by a seal. Make its key at the Forge, set it in the shrine and hold the shrine against the Hush. The seal breaks and the layer below opens. Under the last one lies the Below, which never ends.</p></div>
+    <p data-i18n="homes.p5">Each layer is shut by a seal. Make its key at the Forge, set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Kin who walk with you clear the Hush off the shrine and fight the Warden at arm's length. Then the seal breaks and the layer below opens. Under the last one lies the Below, which never ends.</p>
+    <p data-i18n="homes.p6">A perk taken again goes up a rank. Goals and levels never run out. When the colony is as big as it can be, a level brings goods instead.</p></div>
   </div>
 </main>
-<script src="js/pages.js?v=944f2146" defer></script>
+<script src="js/pages.js?v=85e85c42" defer></script>
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand">
@@ -174,7 +204,7 @@
       <p data-i18n="foot.what">A 2D mining and colony game.</p>
       <p class="dim" data-i18n="foot.data">Every number here comes from the game's own data.</p>
     </div>
-    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li></ul></nav>
+    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
     <nav aria-label="Wiki" data-i18n-a="aria-label:foot.wiki"><h2 class="ft" data-i18n="foot.wiki">Wiki</h2><ul><li><a href="items.html" data-i18n="nav.items">Items</a></li><li><a href="blocks.html" data-i18n="nav.blocks">Blocks</a></li><li><a href="creatures.html" data-i18n="nav.creatures">Creatures</a></li><li><a href="recipes.html" data-i18n="nav.recipes">Recipes</a></li></ul></nav>
     <nav aria-label="Project" data-i18n-a="aria-label:foot.project"><h2 class="ft" data-i18n="foot.project">Project</h2><ul>
       <li><a href="https://github.com/svviitzerland/Cavaria">GitHub</a></li>

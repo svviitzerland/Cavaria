@@ -19,9 +19,36 @@ REPO = "https://github.com/svviitzerland/Cavaria"
 URL = "https://svviitzerland.github.io/Cavaria/"
 
 
-def count(name):
+def data(name):
     with open(os.path.join(SITE, "data", f"{name}.json")) as f:
-        return len(json.load(f))
+        return json.load(f)
+
+
+def count(name):
+    return len(data(name))
+
+
+NAME = {i["id"]: i["name"] for i in data("items")}
+
+
+def cost(out, which=0):
+    """What a recipe takes, in English and Indonesian: numbers in a text come from the game, so they never go stale."""
+    needs = [f"{n} {NAME[i]}" for i, n in [r for r in data("recipes") if r["out"] == out][which]["needs"]]
+    return tuple(needs[0] if len(needs) == 1 else f'{", ".join(needs[:-1])} {word} {needs[-1]}' for word in ("and", "dan"))
+
+
+def rules(name):
+    """One of the game's own data files."""
+    with open(os.path.join(os.path.dirname(SITE), "assets", "data", f"{name}.ron")) as f:
+        return f.read()
+
+
+def quarter(row, low=None):
+    """A line of the year (seasons.ron) as 0 to 3 for spring, summer, autumn and winter, against its fullest season."""
+    line = [float(v) for v in re.search(rf"^\s*{row}:\s*\(([^)]*)\)", rules("seasons"), re.M)[1].split(",") if v.strip()]
+    mean = [sum(line[k:k + 3]) / 3 for k in range(0, 12, 3)]
+    low = 0 if low is None else min(mean) + low * (max(mean) - min(mean))
+    return [round(3 * (m - low) / (max(mean) - low)) for m in mean]
 
 
 # page, icon, English, Indonesian, English line, Indonesian line
@@ -32,10 +59,12 @@ NAV = [
     ("blocks", "t_copper", "Blocks", "Blok", "Stone, ore, plants", "Batu, bijih, tanaman"),
     ("creatures", "c_woolback", "Creatures", "Makhluk", "Beasts and thieves", "Hewan dan pencuri"),
     ("recipes", "i_planks", "Recipes", "Resep", "What you can make", "Yang bisa dibuat"),
-    ("colony", "i_garb_miner", "Colony", "Koloni", "Kin, jobs, raids", "Kin, tugas, serangan"),
-    ("world", "t_trunk", "World", "Dunia", "Layers and nights", "Lapisan dan malam"),
+    ("colony", "i_garb_miner", "Colony", "Koloni", "Jobs, homes, raids", "Tugas, rumah, serangan"),
+    ("kin", "i_tea", "Kin", "Kin", "Moods, trips, goodbyes", "Suasana hati, perjalanan"),
+    ("world", "t_trunk", "World", "Dunia", "Lands, layers, places", "Negeri, lapisan, tempat"),
+    ("year", "t_flower", "Seasons", "Musim", "Harvest, lakes, ice", "Panen, danau, es"),
 ]
-GUIDE = ["start", "controls", "colony", "world"]
+GUIDE = ["start", "controls", "colony", "kin", "world", "year"]
 WIKI = ["items", "blocks", "creatures", "recipes"]
 
 
@@ -54,6 +83,8 @@ LEFT_SVG = svg('<path d="m15 6-6 6 6 6"/>')
 RIGHT_SVG = svg('<path d="m9 6 6 6-6 6"/>')
 CHEVRON_SVG = svg('<path d="m6 9 6 6 6-6"/>')
 TAG_SVG = svg('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>')
+PLAY_SVG = '<svg class="on" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>'
+PAUSE_SVG = '<svg class="off" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>'
 GITHUB_SVG = svg('<path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/>', fill=True)
 
 
@@ -168,18 +199,20 @@ def pic(name, sizes, alt_key, alt_en, alt_id, eager=False):
             f'<img src="img/shots/{name}-600.webp" width="600" height="338" alt="{{{{alt.{alt_key}::{alt_en}::{alt_id}}}}}"{lazy} decoding="async"></picture>')
 
 
-def shot(name, cap_key, cap_id, cap_en, alt_id, alt_en, eager=False):
+def shot(name, caption, alt, note=None, sizes="(max-width: 700px) 100vw, 400px"):
+    """A picture with its name and, if there is more to say, a line under it. Texts are (English, Indonesian)."""
+    more = f"<small>[[capn.{name}::{note[0]}::{note[1]}]]</small>" if note else ""
     return f"""<figure class="shot">
-  {pic(name, "(max-width: 700px) 100vw, 400px", name, alt_en, alt_id, eager)}
-  <figcaption>[[{cap_key}::{cap_en}::{cap_id}]]</figcaption>
+  {pic(name, sizes, name, *alt)}
+  <figcaption><span>[[cap.{name}::{caption[0]}::{caption[1]}]]</span>{more}</figcaption>
 </figure>"""
 
 
 # The picture behind each page's title.
 BANNER = {"start": "colony", "ctl": "fell", "items": "green", "blocks": "deep", "mobs": "beasts", "recipes": "snow",
-          "colony": "raid", "world": "dunes", "nf": "deep"}
-KICKER = {"start": ("Guide", "Panduan"), "ctl": ("Guide", "Panduan"), "colony": ("Guide", "Panduan"),
-          "world": ("Guide", "Panduan"), "nf": ("404", "404")}
+          "colony": "raid", "kin": "fireside", "world": "land_fens", "year": "year_autumn", "nf": "deep"}
+KICKER = {"start": ("Guide", "Panduan"), "ctl": ("Guide", "Panduan"), "colony": ("Guide", "Panduan"), "kin": ("Guide", "Panduan"),
+          "world": ("Guide", "Panduan"), "year": ("Guide", "Panduan"), "nf": ("404", "404")}
 
 
 def page_head(eyebrow_icon, key, eyebrow_id, eyebrow_en, h1_id, h1_en, lead_id, lead_en):
@@ -209,7 +242,15 @@ FEATURES = [
     ("colony", "i_garb_miner", "f.kin", ("Lead", "Pimpin"), ("Lead a crew of Kin", "Pimpin para Kin"),
      ("Give each Kin a job, mark what to dig and build, and hand out tools. Take over any one of them.",
       "Beri tiap Kin tugas, tandai galian dan bangunan, lalu bagikan alat. Kamu bisa mengendalikan Kin mana saja."),
-     "colony", ("Colony and Kin", "Koloni dan Kin")),
+     "colony", ("Run a colony", "Mengurus koloni")),
+    ("fireside", "i_tea", "f.life", ("Live", "Hidup"), ("Everyone is someone", "Semua punya cerita"),
+     ("No two Kin are alike. They joke, tire, quarrel and make up, and come to you when they want something. When one dies, the others say goodbye.",
+      "Tidak ada dua Kin yang sama. Mereka bercanda, lelah, bertengkar lalu berbaikan, dan datang kepadamu kalau ingin sesuatu. Saat ada yang mati, teman-temannya melepas kepergiannya."),
+     "kin", ("The life of the Kin", "Kehidupan para Kin")),
+    ("lake_winter", "i_ice", "f.year", ("Seasons", "Musim"), ("Live through the year", "Jalani empat musim"),
+     ("A year has 24 days. The woods turn, snow falls and the lakes freeze over. Nothing grows outside in winter, so fill the Stores in time.",
+      "Setahun ada 24 hari. Daun berubah warna, salju turun dan danau membeku. Di musim dingin tidak ada yang tumbuh di luar, jadi isi Stores sebelum terlambat."),
+     "year", ("Seasons, lakes and ice", "Musim, danau dan es")),
     ("raid", "t_hearth", "f.hearth", ("Defend", "Bertahan"), ("Keep your homes safe", "Jaga rumahmu"),
      ("Dimmers come to rob your storerooms and homes. The Hush rises at night. Light, walls and friends keep you safe.",
       "Dimmer datang merampok gudang dan rumahmu. Hush muncul di malam hari. Cahaya, dinding dan teman menjagamu."),
@@ -217,26 +258,41 @@ FEATURES = [
     ("deep", "t_seal_shrine", "f.deep", ("Descend", "Turun"), ("Go deeper", "Turun lebih dalam"),
      ("Stone gets harder and ore gets better. Make a seal key, hold its shrine, and open the next layer. There is no bottom.",
       "Batu makin keras dan bijih makin bagus. Buat kunci segel, jaga kuilnya, dan buka lapisan berikutnya. Tidak ada dasarnya."),
-     "world", ("Layers and nights", "Lapisan dan malam")),
-    ("beasts", "c_thunderhog", "f.beasts", ("Explore", "Jelajahi"), ("A world without end", "Dunia tanpa ujung"),
-     ("Green woods, snow, red woods and dunes. Each land has its own animals, weather and great beast.",
-      "Hutan hijau, salju, hutan merah dan gurun. Tiap negeri punya hewan, cuaca dan monster besarnya sendiri."),
-     "creatures", ("Every creature", "Semua makhluk")),
+     "world", ("Layers and places", "Lapisan dan tempat")),
+    ("land_heath", "t_trunk", "f.world", ("Explore", "Jelajahi"), ("A world without end", "Dunia tanpa ujung"),
+     ("Eight lands, each with its own animals, weather and trees. Even the mountains far behind them come from your seed, so no two worlds look the same.",
+      "Delapan negeri, masing-masing dengan hewan, cuaca dan pohonnya sendiri. Gunung di kejauhan pun dibuat dari seed, jadi tidak ada dua dunia yang tampak sama."),
+     "world", ("Lands and views", "Negeri dan pemandangan")),
 ]
 
 FEAT_ALT = {
     "fell": ("A tall autumn tree falling", "Pohon musim gugur yang tinggi sedang roboh"),
     "colony": ("The Kin cooking, chopping and digging under the house", "Para Kin memasak, menebang dan menggali di bawah rumah"),
+    "fireside": ("The Kin by the campfire in the evening. Two dance, others clap and laugh, one sulks",
+                 "Para Kin di sekitar api unggun pada malam hari. Dua menari, yang lain bertepuk tangan dan tertawa, satu merajuk"),
+    "lake_winter": ("Drilling a hole into the ice of a frozen lake", "Mengebor lubang di es danau yang membeku"),
     "raid": ("Dimmers storming the house on a rainy night", "Para Dimmer menyerbu rumah di malam hujan"),
     "deep": ("Miners at every level of a deep shaft, striking ore", "Penambang di setiap tingkat sumur tambang, memukul bijih"),
-    "beasts": ("The crew fighting the Moth Regent at night", "Para Kin melawan Moth Regent di malam hari"),
+    "land_heath": ("Three travellers on the purple heath, a white cliff and the sea far behind them",
+                   "Tiga pengelana di padang heath yang ungu, jauh di belakangnya tebing putih dan laut"),
 }
 
 GALLERY = [
-    ("green", "The crew fighting the Thunderhog in the green woods", "Para Kin melawan Thunderhog di hutan hijau", "Green woods", "Hutan hijau"),
+    ("angler", "A big trout leaping at the end of the line", "Ikan trout besar melompat di ujung senar", "Big fish fight back", "Ikan besar melawan"),
+    ("beasts", "The crew fighting the Moth Regent at night", "Para Kin melawan Moth Regent di malam hari", "Great beasts", "Monster besar"),
+    ("cave_glowmoss", "Three miners by a fire in a cavern of glowing mushrooms", "Tiga penambang di dekat api, di gua berisi jamur bercahaya", "Caverns", "Gua-gua besar"),
     ("snow", "A pine falling in the snow", "Pohon pinus roboh di tengah salju", "Snow country", "Negeri salju"),
+    ("farewell", "A white light rising from a fallen Kin, two friends beside it", "Cahaya putih naik dari Kin yang gugur, dua temannya di sampingnya", "A goodbye", "Perpisahan"),
     ("dunes", "The Dune Maw rising out of the sand", "Dune Maw muncul dari pasir", "Dunes", "Gurun"),
-    ("fell", "A tall autumn tree falling", "Pohon musim gugur yang tinggi sedang roboh", "Red woods", "Hutan merah"),
+    ("green", "The crew fighting the Thunderhog in the green woods", "Para Kin melawan Thunderhog di hutan hijau", "Green woods", "Hutan hijau"),
+]
+
+# The four pieces of music (tools/make-music.py): file, name as its page in assets/music has it, when it is heard.
+MUSIC = [
+    ("title", "Home", "Opens the game.", "Pembuka game."),
+    ("day", "A path over the hill", "By day, and in the first layers below.", "Siang hari, dan di lapisan pertama di bawah tanah."),
+    ("evening", "Evening", "In the last light, and by the fire.", "Saat hari mulai gelap, dan di dekat api."),
+    ("night", "Night", "After dark, in the snow, and deep down.", "Setelah gelap, di tengah salju, dan jauh di bawah."),
 ]
 
 
@@ -289,6 +345,11 @@ def home():
     tiles = "\n".join(
         f'    <a class="tile" href="{p}.html"><span class="slot">{icon(ic, 48)}</span><span><b>[[nav.{p}::{en}::{id_}]]</b><small>[[sub.{p}::{se}::{si}]]</small></span></a>'
         for p, ic, en, id_, se, si in NAV)
+    pieces = "\n".join(f"""      <li class="piece" data-piece="audio/{f}.mp3">
+        <button class="play" type="button" aria-label="{{{{music.play::Play::Putar}}}}">{PLAY_SVG}{PAUSE_SVG}</button>
+        <div><h3>{name}</h3><p>[[music.{f}::{en}::{id_}]]</p>
+        <input type="range" min="0" max="1000" value="0" disabled aria-label="{{{{music.seek::Place in the piece::Posisi musik}}}}"></div>
+      </li>""" for f, name, en, id_ in MUSIC)
     strip = "\n".join(f"""      <figure class="shot">{pic(n, "(max-width: 700px) 82vw, 520px", "g." + n, ae, ai)}<figcaption>[[g.{n}::{ce}::{ci}]]</figcaption></figure>"""
                       for n, ae, ai, ce, ci in GALLERY)
     embers = "".join(f'<i style="--x:{x}%;--d:{d}s;--t:-{t}s;--s:{s}px"></i>'
@@ -352,6 +413,16 @@ def home():
     </div>
   </section>
 
+  <section class="music wrap" id="music">
+    <div class="sec-head">
+      <h2>[[music.h::Music::Musik]]</h2>
+      <p>[[music.p::Written for Cavaria and played by the game's own code, without recordings. A piece comes with the hour and the place. Then there are only birds and wind for a while.::Ditulis untuk Cavaria dan dimainkan oleh kode game sendiri, tanpa rekaman. Musik datang sesuai waktu dan tempatnya. Setelah itu hanya terdengar burung dan angin untuk sementara.]]</p>
+    </div>
+    <ul class="pieces">
+{pieces}
+    </ul>
+  </section>
+
   <section class="download wrap" id="download">
     <div class="dl-card">
       <span class="dl-fire">{icon("t_hearth", 120)}</span>
@@ -370,8 +441,11 @@ def home():
   </section>
 </main>
 <script src="js/download.js" defer></script>
+<script src="js/music.js" defer></script>
 """
 
+
+BENCH, AXE, PICK, FLINT, BED, FORGE = (cost(i) for i in ("workbench", "axe_wood", "pick_wood", "pick_flint", "bed", "forge"))
 
 START_STEPS = [
     ('<kbd class="k">A</kbd><kbd class="k">D</kbd>', "move", "Bergerak", "Move",
@@ -384,14 +458,14 @@ START_STEPS = [
      "Tekan C untuk membuka tas. 1 Wood jadi 2 Planks, langsung dengan tangan.",
      "Press C to open the pack. 1 Wood makes 2 Planks, by hand."),
     (icon("i_workbench"), "bench", "Pasang Workbench", "Place a Workbench",
-     "12 Planks dan 4 Wood. Pilih di hotbar, lalu klik tanah dekat api unggun. Berdiri di dekatnya untuk membuat alat.",
-     "12 Planks and 4 Wood. Pick it on the hotbar and click the ground near the campfire. Stand close to it to make tools."),
+     f"{BENCH[1]}. Pilih di hotbar, lalu klik tanah dekat api unggun. Berdiri di dekatnya untuk membuat alat.",
+     f"{BENCH[0]}. Pick it on the hotbar and click the ground near the campfire. Stand close to it to make tools."),
     (icon("i_pick_wood"), "tools", "Alat pertama", "First tools",
-     "Wooden Axe: 5 Planks dan 3 Wood. Wooden Pick: 6 Planks dan 3 Wood. Tangan kosong tidak bisa menggali batu.",
-     "Wooden Axe: 5 Planks and 3 Wood. Wooden Pick: 6 Planks and 3 Wood. Bare hands cannot dig stone."),
+     f"Wooden Axe: {AXE[1]}. Wooden Pick: {PICK[1]}. Tangan kosong tidak bisa menggali batu.",
+     f"Wooden Axe: {AXE[0]}. Wooden Pick: {PICK[0]}. Bare hands cannot dig stone."),
     (icon("i_pick_flint"), "flint", "Flint Pick", "Flint Pick",
-     "14 Stone, 4 Wood dan 4 Fibre di Workbench. Fibre didapat dari rumput tinggi. Bijih tembaga butuh beliung ini atau yang lebih baik.",
-     "14 Stone, 4 Wood and 4 Fibre at the Workbench. Fibre comes from tall grass. Copper ore needs this pick or better."),
+     f"{FLINT[1]} di Workbench. Fibre didapat dari rumput tinggi. Bijih tembaga butuh beliung ini atau yang lebih baik.",
+     f"{FLINT[0]} at the Workbench. Fibre comes from tall grass. Copper ore needs this pick or better."),
     (icon("i_torch"), "torch", "Obor", "Torches",
      "1 Wood dan 1 Resin jadi 3 Torch. 1 Wood dan 1 Coal jadi 4. Pohon yang roboh kadang menjatuhkan Resin.",
      "1 Wood and 1 Resin make 3 Torches. 1 Wood and 1 Coal make 4. Felled trees sometimes drop Resin."),
@@ -402,8 +476,8 @@ START_STEPS = [
      "Tempat koloni dimulai. Stores bisa dibuka di sini dan di tiap gudang. Tahan H untuk pulang.",
      "Where the colony began. The Stores can be reached here and in every storeroom. Hold H to go home."),
     (icon("i_bed"), "night", "Malam pertama", "The first night",
-     "Bed: 8 Planks dan 8 Fibre. Malam hari Gloamling berkeliaran di permukaan. Dimmer menyerang mulai sore Hari ke-2. Hush Tide datang malam ke-3.",
-     "Bed: 8 Planks and 8 Fibre. At night Gloamlings roam the surface. Dimmers raid from the afternoon of Day 2. The first Hush Tide comes on night 3."),
+     f"Bed: {BED[1]}. Malam hari Gloamling berkeliaran di permukaan. Dimmer menyerang mulai sore Hari ke-2. Hush Tide datang malam ke-3.",
+     f"Bed: {BED[0]}. At night Gloamlings roam the surface. Dimmers raid from the afternoon of Day 2. The first Hush Tide comes on night 3."),
 ]
 
 START = page_head("i_workbench", "start", "Panduan", "Guide", "10 menit pertama", "The first 10 minutes",
@@ -413,13 +487,14 @@ START = page_head("i_workbench", "start", "Panduan", "Guide", "10 menit pertama"
   <ol class="steps">
 """ + "\n".join(
     f"""    <li><div class="pic">{pic}</div><div><h3>[[step.{k}.h::{he}::{hi}]]</h3><p>[[step.{k}.p::{pe}::{pi}]]</p></div></li>"""
-    for pic, k, hi, he, pi, pe in START_STEPS) + """
+    for pic, k, hi, he, pi, pe in START_STEPS) + f"""
   </ol>
   <h2>[[start.next.h::After that::Setelah itu]]</h2>
   <div class="grid">
-    <div class="card"><h3>[[next1.h::Forge::Forge]]</h3><p>[[next1.p::40 Stone, 14 Clay and 6 Coal at the Workbench. Ore is smelted into bars here.::40 Stone, 14 Clay dan 6 Coal di Workbench. Di sini bijih dilebur jadi batangan logam.]]</p></div>
-    <div class="card"><h3>[[next2.h::Call (Q)::Panggil (Q)]]</h3><p>[[next2.p::Underground, ore answers your Call and glows. Noise also wakes creatures.::Di bawah tanah, bijih menjawab panggilanmu dan bersinar. Suara juga membangunkan makhluk.]]</p></div>
-    <div class="card"><h3>[[next3.h::Almanac (L)::Almanac (L)]]</h3><p>[[next3.p::The wiki inside the game. Every recipe also shows what is missing and where to get it.::Wiki di dalam game. Tiap resep juga menunjukkan bahan yang kurang dan asalnya.]]</p></div>
+    <div class="card"><h3>{icon("i_forge")} <span>[[next1.h::Forge::Forge]]</span></h3><p>[[next1.p::{FORGE[0]} at the Workbench. Ore is smelted into bars here.::{FORGE[1]} di Workbench. Di sini bijih dilebur jadi batangan logam.]]</p></div>
+    <div class="card"><h3>{icon("i_snow")} <span>[[next4.h::The first winter::Musim dingin pertama]]</span></h3><p>[[next4.p::It comes after about 18 days, and nothing grows outside then. Fill the Stores in summer and autumn. The game tells you three days ahead.::Datang setelah sekitar 18 hari, dan saat itu tidak ada yang tumbuh di luar. Isi Stores selama musim panas dan musim gugur. Game memberi tahu tiga hari sebelumnya.]]</p><p><a class="more" href="year.html"><span>[[next4.a::All about the seasons::Semua tentang musim]]</span>{ARROW_SVG}</a></p></div>
+    <div class="card"><h3>{icon("t_echostone")} <span>[[next2.h::Call (Q)::Panggil (Q)]]</span></h3><p>[[next2.p::Underground, ore answers your Call and glows. Noise also wakes creatures.::Di bawah tanah, bijih menjawab panggilanmu dan bersinar. Suara juga membangunkan makhluk.]]</p></div>
+    <div class="card"><h3>{icon("t_bookcase")} <span>[[next3.h::Almanac (L)::Almanac (L)]]</span></h3><p>[[next3.p::The wiki inside the game. Every recipe also shows what is missing and where to get it.::Wiki di dalam game. Tiap resep juga menunjukkan bahan yang kurang dan asalnya.]]</p></div>
   </div>
 </main>
 """
@@ -443,6 +518,11 @@ CONTROLS = page_head("i_torch", "ctl", "Kontrol", "Controls", "Tombol dan mouse"
   <div class="grid">
     <div class="card"><p>[[ctl.lantern1::<kbd class="k">Tab</kbd> Steer the next Kin.::<kbd class="k">Tab</kbd> Kendalikan Kin berikutnya.]]</p></div>
     <div class="card"><p>[[ctl.lantern2::<kbd class="k">Alt</kbd> + click a Kin to steer them.::<kbd class="k">Alt</kbd> + klik pada Kin untuk mengendalikannya.]]</p></div>
+  </div>
+  <h2>[[ctl.fish.h::A fish on the line::Saat ikan menyambar]]</h2>
+  <div class="grid">
+    <div class="card"><p>[[ctl.fish1::Hold the left mouse button to reel. Let go before the line turns red.::Tahan klik kiri untuk menggulung senar. Lepaskan sebelum senarnya memerah.]]</p></div>
+    <div class="card"><p>[[ctl.fish2::<kbd class="k">A</kbd> <kbd class="k">D</kbd> Lean the rod against the way the fish runs.::<kbd class="k">A</kbd> <kbd class="k">D</kbd> Condongkan joran melawan arah lari ikan.]]</p></div>
   </div>
   <p class="dim" style="margin-top:14px">[[ctl.pause::Panels pause the world. Planning does not.::Panel menghentikan waktu. Mode rencana tidak.]]</p>
 </main>
@@ -478,12 +558,12 @@ RECIPES = catalog("recipes", "i_workbench", "recipes", "Wiki", "Wiki", "Resep", 
                   "Semua resep, dikelompokkan per stasiun. Cari dengan nama hasil atau bahan.",
                   "Every recipe, grouped by station. Search by result or by material.")
 
-COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin", "Colony and Kin",
+COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Mengurus koloni", "Run a colony",
                    "Kin adalah orang-orangmu. Mereka menggali, membangun, bertani, memasak dan bertarung.",
                    "The Kin are your people. They dig, build, farm, cook and fight.") + """
 <main id="main" class="wrap">
   <nav class="toc" aria-label="{{toc::On this page::Di halaman ini}}">
-    <a href="#lantern">Lantern</a><a href="#roles">[[toc.roles::Roles and jobs::Peran dan tugas]]</a><a href="#orders">[[toc.orders::Orders::Perintah]]</a><a href="#people">[[toc.people::Newcomers::Anggota baru]]</a><a href="#life">[[toc.life::Daily life::Kehidupan]]</a><a href="#danger">[[toc.danger::Raids::Serangan]]</a><a href="#clans">[[toc.clans::Other clans::Klan lain]]</a><a href="#homes">[[toc.homes::Homes and renown::Rumah dan renown]]</a>
+    <a href="#lantern">Lantern</a><a href="#roles">[[toc.roles::Roles and jobs::Peran dan tugas]]</a><a href="#orders">[[toc.orders::Orders::Perintah]]</a><a href="#people">[[toc.people::Newcomers::Anggota baru]]</a><a href="#danger">[[toc.danger::Raids::Serangan]]</a><a href="#clans">[[toc.clans::Other clans::Klan lain]]</a><a href="#homes">[[toc.homes::Homes and renown::Rumah dan renown]]</a>
   </nav>
 
   <h2 id="lantern">Lantern</h2>
@@ -517,6 +597,9 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
     <div class="card"><h3>[[o2.h::Hand out gear::Bagikan perlengkapan]]</h3><p>[[o2.p::Each Kin can hold a tool, a weapon and garb. Use "Give what I'm holding" in the Kin panel.::Tiap Kin bisa memegang alat, senjata dan pakaian. Pakai tombol "Give what I'm holding" di panel Kin.]]</p></div>
     <div class="card"><h3>[[o3.h::Follow and Rally::Ikuti dan Rally]]</h3><p>[[o3.p::Up to three Kin can follow you. Rally calls everyone home.::Sampai tiga Kin bisa mengikutimu. Rally memanggil semua Kin pulang.]]</p></div>
     <div class="card"><h3>[[o4.h::Why someone is idle::Alasan menganggur]]</h3><p>[[o4.p::The Kin panel always shows what each Kin is doing, and why someone is idle.::Panel Kin selalu menunjukkan apa yang sedang dikerjakan tiap Kin, dan kenapa ada yang diam.]]</p></div>
+    <div class="card"><h3>[[o5.h::Rooms of their own::Ruangan buatan sendiri]]</h3><p>[[o5.p::When beds are missing, the Kin build or dig simple rooms near home, then a storeroom, a kitchen and a workshop. Their plans look like your marks. Clear one and they stop.::Saat tempat tidur kurang, Kin membangun atau menggali ruangan sederhana di dekat rumah, lalu gudang, dapur dan bengkel. Rencana mereka tampak seperti tandamu. Hapus satu dan mereka berhenti.]]</p></div>
+    <div class="card"><h3>[[o6.h::Expeditions::Ekspedisi]]</h3><p>[[o6.p::With five Kin and enough food and torches, two or three go out on a quiet morning and bring back ore and news. They never pass a closed seal. Rally calls them home.::Dengan lima Kin serta makanan dan obor yang cukup, dua atau tiga orang berangkat di pagi yang tenang dan pulang membawa bijih dan kabar. Mereka tidak pernah melewati segel yang tertutup. Rally memanggil mereka pulang.]]</p></div>
+    <div class="card"><h3>[[o7.h::You decide::Kamu yang menentukan]]</h3><p>[[o7.p::Your marks and orders always come first. In the Colony panel (T), under Plans, you can switch building and expeditions off.::Tanda dan perintahmu selalu didahulukan. Di panel Koloni (T), bagian Plans, kamu bisa mematikan pembangunan dan ekspedisi.]]</p></div>
   </div>
 
   <h2 id="people">[[people.h::Newcomers and needs::Anggota baru dan kebutuhan]]</h2>
@@ -526,23 +609,13 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
       <li>ICON_BED<span>[[people.n2::They only come when a bed in a room is free.::Mereka hanya datang jika ada tempat tidur kosong di dalam ruangan.]]</span></li>
       <li>ICON_SILK<span>[[people.n3::Silk cocoons underground hold people. Press E to cut them free.::Kepompong sutra di bawah tanah berisi orang. Tekan E untuk membebaskannya.]]</span></li>
     </ul></div>
-    <div class="card"><h3>[[people.needs.h::Needs::Kebutuhan]]</h3><p>[[people.needs.p::Each Kin has a name, two traits, skills that grow, hunger, rest, spirits, friends and memories. They need food, a bed in a room and light.::Tiap Kin punya nama, dua sifat, keahlian yang tumbuh, rasa lapar, lelah, semangat, teman dan ingatan. Mereka butuh makanan, tempat tidur di dalam ruangan dan cahaya.]]</p><p class="dim"><span>[[people.skills::Skills::Keahlian]]</span>: <span id="skills"></span></p></div>
-  </div>
-
-  <h2 id="life">[[life.h::Daily life::Kehidupan sehari-hari]]</h2>
-  <div class="grid">
-    <div class="card"><h3>[[life.body.h::Bodies::Tubuh]]</h3><p>[[life.body.p::Each Kin has their own strength, stamina and health. Use trains them. Tired Kin slow down, yawn and stumble until they sleep.::Tiap Kin punya kekuatan, stamina dan kesehatan sendiri. Semuanya terlatih jika dipakai. Kin yang lelah melambat, menguap dan tersandung sampai mereka tidur.]]</p></div>
-    <div class="card"><h3>[[life.ill.h::Illness::Sakit]]</h3><p>[[life.ill.p::Cold, bad food, spores, old wounds, the Hush and lost sleep can make them ill. A warm bed, tea or soup and a friend nearby mend it. Only long neglect can kill.::Dingin, makanan buruk, spora, luka lama, Hush dan kurang tidur bisa membuat mereka sakit. Tempat tidur hangat, teh atau sup dan teman di dekatnya menyembuhkan. Hanya yang lama dibiarkan yang bisa mati.]]</p></div>
-    <div class="card"><h3>[[life.feel.h::Friends and quarrels::Teman dan pertengkaran]]</h3><p>[[life.feel.p::They remember kindness and sharp words. They quarrel, sulk and make up. Stand between two of them and press E to help.::Mereka ingat kebaikan dan kata-kata tajam. Mereka bertengkar, merajuk, lalu berbaikan. Berdiri di antara keduanya dan tekan E untuk membantu.]]</p></div>
-    <div class="card"><h3>[[life.ask.h::Requests::Permintaan]]</h3><p>[[life.ask.p::A Kin may come to you for food, a walk, a race or a better bed. Press E to agree or X for not now. They remember your answer.::Kin bisa datang meminta makanan, jalan-jalan, balapan atau tempat tidur yang lebih baik. Tekan E untuk setuju atau X untuk nanti saja. Mereka ingat jawabanmu.]]</p></div>
-    <div class="card"><h3>[[life.fish.h::Fishing::Memancing]]</h3><p>[[life.fish.p::Big fish fight back. Hold the mouse to reel, ease off before the line turns red, and lean with A and D. No two big fish fight the same way.::Ikan besar melawan. Tahan mouse untuk menggulung, lepas sebelum senar memerah, dan condongkan joran dengan A dan D. Tidak ada dua ikan besar yang melawan dengan cara yang sama.]]</p></div>
-    <div class="card"><h3>[[life.death.h::Saying goodbye::Perpisahan]]</h3><p>[[life.death.p::When a Kin dies, a white light rises and goes back to the land. A stone stays with their name, their story and what they carried.::Saat seorang Kin mati, cahaya putih naik lalu kembali ke alam. Sebuah batu tinggal dengan nama, kisah dan barang bawaannya.]]</p></div>
+    <div class="card"><h3>[[people.needs.h::Needs::Kebutuhan]]</h3><p>[[people.needs.p::Each Kin has a name, two traits, skills that grow, hunger, rest, spirits, friends and memories. They need food, a bed in a room and light.::Tiap Kin punya nama, dua sifat, keahlian yang tumbuh, rasa lapar, lelah, semangat, teman dan ingatan. Mereka butuh makanan, tempat tidur di dalam ruangan dan cahaya.]]</p><p class="dim"><span>[[people.skills::Skills::Keahlian]]</span>: <span id="skills"></span></p><p><a class="more" href="kin.html"><span>[[people.more::The life of the Kin::Kehidupan para Kin]]</span>ARROW</a></p></div>
   </div>
 
   <h2 id="danger">[[danger.h::Raids::Serangan]]</h2>
   <div class="grid two">
     <div class="card"><h3>ICON_DIMMER <span>[[raid.h::Dimmer raids::Serangan Dimmer]]</span></h3><ul>
-      <li>[[raid.1::First on the afternoon of Day 2, then about every 3 days. Never on a Hush night.::Pertama kali sore Hari ke-2, lalu sekitar tiap 3 hari. Tidak pernah di malam Hush.]]</li>
+      <li>[[raid.1::First on the afternoon of Day 2, then about every 3 days. Never on a Hush night or in a storm.::Pertama kali sore Hari ke-2, lalu sekitar tiap 3 hari. Tidak pernah di malam Hush atau saat badai.]]</li>
       <li>[[raid.2::They go for a storeroom or a home near the surface, take up to a quarter of a pile and flee. A raid lasts about two minutes.::Mereka menuju gudang atau rumah dekat permukaan, mengambil sampai seperempat tumpukan, lalu kabur. Satu serangan sekitar dua menit.]]</li>
       <li>[[raid.3::Kill a thief before it escapes to win back what it carried.::Bunuh pencuri sebelum kabur untuk mendapatkan barangmu lagi.]]</li>
       <li>[[raid.4::Madam Snuff leads every third raid from the fourth on.::Madam Snuff memimpin tiap serangan ketiga, mulai dari serangan keempat.]]</li>
@@ -555,7 +628,9 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
       <li>[[tide.4::Stay home with light, walls and company. Hold until dawn.::Tetap di rumah dengan cahaya, dinding dan teman. Bertahan sampai fajar.]]</li>
     </ul></div>
   </div>
-  <div class="card" style="margin-top:14px"><h3>[[def.h::Defences::Pertahanan]]</h3>
+  <div class="grid two beside" style="margin-top:12px">
+  SHOT_RAID
+  <div class="card"><h3>[[def.h::Defences::Pertahanan]]</h3>
     <ul class="facts">
       <li>ICON_TURRET<span>[[def.1::Bolt Posts shoot raiders and beasts by themselves, using arrows from the Stores.::Bolt Post menembak perampok dan monster sendiri, memakai panah dari Stores.]]</span></li>
       <li>ICON_THORNS<span>[[def.2::Spike Traps hurt whatever walks over them.::Spike Trap melukai apa saja yang lewat di atasnya.]]</span></li>
@@ -564,53 +639,321 @@ COLONY = page_head("i_garb_miner", "colony", "Koloni", "Colony", "Koloni dan Kin
       <li>ICON_BOW<span>[[def.5::Give Guards a bow or a blade. They work near home and stand in front when danger comes.::Beri Guard busur atau pedang. Mereka bekerja dekat rumah dan berdiri di depan saat bahaya datang.]]</span></li>
     </ul>
   </div>
+  </div>
 
   <h2 id="clans">[[clans.h::Other clans::Klan lain]]</h2>
-  <p class="dim">[[clans.p::Walk far along the surface, east or west, to find the Holds of other clans. They barter by tally, never with money. Trust grows from Stranger to Known, Friend and then Ally. Allies fight beside you in raids.::Jalan jauh di permukaan ke timur atau barat untuk menemukan Hold klan lain. Mereka barter dengan sistem tally, tanpa uang. Kepercayaan naik dari Stranger ke Known, Friend, lalu Ally. Ally ikut bertarung saat serangan.]]</p>
-  <div class="grid" id="clans-list"></div>
+  <div class="grid two beside">
+    SHOT_HOLD
+    <div class="card">
+      <h3>[[clans.a.h::Holds::Hold]]</h3><p>[[clans.a.p::Walk far along the surface, east or west, and you come to the villages of other clans.::Berjalanlah jauh di permukaan, ke timur atau barat, dan kamu akan sampai di desa klan lain.]]</p>
+      <h3>[[clans.b.h::Barter::Barter]]</h3><p>[[clans.b.p::They trade by tally, never with money. Each clan makes things of its own.::Mereka barter dengan sistem tally, tanpa uang. Tiap klan membuat barangnya sendiri.]]</p>
+      <h3>[[clans.c.h::Trust::Kepercayaan]]</h3><p>[[clans.c.p::A Stranger becomes Known, then a Friend, then an Ally. Allies fight beside you in raids.::Dari Stranger kamu jadi Known, lalu Friend, lalu Ally. Ally ikut bertarung saat ada serangan.]]</p>
+    </div>
+  </div>
+  <div class="grid jobs" id="clans-list" style="margin-top:12px"></div>
 
   <h2 id="homes">[[homes.h::Homes and renown::Rumah dan renown]]</h2>
-  <div class="grid two">
+  <div class="grid two beside">
+    SHOT_HOME
     <div class="card"><h3>[[homes.rooms.h::Rooms anywhere::Ruangan di mana saja]]</h3><p>[[homes.p1::Close in a space with walls, floor and roof, give it a door, ladder or platform and a light, and it becomes a room. It works on the hill or deep underground.::Tutup sebuah ruang dengan dinding, lantai dan atap, beri pintu, tangga atau platform dan cahaya, maka jadilah ruangan. Bisa di bukit atau jauh di bawah tanah.]]</p>
     <p>[[homes.p2::Furniture names the room: a bed makes a Bedroom, a Store Chest a Storeroom, a Workbench a Workshop. Bigger, brighter and nicer rooms help more. Press B to see them.::Perabot menentukan jenis ruangan: tempat tidur jadi Kamar, Store Chest jadi Gudang, Workbench jadi Bengkel. Ruangan yang lebih besar, terang dan bagus lebih membantu. Tekan B untuk melihatnya.]]</p>
     <p>[[homes.p3::Each Kin makes a bed in a room their home. They put things away and eat at the nearest storeroom, so Kin who live deep work deep.::Tiap Kin menjadikan tempat tidur di ruangan sebagai rumahnya. Mereka menyimpan barang dan makan di gudang terdekat, jadi Kin yang tinggal di dalam bekerja di dalam.]]</p></div>
+  </div>
+  <div class="grid two" style="margin-top:12px">
     <div class="card"><h3>[[homes.renown.h::Renown and seals::Renown dan segel]]</h3><p>[[homes.p4::Goals bring renown. Each level brings a newcomer, room for one more Kin and a choice of three perks. Press T for the Colony panel.::Tujuan memberi renown. Tiap level membawa satu pendatang baru, tempat untuk satu Kin lagi dan pilihan tiga perk. Tekan T untuk panel Koloni.]]</p>
-    <p>[[homes.p5::Each layer is shut by a seal. Make its key at the Forge, set it in the shrine and hold the shrine against the Hush. The seal breaks and the layer below opens. Under the last one lies the Below, which never ends.::Tiap lapisan ditutup segel. Buat kuncinya di Forge, pasang di kuil, lalu jaga kuil dari Hush. Segel pecah dan lapisan di bawahnya terbuka. Di bawah yang terakhir ada the Below, yang tidak pernah berakhir.]]</p></div>
+    <p>[[homes.p5::Each layer is shut by a seal. Make its key at the Forge, set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Kin who walk with you clear the Hush off the shrine and fight the Warden at arm's length. Then the seal breaks and the layer below opens. Under the last one lies the Below, which never ends.::Tiap lapisan ditutup segel. Buat kuncinya di Forge, pasang di kuil, lalu jaga kuil saat Hush dan Warden lapisan itu datang. Kin yang mengikutimu mengusir Hush dari kuil dan melawan Warden dari jarak aman. Setelah itu segel pecah dan lapisan di bawahnya terbuka. Di bawah yang terakhir ada the Below, yang tidak pernah berakhir.]]</p>
+    <p>[[homes.p6::A perk taken again goes up a rank. Goals and levels never run out. When the colony is as big as it can be, a level brings goods instead.::Perk yang diambil lagi naik satu tingkat. Tujuan dan level tidak pernah habis. Saat koloni sudah sebesar mungkin, level membawa barang.]]</p></div>
   </div>
 </main>
 <script src="js/pages.js" defer></script>
 """
 for k, v in {
-    "ICON_PACK": icon("i_chest" if False else "i_barrel"), "ICON_PICK": icon("i_pick_copper"), "ICON_FOOD": icon("i_bread"),
+    "ICON_PACK": icon("i_barrel"), "ICON_PICK": icon("i_pick_copper"), "ICON_FOOD": icon("i_bread"),
     "ICON_GRAVE": icon("t_grave"), "ICON_BED": icon("i_bed"), "ICON_BREAD": icon("i_stew"), "ICON_SILK": icon("i_silk"),
     "ICON_SEAL": icon("t_seal_shrine"), "ICON_DIMMER": icon("c_dimmer"), "ICON_HUSH": icon("c_hushling"),
     "ICON_TURRET": icon("i_turret"), "ICON_THORNS": icon("i_thorns"), "ICON_BULWARK": icon("i_bulwark"),
-    "ICON_HEARTHS": icon("t_hearth"), "ICON_BOW": icon("i_bow_wood"),
+    "ICON_HEARTHS": icon("t_hearth"), "ICON_BOW": icon("i_bow_wood"), "ARROW": ARROW_SVG,
+    "SHOT_RAID": shot("raid", ("A raid at night", "Serangan di malam hari"), FEAT_ALT["raid"], sizes="(max-width: 760px) 100vw, 580px"),
+    "SHOT_HOLD": shot("hold", ("A Hold on the heath", "Hold di padang heath"), ("Guests in the village of another clan: a brick house, a long table and people in green hoods", "Tamu di desa klan lain: rumah bata, meja panjang dan orang-orang bertudung hijau"), sizes="(max-width: 760px) 100vw, 580px"),
+    "SHOT_HOME": shot("home", ("A house with a room for everything", "Rumah dengan ruangan untuk segalanya"), ("A two-storey house cut open: a kitchen, a workshop and beds, lamps in every room", "Rumah dua lantai yang terlihat isinya: dapur, bengkel dan tempat tidur, dengan lampu di tiap ruangan"), sizes="(max-width: 760px) 100vw, 580px"),
 }.items():
     COLONY = COLONY.replace(k, v)
+
+ASKS = [
+    # icon, key, what they want
+    ("i_rope", "thing", ("Things", "Barang"), ("Some rope, torches or a quartz. It is a surprise.", "Tali, obor atau kuarsa. Untuk apa, itu rahasia.")),
+    ("i_pie", "food", ("Food", "Makanan"), ("The pie they dreamed of last night.", "Pie yang semalam mereka impikan.")),
+    ("i_bed", "bed", ("A bed", "Tempat tidur"), ("A place of their own, off the cold ground.", "Tempat tidur sendiri, bukan tanah yang dingin.")),
+    ("t_trunk", "walk", ("A walk", "Jalan-jalan"), ("A stroll with you, or a race.", "Jalan santai bersamamu, atau balapan.")),
+    ("i_chatterpot", "dare", ("A dare", "Tantangan"), ("They bet that you will not swim, shout or dig where they say.", "Mereka bertaruh kamu tidak berani berenang, berteriak atau menggali di tempat yang mereka tunjuk.")),
+    ("i_tea", "remedy", ("Help", "Bantuan"), ("Something warm for a friend who is ill.", "Sesuatu yang hangat untuk teman yang sakit.")),
+    ("i_bread", "settle", ("Peace", "Damai"), ("Two of them are not speaking. Could you?", "Dua teman tidak saling bicara. Bisakah kamu membantu?")),
+    ("i_silk", "trapped", ("A rescue", "Penyelamatan"), ("Someone is stuck underground. They heard the knocking.", "Ada yang terjebak di bawah tanah. Mereka mendengar ketukannya.")),
+]
+KIN = page_head("i_tea", "kin", "Kin", "Kin", "Kehidupan para Kin", "The life of the Kin",
+                "Tiap Kin punya cerita sendiri. Inilah yang terjadi di sela pekerjaan mereka.",
+                "Every Kin is someone. This is what happens between their jobs.") + f"""
+<main id="main" class="wrap">
+  <nav class="toc" aria-label="{{{{toc::On this page::Di halaman ini}}}}">
+    <a href="#moods">[[toc.moods::Bodies and moods::Tubuh dan suasana hati]]</a><a href="#friends">[[toc.friends::Friends and quarrels::Teman dan pertengkaran]]</a><a href="#asks">[[toc.asks::Requests::Permintaan]]</a><a href="#own">[[toc.own::On their own::Inisiatif sendiri]]</a><a href="#ill">[[toc.ill::Illness::Sakit]]</a><a href="#goodbye">[[toc.goodbye::Saying goodbye::Perpisahan]]</a>
+  </nav>
+
+  <h2 id="moods">[[moods.h::Bodies and moods::Tubuh dan suasana hati]]</h2>
+  <div class="grid two beside">
+    {shot("fireside", ("Evening by the fire", "Malam di dekat api"), FEAT_ALT["fireside"], sizes="(max-width: 760px) 100vw, 580px")}
+    <div class="card">
+      <h3>[[life.body.h::Bodies::Tubuh]]</h3><p>[[life.body.p::Each Kin has their own strength, stamina and health, and it shows in their build. Use trains them. Tired Kin slow down, yawn and stumble until they sleep.::Tiap Kin punya kekuatan, stamina dan kesehatan sendiri, dan itu terlihat dari tubuhnya. Semuanya terlatih jika dipakai. Kin yang lelah melambat, menguap dan tersandung sampai mereka tidur.]]</p>
+      <h3>[[life.mood.h::Moods::Suasana hati]]</h3><p>[[life.mood.p::You can see how they feel. They laugh, clap and dance, or they shiver, sulk and hang their heads. Good food, a nice room and friends lift their spirits.::Perasaan mereka terlihat. Mereka tertawa, bertepuk tangan dan menari, atau menggigil, merajuk dan menunduk. Makanan enak, kamar yang bagus dan teman membuat mereka semangat lagi.]]</p>
+      <h3>[[life.fun.h::Nonsense::Tingkah iseng]]</h3><p>[[life.fun.p::There is always time for it. They chase a hat in the wind, try out an echo, throw snowballs, arm-wrestle and dance before supper.::Selalu ada waktu untuk iseng. Mereka mengejar topi yang terbang, mencoba gema, perang bola salju, adu panco dan menari sebelum makan malam.]]</p>
+    </div>
+  </div>
+
+  <h2 id="friends">[[friends.h::Friends and quarrels::Teman dan pertengkaran]]</h2>
+  <div class="grid">
+    <div class="card"><h3>[[friends.a.h::Kindness::Kebaikan]]</h3><p>[[friends.a.p::They share food with the hungry, lay a blanket over the tired, cheer up the sad and sit with the ill.::Mereka berbagi makanan dengan yang lapar, menyelimuti yang lelah, menghibur yang sedih dan menemani yang sakit.]]</p></div>
+    <div class="card"><h3>[[friends.b.h::Quarrels::Pertengkaran]]</h3><p>[[friends.b.p::They remember kindness, and they remember sharp words. A grudge can grow into a row. After that they sulk.::Mereka ingat kebaikan, dan juga kata-kata tajam. Rasa kesal bisa menumpuk jadi pertengkaran. Setelah itu mereka saling merajuk.]]</p></div>
+    <div class="card"><h3>[[friends.c.h::Making up::Berbaikan]]</h3><p>[[friends.c.p::Most of them make up by themselves after a while. Stand between the two and press E to help.::Biasanya mereka berbaikan sendiri setelah beberapa lama. Berdiri di antara keduanya dan tekan E untuk membantu.]]</p></div>
+  </div>
+
+  <h2 id="asks">[[asks.h::Requests::Permintaan]]</h2>
+  <p class="dim">[[asks.p::Now and then a Kin comes to you and wants something. Press E to agree or X for not now. They remember your answer, and some thank you with a gift.::Sesekali seorang Kin datang dan ingin sesuatu. Tekan E untuk setuju atau X untuk nanti saja. Mereka ingat jawabanmu, dan ada yang berterima kasih dengan hadiah.]]</p>
+  <div class="grid">
+""" + "\n".join(f"""    <div class="card"><h3>{icon(ic)} <span>[[asks.{k}.h::{he}::{hi}]]</span></h3><p>[[asks.{k}.p::{pe}::{pi}]]</p></div>"""
+                for ic, k, (he, hi), (pe, pi) in ASKS) + f"""
+  </div>
+
+  <h2 id="own">[[own.h::On their own::Inisiatif sendiri]]</h2>
+  <div class="grid two">
+    <div class="card"><p>[[own.p::When the work is done, the Kin think for themselves. They build simple rooms when beds are missing, dig for stone, and go out for ore and news. You see their plans and can clear them or switch them off.::Saat pekerjaan selesai, Kin berpikir sendiri. Mereka membuat ruangan sederhana kalau tempat tidur kurang, menggali batu, dan pergi mencari bijih dan kabar. Rencana mereka terlihat, dan bisa kamu hapus atau matikan.]]</p><p><a class="more" href="colony.html#orders"><span>[[own.a::How to run a colony::Cara mengurus koloni]]</span>{ARROW_SVG}</a></p></div>
+  </div>
+
+  <h2 id="ill">[[life.ill.h::Illness::Sakit]]</h2>
+  <div class="grid two">
+    <div class="card"><p>[[life.ill.p::Cold, bad food, spores, old wounds, the Hush and lost sleep can make them ill. A warm bed, tea or soup and a friend nearby mend it. Only long neglect can kill.::Udara dingin, makanan buruk, spora, luka lama, Hush dan kurang tidur bisa membuat mereka sakit. Tempat tidur yang hangat, teh atau sup, dan teman di dekatnya membuat mereka sembuh. Hanya sakit yang terlalu lama dibiarkan yang bisa mematikan.]]</p></div>
+  </div>
+
+  <h2 id="goodbye">[[bye.h::Saying goodbye::Perpisahan]]</h2>
+  <div class="grid two beside">
+    {shot("farewell", ("A goodbye", "Perpisahan"), ("A white light rising from a fallen Kin, two friends beside it", "Cahaya putih naik dari Kin yang gugur, dua temannya di sampingnya"), sizes="(max-width: 760px) 100vw, 580px")}
+    <div class="card">
+      <h3>{icon("i_glowdust")} <span>[[bye.a.h::The light::Cahaya]]</span></h3><p>[[bye.a.p::When a Kin dies, the body rests a while. Then a white soul rises. It may visit a friend before it sinks into the land, and something grows there.::Saat seorang Kin mati, tubuhnya terbaring sebentar. Lalu jiwanya naik sebagai cahaya putih. Kadang ia menghampiri seorang teman sebelum turun ke tanah, dan sesuatu tumbuh di tempat itu.]]</p>
+      <h3>{icon("t_grave")} <span>[[bye.b.h::The stone::Batu nisan]]</span></h3><p>[[bye.b.p::A stone stays. Press E to read their name and story, and to take back what they carried.::Batu nisannya tetap berdiri di sana. Tekan E untuk membaca nama dan kisahnya, dan mengambil lagi barang yang ia bawa.]]</p>
+      <h3>{icon("t_flower")} <span>[[bye.c.h::The others::Yang ditinggalkan]]</span></h3><p>[[bye.c.p::Friends stand by and mourn. They visit the stone, and they comfort each other.::Teman-temannya berduka. Mereka mengunjungi batu itu dan saling menghibur.]]</p>
+    </div>
+  </div>
+</main>
+"""
+
+SEASONS = [
+    # picture, name, what it brings (as the game says it on the first morning)
+    ("spring", ("Spring", "Musim semi"), ("The ice breaks up and the woods flower. Frost can still come back for a night.",
+                                          "Es mulai pecah dan hutan berbunga. Embun beku kadang masih datang di malam hari.")),
+    ("summer", ("Summer", "Musim panas"), ("Long days and full berry bushes. Storms build fast in the heat.",
+                                           "Siang yang panjang dan semak beri yang lebat. Saat panas, badai cepat datang.")),
+    ("autumn", ("Autumn", "Musim gugur"), ("Mushrooms are up and dead wood lies about. Fill the Stores before the cold.",
+                                           "Jamur bermunculan dan kayu mati berserakan. Isi Stores sebelum dingin datang.")),
+    ("winter", ("Winter", "Musim dingin"), ("Nothing grows under the open sky. The lakes freeze, thin at first.",
+                                            "Tidak ada yang tumbuh di bawah langit terbuka. Danau membeku, awalnya tipis.")),
+]
+CALENDAR = [
+    # icon, key, name, none to full for spring, summer, autumn and winter
+    ("i_barley", "crops", ("Crops outside", "Tanaman di luar"), quarter("grow")),
+    ("i_berry", "berries", ("Berries", "Beri"), quarter("berry")),
+    ("t_flower", "flowers", ("Flowers", "Bunga"), quarter("bloom")),
+    ("i_mushroom", "mushrooms", ("Mushrooms, dead wood", "Jamur, kayu mati"), [0, 0, 3, 0]),
+    ("i_glowpot", "light", ("Daylight", "Panjang siang"), quarter("light", -0.5)),
+    ("i_thunderpot", "storms", ("Storms", "Badai"), quarter("storm", -0.5)),
+    ("i_cloudstone", "fog", ("Fog", "Kabut"), quarter("fog", -0.5)),
+    ("t_lake_ice", "ice", ("Ice on the lakes", "Es di danau"), [1, 0, 0, 3]),
+]
+COUNTRIES = [
+    ("green", ("Green woods", "Hutan hijau"), ("A real summer and a real winter.", "Musim panas dan musim dinginnya benar-benar terasa.")),
+    ("snow", ("Snowfields", "Padang salju"), ("White for most of the year. It barely thaws.", "Putih hampir sepanjang tahun. Saljunya jarang mencair.")),
+    ("red", ("Red woods", "Hutan merah"), ("Red and gold from the first leaf to the last.", "Merah dan emas dari daun pertama sampai yang terakhir.")),
+    ("dunes", ("Dunes", "Gurun"), ("Burning days. In winter the nights freeze.", "Siangnya terik. Di musim dingin, malamnya membeku.")),
+    ("heath", ("Heath", "Padang heath"), ("A mild summer, then a hard winter.", "Musim panasnya sejuk, musim dinginnya keras.")),
+    ("fens", ("Fens", "Rawa"), ("Mist all year, thickest in autumn.", "Berkabut sepanjang tahun, paling tebal di musim gugur.")),
+    ("peaks", ("High peaks", "Puncak tinggi"), ("Cool in summer. The snow comes early.", "Sejuk di musim panas. Saljunya datang lebih awal.")),
+    ("ash", ("Ash fields", "Padang abu"), ("Warm ground. It never freezes.", "Tanahnya hangat dan tidak pernah membeku.")),
+]
+
+
+def cells(n):
+    return f'<span class="cells" role="img" aria-label="{n} / 3">' + "".join(f'<i class="l{n}"></i>' if k < n else "<i></i>" for k in range(3)) + "</span>"
+
+
+def fishes():
+    """The fish and what they like, from the game's data."""
+    where = {
+        "trout": ("Green woods and red woods", "Hutan hijau dan hutan merah"),
+        "mudcat": ("Any water", "Air mana saja"),
+        "glowfin": ("Glowmoss Gardens, Chime Caves, Drowned Halls", "Glowmoss Gardens, Chime Caves, Drowned Halls"),
+        "deepfish": ("The deep layers", "Lapisan yang dalam"),
+        "emberling": ("Lava, with an Emberglass Rod", "Lava, dengan Emberglass Rod"),
+    }
+    text, rows = rules("fish"), []
+    likes = {}
+    for bait, fish in re.findall(r'item:\s*"(\w+)",\s*wait:[^)]*likes:\s*"(\w+)"', text):
+        likes.setdefault(fish, []).append(NAME[bait])
+    for f, most in re.findall(r'item:\s*"(\w+)",\s*min:[^)]*max:\s*([\d.]+)', text):
+        en, id_ = where[f]
+        rows.append(f"""<tr><td>{icon("i_" + f)}</td><td><b>{NAME[f]}</b></td><td>[[fish.{f}::{en}::{id_}]]</td><td>{", ".join(likes[f])}</td><td>{float(most):g} kg</td></tr>""")
+    return "\n".join(rows)
+
+
+YEAR = page_head("t_flower", "year", "Musim", "Seasons", "Empat musim", "Four seasons",
+                 "Setahun ada 24 hari, sekitar empat jam bermain. Dunia baru dimulai di awal musim semi.",
+                 "A year has 24 days, about four hours of play. A new world begins early in spring.") + f"""
+<main id="main" class="wrap">
+  <nav class="toc" aria-label="{{{{toc::On this page::Di halaman ini}}}}">
+    <a href="#seasons">[[toc.seasons::The seasons::Empat musim]]</a><a href="#stores">[[toc.stores::Harvest and stores::Panen dan persediaan]]</a><a href="#water">[[toc.water::Lakes, rivers and seas::Danau, sungai dan laut]]</a><a href="#ice">[[toc.ice::On the ice::Di atas es]]</a><a href="#fishing">[[toc.fishing::Fishing::Memancing]]</a>
+  </nav>
+
+  <h2 id="seasons">[[seasons.h::The same hill, four times::Bukit yang sama, empat kali]]</h2>
+  <div class="gallery pairs">
+""" + "\n".join(shot(f"year_{k}", name, (f"The woods in {name[0].lower()}", f"Hutan di {name[1].lower()}"), note, sizes="(max-width: 760px) 100vw, 580px")
+                for k, name, note in SEASONS) + f"""
+  </div>
+  <p class="dim" style="margin-top:20px">[[seasons.p::Each season lasts six days and slides into the next. One day in six is out of character: a cold snap, a mild spell or a heat wave.::Tiap musim berlangsung enam hari dan perlahan berganti. Satu dari enam hari cuacanya lain sendiri: tiba-tiba dingin, hangat, atau panas sekali.]]</p>
+  <div class="card scroll"><table class="plain year"><thead><tr><th colspan="2"></th>""" + "".join(f"<th>[[cal.{k}::{e}::{i}]]</th>" for k, (e, i), _ in SEASONS) + """</tr></thead><tbody>
+""" + "\n".join(f"""<tr><td>{icon(ic, 24)}</td><td><b>[[cal.{k}::{e}::{i}]]</b></td>""" + "".join(f"<td>{cells(n)}</td>" for n in row) + "</tr>"
+                for ic, k, (e, i), row in CALENDAR) + """
+  </tbody></table></div>
+  <h3 style="margin-top:1.6em">[[seasons.lands::Each land in its own way::Tiap negeri dengan caranya sendiri]]</h3>
+  <div class="grid">
+""" + "\n".join(f"""    <div class="card"><h3>[[cap.land_{k}::{e}::{i}]]</h3><p>[[cal.land.{k}::{pe}::{pi}]]</p></div>""" for k, (e, i), (pe, pi) in COUNTRIES) + f"""
+  </div>
+
+  <h2 id="stores">[[stores.h::Harvest and stores::Panen dan persediaan]]</h2>
+  <p class="dim">[[stores.p::Winter is long and little can be found outside. The game tells you three days before it comes.::Musim dingin itu panjang dan hanya sedikit makanan di luar. Game memberi tahu tiga hari sebelumnya.]]</p>
+  <div class="grid">
+    <div class="card"><h3>{icon("i_barley")} <span>[[stores.a.h::Fields::Ladang]]</span></h3><p>[[stores.a.p::Under the open sky plants rush in summer, slow down in autumn and rest in winter. They do not die.::Di bawah langit terbuka tanaman tumbuh cepat di musim panas, melambat di musim gugur dan beristirahat di musim dingin. Mereka tidak mati.]]</p></div>
+    <div class="card"><h3>{icon("i_glowcap")} <span>[[stores.b.h::Cellars::Ruang bawah tanah]]</span></h3><p>[[stores.b.p::A few tiles down it is always mild. A garden down there, or in a room with a light, grows all year.::Beberapa petak di bawah tanah suhunya selalu sejuk. Kebun di sana, atau di ruangan yang terang, tumbuh sepanjang tahun.]]</p></div>
+    <div class="card"><h3>{icon("i_stew")} <span>[[stores.c.h::Fresh food::Makanan segar]]</span></h3><p>[[stores.c.p::Berries, mushrooms, raw meat and fish go off a little every night, faster in the heat. Cooked food keeps.::Beri, jamur, daging mentah dan ikan membusuk sedikit demi sedikit tiap malam, lebih cepat saat panas. Makanan matang awet.]]</p></div>
+    <div class="card"><h3>{icon("i_ice")} <span>[[stores.d.h::Frost and ice::Udara beku dan es]]</span></h3><p>[[stores.d.p::In the frost fresh food keeps. In the warm months a block of ice in the Stores keeps 20 pieces for a night, and melts.::Di udara beku, makanan segar awet. Di bulan yang hangat, satu balok es di Stores mengawetkan 20 makanan selama semalam, lalu mencair.]]</p></div>
+  </div>
+
+  <h2 id="water">[[water.h::Lakes, rivers and seas::Danau, sungai dan laut]]</h2>
+  <div class="grid two">
+    {shot("lake_summer", ("A lake in summer", "Danau di musim panas"), ("Kin swimming in a lake below the woods", "Para Kin berenang di danau di bawah hutan"), sizes="(max-width: 760px) 100vw, 580px")}
+    {shot("lake_winter", ("The same lake in winter", "Danau yang sama di musim dingin"), ("Drilling a hole into the ice of a frozen lake", "Mengebor lubang di es danau yang membeku"), sizes="(max-width: 760px) 100vw, 580px")}
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><h3>[[water.a.h::Where they lie::Letaknya]]</h3><p>[[water.a.p::Every new world has a pond near home and a lake within a walk. Further out lie rivers, warm springs, the pools of the fens and a sea.::Tiap dunia baru punya kolam di dekat rumah dan danau yang tidak jauh. Lebih jauh lagi ada sungai, mata air hangat, kolam-kolam rawa dan laut.]]</p></div>
+    <div class="card"><h3>[[water.b.h::From the top down::Dari atas ke bawah]]</h3><p>[[water.b.p::In the cold, water freezes from the banks and from the top. First comes a thin skin, then one to three tiles of ice. There is always water left below.::Saat dingin, air membeku dari tepi dan dari atas. Mula-mula hanya lapisan tipis, lalu es setebal satu sampai tiga petak. Di bawahnya selalu ada air.]]</p></div>
+    <div class="card"><h3>[[water.c.h::What freezes::Yang membeku]]</h3><p>[[water.c.p::Ponds and lakes do, rivers later. A sea hardly ever, a warm spring never.::Kolam dan danau membeku, sungai belakangan. Laut hampir tidak pernah, mata air hangat tidak pernah.]]</p></div>
+  </div>
+
+  <h2 id="ice">[[ice.h::On the ice::Di atas es]]</h2>
+  <div class="grid">
+    <div class="card"><h3>{icon("t_lake_ice")} <span>[[ice.a.h::Solid ice::Es tebal]]</span></h3><p>[[ice.a.p::It carries anyone, and it is slippery.::Kuat menahan siapa saja, dan licin.]]</p></div>
+    <div class="card"><h3>{icon("t_thin_ice")} <span>[[ice.b.h::Thin ice::Es tipis]]</span></h3><p>[[ice.b.p::It creaks and cracks, and gives way under whoever stands still. In spring all ice turns grey and thin.::Berderit, retak, lalu pecah di bawah siapa saja yang diam di tempat. Di musim semi semua es jadi abu-abu dan tipis.]]</p></div>
+    <div class="card"><h3>{icon("i_ice_auger")} <span>[[ice.c.h::Holes::Lubang]]</span></h3><p>[[ice.c.p::Any tool makes one, each at its own pace. An Ice Auger drills a clean hole in two seconds, however thick the ice is. It freezes shut again unless a line or a fire keeps it open.::Semua alat bisa membuatnya, ada yang cepat, ada yang lambat. Ice Auger mengebor lubang rapi dalam dua detik, setebal apa pun esnya. Lubangnya membeku lagi, kecuali ada senar pancing atau api yang menjaganya.]]</p></div>
+    <div class="card"><h3>{icon("t_reed")} <span>[[ice.d.h::Under the ice::Di bawah es]]</span></h3><p>[[ice.d.p::If you fall in, swim up. Your head breaks through from below.::Kalau tercebur, berenanglah ke atas. Kepalamu bisa menembus es dari bawah.]]</p></div>
+  </div>
+
+  <h2 id="fishing">[[fishing.h::Fishing::Memancing]]</h2>
+  <div class="grid two beside">
+    {shot("angler", ("A big one", "Ikan besar"), ("A big trout leaping at the end of the line", "Ikan trout besar melompat di ujung senar"), sizes="(max-width: 760px) 100vw, 580px")}
+    <div class="card">
+      <h3>[[fishing.a.h::Cast::Lempar kail]]</h3><p>[[fishing.a.p::Hold a rod and click on water. Click again when the float goes under.::Pegang joran dan klik air. Klik lagi saat pelampungnya tenggelam.]]</p>
+      <h3>[[fishing.b.h::Reel::Gulung senar]]</h3><p>[[fishing.b.p::Small fish come straight in. Big ones fight. Hold the mouse to reel, and ease off before the line turns red.::Ikan kecil langsung terangkat. Ikan besar melawan. Tahan mouse untuk menggulung, dan lepaskan sebelum senar memerah.]]</p>
+      <h3>[[fishing.c.h::Lean::Condongkan joran]]</h3><p>[[fishing.c.p::Lean the rod against a run with A and D. The words by the fish tell you what to do.::Condongkan joran melawan arah larinya dengan A dan D. Kata-kata di dekat ikan memberi tahu apa yang harus dilakukan.]]</p>
+    </div>
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><h3>[[fishing.d.h::Every fish has a temper::Tiap ikan punya watak]]</h3><p>[[fishing.d.p::One runs for the far bank, one goes down like a stone, one sits on the bottom and thinks. It may change its mind.::Ada yang lari ke seberang, ada yang menukik seperti batu, ada yang diam di dasar. Dan mereka bisa berubah pikiran.]]</p></div>
+    <div class="card"><h3>[[fishing.e.h::Friends help::Teman membantu]]</h3><p>[[fishing.e.p::Kin close to you grab hold and pull with you.::Kin di dekatmu ikut memegang dan menarik.]]</p></div>
+    <div class="card"><h3>[[fishing.f.h::Bait::Umpan]]</h3><p>[[fishing.f.p::What lies in the slot after the rod is your bait. The hour, the rain and the depth count too.::Benda di slot setelah joran adalah umpanmu. Waktu, hujan dan kedalaman juga berpengaruh.]]</p></div>
+  </div>
+  <div class="card scroll" style="margin-top:12px"><table class="plain"><thead><tr><th colspan="2">[[fish.h.name::Fish::Ikan]]</th><th>[[fish.h.where::Lives in::Tempat hidup]]</th><th>[[fish.h.likes::Likes::Suka]]</th><th>[[fish.h.most::Up to::Sampai]]</th></tr></thead><tbody>
+{fishes()}
+  </tbody></table></div>
+</main>
+"""
+
+LANDS = [
+    # picture, name, who and what is there
+    ("green", ("Green woods", "Hutan hijau"), ("Tall trees, berries, hares and Rootboars.", "Pohon tinggi, beri, kelinci dan Rootboar.")),
+    ("snow", ("Snowfields", "Padang salju"), ("Pines, frozen ponds and Frost Wolves.", "Pohon pinus, kolam beku dan Frost Wolf.")),
+    ("red", ("Red woods", "Hutan merah"), ("Old red trees, and Rootboars below them.", "Pohon-pohon merah yang tua, dengan Rootboar di bawahnya.")),
+    ("dunes", ("Dunes", "Gurun"), ("Cactus, sand haze and Dune Scuttlers.", "Kaktus, kabut pasir dan Dune Scuttler.")),
+    ("heath", ("Heath", "Padang heath"), ("Wide and windy. Heath Foxes steal.", "Luas dan berangin. Heath Fox di sini suka mencuri.")),
+    ("fens", ("Fens", "Rawa"), ("Shallow pools and reeds. Reedbacks lie in wait.", "Kolam dangkal dan alang-alang. Reedback mengintai di sana.")),
+    ("peaks", ("High peaks", "Puncak tinggi"), ("Snow, bare rock and Crag Rams, which charge.", "Salju, batu cadas dan Crag Ram yang suka menyeruduk.")),
+    ("ash", ("Ash fields", "Padang abu"), ("Grey slopes, warm springs and Ashlings.", "Lereng kelabu, mata air hangat dan Ashling.")),
+]
+LAND_ALT = {
+    "green": ("Travellers on a green hill, forests and mountains far behind them", "Pengelana di bukit hijau, jauh di belakangnya hutan dan gunung"),
+    "snow": ("Travellers between snowy pines", "Pengelana di antara pohon pinus bersalju"),
+    "red": ("Travellers in a wood of red and golden trees by a lake", "Pengelana di hutan merah dan emas di tepi danau"),
+    "dunes": ("Travellers in the dunes, sharp mountains far behind them", "Pengelana di gurun, jauh di belakangnya pegunungan yang tajam"),
+    "heath": ("Travellers on the purple heath, a white cliff and the sea far behind them", "Pengelana di padang heath yang ungu, jauh di belakangnya tebing putih dan laut"),
+    "fens": ("Travellers under a willow, pools and reeds behind them", "Pengelana di bawah pohon willow, di belakangnya kolam dan alang-alang"),
+    "peaks": ("Travellers between snowy ridges, a white mountain far behind them", "Pengelana di antara punggung bukit bersalju, jauh di belakangnya gunung putih"),
+    "ash": ("Travellers climbing a slope of ash, steam rising behind them", "Pengelana mendaki lereng abu, di belakangnya uap mengepul"),
+}
+VIEWS = [
+    ("A camp by a lake, a flat mountain with a waterfall far behind it", "Kemah di tepi danau, jauh di belakangnya gunung datar dengan air terjun"),
+    ("A camp by a lake, a long wall of pale rock far behind it", "Kemah di tepi danau, jauh di belakangnya dinding batu pucat yang panjang"),
+    ("A camp by a lake, misty hills and more water far behind it", "Kemah di tepi danau, jauh di belakangnya bukit berkabut dan danau lain"),
+    ("A camp by a lake, a mountain with snow on it far behind it", "Kemah di tepi danau, jauh di belakangnya gunung bersalju"),
+]
+CAVES = [
+    # picture, name, layer, what one sees
+    ("rootways", "Rootways", 1, ("A camp below giant roots, white crystals glowing beside it", "Kemah di bawah akar raksasa, di sampingnya kristal putih bersinar")),
+    ("stonewood", "Stonewood", 1, ("A camp inside a wood of stone", "Kemah di dalam hutan yang membatu")),
+    ("chime", "Chime Caves", 2, ("A camp in front of tall crystals", "Kemah di depan kristal-kristal tinggi")),
+    ("glowmoss", "Glowmoss Gardens", 2, ("A camp under giant glowing mushrooms", "Kemah di bawah jamur raksasa yang bercahaya")),
+    ("weft", "Weft", 2, ("A camp among hanging threads", "Kemah di antara benang-benang yang menggantung")),
+    ("drowned", "Drowned Halls", 3, ("A camp in front of old arches and falling water", "Kemah di depan lengkungan tua dan air terjun")),
+    ("frost", "Frost Hollows", 3, ("A camp on an old bridge in the ice", "Kemah di jembatan tua di tengah es")),
+    ("salt", "Salt Halls", 3, ("A camp on pale salt, mist behind it", "Kemah di atas garam pucat, di belakangnya kabut")),
+    ("ember", "Emberdeep", 4, ("A camp on glowing rock, lava falling behind it", "Kemah di atas batu membara, di belakangnya lava mengalir jatuh")),
+    ("ossuary", "Amber Ossuary", 4, ("A camp between ribs as big as houses", "Kemah di antara tulang rusuk sebesar rumah")),
+    ("rust", "Rust Fens", 4, ("A camp in front of old rusty machines", "Kemah di depan mesin-mesin tua yang berkarat")),
+    ("hush", "Hush", 5, ("A white fire in a grey cavern without colour", "Api putih di gua kelabu tanpa warna")),
+]
+
 
 WORLD = page_head("t_trunk", "world", "Dunia", "World", "Dunia tanpa ujung", "An endless world",
                   "Tanah dibuat dari seed saat kamu menjelajah. Seed yang sama selalu memberi dunia yang sama.",
                   "The land is made from the seed as you travel. The same seed always gives the same world.") + """
 <main id="main" class="wrap">
   <nav class="toc" aria-label="{{toc::On this page::Di halaman ini}}">
-    <a href="#lands">[[toc.lands::Surface countries::Negeri permukaan]]</a><a href="#layers">[[toc.layers::Layers::Lapisan]]</a><a href="#below">The Below</a><a href="#time">[[toc.time::Days and weather::Hari dan cuaca]]</a><a href="#omens">[[toc.omens::Omens::Pertanda]]</a><a href="#places">[[toc.places::Places::Tempat]]</a><a href="#stir">Stir</a>
+    <a href="#lands">[[toc.lands::Eight lands::Delapan negeri]]</a><a href="#views">[[toc.views::Views::Pemandangan]]</a><a href="#layers">[[toc.layers::Layers::Lapisan]]</a><a href="#below">The Below</a><a href="#time">[[toc.time::Days and weather::Hari dan cuaca]]</a><a href="#omens">[[toc.omens::Omens::Pertanda]]</a><a href="#places">[[toc.places::Places::Tempat]]</a><a href="#stir">Stir</a>
   </nav>
   <div class="grid" style="margin-top:20px">
-    <div class="card"><h3>[[w.f1.h::No edges::Tanpa batas]]</h3><p>[[w.f1.p::The world is made in regions 200 tiles wide as you walk. There is no end to the left or right. Far lands bring heath, fens, high peaks and ash fields, stronger creatures and better finds.::Dunia dibuat per wilayah selebar 200 petak saat kamu berjalan. Ke kiri dan kanan tidak ada ujung. Negeri yang jauh punya padang heath, rawa, puncak tinggi dan padang abu, makhluk lebih kuat dan temuan lebih baik.]]</p></div>
+    <div class="card"><h3>[[w.f1.h::No edges::Tanpa batas]]</h3><p>[[w.f1.p::There is no end to the left or right. Home is gentle. The further you go, the stronger the creatures and the better the finds.::Ke kiri dan kanan tidak ada ujungnya. Di sekitar rumah masih tenang. Makin jauh kamu pergi, makin kuat makhluknya dan makin bagus temuannya.]]</p></div>
+    <div class="card"><h3>[[w.f4.h::No ceiling::Tanpa atap]]</h3><p>[[w.f4.p::Peaks rise past the clouds. Floating stones hang above them, with things that grow nowhere else.::Puncak-puncak menembus awan. Di atasnya melayang batu-batu besar, dengan tumbuhan yang tidak ada di tempat lain.]]</p></div>
     <div class="card"><h3>[[w.f2.h::No bottom::Tanpa dasar]]</h3><p>[[w.f2.p::Below the surface lie five sealed layers. Under the last one the Below opens, and it never ends.::Di bawah permukaan ada lima lapisan bersegel. Di bawah lapisan terakhir terbuka the Below, dan ia tidak pernah berakhir.]]</p></div>
     <div class="card"><h3>[[w.f3.h::A living world::Alam yang hidup]]</h3><p>[[w.f3.p::Water and lava flow. Where they meet they make Obsidian. Sand falls. Noise can bring down loose ceilings.::Air dan lava mengalir. Keduanya bertemu jadi Obsidian. Pasir jatuh. Suara bisa meruntuhkan langit-langit yang rapuh.]]</p></div>
   </div>
 
-  <h2 id="lands">[[lands.h::Surface countries::Negeri permukaan]]</h2>
-  <p class="dim">[[lands.p::Home lies in one of these. Walk far enough and you will also cross heath, fens, high peaks and ash fields.::Rumahmu ada di salah satunya. Berjalanlah cukup jauh dan kamu juga akan melewati padang heath, rawa, puncak tinggi dan padang abu.]]</p>
+  <h2 id="lands">[[lands.h::Eight lands::Delapan negeri]]</h2>
+  <p class="dim">[[lands.p::Home lies in one of the first four. Walk far enough and you will cross all of them. Each has its own trees, animals, weather and year.::Rumahmu ada di salah satu dari empat yang pertama. Berjalanlah cukup jauh dan kamu akan melewati semuanya. Masing-masing punya pohon, hewan, cuaca dan musim sendiri.]]</p>
   <div class="gallery four">
 LANDS
+  </div>
+
+  <h2 id="views">[[views.h::Another view in every world::Pemandangan lain di tiap dunia]]</h2>
+  <p class="dim">[[views.p::The far hills, mountains and seas come from your seed too, and they change as you travel. Here is a lake in the green woods of four worlds. You see the view of yours before you begin, when you pick a seed.::Bukit, gunung dan laut di kejauhan juga dibuat dari seed, dan berganti selama kamu berjalan. Ini danau di hutan hijau, di empat dunia yang berbeda. Pemandangan duniamu sudah terlihat sebelum mulai, saat memilih seed.]]</p>
+  <div class="gallery pairs">
+VIEWS
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><h3>[[views.a.h::Grown trees::Pohon yang tumbuh]]</h3><p>[[views.a.p::Every tree is grown branch by branch. No two are alike.::Tiap pohon tumbuh dahan demi dahan. Tidak ada dua yang sama.]]</p></div>
+    <div class="card"><h3>[[views.b.h::Skies::Langit]]</h3><p>[[views.b.p::Mornings and evenings mix their colours anew each day.::Warna pagi dan senja berbeda setiap hari.]]</p></div>
+    <div class="card"><h3>[[views.c.h::Caverns::Gua-gua besar]]</h3><p>[[views.c.p::The big caverns underground open onto a far view of their own.::Gua-gua besar di bawah tanah juga punya pemandangan jauhnya sendiri.]]</p></div>
+    <div class="card"><h3>[[views.d.h::A calm camera::Kamera yang tenang]]</h3><p>[[views.d.p::The picture keeps still when you jump or walk over rough ground. In a fall it looks ahead.::Gambar tetap tenang saat kamu melompat atau berjalan di tanah yang tidak rata. Saat jatuh, kamera melihat lebih dulu ke bawah.]]</p></div>
   </div>
 
   <h2 id="layers">[[layers.h::Layers underground::Lapisan di bawah tanah]]</h2>
   <p class="dim">[[layers.p::Each world picks the biomes of its layers, and far from home they change. Each layer is about 260 to 400 tiles thick, and deeper ones are thicker.::Tiap dunia memilih bioma lapisannya, dan jauh dari rumah biomanya berganti. Tiap lapisan sekitar 260 sampai 400 petak tebalnya, makin dalam makin tebal.]]</p>
   <div class="layers" id="layers-list"></div>
+  <div class="gallery four small" style="margin-top:12px">
+CAVES
+  </div>
 
   <h2 id="below">The Below</h2>
   <div class="grid">
@@ -619,13 +962,13 @@ LANDS
     <div class="card"><h3>[[below.c.h::Tempering::Tempa]]</h3><p>[[below.c.p::Harkstone is found only here. At the Forge it makes a tool, weapon or garb better, step after step, without limit.::Harkstone hanya ada di sini. Di Forge ia membuat alat, senjata atau pakaian makin baik, setapak demi setapak, tanpa batas.]]</p></div>
     <div class="card"><h3>[[below.d.h::Nothing ends the world::Tidak ada yang mengakhiri dunia]]</h3><p>[[below.d.p::Creatures grow stronger with depth, and so can you. If everyone falls, a wanderer finds the fire and takes up the Lantern.::Makhluk makin kuat di kedalaman, dan kamu juga bisa. Jika semua gugur, seorang pengembara menemukan api itu dan mengangkat Lantern.]]</p></div>
   </div>
-  <p class="dim">[[below.twists::The rules a stratum may have::Aturan yang bisa dimiliki sebuah strata]]</p>
+  <p class="dim" style="margin-top:24px">[[below.twists::The rules a stratum may have::Aturan yang bisa dimiliki sebuah strata]]</p>
   <div class="grid" id="twists-list"></div>
 
   <h2 id="time">[[time.h::Days, nights and weather::Hari, malam dan cuaca]]</h2>
   <div class="grid">
-    <div class="card"><h3>[[t1.h::A day is 10 minutes::Satu hari 10 menit]]</h3><p>[[t1.p::Days are for exploring. At dusk, come home, store your finds and craft.::Siang untuk menjelajah. Saat senja, pulang, simpan barang dan buat alat.]]</p></div>
-    <div class="card"><h3>[[t2.h::Weather::Cuaca]]</h3><p>[[t2.p::Rain, storms with lightning, snow, sand haze, fog and wind. Lightning can fell trees.::Hujan, badai dengan petir, salju, kabut pasir, kabut dan angin. Petir bisa merobohkan pohon.]]</p></div>
+    <div class="card"><h3>[[t1.h::Days and years::Hari dan tahun]]</h3><p>[[t1.p::A day is 10 minutes, a year 24 days. Explore in the light. At dusk, come home, store your finds and craft.::Satu hari 10 menit, satu tahun 24 hari. Menjelajahlah selagi terang. Saat senja, pulang, simpan barang dan buat alat.]]</p><p><a class="more" href="year.html"><span>[[f.year.a::Seasons, lakes and ice::Musim, danau dan es]]</span>ARROW</a></p></div>
+    <div class="card"><h3>[[t2.h::Weather::Cuaca]]</h3><p>[[t2.p::Rain, storms, snow, sand haze, fog and wind. Lightning can fell trees. A storm in the cold is a blizzard.::Hujan, badai, salju, kabut pasir, kabut dan angin. Petir bisa merobohkan pohon. Badai saat dingin jadi badai salju.]]</p></div>
     <div class="card"><h3>[[t3.h::Special nights::Malam khusus]]</h3><p>[[t3.p::Kiln Moon: the moon glows like a forge and everything with teeth comes out. Wickwake: old lights rise and nothing hunts.::Kiln Moon: bulan menyala seperti tungku dan semua yang bergigi keluar. Wickwake: cahaya tua naik dan tidak ada yang berburu.]]</p></div>
     <div class="card"><h3>[[t4.h::Falling and waking::Mati dan bangun lagi]]</h3><p>[[t4.p::If you fall, you wake in your own bed, or at the nearest campfire. Your dropped things wait where you fell.::Jika jatuh, kamu bangun lagi di tempat tidurmu, atau di api unggun terdekat. Barang yang terjatuh menunggu di tempat kamu jatuh.]]</p></div>
   </div>
@@ -642,12 +985,13 @@ LANDS
 </main>
 <script src="js/pages.js" defer></script>
 """
-WORLD = WORLD.replace("LANDS", "\n".join([
-    shot("green", "cap.green", "Hutan hijau", "Green woods", "Para Kin melawan Thunderhog di hutan hijau", "The crew fighting the Thunderhog in the green woods"),
-    shot("snow", "cap.snow2", "Padang salju", "Snowfields", "Pohon pinus roboh di tengah salju", "A pine falling in the snow"),
-    shot("fell", "cap.red", "Hutan merah", "Red woods", "Pohon musim gugur yang tinggi sedang roboh", "A tall autumn tree falling"),
-    shot("dunes", "cap.dunes", "Gurun", "Dunes", "Dune Maw muncul dari pasir", "The Dune Maw rising out of the sand"),
-]))
+for k, v in {
+    "LANDS": "\n".join(shot(f"land_{k}", name, LAND_ALT[k], note) for k, name, note in LANDS),
+    "VIEWS": "\n".join(f"""<figure class="shot">{pic(f"view_{n}", "(max-width: 760px) 100vw, 580px", f"view_{n}", *alt)}</figure>""" for n, alt in enumerate(VIEWS, 1)),
+    "CAVES": "\n".join(shot(f"cave_{k}", (name, name), alt, (f"Layer {n}", f"Lapisan {n}")) for k, name, n, alt in CAVES),
+    "ARROW": ARROW_SVG,
+}.items():
+    WORLD = WORLD.replace(k, v)
 
 NOTFOUND = page_head("t_spike", "nf", "404", "404", "Lorong buntu", "A dead end",
                      "Halaman ini tidak ada. Coba cari, atau kembali ke awal.",
@@ -687,8 +1031,10 @@ PAGES = {
     "blocks": ("Blocks", "Blok", "Every block, ore and plant in Cavaria.", BLOCKS),
     "creatures": ("Creatures", "Makhluk", "Every creature in Cavaria, where it lives and what it drops.", CREATURES),
     "recipes": ("Recipes", "Resep", "Every recipe in Cavaria, by station.", RECIPES),
-    "colony": ("Colony", "Koloni", "The Kin, their jobs, the Lantern, raids and other clans.", COLONY),
-    "world": ("World", "Dunia", "The endless world: layers, weather, nights and places.", WORLD),
+    "colony": ("Colony", "Koloni", "Run a colony in Cavaria: the Lantern, jobs and orders, raids, homes and other clans.", COLONY),
+    "kin": ("Kin", "Kin", "The life of the Kin in Cavaria: moods, friends and quarrels, requests and saying goodbye.", KIN),
+    "world": ("World", "Dunia", "The endless world of Cavaria: eight lands, far views, layers, weather, nights and places.", WORLD),
+    "year": ("Seasons", "Musim", "The year in Cavaria: four seasons, harvest and stores, lakes, ice and fishing.", YEAR),
     "download": ("Download", "Unduh", "Download Cavaria for Windows, macOS or Linux.", DOWNLOAD),
     "404": ("Not found", "Tidak ditemukan", "Page not found.", NOTFOUND),
 }

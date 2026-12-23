@@ -45,7 +45,7 @@ fn light_up(g: &mut Game, x: i32, y: i32) {
     }
 }
 /// The roomiest bit of floor in a region where `ok` holds.
-fn floor_in(g: &Game, k: (i32, i32), ok: impl Fn(i32, i32) -> bool) -> Option<(i32, i32)> {
+pub(super) fn floor_in(g: &Game, k: (i32, i32), ok: impl Fn(i32, i32) -> bool) -> Option<(i32, i32)> {
     let w = &g.world;
     let mut best = None;
     let mut most = 0;
