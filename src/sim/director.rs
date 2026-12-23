@@ -53,6 +53,7 @@ impl Game {
     pub(super) fn new_day(&mut self) {
         self.fx.push(Fx::Morning);
         self.new_wanderers();
+        self.old_maps();
         self.spoil();
         self.tidy_packs();
         for k in &mut self.kin {
@@ -126,7 +127,7 @@ impl Game {
                 .iter()
                 .filter(|k| k.muted <= 0.0 && k.downed <= 0.0 && k.body.center().distance(fire) < 9.0)
                 .count() as f32;
-            let dmg = 2.0 + hands * 1.2 + self.ext.renown.level as f32 * 0.6;
+            let dmg = 2.0 + hands * 1.2 + self.ext.renown.level.min(40) as f32 * 0.6;
             for i in 0..self.mobs.len() {
                 if self.mobs[i].raider && self.mobs[i].body.center().distance(fire) < 10.0 {
                     self.hurt_mob(i, dmg, fire, 4.0, true);

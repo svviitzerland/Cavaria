@@ -105,7 +105,9 @@ fn kin_dig_marks_build_plans_and_bring_everything_home() {
     g.command(Cmd::Mark(MarkKind::Dig, (hx + 6, hy + 1), (hx + 9, hy + 4)));
     assert_eq!(g.marks.len(), 16);
     run(&mut g, 120.0, &Input::default());
-    let left = g.marks.len();
+    // The Kin may have marked a room or a torch of their own by now.
+    let ours = |p: &(i32, i32)| (hx + 6..=hx + 9).contains(&p.0) && (hy + 1..=hy + 4).contains(&p.1);
+    let left = g.marks.keys().filter(|p| ours(p)).count();
     assert!(
         left == 0,
         "{left} marks left; thoughts: {:?}",
@@ -735,7 +737,7 @@ fn audit_doors_open_for_kin_and_close_behind() {
     assert!(r.contains(&(x + 6, y)), "went around the door: {r:?}");
     g.kin[0].route = r;
     g.kin[0].task = Task::Walk;
-    run(&mut g, 4.0, &Input::default());
+    run(&mut g, 2.8, &Input::default());
     assert!(g.kin[0].tile().0 >= x + 8, "stuck at {:?}", g.kin[0].tile());
     assert_eq!(g.world.get(x + 6, y), tile::DOOR, "left the door open");
     // A door is never shut on someone standing in it.

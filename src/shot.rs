@@ -27,6 +27,7 @@ mod grove;
 mod life;
 mod listen;
 mod perf;
+mod settle;
 mod show;
 mod water;
 
@@ -571,6 +572,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
             s.run(g, 2.5, &aim(g, vec2(4.0, -1.0)));
         }
         "shaft" | "helpers" | "bridge" => kin_scene(name, g, s),
+        n if n.starts_with("built") || n.starts_with("trek") => settle::stage(n, g, s),
         n if far::stage(n, g, s) => {}
         n => {
             // "gallery2", "garden1", "lake3", "bones0", "seal4", "camp0", "vault1", "shrine1"
@@ -736,7 +738,7 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
     let mut it = spec.split(':');
     let screen = it.next().unwrap_or("");
     // The Colony panel reads best over a colony with rooms in it.
-    let scene = it.next().unwrap_or(if screen == "colony" { "outpost" } else { "village" });
+    let scene = it.next().unwrap_or(if screen.starts_with("colony") { "outpost" } else { "village" });
     let mut s = Studio::new(size);
     let mut g = world(seed, date);
     stage(scene, &mut g, &mut s);
@@ -757,6 +759,10 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
     }
     if screen == "colony" {
         colony_setup(&mut g);
+    }
+    // The same panel at renown 40: `colony_rooms`, `colony_perks`, `colony_plans`, `colony_offer`.
+    if screen.starts_with("colony_") {
+        settle::grand(&mut g, screen == "colony_offer");
     }
     let mut c = quiet_client();
     let mut keys = Keys { mouse: win * 0.35, ..Default::default() };
@@ -791,6 +797,14 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
     match screen {
         "pack" => c.panels.show(Screen::Pack),
         "colony" => c.panels.show(Screen::Colony),
+        "colony_rooms" | "colony_perks" | "colony_plans" | "colony_offer" => {
+            c.panels.show(Screen::Colony);
+            c.panels.colony_tab = match screen {
+                "colony_perks" => 1,
+                "colony_plans" => 2,
+                _ => 0,
+            };
+        }
         // Planning view over the rooms of the scene.
         "rooms" => keys.hit.push(KeyCode::KeyB),
         "kin" => c.panels.show(Screen::Kin),

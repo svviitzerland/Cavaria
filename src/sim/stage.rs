@@ -362,7 +362,7 @@ impl Game {
             && k.muted <= 0.0
             && k.hurt <= 0.0
             && !k.climbing
-            && k.carry.is_empty()
+            && (k.carry.is_empty() || k.gear.aid == super::brain::Aid::Break)
             && !self.on_stage(k.id)
             && !self.ext.life.passing.iter().any(|p| p.id == k.id)
             && !self.ext.arrivals.iter().any(|a| a.id == k.id);
@@ -641,14 +641,15 @@ impl Game {
         })
     }
 
-    /// Picks and starts a scene that fits someone's quiet moment.
+    /// Picks and starts a scene that fits someone's quiet moment. Everybody at ease is asked before it
+    /// gives up: a breather is over by the next look, or by the one after it.
     fn cue(&mut self) -> bool {
         let free: Vec<usize> = (0..self.kin.len()).filter(|i| self.at_ease(*i)).collect();
         if free.is_empty() {
             return false;
         }
         let people = self.players();
-        let w: Vec<f32> = free
+        let mut w: Vec<f32> = free
             .iter()
             .map(|i| {
                 let k = &self.kin[*i];
@@ -657,10 +658,17 @@ impl Game {
                 (since as f32 / 3600.0).clamp(0.1, 2.5) * if seen { 2.5 } else { 1.0 }
             })
             .collect();
-        let mut dice = self.ext.life.dice.unwrap_or_default();
-        let lead = dice.weighted(&w).map(|n| free[n]);
-        self.ext.life.dice = Some(dice);
-        let Some(i) = lead else { return false };
+        while let Some(n) = self.ext.life.dice().weighted(&w) {
+            w[n] = 0.0;
+            if self.cue_for(free[n], &free) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A scene with Kin `i` in the lead, if one fits.
+    fn cue_for(&mut self, i: usize, free: &[usize]) -> bool {
         if self.threatened(self.kin[i].body.pos) {
             return false;
         }
@@ -668,7 +676,7 @@ impl Game {
         // A few tries: the likeliest may find nobody to play with, or no room.
         for _ in 0..5 {
             let Some(n) = self.ext.life.dice().weighted(&odds) else { return false };
-            if self.cast(i, n, &free) {
+            if self.cast(i, n, free) {
                 return true;
             }
             odds[n] = 0.0;
@@ -1224,6 +1232,35 @@ mod tests {
         assert!(dev > mean * 0.3, "like a clock: {dev} around {mean}");
         let most = kinds.values().max().copied().unwrap_or(0);
         assert!(most * 6 < shown, "one scene takes over: {kinds:?}");
+    }
+
+    /// Somebody who has no scene in them just now does not keep the others from theirs: a breather
+    /// is short, and the next look comes only seconds later.
+    #[test]
+    fn one_without_a_scene_does_not_stop_the_others() {
+        let mut g = super::super::balance::village(4);
+        g.step(&Input::default());
+        g.kin.truncate(3);
+        g.ext.arrivals.clear();
+        let (hx, hy) = g.world.hearth;
+        let far = vec2(hx as f32 + 60.5, g.world.surface_at(hx + 60) as f32);
+        let spots = [-2.5, 1.5].map(|d| vec2(hx as f32 + d, hy as f32 + 1.0));
+        // A beast beside the third, and the player as well, so that they are the likeliest to be asked.
+        g.spawn_mob(crate::sim::db::creature("gloamling"), far + vec2(4.0, -1.0), false);
+        g.player.teleport(far);
+        let mut led = 0;
+        for _ in 0..30 {
+            g.ext.life.stage = Stage::default();
+            for (k, at) in g.kin.iter_mut().zip([spots[0], spots[1], far]) {
+                k.reset_task();
+                k.wait = 9.0;
+                k.body.pos = at;
+            }
+            assert!(g.threatened(far) && (0..3).all(|i| g.at_ease(i)));
+            led += u32::from(g.cue());
+        }
+        println!("{led} of 30 looks found a scene");
+        assert!(led >= 27, "only {led} of 30 looks found a scene");
     }
 
     #[test]

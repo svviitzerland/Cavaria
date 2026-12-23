@@ -64,6 +64,8 @@ pub struct Panels {
     pub strikes: Vec<(Station, u32)>,
     /// Kin panel page: 0 the colony, 1 newcomers.
     pub kin_tab: u8,
+    /// Colony panel page: 0 rooms, 1 perks, 2 what the Kin plan.
+    pub colony_tab: u8,
     /// Almanac page and the entry chosen on it.
     pub page: usize,
     pub(super) entry: usize,

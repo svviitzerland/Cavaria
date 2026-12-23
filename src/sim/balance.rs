@@ -265,17 +265,16 @@ fn colony_watched_days(seed: u64, days: i32, nudge: u32) -> Watched {
                 {
                     worked += DT;
                 }
-                if k.task == super::kin::Task::Rest
+                if (k.task == super::kin::Task::Rest || k.gear.aid == super::brain::Aid::Break)
                     && g.time < g.night_start() - 0.06
                     && g.tide.is_none()
                     && g.ext.raid.is_none()
                 {
                     resting += DT;
                 }
-                if matches!(
-                    k.task,
-                    super::kin::Task::Idle | super::kin::Task::Walk | super::kin::Task::Chat(_)
-                ) {
+                // A guard's round, an expedition or a hand to someone is a walk with a purpose. Every
+                // pause along it, a guard's too, is idling.
+                if super::census::idle(k) {
                     idle += DT;
                     if !k.gear.stuck.is_empty() {
                         *why.entry(k.gear.stuck.clone()).or_insert(0) += 1;
@@ -312,7 +311,7 @@ fn balance_of_colony() {
         // nothing changed but the first throw). Over the limit once, it is the mean of three
         // histories that has to be under it.
         let mut share = idle / awake;
-        if share >= 0.42 {
+        if share >= 0.22 {
             for nudge in [1, 2] {
                 let (_, idle, awake, ..) = colony_watched_days(seed, 12, nudge);
                 println!("seed {seed}: again with nudge {nudge}: idle {:.0}%", idle / awake * 100.0);
@@ -320,7 +319,7 @@ fn balance_of_colony() {
             }
             share /= 3.0;
         }
-        assert!(share < 0.42, "seed {seed}: Kin idle {:.0}% of the day", share * 100.0);
+        assert!(share < 0.22, "seed {seed}: Kin idle {:.0}% of the day", share * 100.0);
         idle_sum += share;
         assert!(g.food_days() > 0.0, "seed {seed}: the larder ran dry");
         let died = g.chronicle.iter().filter(|c| c.1.contains(" died.")).count();
@@ -356,10 +355,10 @@ fn balance_of_colony() {
         assert!(g.kin.len() >= 2, "seed {seed}: the colony collapsed");
         assert!(g.chronicle.len() > 10, "seed {seed}: nothing happens");
     }
-    // Before homes these four averaged 35% idle (30, 39, 36 and 36). Nobody stands about now.
+    // Version 0.1.0 averaged 27% here and as much as 37%. Eight seeds average under 10% now.
     let mean = idle_sum / 4.0;
     println!("mean idle {:.0}%", mean * 100.0);
-    assert!(mean < 0.30, "Kin idle {:.0}% of the day on average", mean * 100.0);
+    assert!(mean < 0.15, "Kin idle {:.0}% of the day on average", mean * 100.0);
 }
 
 /// Uses whatever is held on a tile until it changes. Returns the seconds it took.
@@ -921,11 +920,15 @@ impl Bot {
             self.tick(Input { x: s as f32, ..Default::default() });
         }
     }
-    /// Does this tile carry a station, a bed or a plant?
+    /// Does this tile carry a station, a bed or a plant? The wide ones stand on three.
     fn holds_up(&self, x: i32, y: i32) -> bool {
-        let above = self.g.world.get(x, y - 1);
-        let d = tile_def(above);
-        above == tile::HEARTH || above != tile::AIR && d.needs == super::db::Needs::Below && !d.frail
+        (-1..=1).any(|side| {
+            let above = self.g.world.get(x + side, y - 1);
+            let d = tile_def(above);
+            (side == 0 || d.wide)
+                && (above == tile::HEARTH
+                    || above != tile::AIR && d.needs == super::db::Needs::Below && !d.frail)
+        })
     }
     /// Gets out of a corner the bot cannot reason its way out of.
     fn lift(&mut self, x: i32, y: i32) {
@@ -1108,12 +1111,18 @@ impl Bot {
                 self.home();
             }
             self.shortcut(x, y);
+            let deaths = self.deaths;
             self.approach(x, y);
             if !self.reach_and_dig(x, y) {
                 // Something odd; do not try that one forever.
                 skip.push((x, y));
             }
             self.collect(4.0);
+            if self.deaths > deaths {
+                // Nobody walks off the same ledge twice: the vein that cost a life is left alone.
+                let vein = |p: &(i32, i32)| (p.0 - x).abs() + (p.1 - y).abs() < 16;
+                skip.extend(self.g.world.find_all(t).into_iter().filter(vein));
+            }
         }
     }
     /// From home, straight to the open seal nearest a spot, as the Travel panel offers.
@@ -1173,7 +1182,9 @@ fn balance_of_progress() {
     }
     // Minutes a focused player should need, with some room for an unlucky mountain.
     let want = [
-        ("workbench", 0.75, 4.0),
+        // Nobody alone is faster than 60 s. The Kin fell trees from the first moment on, and in one
+        // world of ten their wood is at the fire before the second tree is needed: 40 to 44 s then.
+        ("workbench", 0.6, 4.0),
         ("flint tools", 4.0, 10.0),
         ("copper pick", 11.0, 24.0),
         ("silver pick", 24.0, 55.0),

@@ -67,18 +67,26 @@ A flood fill from each piece of furniture finds the open space around it. It is 
 The first fire is a **campfire**, a temporary camp. Before any home exists the Kin sleep around it. More campfires can be made anywhere. Each Kin claims a bed in a room as their **home**: they go there to rest, mend and sleep, and look for work around it. Respawn is at your own bed, else the nearest campfire, else the first one. Raids go for a storeroom or a home near the surface.
 
 ### Renown and perks (`assets/data/renown.ron`)
-Goals, three shown at a time, each worth some renown. Levels at set totals. Each level:
+Goals, three shown at a time, each worth some renown. After the written ones come made ones, scaled to the colony: goods to deliver, depth reached, land seen, rooms, beasts, rescues, clans, homes deep down or far away. They never run out, and neither do levels. The first fourteen are written, and each one after asks one more than the one before. Each level:
 - a **newcomer** walks in from the hill or out of a tunnel near the free bed, but only if a bed in a room is free;
-- the **Kin cap** rises by one;
-- the host picks one of three **perks** (dig faster, hit harder, thick skins, menders, green hands, lamplighters, lucky finds, long strides, thrifty builders, soft steps, good cooks, quick makers).
+- the **Kin cap** rises by one up to `kin_most`, and past that a level brings goods instead;
+- the host picks one of three **perks** (dig faster, hit harder, thick skins, menders, green hands, lamplighters, lucky finds, long strides, thrifty builders, soft steps, good cooks, quick makers, and nine more such as hauling more, longer expeditions, old maps, saplings where trees fell). A perk can be taken again in **ranks**, each giving a little less than the last.
 
 The HUD shows the renown bar and the next three goals. The Colony panel (**T**) shows level, perks, goals and rooms.
 
 ### Seals
-Each layer's seal opens with a key made at the Forge from that layer's riches: Root Key, Vein Key, Deep Key, Ember Key, Heart Key. Set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Then the seal breaks across the world. The last one opens the Below.
+Each layer's seal opens with a key made at the Forge from that layer's riches: Root Key, Vein Key, Deep Key, Ember Key, Heart Key. Set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Kin who walk with you clear the Hush off the shrine, and strike the Warden at arm's length. Then the seal breaks across the world. The last one opens the Below.
 
 ### The Kin
-They have a name, look, two traits, skills that grow, hunger, rest, spirits, friendships and memories. They dig marks, build plans, farm, cook, fight and follow you. They always show what they are thinking. Fear, grief and grudges come from remembered events. Nobody stands about: with nothing asked of them they gather what is short near where they are, in the light, and put torches up in the dark.
+They have a name, look, two traits, skills that grow, hunger, rest, spirits, friendships and memories. They dig marks, build plans, farm, cook, fight and follow you. They always show what they are thinking, and the Kin panel says why. Fear, grief and grudges come from remembered events. Nobody stands about: with nothing asked of them they gather what is short near where they are, in the light, and put torches up in the dark.
+
+### What the Kin do for themselves (`src/sim/{build,trek,watch,mind,reach}.rs`)
+- **Homes.** Short of beds, they pick a spot near home and raise a small house with a door at each end, or dig a room into the rock. Later a storeroom, a kitchen and a workshop. The plans are ordinary marks: clear one and the whole plan ends, and they leave that spot alone for some days.
+- **Mines.** A sloping tunnel close to home when no stone is within reach.
+- **Expeditions.** Two or three go out on a quiet morning with food and torches, down or over the hills, and come back with ore and news.
+- **One shared mind.** Where things went badly and what was found is known to all, and fades in days.
+- **The day ahead.** Before a raid or a tide those far away come in and the hurt lie down. Guards walk rounds between homes at night.
+- **What stays with the player.** New layers, seals, the design of the base. Building and expeditions can be switched off in the Colony panel.
 
 ### The life of the Kin
 Everything here is decided by the sim and seen by every player.
@@ -86,7 +94,7 @@ Everything here is decided by the sim and seen by every player.
 - **Tired**, five stages from rest. The worst of tired, sad and ill counts for pace, never all three.
 - **Illness** (`sim/ails.rs`, `ails.ron`): six ailments with a cause, a course, signs worn on the body, and care: a warm bed, a remedy, someone at the bedside.
 - **Feelings** (`sim/social.rs`, `social.ron`): grudges grow from remembered events, cool by themselves, and end in making up. Players can step in with E.
-- **The stage** (`sim/stage.rs`, `scenes.ron`): antics, kindness, squabbles and mourning as short scripts of beats. One scheduler decides when, by quiet, danger and what was shown lately.
+- **The stage** (`sim/stage.rs`, `scenes.ron`): antics, kindness, squabbles and mourning as short scripts of beats. One scheduler decides when, by quiet, danger and what was shown lately. Kin at work take a breather after a good stint, and that is when most of the day's scenes begin.
 - **Requests** (`sim/asks.rs`, `asks.ron`): one at a time. E agrees, X says not now, walking off is an answer too.
 - **Passing** (`sim/passing.rs`): the body rests, a white soul rises and sinks into the land, something grows, a stone stays to be read.
 - **Fishing** (`sim/fishing.rs`, `fish.ron`): big fish fight with moods drawn from temper and seed. Tension, arms and the fish's strength are the whole game.

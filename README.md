@@ -44,10 +44,10 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 - **Dig anywhere.** Use a pickaxe for stone, an axe for wood and a shovel for dirt. Better tools dig faster and break harder blocks.
 - **Craft.** Start with your hands, then build a Workbench, a Forge, a Kitchen and a Loom. Over 130 recipes.
 - **Build homes anywhere.** Close in a room with walls, a door and a light. A bed makes a bedroom, a chest a storeroom. Miners live where their beds are, so an outpost deep down works deep.
-- **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them.
+- **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them. Left alone, they build their own rooms, dig for stone and go on expeditions.
 - **Know your crew.** Every miner has their own body and moods. They tire, fall ill, quarrel, make up, play jokes and come to you with requests.
 - **Fish.** Small ones are quick. Big ones fight back, each in its own way.
-- **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose.
+- **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose. Goals and levels never run out.
 - **Live through the year.** Four seasons, with long summer days and a hard winter. The woods turn and shed their leaves, and snow lies on the roofs and keeps your steps. Crops outside rest in the cold, so store food or grow it below ground.
 - **Mind the ice.** Ponds, lakes, rivers and a far sea freeze from the banks inwards. Walk over solid ice, cut a hole in it, and get off thin ice when it creaks.
 - **Survive.** Raiders come to steal from your storerooms and homes. Build walls and fight back.

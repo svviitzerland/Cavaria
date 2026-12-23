@@ -5,6 +5,9 @@ use super::game::{Fx, Game, Sfx, tile_center};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
+/// Fibre stripped from the bark of each tree.
+const BARK: u32 = 2;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Falling {
     /// Hinge: middle of the cut.
@@ -38,9 +41,14 @@ impl Game {
             self.world.set(x, y - d, tile::AIR);
         }
         if stump && self.world.solid(x, y + 1) {
-            self.world.set(x, y, tile::STUMP);
-            // The stump remembers its tree.
-            self.world.set_meta(x, y, h as u8);
+            let ground = matches!(self.world.get(x, y + 1), tile::GRASS | tile::DIRT);
+            let seed = self.boons.of(super::renown::Boon::Regrow);
+            let again = ground && seed > 0.0 && self.rng.chance(seed);
+            self.world.set(x, y, if again { tile::SAPLING } else { tile::STUMP });
+            if !again {
+                // The stump remembers its tree.
+                self.world.set_meta(x, y, h as u8);
+            }
         }
         let mut leaves = vec![];
         for ty in y - h - 5..=y {
@@ -162,6 +170,8 @@ impl Game {
             self.drop_item(p, item::WOOD, 1);
             self.fx.push(Fx::Burst { at: p, color: [150, 112, 74], n: 4, up: 1.5 });
         }
+        // Bark strips into fibre.
+        self.drop_item(free(self, t.point(0.0, 1.0)), item::FIBER, BARK);
         for (n, (dx, dy)) in t.leaves.iter().enumerate() {
             let p = t.point(*dx as f32, *dy as f32);
             if n % 2 == 0 {

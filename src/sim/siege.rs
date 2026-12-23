@@ -7,6 +7,7 @@ use super::body::DT;
 use super::db::{Ai, creature, db, tile};
 use super::db::{ItemId, item};
 use super::game::{Fx, Game, Sfx, tile_center};
+use super::mobs::Mob;
 use super::strata::SEALS;
 use super::tales::{Tale, Tone};
 use super::world::{H, PlaceKind, R};
@@ -15,6 +16,12 @@ use serde::{Deserialize, Serialize};
 
 /// Seconds of undisturbed holding between strokes of the shrine.
 pub const STROKE: f32 = 9.0;
+/// How near, in tiles, the Hush has to come to smother a shrine.
+const SMOTHER_R: f32 = 2.6;
+/// How far from the shrine, across and up or down, a player still counts as holding it.
+const HOLD: (i32, i32) = (10, 4);
+/// Whoever goes further from it than this has left it.
+const LEAVE_R: f32 = 42.0;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Siege {
@@ -109,6 +116,21 @@ impl Game {
         self.toast(t, b, [255, 214, 140]);
     }
 
+    /// Somebody has to hold the shrine while a key turns. Those who walk with the player at `me`
+    /// are needed there when the Hush sits on it or is about to, and when the player has gone off
+    /// after something.
+    pub(super) fn post(&self, me: (i32, i32)) -> Option<(i32, i32)> {
+        let shrine = self.siege.as_ref()?.shrine;
+        let at = tile_center(shrine.0, shrine.1);
+        // Another player may be anywhere in the world while this one holds a shrine.
+        if tile_center(me.0, me.1).distance(at) > LEAVE_R {
+            return None;
+        }
+        let off = (me.0 - shrine.0).abs() > HOLD.0 || (me.1 - shrine.1).abs() > HOLD.1;
+        let near = |m: &Mob| m.def().ai == Ai::Hush && m.body.center().distance(at) < SMOTHER_R + 1.5;
+        (off || self.mobs.iter().any(near)).then_some(shrine)
+    }
+
     pub fn fail_siege(&mut self, why: &str) {
         if self.siege.take().is_some() {
             self.mobs.retain(|m| !m.raider);
@@ -127,13 +149,16 @@ impl Game {
             self.fail_siege("You fell, and the key slipped out. Make another and try again.");
             return;
         }
-        if self.player.body.center().distance(at) > 42.0 {
+        if self.player.body.center().distance(at) > LEAVE_R {
             self.siege = Some(s);
             self.fail_siege("You went too far from the shrine, and the key slipped out.");
             return;
         }
-        let touching =
-            self.mobs.iter().filter(|m| m.def().ai == Ai::Hush && m.body.center().distance(at) < 2.6).count();
+        let touching = self
+            .mobs
+            .iter()
+            .filter(|m| m.def().ai == Ai::Hush && m.body.center().distance(at) < SMOTHER_R)
+            .count();
         s.muffled = touching > 0;
         // Friends at your side turn the key faster.
         let hands = 1.0 + self.kin.iter().filter(|k| k.follow && k.downed <= 0.0).count() as f32 * 0.08;

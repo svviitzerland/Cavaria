@@ -683,7 +683,7 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
     p.solid(rect(bar.x, bar.y, bar.w * k.clamp(0.0, 1.0), bar.h), GOLD);
     if p.hover(rect(bar.x, y - 2.0, r - bar.x, 24.0)) {
         p.tip(format!("Renown {} · {}/{to}", rn.level, rn.points), GOLD);
-        p.tip("Each level brings someone new, if a bed in a room is free, and a perk to choose.", INK);
+        p.tip("Each level brings someone new, if a bed in a room is free, and a perk to choose. Levels never run out.", INK);
     }
     let mut y = y + 26.0;
     if !rn.offer.is_empty() && g.may_choose_perk() {
@@ -726,10 +726,7 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
 
 /// Renown at the start of this level and at the next.
 pub fn renown_span(g: &Game) -> (u32, u32) {
-    let levels = &crate::sim::renown::data().levels;
-    let l = g.ext.renown.level as usize;
-    let from = if l == 0 { 0 } else { levels.get(l - 1).copied().unwrap_or(0) };
-    (from, g.next_level_at().unwrap_or(from))
+    (crate::sim::renown::level_at(g.ext.renown.level), g.next_level_at())
 }
 
 /// How far along a goal is, as a short label and a fraction, when that can be counted.
@@ -738,6 +735,15 @@ pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
     let count =
         |have: u32, need: u32| Some((format!("{}/{need}", have.min(need)), have as f32 / need.max(1) as f32));
     match t {
+        Test::Have(..)
+        | Test::Fine(..)
+        | Test::Far(_)
+        | Test::FarHome(_)
+        | Test::Treks(_)
+        | Test::Places(_) => {
+            let (have, want) = g.goal_count(t);
+            count(have, want)
+        }
         Test::Felled(n) => count(g.ext.felled, *n),
         Test::Slain(n) => count(s.slain, *n),
         Test::Homes(n) => count(g.homes() as u32, *n as u32),

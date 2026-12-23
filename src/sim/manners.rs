@@ -165,7 +165,9 @@ impl Game {
         if ordered {
             return Ok(());
         }
-        if !wild(t) && t != tile::TALLGRASS {
+        // Branches only where the Kin are clearing ground for a room.
+        let trim = t == tile::LEAVES && self.own_plan(p);
+        if !wild(t) && !trim && !matches!(t, tile::TALLGRASS | tile::ROOTS | tile::STUMP) {
             return Err(Never::Built);
         }
         if self.ext.placed.contains(&p) {
@@ -173,7 +175,21 @@ impl Game {
         }
         // A workbench, bed, door or torch on top falls when its floor goes.
         let up = w.get(p.0, p.1 - 1);
-        if up != tile::AIR && made(up) {
+        let hung = up == tile::TORCH && w.wall(p.0, p.1 - 1) != 0;
+        if up != tile::AIR && made(up) && !hung && !trim {
+            return Err(Never::Holds);
+        }
+        // A forge or a bench stands on three tiles, not on one.
+        if [-1, 1].iter().any(|s| tile_def(w.get(p.0 + s, p.1 - 1)).wide) {
+            return Err(Never::Holds);
+        }
+        // Nor the rock a room is cut from: its floor, walls and roof.
+        let mind = &self.ext.mind;
+        let shell = tile_def(t).solid && !self.own_plan(p);
+        if shell
+            && (self.ext.rooms.list.iter().any(|r| r.shell(p))
+                || mind.site.as_ref().is_some_and(|s| s.covers(p)))
+        {
             return Err(Never::Holds);
         }
         if side.iter().any(|(a, b)| w.liquid(p.0 + a, p.1 + b).0 > 0) {

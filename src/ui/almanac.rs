@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 pub const PAGES: [&str; 6] = ["Getting Started", "Items", "Creatures", "Places", "Dangers", "Controls"];
 
-const START: [(&str, &str); 16] = [
+const START: [(&str, &str); 18] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
@@ -41,11 +41,19 @@ const START: [(&str, &str); 16] = [
     ),
     (
         "Renown and perks",
-        "Goals bring renown. Each level brings a newcomer, room for one more Kin, and a choice of three perks. Press T for the Colony panel.",
+        "Goals bring renown. Each level brings a newcomer, room for one more Kin, and a choice of three perks. A perk taken again goes up a rank, and each rank adds a little less than the one before. Goals and levels never run out. When the colony is as big as it can be, a level brings goods instead of a newcomer. Press T for the Colony panel.",
+    ),
+    (
+        "What do the Kin do on their own?",
+        "They dig or raise simple rooms when beds are missing, then a storeroom, a kitchen and a workshop. Their plans look like your marks and you can clear them. They dig small mines for stone, light the way near home, carry for a digger with full pockets and tend the hurt. When you left one underground, they look around there. The Kin panel (K) says why each one does what they do. In the Colony panel (T), under Plans, you can switch building and expeditions off.",
+    ),
+    (
+        "Expeditions",
+        "With five Kin, food for five days and six torches in the Stores, two or three go out on a quiet morning. They take food and torches, light the way, and bring back ore and news. They turn back when hurt, hungry, full or late. They never pass a closed seal and never go deeper than their pick is good for. Rally calls them home at once.",
     ),
     (
         "Seals",
-        "A seal of stillstone shuts each layer below the first. Make its key at the Forge from the riches of the layer above, set it in the shrine, and hold the shrine while the Hush and a Warden come. Then the seal breaks. Under the last one the Below opens.",
+        "A seal of stillstone shuts each layer below the first. Make its key at the Forge from the riches of the layer above, set it in the shrine, and hold the shrine while the Hush and a Warden come. Kin who follow you help you hold it. Then the seal breaks. Under the last one the Below opens.",
     ),
     (
         "The Below",

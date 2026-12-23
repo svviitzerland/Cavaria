@@ -29,7 +29,7 @@ impl Hasher for TileHasher {
         self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
     }
 }
-type Fast = BuildHasherDefault<TileHasher>;
+pub type Fast = BuildHasherDefault<TileHasher>;
 /// A route, and the platforms it needs: the index of the step that needs one, and where it goes.
 pub type Laid = (Vec<P>, Vec<(usize, P)>);
 
@@ -82,7 +82,31 @@ pub fn step_ok(w: &World, a: P, b: P) -> bool {
         return floor(w, b.0, b.1);
     }
     let dy = b.1 - a.1;
+    // Never through a corner.
+    if dy != 0 && a.0 != b.0 && !(open(w, b.0, a.1) && open(w, a.0, b.1)) {
+        return false;
+    }
     !(dy == 0 && !holds(w, a.0, a.1) && !holds(w, b.0, b.1) || dy < 0 && !footing(w, b.0, b.1))
+}
+/// The same way walked the other way round. What was a hop up onto a ledge is a step out and then
+/// down. Whether every step holds is still to be checked with `step_ok`.
+pub fn back(w: &World, way: &[P]) -> Vec<P> {
+    let mut v: Vec<P> = Vec::with_capacity(way.len());
+    for &b in way.iter().rev() {
+        if let Some(&a) = v.last()
+            && b.1 > a.1
+            && (b.0 - a.0).abs() == 1
+            && !open(w, a.0, b.1)
+        {
+            v.push((b.0, a.1));
+        }
+        v.push(b);
+    }
+    v
+}
+/// Can this one step also be walked back?
+pub fn returns(w: &World, a: P, b: P) -> bool {
+    back(w, &[a, b]).windows(2).all(|s| step_ok(w, s[0], s[1]))
 }
 /// Jumps from a floor over a gap of one to three tiles, landing up to one higher or two lower.
 /// Only looked for where the very next tile has no floor, so plain ground costs nothing extra.
@@ -102,7 +126,9 @@ fn jumps(w: &World, p: P, out: &mut Vec<(P, i32)>) {
                     continue;
                 }
                 let (top, bot) = (p.1.min(q.1) - 1, p.1.max(q.1));
-                if (1..d).all(|k| (top..=bot).all(|r| open(w, p.0 + s * k, r))) {
+                // Down onto a ledge under a roof is no jump: they would come down on that roof.
+                let clear = (p.1..=q.1).all(|r| open(w, q.0, r));
+                if clear && (1..d).all(|k| (top..=bot).all(|r| open(w, p.0 + s * k, r))) {
                     out.push((q, 10 * d + 4 + if dy < 0 { 6 } else { 0 }));
                 }
             }
@@ -229,6 +255,39 @@ pub fn reach(w: &World, from: P, max: usize) -> usize {
         }
     }
     seen.len()
+}
+
+/// Every tile one step or hop from `p`, by the same rules as `route`, without costs. For flooding
+/// out where the Kin can get to (reach.rs).
+pub fn steps(w: &World, p: P, out: &mut Vec<P>) {
+    out.clear();
+    let held = footing(w, p.0, p.1);
+    let firm = holds(w, p.0, p.1);
+    let mut leaps = vec![];
+    jumps(w, p, &mut leaps);
+    out.extend(leaps.into_iter().map(|l| l.0));
+    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, -1), (-1, -1), (1, 1), (-1, 1)] {
+        let q = (p.0 + dx, p.1 + dy);
+        if !open(w, q.0, q.1) || lava(w, q.0, q.1) {
+            // Up onto a ledge is a hop.
+            continue;
+        }
+        let ledge = dx != 0 && dy < 0 && w.solid(q.0, p.1) && floor(w, p.0, p.1) && open(w, p.0, p.1 - 1);
+        if ledge {
+            out.push(q);
+            continue;
+        }
+        if dx != 0 && dy != 0 && !(open(w, p.0 + dx, p.1) && open(w, p.0, p.1 + dy)) {
+            continue;
+        }
+        if !held && dy != 1 || dy < 0 && !footing(w, q.0, q.1) {
+            continue;
+        }
+        if !firm && dy == 0 && !holds(w, q.0, q.1) {
+            continue;
+        }
+        out.push(q);
+    }
 }
 
 /// Free-fall tiles below `q` before something can be held. Short drops are fine; long ones are

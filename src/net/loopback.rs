@@ -282,6 +282,47 @@ mod tests {
         assert!(!l.client.world.damage.contains_key(&t), "unconfirmed, the crack heals");
     }
 
+    /// What the Kin plan, who is away, why someone does what they do, and ranks of perks all come
+    /// from the server. A guest may look, and only the host may switch habits.
+    #[test]
+    fn a_guest_sees_the_colonys_plans_but_does_not_set_its_habits() {
+        use crate::sim::game::Cmd;
+        use crate::sim::mind::Habit;
+        let mut l = Loopback::new(7);
+        let who = l.server.kin[0].id;
+        let m = &mut l.server.ext.mind;
+        m.built = 3;
+        m.far = 210;
+        m.plans.insert((5, 5));
+        m.trek = Some(crate::sim::trek::Trek { who: vec![who], goal: (40, 90), ..Default::default() });
+        l.server.ext.renown.perks = vec!["delvers".into()];
+        l.server.ext.renown.more = vec![("delvers".into(), 4)];
+        l.server.kin[0].gear.why = "the way out is dark".into();
+        // Not to be overwritten by the next decision in this short while.
+        l.server.kin[0].wait = 30.0;
+        for _ in 0..FULL_EVERY * 2 {
+            l.tick(&Input::default(), 0);
+        }
+        let (a, b) = (&l.server.ext, &l.client.ext);
+        assert_eq!((b.mind.built, b.mind.far), (3, 210));
+        assert_eq!(b.mind.plans, a.mind.plans);
+        assert_eq!(b.renown.rank("delvers"), 5);
+        assert!(l.client.boons.of(crate::sim::renown::Boon::Dig) > 0.2, "and it counts for them");
+        assert_eq!(b.mind.trek.is_some(), a.mind.trek.is_some());
+        let why = |g: &Game| g.kin.iter().find(|k| k.id == who).map(|k| k.gear.why.clone());
+        assert!(why(&l.client).is_some_and(|w| !w.is_empty()), "the reason came along");
+        // A guest asks to stop the building. Nothing changes.
+        let g = l.guest();
+        l.server.guest_command(g, Cmd::Habit(Habit::Build, false));
+        assert!(!l.server.ext.mind.no_build);
+        l.server.command(Cmd::Habit(Habit::Build, false));
+        assert!(l.server.ext.mind.no_build);
+        for _ in 0..FULL_EVERY * 2 {
+            l.tick(&Input::default(), 0);
+        }
+        assert!(l.client.ext.mind.no_build, "the host's choice shows");
+    }
+
     #[test]
     fn a_guest_fights_a_big_fish_smoothly_over_a_slow_line() {
         use crate::sim::fishing::{Fight, Mood, data};

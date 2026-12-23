@@ -8,16 +8,21 @@
 //!
 //! Life rolls its own dice. The rest of the world draws from `Game::rng`, and a yawn must never
 //! change which ore a mine holds.
+use super::brain::{Aid, Situation};
 use super::clime::Falls;
 use super::db::BiomeId;
 use super::game::Game;
 use super::kin::{Kin, Task, Trait};
+use super::path::{self, P};
 use super::rng::hash2;
 use glam::vec2;
 use serde::{Deserialize, Serialize};
 
 /// Ticks between looks at each Kin's body.
 const LOOK: u64 = 60;
+/// Ticks of work between two breathers, and how many seconds one lasts.
+const STINT: u64 = 140 * 60;
+pub(super) const BREATHER: f32 = 7.0;
 /// The most that use can add to strength, stamina or constitution.
 const TRAINED: f32 = 0.20;
 
@@ -200,6 +205,9 @@ pub struct Life {
     /// Tick the next ask may come.
     #[serde(skip)]
     pub next_ask: u64,
+    /// Asks in a row that nobody answered. Each makes the wait for the next one longer.
+    #[serde(skip)]
+    pub unheard: u8,
     pub passing: Vec<super::passing::Passing>,
     pub stones: Vec<super::passing::Stone>,
     pub records: Vec<super::fishing::Record>,
@@ -289,7 +297,7 @@ impl Game {
 
     /// How cold or hot someone feels at `at`: the air there (clime.rs), the room, what they wear
     /// and whether they are wet. Ailments, scenes and the shivering all ask here.
-    pub fn comfort(&self, at: super::path::P, wet: bool, garb: bool) -> Comfort {
+    pub fn comfort(&self, at: P, wet: bool, garb: bool) -> Comfort {
         let w = &self.world;
         let snug = self.ext.rooms.at(at).is_some();
         let open = !snug && at.1 < w.surface_at(at.0) + 4;
@@ -348,11 +356,6 @@ impl Game {
         b * slow * if self.racing(k.id) { 1.5 } else { 1.0 }
     }
 
-    /// How much Kin `i` carries before taking it home.
-    pub(super) fn load_max(&self, i: usize) -> u32 {
-        (24.0 * self.build_of(&self.kin[i]).strength).round().clamp(16.0, 36.0) as u32
-    }
-
     /// How fast rest runs down: work tires, a sit does not, and stamina stretches it.
     pub(super) fn wear(&self, k: &Kin) -> f32 {
         let toil = match k.task {
@@ -371,6 +374,45 @@ impl Game {
             Tired::Fresh | Tired::Steady => 0.08,
             _ => 0.5,
         }
+    }
+
+    /// Nobody works without a pause. After a good stint with nothing pressing they take a breather
+    /// where they are, beside someone who is at ease as well if there is one close by. It is the time for a word, a
+    /// stretch or a joke (`stage.rs`), so those do not wait for a day without work.
+    pub(super) fn breather(&mut self, i: usize, from: P, s: Situation) -> bool {
+        let (tick, id) = (self.tick, self.kin[i].id);
+        let last = &mut self.kin[i].gear.breath;
+        if *last == 0 {
+            // Not everybody at once, on the first day or when a world is opened.
+            *last = (tick + u64::from(id) * 997 % STINT).saturating_sub(STINT / 2).max(1);
+        }
+        if tick < *last + STINT || s.dusk || s.evening || s.night {
+            return false;
+        }
+        if self.kin[i].follow || self.food_days() < 1.0 || self.tense() || self.trouble_near() {
+            return false;
+        }
+        let mate = (0..self.kin.len())
+            .filter(|j| *j != i && self.at_ease(*j))
+            .map(|j| self.kin[j].tile())
+            .filter(|p| (p.0 - from.0).abs() <= 10 && (p.1 - from.1).abs() <= 4)
+            .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
+        let w = &self.world;
+        let to = mate.and_then(|m| {
+            self.way(from, m, 600, |p| {
+                (2..=3).contains(&(p.0 - m.0).abs()) && p.1 == m.1 && path::spot(w, p.0, p.1)
+            })
+        });
+        let k = &mut self.kin[i];
+        k.gear.breath = tick;
+        k.think(
+            ["Five minutes. Then we go on.", "My back wants a word with me.", "That was a good stint."]
+                [(tick % 3) as usize],
+        );
+        k.go(to.unwrap_or_default(), Task::Walk);
+        k.gear.aid = Aid::Break;
+        k.gear.why = "they have worked a good while and take a breather".into();
+        true
     }
     /// Ill enough for others to see it.
     pub(super) fn poorly(&self, i: usize) -> bool {

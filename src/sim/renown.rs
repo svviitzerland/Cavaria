@@ -4,7 +4,7 @@
 //!
 //! Perks and rooms are where the colony's strengths come from: `Boons` adds them up for the
 //! rest of the game to read.
-use super::db::{find_item, find_tile};
+use super::db::{find_item, find_tile, item};
 use super::game::{Fx, Game, Sfx, tile_center};
 use super::path::{self, P};
 use super::rooms::Kind;
@@ -27,8 +27,26 @@ pub enum Boon {
     Calm,
     Appetite,
     Craft,
+    /// The fallen may get up on their own.
+    Rise,
+    /// Practice teaches more.
+    Teach,
+    /// Bigger pockets.
+    Carry,
+    /// A new day may show a place nobody has been to.
+    Maps,
+    /// A felled tree may leave a sapling.
+    Regrow,
+    /// The campfire bites harder and further.
+    Fire,
+    /// Newcomers arrive skilled, with something for the Stores.
+    Welcome,
+    /// Longer and larger expeditions.
+    Trek,
+    /// Some of what goes into a thing comes back.
+    Scrap,
 }
-const BOONS: usize = 12;
+const BOONS: usize = 21;
 
 /// Everything the colony is good at right now, from its perks. Read by the rest of the game.
 #[derive(Clone, Copy, Default, Debug)]
@@ -39,7 +57,7 @@ impl Boons {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Test {
     Felled(u32),
     Placed(String),
@@ -71,9 +89,20 @@ pub enum Test {
     Giants(u32),
     Allies(usize),
     Kin(usize),
+    // Asked for by generated goals (goals.rs).
+    /// This many of a thing in the Stores.
+    Have(super::db::ItemId, u32),
+    /// Rooms of at least so many stars.
+    Fine(u8, usize),
+    /// Tiles from the first campfire, east or west.
+    Far(i32),
+    /// A Bedroom this many tiles from the first campfire.
+    FarHome(i32),
+    Treks(u32),
+    Places(usize),
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Goal {
     pub id: String,
     pub text: String,
@@ -90,12 +119,25 @@ pub struct Perk {
     pub label: String,
     pub text: String,
     pub boon: Boon,
+    /// What the first rank gives, and what no number of ranks ever reaches.
     pub amount: f32,
+    pub most: f32,
+}
+impl Perk {
+    /// What `rank` ranks of this perk add up to: `most * r / (r + most / amount - 1)`. The first
+    /// rank gives `amount`, each one after a little less than the last, and the sum stays under
+    /// `most` for ever.
+    pub fn at(&self, rank: u32) -> f32 {
+        let r = rank as f32;
+        if rank == 0 { 0.0 } else { self.most * r / (r + self.most / self.amount - 1.0) }
+    }
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct Data {
     pub levels: Vec<u32>,
     pub kin_base: usize,
+    /// Most Kin a colony holds, whatever its renown.
+    pub kin_most: usize,
     pub goals: Vec<Goal>,
     pub perks: Vec<Perk>,
 }
@@ -107,6 +149,23 @@ pub fn perk(id: &str) -> Option<&'static Perk> {
     data().perks.iter().find(|p| p.id == id)
 }
 
+/// Total renown at which a level is reached. The first ones are written in `renown.ron`. After
+/// that each level asks one more than the level before it did, as the written ones do, for ever.
+pub fn level_at(level: u32) -> u32 {
+    let v = &data().levels;
+    let n = v.len() as u32;
+    if level == 0 {
+        return 0;
+    }
+    if level <= n {
+        return v[level as usize - 1];
+    }
+    let last = u64::from(v[v.len() - 1]);
+    let step = u64::from(v[v.len() - 1] - v[v.len() - 2]);
+    let k = u64::from(level - n);
+    u32::try_from(last + k * step + k * (k + 1) / 2).unwrap_or(u32::MAX)
+}
+
 /// The colony's standing, saved in `Ext`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -115,17 +174,39 @@ pub struct Renown {
     pub done: Vec<String>,
     pub points: u32,
     pub level: u32,
-    /// Perks taken, by id.
+    /// Perks taken, by id, each once, and the ranks beyond the first.
     pub perks: Vec<String>,
+    pub more: Vec<(String, u32)>,
     /// The perks to choose between now, by id. Empty when no choice is waiting.
     pub offer: Vec<String>,
     /// Levels reached whose perk is not chosen yet.
     pub owed: u32,
     /// Newcomers on their way, waiting for a free bed in a room.
     pub coming: u32,
+    /// Generated goals on show, how many of each sort were done, and how many were ever made.
+    pub tasks: Vec<Goal>,
+    pub chains: Vec<(String, u32)>,
+    pub made: u32,
     /// Goals were looked at once since loading: what is done then is done quietly.
     #[serde(skip)]
     pub primed: bool,
+}
+
+impl Renown {
+    /// How many times a perk was taken.
+    pub fn rank(&self, id: &str) -> u32 {
+        let more = self.more.iter().find(|m| m.0 == id).map_or(0, |m| m.1);
+        if self.perks.iter().any(|p| p == id) { 1 + more } else { 0 }
+    }
+    fn raise(&mut self, id: &str) {
+        if !self.perks.iter().any(|p| p == id) {
+            self.perks.push(id.into());
+        } else if let Some(m) = self.more.iter_mut().find(|m| m.0 == id) {
+            m.1 += 1;
+        } else {
+            self.more.push((id.into(), 1));
+        }
+    }
 }
 
 /// Newcomers who can wait at once for a bed. More would only pile up.
@@ -136,14 +217,14 @@ impl Game {
         self.opened.iter().filter(|r| **r).count()
     }
     pub fn kin_cap(&self) -> usize {
-        data().kin_base + self.ext.renown.level as usize
+        (data().kin_base + self.ext.renown.level as usize).min(data().kin_most)
     }
-    /// Renown at which the next level comes, if there is one.
-    pub fn next_level_at(&self) -> Option<u32> {
-        data().levels.get(self.ext.renown.level as usize).copied()
+    /// Renown at which the next level comes. There always is one.
+    pub fn next_level_at(&self) -> u32 {
+        level_at(self.ext.renown.level.saturating_add(1))
     }
 
-    fn goal_met(&self, t: &Test) -> bool {
+    pub(super) fn goal_met(&self, t: &Test) -> bool {
         let s = &self.stats;
         let rooms = &self.ext.rooms.list;
         match t {
@@ -174,17 +255,26 @@ impl Game {
             Test::Giants(n) => self.ext.nature.giants >= *n,
             Test::Allies(n) => self.ext.clans.allies() >= *n,
             Test::Kin(n) => self.kin.len() + 1 >= *n,
+            Test::Have(..)
+            | Test::Fine(..)
+            | Test::Far(_)
+            | Test::FarHome(_)
+            | Test::Treks(_)
+            | Test::Places(_) => {
+                let (have, want) = self.goal_count(t);
+                have >= want
+            }
         }
     }
-    /// The next few goals, in order.
-    pub fn current_goals(&self) -> Vec<&'static Goal> {
+    /// Written goals open now, in order.
+    pub(super) fn written_goals(&self) -> impl Iterator<Item = &'static Goal> {
         let seals = self.seals_broken();
-        data()
-            .goals
-            .iter()
-            .filter(|g| g.after <= seals && !self.ext.renown.done.contains(&g.id))
-            .take(3)
-            .collect()
+        data().goals.iter().filter(move |g| g.after <= seals && !self.ext.renown.done.contains(&g.id))
+    }
+    /// The three goals on show: written ones first, then generated ones.
+    pub fn current_goals(&self) -> Vec<Goal> {
+        let written = self.written_goals().take(3).cloned();
+        written.chain(self.ext.renown.tasks.iter().cloned()).take(3).collect()
     }
 
     /// Looks at the goals twice a second, and brings what each new level brings.
@@ -205,7 +295,8 @@ impl Game {
                 self.toast("Goal reached", format!("{}  +{} renown", g.text, g.points), [170, 230, 150]);
             }
         }
-        while self.next_level_at().is_some_and(|at| self.ext.renown.points >= at) {
+        self.tasks_tick(quiet);
+        while self.ext.renown.points >= self.next_level_at() {
             self.level_up(quiet);
         }
         if self.ext.renown.owed > 0 && self.ext.renown.offer.is_empty() {
@@ -215,36 +306,45 @@ impl Game {
     }
 
     fn level_up(&mut self, quiet: bool) {
+        let full = self.kin_cap() >= data().kin_most;
         let r = &mut self.ext.renown;
         r.level += 1;
         r.owed += 1;
-        r.coming = (r.coming + 1).min(QUEUE);
+        // A colony as big as it gets is sent gifts instead of people.
+        if !full || self.kin.len() + (r.coming as usize) < data().kin_most {
+            r.coming = (r.coming + 1).min(QUEUE);
+        }
         let level = r.level;
+        let gift = if full { self.gift() } else { String::new() };
         let line = format!("The colony's renown grew to level {level}.");
         self.chronicle.push((self.day, line, Tone::Home));
         if !quiet {
-            let body = if self.free_bed().is_some() {
-                "Someone has heard of us and is on the way. Choose a perk: press T."
+            let body = if full {
+                format!("{gift} Choose a perk: press T.")
+            } else if self.free_bed().is_some() {
+                "Someone has heard of us and is on the way. Choose a perk: press T.".into()
             } else {
-                "Someone wants to join us. Make a bed in a room for them. Choose a perk: press T."
+                "Someone wants to join us. Make a bed in a room for them. Choose a perk: press T.".into()
             };
             self.toast(format!("Renown {level}"), body, [255, 214, 120]);
             self.fx_at(Sfx::Gong, self.player.body.center());
         }
     }
 
-    /// Three perks not yet taken, drawn from the world's own dice.
+    /// Goods from far off for a colony that has all the people it can hold: what its best pick
+    /// digs, and more of it the higher its renown.
+    fn gift(&mut self) -> String {
+        let sorts = [item::PLANKS, item::COPPER_BAR, item::SILVER_BAR, item::DEEPSTEEL_BAR, item::EMBERGLASS];
+        let it = sorts[usize::from(self.best_tier).min(sorts.len() - 1)];
+        let n = (10 + self.ext.renown.level / 2).min(60);
+        self.stores.add(it, n);
+        format!("Traders brought {n} {} as a gift.", super::db::item_def(it).label)
+    }
+
+    /// Three perks to choose from, drawn from the world's own dice. One already taken may come up
+    /// again, a rank higher.
     fn offer_perks(&mut self) {
-        let mut free: Vec<String> = data()
-            .perks
-            .iter()
-            .filter(|p| !self.ext.renown.perks.contains(&p.id))
-            .map(|p| p.id.clone())
-            .collect();
-        if free.is_empty() {
-            self.ext.renown.owed = 0;
-            return;
-        }
+        let mut free: Vec<String> = data().perks.iter().map(|p| p.id.clone()).collect();
         let mut offer = vec![];
         while offer.len() < 3 && !free.is_empty() {
             let i = self.rng.int(0, free.len() as i32) as usize;
@@ -257,14 +357,18 @@ impl Game {
     pub fn choose_perk(&mut self, i: usize) {
         let Some(id) = self.ext.renown.offer.get(i).cloned() else { return };
         let r = &mut self.ext.renown;
-        r.perks.push(id.clone());
+        r.raise(&id);
+        let rank = r.rank(&id);
         r.offer.clear();
         r.owed = r.owed.saturating_sub(1);
         self.refresh();
         if let Some(p) = perk(&id) {
-            self.toast(p.label.clone(), p.text.clone(), [255, 214, 120]);
-            let line = format!("The Kin became known as {}.", p.label);
-            self.chronicle.push((self.day, line, Tone::Home));
+            let name = if rank > 1 { format!("{}, rank {rank}", p.label) } else { p.label.clone() };
+            self.toast(name, p.text.clone(), [255, 214, 120]);
+            if rank == 1 {
+                let line = format!("The Kin became known as {}.", p.label);
+                self.chronicle.push((self.day, line, Tone::Home));
+            }
         }
         self.fx_at(Sfx::Craft, self.player.body.center());
     }
@@ -280,7 +384,7 @@ impl Game {
         let mut b = Boons::default();
         for id in &self.ext.renown.perks {
             if let Some(p) = perk(id) {
-                b.0[p.boon as usize] += p.amount;
+                b.0[p.boon as usize] += p.at(self.ext.renown.rank(id));
             }
         }
         b
@@ -319,6 +423,28 @@ impl Game {
     /// Is this bed in a room right now?
     pub fn is_home(&self, bed: P) -> bool {
         self.ext.rooms.of(bed).is_some_and(|r| r.beds.contains(&bed))
+    }
+
+    /// A new day: with Old Maps, somebody may know of a place nobody has been to.
+    pub(super) fn old_maps(&mut self) {
+        let luck = self.boons.of(Boon::Maps);
+        if luck <= 0.0 || !self.rng.chance(luck) {
+            return;
+        }
+        let (hx, hy) = self.world.hearth;
+        let near = (0..self.world.places.len())
+            .filter(|i| {
+                let p = &self.world.places[*i];
+                !p.found && !matches!(p.kind, super::world::PlaceKind::Hold | super::world::PlaceKind::Warren)
+            })
+            .min_by_key(|i| {
+                let p = &self.world.places[*i];
+                ((p.x - hx).abs() + (p.y - hy).abs(), *i)
+            });
+        let Some(i) = near else { return };
+        self.world.places[i].found = true;
+        let name = self.world.places[i].name.clone();
+        self.toast("An old map", format!("It shows the way to {name}."), [150, 230, 220]);
     }
 
     /// Someone on the way arrives when there is a bed for them and room in the colony.
@@ -360,6 +486,15 @@ impl Game {
         k.bed = Some(bed);
         k.remember(day, "I heard of the Kin and came to stay.");
         k.think("So this is the place. Which bed is mine?");
+        // Warm Welcome: word gets round, and the good ones come.
+        let warm = self.boons.of(Boon::Welcome);
+        if warm > 0.0 {
+            for s in &mut k.skills {
+                *s = (*s + warm * 3.0).min(9.0);
+            }
+            self.stores.add(item::BREAD, (warm * 10.0) as u32);
+        }
+        let k = &mut self.kin[i];
         let (name, id) = (k.name.clone(), k.id);
         self.tell(Tale::Newcomer, &name, "", "", 0);
         self.arrive(id, style);
@@ -467,10 +602,10 @@ mod tests {
         assert!(g.ext.renown.offer.is_empty() && g.ext.renown.owed == 0);
         assert!(g.boons.of(Boon::Tough) > 0.19);
         assert!(g.max_hp() > hp, "{} > {hp}", g.max_hp());
-        // A perk taken is never offered again.
+        // The next level offers three again.
         g.ext.renown.points = data().levels[1];
         check(&mut g);
-        assert!(!g.ext.renown.offer.iter().any(|p| p == "thick"));
+        assert_eq!(g.ext.renown.offer.len(), 3);
     }
 
     #[test]

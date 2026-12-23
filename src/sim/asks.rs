@@ -180,6 +180,7 @@ impl Game {
                     self.warm_to(a.by, -2);
                     self.kin[i].think("Busy. I will ask again some time.");
                     self.act(a.by, Do::Shrug, 1.2);
+                    self.ext.life.unheard = self.ext.life.unheard.saturating_add(1);
                     false
                 } else {
                     if (a.until - self.tick).is_multiple_of(540) {
@@ -207,8 +208,10 @@ impl Game {
         }
     }
 
+    /// Nobody keeps asking someone who does not answer: up to five times the wait.
     fn next_ask(&mut self, by: f32) {
-        let s = self.ext.life.dice().range(GAP.0, GAP.1) * by;
+        let patience = 1.0 + f32::from(self.ext.life.unheard.min(4));
+        let s = self.ext.life.dice().range(GAP.0, GAP.1) * by * patience;
         self.ext.life.next_ask = self.tick + (s * 60.0) as u64;
     }
 
@@ -458,6 +461,7 @@ impl Game {
         let Some(mut a) = self.asking_me().cloned() else { return };
         let Some(i) = self.kin.iter().position(|k| k.id == a.by) else { return };
         let d = def(a.want);
+        self.ext.life.unheard = 0;
         if a.at != At::Waiting {
             // Changed their mind: allowed, and taken well.
             if !yes {
@@ -743,6 +747,28 @@ mod tests {
         g.tick = g.ext.life.ask.as_ref().expect("agreed").until / 30 * 30 + 30;
         g.ask_tick();
         assert!(g.ext.life.ask.is_none() && fond(&g) == -2, "{}", fond(&g));
+    }
+
+    /// Someone away from the keys is not asked every few minutes: each silence makes the next wait
+    /// longer, and one answer makes it short again.
+    #[test]
+    fn nobody_keeps_asking_someone_who_does_not_answer() {
+        let wait = |silences: u8| {
+            let mut g = asked(5, Want::Item);
+            g.ext.life.unheard = silences;
+            g.ext.life.ask.as_mut().expect("asked").until = g.tick;
+            g.tick = g.tick / 30 * 30 + 30;
+            g.ask_tick();
+            assert!(g.ext.life.ask.is_none() && g.ext.life.unheard == silences + 1);
+            (g.ext.life.next_ask - g.tick) as f32 / 60.0
+        };
+        assert!(wait(0) >= GAP.0 * 2.0, "{}", wait(0));
+        assert!(wait(3) >= GAP.0 * 5.0, "{}", wait(3));
+        assert!(wait(200) <= GAP.1 * 5.0, "they never quite give up");
+        let mut g = asked(5, Want::Item);
+        g.ext.life.unheard = 4;
+        g.answer(false);
+        assert_eq!(g.ext.life.unheard, 0);
     }
 
     #[test]

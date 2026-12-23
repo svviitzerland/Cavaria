@@ -31,7 +31,7 @@ pub struct Gear {
     /// 0 never, 1 if nothing else, 2 normal, 3 first. In `JOBS` order.
     pub jobs: [u8; 5],
     /// Why the last job could not be done.
-    #[serde(skip)]
+    #[serde(default)]
     pub stuck: String,
     /// Seconds with the head under water.
     #[serde(skip)]
@@ -46,7 +46,7 @@ pub struct Gear {
     #[serde(skip)]
     pub burn: f32,
     /// What brings them to the Lantern bearer, if anything.
-    #[serde(skip)]
+    #[serde(default)]
     pub aid: super::brain::Aid,
     /// The tile they were last seen in on a route, and for how long, to notice being stuck.
     #[serde(skip)]
@@ -62,9 +62,18 @@ pub struct Gear {
     /// How the last look at a creature turned out: what to do, when it was judged, and which.
     #[serde(skip)]
     pub stance: Option<(super::threat::Stance, u64, u32)>,
+    /// When they last ran from something.
+    #[serde(skip)]
+    pub fled: u64,
     /// Was due to think, but the tick's budget was spent: thinks on the next tick.
     #[serde(skip)]
     pub due: bool,
+    /// Has just finished a piece of work, and looks up at once rather than when their turn comes.
+    #[serde(skip)]
+    pub fresh: bool,
+    /// Tick of their last breather.
+    #[serde(skip)]
+    pub breath: u64,
     /// Thinks in a row stopped at the search ceiling. After a few, the next goes uncut.
     #[serde(skip)]
     pub cuts: u8,
@@ -74,6 +83,23 @@ pub struct Gear {
     /// Searches in a row that found no way to the one they follow.
     #[serde(skip)]
     pub lost: u16,
+    /// Why they chose what they are doing, in plain words, when nobody asked for it.
+    #[serde(default)]
+    pub why: String,
+    /// The item of the usual stock they are out getting, so others get something else.
+    #[serde(skip)]
+    pub duty: Option<ItemId>,
+    /// The next stop on a guard's rounds.
+    #[serde(skip)]
+    pub post: u16,
+    /// Whom they are on their way to tend or carry for, and when they were last tended.
+    #[serde(skip)]
+    pub care: Option<u32>,
+    /// A player took them down here and left them on their own.
+    #[serde(default)]
+    pub left: bool,
+    #[serde(skip)]
+    pub tended: u64,
 }
 impl Role {
     pub fn jobs(self) -> [u8; 5] {
@@ -151,6 +177,8 @@ pub struct Ext {
     pub packs: Vec<(u32, Pack)>,
     /// Renown, perks and goals (renown.rs).
     pub renown: super::renown::Renown,
+    /// What the Kin know and plan together (mind.rs).
+    pub mind: super::mind::Mind,
     /// What the raid under way is after: a storeroom or a home near the surface.
     pub raid_at: Option<P>,
     #[serde(skip)]
@@ -367,12 +395,14 @@ impl Game {
         if voices == 0 && self.ext.raid.is_none() {
             return;
         }
-        let dmg = 4.0 + voices as f32 * 1.5;
+        let heat = 1.0 + self.boons.of(super::renown::Boon::Fire);
+        let reach = 9.0 + (heat - 1.0) * 4.0;
+        let dmg = (4.0 + voices as f32 * 1.5) * heat;
         let mut hit = false;
         for i in 0..self.mobs.len() {
             let m = &self.mobs[i];
             let d = m.def();
-            if d.boss || d.dmg <= 0.0 || m.hp <= 0.0 || m.body.center().distance(fire) >= 9.0 {
+            if d.boss || d.dmg <= 0.0 || m.hp <= 0.0 || m.body.center().distance(fire) >= reach {
                 continue;
             }
             if matches!(d.ai, Ai::Moth | Ai::Boar | Ai::Graze | Ai::Swim) && m.anger <= 0.0
@@ -384,7 +414,7 @@ impl Game {
             hit = true;
         }
         if hit {
-            self.fx.push(Fx::Ring { at: fire, r: 9.0, color: [1.0, 0.7, 0.35], ping: false });
+            self.fx.push(Fx::Ring { at: fire, r: reach, color: [1.0, 0.7, 0.35], ping: false });
         }
     }
 
@@ -632,6 +662,25 @@ impl Game {
         }
         if k.asleep {
             return ("Sleeping".into(), "z");
+        }
+        if !k.follow && matches!(k.task, Task::Idle | Task::Walk) {
+            let party = self.ext.mind.trek.as_ref().filter(|_| self.on_trek(k.id));
+            match k.gear.aid {
+                _ if party.is_some() => {
+                    let words = match party.map(|t| t.stage) {
+                        Some(super::trek::Stage::Pack) => "Packing for an expedition",
+                        Some(super::trek::Stage::Back) => "Coming home from an expedition",
+                        _ => "Away on an expedition",
+                    };
+                    return (words.into(), "follow");
+                }
+                super::brain::Aid::Trek => return ("Looking around underground".into(), "follow"),
+                super::brain::Aid::Patrol => return ("Walking the rounds".into(), "guard"),
+                super::brain::Aid::Tend => return ("Going to help someone hurt".into(), "!"),
+                super::brain::Aid::Haul => return ("Taking a load off someone".into(), "carry"),
+                super::brain::Aid::Break => return ("Taking a breather".into(), "idle"),
+                _ => {}
+            }
         }
         match k.task {
             Task::Idle if k.follow => ("Following you".into(), "follow"),
