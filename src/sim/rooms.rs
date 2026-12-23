@@ -298,6 +298,8 @@ impl Rooms {
 
 /// Side of the squares the world notes changes in (`World::edits`).
 const CHUNK: i32 = super::world::CHUNK;
+/// How far from a piece of furniture the last hole in its room may be.
+const WIDEST: P = (24, 12);
 
 impl Game {
     /// Looks again at rooms where the ground changed, and finds new ones around new furniture.
@@ -354,7 +356,9 @@ impl Game {
             // Tables and other furniture are found again from the scan of the edited chunks.
         }
         rooms.list = keep;
-        rooms.loose.retain(|(p, _)| !touches(*p, *p));
+        // A wall mended or a lamp lit a little way off may be all that furniture was waiting for.
+        let beside = |p: P| touches((p.0 - WIDEST.0, p.1 - WIDEST.1), (p.0 + WIDEST.0, p.1 + WIDEST.1));
+        look.extend(rooms.loose.iter().map(|l| l.0).filter(|p| beside(*p)));
         let w = &self.world;
         let mut scan = |x0: i32, y0: i32, x1: i32, y1: i32| {
             for y in y0..y1 {
@@ -556,5 +560,28 @@ mod tests {
         g.rooms_tick();
         assert!(g.rooms().of((x + 2, y)).is_none());
         assert!(g.rooms().loose.iter().any(|l| l.0 == (x + 2, y) && l.1 == Lack::Walls));
+    }
+
+    /// Raiders break a door and somebody hangs a new one, far enough from the bed to lie in
+    /// another chunk. The room is a home again.
+    #[test]
+    fn a_room_mended_at_its_far_end_is_a_room_again() {
+        let mut g = Game::new(3);
+        let (x, y) = deep(&g);
+        let x = x.div_euclid(CHUNK) * CHUNK + CHUNK / 2;
+        hollow(&mut g, x, y - 3, x + 19, y);
+        g.world.put(x - 1, y, tile::DOOR);
+        g.world.put(x + 18, y, tile::BED);
+        g.world.put(x + 10, y - 2, tile::TORCH);
+        let home = |g: &mut Game, door| {
+            g.world.set(x - 1, y, door);
+            g.tick += 20;
+            g.rooms_tick();
+            g.rooms().of((x + 18, y)).is_some()
+        };
+        g.tick = 20;
+        assert!(home(&mut g, tile::DOOR));
+        assert!(!home(&mut g, tile::STONE));
+        assert!(home(&mut g, tile::DOOR), "{:?}", g.rooms().loose);
     }
 }

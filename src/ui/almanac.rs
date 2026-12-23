@@ -53,7 +53,7 @@ const START: [(&str, &str); 14] = [
     ),
     (
         "Seals",
-        "A seal of stillstone shuts each layer below the first. Make its key at the Forge from the riches of the layer above, set it in the shrine, and hold the shrine while the Hush and a Warden come. Then the seal breaks. Under the last one the Below opens.",
+        "A seal of stillstone shuts each layer below the first. Make its key at the Forge from the riches of the layer above, set it in the shrine, and hold the shrine while the Hush and a Warden come. Kin who follow you help you hold it. Then the seal breaks. Under the last one the Below opens.",
     ),
     (
         "The Below",

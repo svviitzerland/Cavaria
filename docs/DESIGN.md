@@ -65,7 +65,7 @@ Goals, three shown at a time, each worth some renown. After the written ones com
 The HUD shows the renown bar and the next three goals. The Colony panel (**T**) shows level, perks, goals and rooms.
 
 ### Seals
-Each layer's seal opens with a key made at the Forge from that layer's riches: Root Key, Vein Key, Deep Key, Ember Key, Heart Key. Set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Then the seal breaks across the world. The last one opens the Below.
+Each layer's seal opens with a key made at the Forge from that layer's riches: Root Key, Vein Key, Deep Key, Ember Key, Heart Key. Set it in the shrine and hold the shrine while the Hush and the layer's Warden come. Kin who walk with you clear the Hush off the shrine, and strike the Warden at arm's length. Then the seal breaks across the world. The last one opens the Below.
 
 ### The Kin
 They have a name, look, two traits, skills that grow, hunger, rest, spirits, friendships and memories. They dig marks, build plans, farm, cook, fight and follow you. They always show what they are thinking, and the Kin panel says why. Fear, grief and grudges come from remembered events. Nobody stands about: with nothing asked of them they gather what is short near where they are, in the light, and put torches up in the dark.

@@ -19,6 +19,8 @@ pub const BODY: (f32, f32) = (0.6, 0.95);
 const UNREACHED_FOR: u64 = 1800;
 /// Searches without a way (about ten seconds) before a follower says they cannot reach you.
 const LOST: u16 = 40;
+/// How far a Kin's blow reaches, counted to a beast's hide as a player's is.
+const ARM: f32 = 1.45;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -634,10 +636,11 @@ impl Game {
             return false;
         };
         self.kin[i].asleep = false;
+        self.step_out(i, j);
         let home = self.at_home(i, self.kin[i].tile());
         match self.stance(i, j) {
             // Nowhere safer than home: hold on there, and hit back at what comes close.
-            Stance::Flee if home => dist < 1.8 && self.strike(i, j, dist),
+            Stance::Flee if home => self.in_reach(i, j) && self.strike(i, j, dist),
             Stance::Flee => {
                 self.flee(i, j);
                 true
@@ -650,15 +653,21 @@ impl Game {
         }
     }
 
+    /// Nobody has to stand in the jaws of something big to land a blow on it.
+    fn in_reach(&self, i: usize, j: usize) -> bool {
+        self.mobs[j].body.dist_to_box(self.kin[i].body.center()) < ARM
+    }
+
     /// Fights creature `j`: a blow in reach, an arrow from further off. Guards hold their ground;
-    /// the rest close in, or keep walking beside the Lantern bearer.
+    /// the rest close in, those who walk with a player only on what comes near them.
     fn strike(&mut self, i: usize, j: usize, dist: f32) -> bool {
         let at = self.kin[i].body.center();
         let to = self.mobs[j].body.center() - at;
         let (power, bow) = self.kin_arm(i);
+        let close = self.in_reach(i, j);
         let k = &mut self.kin[i];
         k.facing = if to.x >= 0.0 { 1 } else { -1 };
-        if dist < 1.8 && !bow {
+        if close && !bow {
             if k.cd <= 0.0 {
                 k.cd = super::threat::SWING;
                 k.swing = 1.0;
@@ -676,6 +685,9 @@ impl Game {
             return true;
         }
         let k = &self.kin[i];
+        if k.follow && !bow {
+            return self.step_in(i, j);
+        }
         // Those sheltering at home stay there during the Hush, and hit back from the doorway.
         let home = self.at_home(i, k.tile()) || k.task == Task::Rest;
         if k.follow || k.role == Role::Guard || bow || home || self.tide.is_some() {
@@ -712,13 +724,16 @@ impl Game {
         // Whoever they follow: the first Lantern, or the guest who asked them along.
         let Some(pos) = self.leader_of(self.kin[i].id) else { return };
         let me = (pos.x.floor() as i32, (pos.y - 0.1).floor() as i32);
+        // While a key turns, the shrine may need them more than the one who turned it.
+        let (me, slack) = self.post(me).map_or((me, 4), |shrine| (shrine, 2));
         let p = self.kin[i].tile();
         let d = (me.0 - p.0).abs().max((me.1 - p.1).abs());
         // However far, they walk: a follower is never carried across the mountain. Someone who
         // cannot find a way says so once, then keeps looking, less often.
         let lost = self.kin[i].gear.lost;
         let beat = if lost >= LOST { 120 } else { 15 };
-        let stale = self.kin[i].route.last().is_none_or(|g| (g.0 - me.0).abs() + (g.1 - me.1).abs() > 6);
+        let stale =
+            self.kin[i].route.last().is_none_or(|g| (g.0 - me.0).abs() + (g.1 - me.1).abs() > slack + 2);
         let busy = !matches!(self.kin[i].task, Task::Idle | Task::Walk);
         // Laying a platform or digging through to reach you: let them finish that step.
         let k = &self.kin[i];
@@ -727,7 +742,9 @@ impl Game {
         {
             return;
         }
-        if d > 4 && (!busy && stale || d > 12) && (self.tick + u64::from(self.kin[i].id)).is_multiple_of(beat)
+        if d > slack
+            && (!busy && stale || d > 12)
+            && (self.tick + u64::from(self.kin[i].id)).is_multiple_of(beat)
         {
             // Farther away needs a wider search; the brain's budget per tick still caps it.
             let max = (d as usize * 120).clamp(2500, 12_000);

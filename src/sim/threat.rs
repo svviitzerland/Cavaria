@@ -3,6 +3,7 @@
 //! fighters both hit harder and last longer. A Kin fights when its side is `margin` times
 //! stronger, keeps its distance and shoots when it has a bow and is the faster, and otherwise runs
 //! for the Hearth and calls for help.
+use super::brain::Aid;
 use super::db::{Ai, ItemKind, item_def};
 use super::game::Game;
 use super::kin::{Role, Task, Trait};
@@ -132,8 +133,10 @@ impl Game {
         let mut us = Side::default();
         let mut kin = 0;
         for (a, k) in self.kin.iter().enumerate() {
-            // Whoever is already running is no help: when enough turn, everyone does.
-            let runs = k.gear.stance.is_some_and(|s| s.0 == Stance::Flee && self.tick < s.1 + RETHINK * 2);
+            // Whoever is already running is no help: when enough turn, everyone does. Those who
+            // walk with a player turn round for them.
+            let ran = |s: (Stance, u64, u32)| s.0 == Stance::Flee && self.tick < s.1 + RETHINK * 2;
+            let runs = !k.follow && k.gear.stance.is_some_and(ran);
             let stands = a == i || k.downed <= 0.0 && !k.asleep && !runs && !k.has(Trait::Timid);
             if stands && k.body.center().distance(at) < ALLY_R {
                 us.dps += self.kin_dps(a, armor);
@@ -141,11 +144,7 @@ impl Game {
                 kin += 1;
             }
         }
-        let players: Vec<Vec2> = self.players().into_iter().filter(|p| p.distance(at) < ALLY_R).collect();
-        for _ in &players {
-            us.dps += self.player_dps(armor);
-            us.hp += self.player.hp;
-        }
+        let players = self.count_players(&mut us, at, armor);
         let mut them = Side::default();
         let mut boss = false;
         for m in pack {
@@ -155,7 +154,15 @@ impl Game {
             them.hp += mob.hp;
             boss |= d.boss;
         }
-        (us, them, kin, players.len(), boss)
+        (us, them, kin, players, boss)
+    }
+
+    /// Adds the players about `at` to our side, and says how many.
+    fn count_players(&self, us: &mut Side, at: Vec2, armor: f32) -> usize {
+        let n = self.players().into_iter().filter(|p| p.distance(at) < ALLY_R).count();
+        us.dps += self.player_dps(armor) * n as f32;
+        us.hp += self.player.hp * n as f32;
+        n
     }
 
     /// Would these Kin together get someone out of what still prowls around `t`? One after another
@@ -182,12 +189,14 @@ impl Game {
             them.dps += self.mob_bite(&self.mobs[m]) * 0.7 / BITE;
             them.hp += self.mobs[m].hp;
         }
-        let bite = self.mob_bite(&self.mobs[j]);
+        let (bite, armor) = (self.mob_bite(&self.mobs[j]), self.mobs[j].def().armor);
         let mut us = Side::default();
         for i in who {
-            us.dps += self.kin_dps(*i, self.mobs[j].def().armor);
+            us.dps += self.kin_dps(*i, armor);
             us.hp += self.kin_ehp(*i, bite);
         }
+        // Beside a player who fights there they are not alone.
+        self.count_players(&mut us, at, armor);
         us.strength() >= RESCUE * them.strength()
     }
 
@@ -317,7 +326,7 @@ impl Game {
             self.trek_home("Too much for us. Home, together.");
         }
         let k = &self.kin[i];
-        if k.task == Task::Walk && !k.arrived() && k.gear.aid == super::brain::Aid::None {
+        if k.task == Task::Walk && !k.arrived() && k.gear.aid == Aid::None {
             return;
         }
         let from = k.tile();
@@ -338,6 +347,50 @@ impl Game {
         let k = &mut self.kin[i];
         k.think(if k.has(Trait::Timid) { "No. No no no no." } else { "Too many! Back home!" });
         k.go(r.map(|r| r.0).unwrap_or_default(), Task::Walk);
+    }
+
+    /// Beside a player a Warden is fought at arm's length: whoever walks with them steps out of its
+    /// jaws, and `step_in` brings them back for the next blow.
+    pub(super) fn step_out(&mut self, i: usize, j: usize) {
+        let (k, m) = (&self.kin[i], &self.mobs[j]);
+        let caught = m.def().boss && m.body.dist_to_box(k.body.center()) < 0.5;
+        let busy = k.task == Task::Walk && !k.arrived() || matches!(k.task, Task::Help(_));
+        if !k.follow || !caught || busy {
+            return;
+        }
+        let (foe, from) = (m.body.tile(), k.tile());
+        let away = if foe.0 > from.0 { -3 } else { 3 };
+        let w = &self.world;
+        let rules = path::Rules { max: 300, spent: Some(&self.ext.brain.nodes), ..Default::default() };
+        let r = path::route(w, from, (from.0 + away, from.1), &rules, |p, _| {
+            (p.0 - foe.0).abs() >= 4 && path::stands(w, p.0, p.1, true)
+        });
+        if let Some((r, _)) = r {
+            self.kin[i].go(r, Task::Walk);
+        }
+    }
+
+    /// Up to arm's length of what is after the player Kin `i` walks with. True while on the way.
+    pub(super) fn step_in(&mut self, i: usize, j: usize) -> bool {
+        let (k, foe) = (&self.kin[i], self.mobs[j].body.clone());
+        let fit = !k.has(Trait::Timid) && k.hp > k.max_hp() * 0.35 && !matches!(k.task, Task::Help(_));
+        if !fit || self.leader_of(k.id).is_none_or(|p| foe.dist_to_box(p) > 6.0) {
+            return false;
+        }
+        let good = |p: P| (0.35..1.3).contains(&foe.dist_to_box(super::game::tile_center(p.0, p.1)));
+        let coming = |k: &super::kin::Kin| k.task == Task::Walk && k.gear.aid == Aid::Defend && !k.arrived();
+        let set = coming(k) && k.route.last().is_some_and(|p| good(*p));
+        if !set && (self.tick + u64::from(k.id)).is_multiple_of(10) {
+            let w = &self.world;
+            let rules = path::Rules { max: 500, spent: Some(&self.ext.brain.nodes), ..Default::default() };
+            let near = |p: P, _: bool| good(p) && path::stands(w, p.0, p.1, true);
+            if let Some((r, _)) = path::route(w, k.tile(), foe.tile(), &rules, near) {
+                let k = &mut self.kin[i];
+                k.go(r, Task::Walk);
+                k.gear.aid = Aid::Defend;
+            }
+        }
+        coming(&self.kin[i])
     }
 
     /// Keeps a few tiles from a slower creature and shoots it.
@@ -392,7 +445,7 @@ impl Game {
         let near = (at.0 - from.0).abs() <= ALARM_R && (at.1 - from.1).abs() <= ALARM_R;
         let able =
             k.role == Role::Guard || k.has(Trait::Brave) || k.hp > k.max_hp() * 0.6 && !k.has(Trait::Timid);
-        let coming = self.kin.iter().filter(|k| k.gear.aid == super::brain::Aid::Defend).count();
+        let coming = self.kin.iter().filter(|k| k.gear.aid == Aid::Defend).count();
         // Whoever just ran from the same thing does not run back into it.
         if self.tick > when + ALARM_FOR
             || !near
@@ -412,7 +465,7 @@ impl Game {
         let k = &mut self.kin[i];
         k.think("I heard that! Coming!");
         k.go(r, Task::Walk);
-        k.gear.aid = super::brain::Aid::Defend;
+        k.gear.aid = Aid::Defend;
         true
     }
 }

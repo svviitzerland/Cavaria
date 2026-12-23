@@ -450,6 +450,91 @@ fn a_guard_does_not_stand_all_day_over_a_beast_behind_rock() {
     assert!(there < 15, "stood over it for {there} of 40 s: {}", g.kin[0].thought);
 }
 
+/// Whoever holds a shrine cannot be everywhere. While the Hush sits on it, those who walk with
+/// them go and clear it, even when the player is somewhere else.
+#[test]
+fn those_who_walk_with_a_player_clear_the_shrine() {
+    let mut g = Game::new(3);
+    let (x, y) = hall(&mut g, 3);
+    calm(&mut g);
+    g.player.teleport(vec2(x as f32 + 5.5, y as f32 + 1.0));
+    for k in &mut g.kin {
+        k.follow = true;
+        k.gear.weapon = Some(item::BLADE_COPPER);
+    }
+    let shrine = (x + 26, y);
+    g.siege = Some(super::siege::Siege {
+        shrine,
+        index: 0,
+        progress: 0.0,
+        strokes: 0,
+        need: 5,
+        wave_t: 99.0,
+        warden: None,
+        muffled: false,
+        t: 0.0,
+    });
+    let at = super::game::tile_center(shrine.0, shrine.1);
+    let sat = |g: &Game| g.mobs.iter().filter(|m| m.body.center().distance(at) < 3.0).count();
+    for i in 0..4 {
+        g.spawn_mob(creature("hushling"), at + vec2(i as f32 - 1.5, -1.0), true);
+    }
+    run(&mut g, 4.0);
+    assert!(sat(&g) > 0, "the Hush wants the shrine quiet");
+    run(&mut g, 16.0);
+    let kin: Vec<_> = g.kin.iter().map(|k| (k.tile(), k.hp, k.thought.clone())).collect();
+    assert_eq!(sat(&g), 0, "nobody went: {kin:?}");
+    assert_eq!(g.post((shrine.0 + 60, shrine.1)), None, "not those of a player who is elsewhere");
+}
+
+/// A blow counts to a beast's hide, as a player's does. Nobody has to stand in the jaws of
+/// something big to land one.
+#[test]
+fn a_blow_reaches_the_hide_of_something_big() {
+    let mut g = Game::new(3);
+    let (x, y) = hall(&mut g, 1);
+    calm(&mut g);
+    stand(&mut g, 0, (x + 10, y));
+    g.kin[0].traits = [Trait::Brave, Trait::Strong];
+    g.kin[0].role = Role::Guard;
+    g.kin[0].gear.weapon = Some(item::BLADE_COPPER);
+    let from = g.kin[0].body.center();
+    let m = g.spawn_mob(creature("muffler"), from + vec2(2.1, 0.45), false);
+    g.player.teleport(vec2(x as f32 + 5.5, y as f32 + 1.0));
+    (g.mobs[m].stun, g.mobs[m].hp) = (9.0, 30.0);
+    run(&mut g, DT);
+    assert!(!g.kin[0].body.overlaps(&g.mobs[m].body), "at arm's length");
+    assert!(g.mobs[m].hp < 30.0 && g.shots.is_empty(), "a blow and no arrow: {}", g.kin[0].thought);
+}
+
+/// Beside a player a Warden is fought at arm's length: out of its jaws, and back for the next blow.
+#[test]
+fn a_warden_is_fought_at_arms_length() {
+    let mut g = Game::new(3);
+    let (x, y) = hall(&mut g, 3);
+    calm(&mut g);
+    g.player.teleport(vec2(x as f32 + 19.5, y as f32 + 1.0));
+    let lair = vec2(x as f32 + 15.0, y as f32 + 1.0);
+    let m = g.spawn_mob(creature("mother_root"), lair, true);
+    for i in 0..3 {
+        stand(&mut g, i, (x + 14 + i as i32, y));
+        g.kin[i].follow = true;
+        g.kin[i].gear.weapon = Some(item::BLADE_COPPER);
+    }
+    let (mut caught, mut dealt) = (0, 0.0);
+    for _ in 0..480 {
+        g.kin.iter_mut().for_each(well);
+        g.player.hp = 100.0;
+        (g.mobs[m].hp, g.mobs[m].body.pos, g.mobs[m].body.vel) = (300.0, lair, glam::Vec2::ZERO);
+        run(&mut g, DT);
+        dealt += 300.0 - g.mobs[m].hp;
+        caught += g.kin.iter().filter(|k| k.body.overlaps(&g.mobs[m].body)).count();
+    }
+    // Eight seconds, three Kin: they used to stand in its jaws for all of it.
+    assert!(caught < 480, "in its jaws for {caught} of 1440 ticks");
+    assert!(dealt > 100.0, "and they strike: {dealt}");
+}
+
 /// Two found at the bottom of a shaft, starved between a beast at the top and one another's calls.
 #[test]
 fn nobody_starves_in_a_hole_for_fear_of_the_way_out() {
