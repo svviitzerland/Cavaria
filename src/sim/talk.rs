@@ -90,8 +90,9 @@ pub struct Talk {
     pub ears: super::hear::Ears,
 }
 
+/// Tests take one rule out with BREAK to see that they would notice. In the game itself this does nothing.
 pub fn broken(what: &str) -> bool {
-    std::env::var("BREAK").is_ok_and(|b| b == what)
+    cfg!(test) && std::env::var("BREAK").is_ok_and(|b| b == what)
 }
 /// Seconds that words stay on the screen: long enough to read them, and never for good.
 pub fn reading(text: &str) -> f32 {
