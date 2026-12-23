@@ -1,5 +1,5 @@
 //! Turns the simulation into sprites, light and globals for one frame.
-use super::air::{Now, Season, smooth};
+use super::air::{Now, Season, lum, smooth};
 use super::anim::{self, Blow, Ctx, Face, Fig};
 use super::arrive::{self as arrival, Pose};
 use super::art::{self, Hold};
@@ -11,6 +11,7 @@ use super::fx::Effects;
 use super::ground::Ground;
 use super::ice::Sheets;
 use super::light::{Lamp, Light};
+use super::moments::Moment;
 use super::renderer::{Batch, Globals, Look, MAX_RINGS};
 use super::rest::Outfit;
 use super::year::Looks;
@@ -48,6 +49,8 @@ pub struct Frame {
     pub far: Backdrop,
     /// What the year has made of every land.
     pub year: Looks,
+    /// Trembling air, a blizzard, lights in the northern sky.
+    pub moment: Moment,
     /// life: where the tip of the rod drawn last is, in pixels.
     pub(super) rod_tip: Option<Vec2>,
     /// The ice on the water.
@@ -244,7 +247,8 @@ impl Frame {
         self.world.0.clear();
         self.glow.0.clear();
         self.year.follow(g, dt);
-        (self.far.year, self.grove.season) = (self.year.woods, self.year.woods);
+        (self.far.year, self.grove.season) = (self.year.far, self.year.trees());
+        self.moment.follow(Moment::at(g, &self.year, cam.pos.x as i32), dt);
         // Leaves and grass follow the wind, but never snap to a new one.
         let wx0 = g.ext.nature.weather;
         let ease = |v: &mut f32, to: f32, secs: f32| *v += (to - *v) * (dt / secs).min(1.0);
@@ -281,7 +285,8 @@ impl Frame {
         let sky: [f32; 3] = std::array::from_fn(|i| {
             let c = (warm[i] * season.near[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90;
             let grey = (warm[0] + warm[1] + warm[2]) / 3.0 * day * 0.9;
-            (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike
+            let north = [0.0, 0.045, 0.012][i] * self.moment.lights;
+            (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike + north
         });
         let lamps = self.lamps(ov.between, g, player, fx);
         self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
@@ -340,6 +345,7 @@ impl Frame {
                 rain: calm[1],
                 storm: calm[2],
                 fog: wx.fog,
+                north: self.moment.lights,
                 dune: land.share(cam.pos.x, 3),
                 seed: g.world.seed,
                 day: g.day,
@@ -435,6 +441,11 @@ impl Frame {
                 let [a, b] = lands;
                 let row = ground as i32;
                 [year.flakes(a, row), year.flakes(b, row), year.bloom[a], year.bloom[b]]
+            },
+            moment: [self.moment.heat, self.moment.blizzard, self.moment.lights, lum(sky)],
+            eye: {
+                let p = player * PX - origin;
+                [p.x, p.y, 0.0, 0.0]
             },
             rings,
             ring_c,
@@ -948,10 +959,18 @@ impl Frame {
             let still = Some(&at.rests[m.kind as usize]).filter(|r| m.phase == 0 && !r.is_empty());
             let sleeps = still.is_some() && d.ai == Ai::Giant;
             let breath = super::beasts::breath(m.t);
+            let coat = at.coats[m.kind as usize].as_ref().and_then(|c| {
+                let snowland = g.world.climate_at(m.body.pos.x as i32) == 1;
+                let year = !g.ext.year.still || snowland;
+                super::season::wears(m.id, &g.world.now, snowland)
+                    .checked_sub(1)
+                    .filter(|_| year)
+                    .map(|k| c[k])
+            });
             let s = match still {
                 Some(r) if sleeps => r[(breath.0 * (r.len() - 1) as f32).round() as usize],
                 Some(r) => r[f],
-                None => at.mobs[m.kind as usize][f],
+                None => coat.unwrap_or(at.mobs[m.kind as usize])[f],
             };
             let feet = m.body.shown(ov.between) * PX;
             let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };

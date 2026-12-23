@@ -38,15 +38,49 @@ fn precip_sand(w: vec2f, k: f32, amt: f32) -> f32 {
   return on * step(fract(v / len) * len, mix(4.0, 12.0, k));
 }
 
+// Flakes in a blizzard: short streaks that fly before the wind and hardly come down.
+fn precip_gale(w: vec2f, k: f32, amt: f32) -> f32 {
+  let q = w.y + w.x * -0.16 * sign(g.weather.y) - g.time * mix(26.0, 44.0, k);
+  let row = floor(q / 4.0);
+  if (fract(q / 4.0) * 4.0 >= 1.0) { return 0.0; }
+  let v = w.x - g.bolt.w * mix(190.0, 330.0, k) + hash(vec2f(row, 2.0 + k)) * 300.0;
+  let seg = floor(v / 46.0);
+  return step(hash(vec2f(row, seg + k * 9.0)), amt * 0.42) * step(fract(v / 46.0) * 46.0, mix(2.0, 5.0, k));
+}
+// A blizzard: beyond a few tiles around the player everything goes under in driving snow, in gusts. Close by one
+// always sees what one does.
+fn blizzard(n0: Near, p: vec2f, world: vec2f, air: f32) -> Near {
+  let k = g.moment.y;
+  let white = vec3f(0.76, 0.81, 0.88) * g.moment.w;
+  let far = length((p - g.eye.xy) * vec2f(1.0, 1.2)) / 16.0;
+  let gust = vnoise(vec2f((world.x - g.bolt.w * 210.0) / 170.0, world.y / 70.0)) * 0.7
+           + vnoise(vec2f((world.x - g.bolt.w * 290.0) / 52.0, world.y / 26.0 + 9.0)) * 0.3;
+  let sight = mix(36.0, 11.0, k) * (0.75 + 0.6 * (1.0 - gust));
+  let n = veil(n0, white * 1.5, smoothstep(sight * 0.45, sight * 1.35, far) * 0.90 * k * air);
+  let fly = max(precip_gale(world, 1.0, k), precip_gale(p + g.cam * 0.6, 0.0, k) * 0.7);
+  return veil(n, white * 2.4 + 0.02, fly * 0.85 * k * air);
+}
+// Where snow lies the wind carries some of it along the ground.
+fn spindrift(n: Near, world: vec2f, lit: f32) -> Near {
+  let snow = max(g.year[0].w, g.year[1].w) * smoothstep(0.35, 0.95, abs(g.weather.y));
+  let up = g.surface - world.y / 16.0;
+  let low = smoothstep(-1.6, -0.2, up) * (1.0 - smoothstep(0.1, 1.8, up));
+  if (snow * low < 0.01) { return n; }
+  let x = world.x - g.bolt.w * 150.0;
+  let stream = smoothstep(0.46, 0.80, vnoise(vec2f(x / 58.0, world.y / 5.0 + 40.0)) * 0.7 + vnoise(vec2f(x / 17.0, world.y / 3.0)) * 0.3);
+  return veil(n, vec3f(0.84, 0.88, 0.95) * (lit * 1.15 + 0.03), stream * low * snow * 0.60);
+}
+
 // Rain, snow or blowing sand by the country of each column, fog banks and the glare of lightning, over
 // everything under the open sky.
 fn weather_over(n0: Near, p: vec2f, world: vec2f, l: vec3f) -> Near {
   var n = n0;
   let rain = g.weather.x;
   let fog = g.weather.z;
+  let lit = lum(l) * 0.9 + 0.03;
+  n = spindrift(n, world, lit);
   if (rain < 0.01 && fog < 0.01 && g.bolt.z < 0.01) { return n; }
   let ct = smoothstep(g.clim.z - g.clim.w, g.clim.z + g.clim.w, world.x);
-  let lit = lum(l) * 0.9 + 0.03;
   for (var s = 0; s < 2; s++) {
     let cl = i32(select(g.clim.x, g.clim.y, s == 1));
     let wgt = select(1.0 - ct, ct, s == 1);

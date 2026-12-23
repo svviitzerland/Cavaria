@@ -52,7 +52,8 @@ Lying people and souls are pictures written as letters, one a pixel (`gfx/rest.r
 - `sim/feel.rs` says what that does to people: how cold or hot everybody is, what they wear against it, and when Kin go to a fire or into the shade. Each person is looked at once a second, and only the tiles round about them.
 - `sim/waters.rs` finds the place of each water from the seed alone and shapes its banks into the ground line, before anything else is dug.
 - `gfx/year.rs` turns this into what the painters want: four numbers for the woods and for the grass of each land, and how much of what falls is snow, eased over a few seconds. `gfx/cover.rs` writes into the tile map where snow lies, `cover.wgsl` draws it. It keeps the steps in the snow too, on each client for itself.
-- `cavaria shot <scene> out.png <seed> <size> day=21.4` takes any scene on a day of the year, the fraction is the hour. `cavaria shot year` or `year:<land>` shows one place on twelve days.
+- `gfx/moments.rs` works out how much there is of each moment of the year (`Moment::at`, a pure function of the world) and lets leaves, petals and fireflies move on this one screen. Its numbers are in `assets/data/moments.ron`. The far land carries under each leaf that falls what shows without it (`Falls` in `gfx/vista/brush.rs`, read by `far.wgsl` and `gfx/glimpse.rs`).
+- `cavaria shot <scene> out.png <seed> <size> day=21.4` takes any scene on a day of the year, the fraction is the hour. `cavaria shot year` or `year:<land>` shows one place on twelve days. `cavaria shot moment:<name>` takes six pictures of a moment, some seconds apart: blossom, leaves, fireflies, heat, blizzard or lights. `moment:coats` shows who changes their coat.
 - `sim/ice.rs` looks at two columns of every region in memory each tick and moves each one step towards the ice it should have. Ground that comes into memory is brought up to the day at once.
 
 ## Saves

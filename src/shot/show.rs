@@ -201,7 +201,7 @@ fn roll_with(
         let v = view(s);
         s.fx.weather(&g.world, &g.ext.nature.weather, v);
         if g.tick.is_multiple_of(2) {
-            s.fx.ambient(&g.world, v);
+            s.fx.ambient(g, v);
         }
     }
 }

@@ -54,6 +54,8 @@ impl Leaves<'_> {
 struct Palette {
     green: [Vec3; 3],
     gold: Option<[Vec3; 3]>,
+    blossom: Option<[Vec3; 3]>,
+    bloom: f32,
     fresh: f32,
     turned: f32,
     bare: f32,
@@ -64,24 +66,29 @@ impl Palette {
         let (warm, dark, own_time) = (swing(&mut r), swing(&mut r), r.range(-0.18, 0.18));
         let tint = vec3(1.0 + 0.13 * warm, 1.0 + 0.02 * warm, 1.0 - 0.14 * warm) * (1.0 - 0.14 * dark);
         let mix = |t: &Tones, k: Vec3| [t.0, t.1, t.2].map(|c| rgb(c) * k);
-        let [fresh, turned, bare, _] = year.parts();
+        let [fresh, turned, bare, _, bloom] = year.parts();
         let late = |v: f32| (v + own_time * (v * (1.0 - v) * 4.0)).clamp(0.0, 1.0);
         let gold = leaf.turned.as_ref().map(|t| mix(t, Vec3::ONE.lerp(tint, 1.2)));
         // Needles stay what they are the whole year round.
         let (turned, bare) = if gold.is_some() { (late(turned), late(bare)) } else { (0.0, 0.0) };
-        Self { green: mix(&leaf.green, tint), gold, fresh, turned, bare }
+        let blossom =
+            leaf.blossom.as_ref().filter(|_| bloom > 0.0).map(|t| mix(t, Vec3::ONE.lerp(tint, 0.25)));
+        Self { green: mix(&leaf.green, tint), gold, blossom, bloom, fresh, turned, bare }
     }
     /// The colour of a leaf, `age` from old and shaded to young and sunny. None: it has fallen.
     fn pick(&self, age: f32, r: &mut Rng) -> Option<Vec3> {
         let (falls, turns) = (r.f(), r.f());
+        let from = |[a, b, c]: [Vec3; 3]| {
+            if age < 0.5 { a.lerp(b, age.max(0.0) * 2.0) } else { b.lerp(c, (age * 2.0 - 1.0).min(1.0)) }
+        };
+        // Blossom does not wait for the leaves, and in its few days it hides nearly all of them.
+        if let Some(blossom) = self.blossom.filter(|_| r.f() < self.bloom * 0.94) {
+            return Some(from(blossom));
+        }
         if falls < self.bare {
             return None;
         }
-        let [a, b, c] = match self.gold {
-            Some(gold) if turns < self.turned => gold,
-            _ => self.green,
-        };
-        let v = if age < 0.5 { a.lerp(b, age.max(0.0) * 2.0) } else { b.lerp(c, (age * 2.0 - 1.0).min(1.0)) };
+        let v = from(self.gold.filter(|_| turns < self.turned).unwrap_or(self.green));
         Some(v * Vec3::ONE.lerp(vec3(1.12, 1.18, 0.80), self.fresh))
     }
 }
@@ -151,6 +158,7 @@ pub fn beards(s: &mut Sheet, g: &Grown, long: f32, seed: u32) {
     let leaf = |k: u32| Leaf {
         green: Tones([0; 3], [0; 3], [0; 3]),
         turned: None,
+        blossom: None,
         size: (2.0, 2.0),
         ragged: 0.5,
         hang: long * (0.4 + 0.2 * (k % 5) as f32),

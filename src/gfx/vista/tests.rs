@@ -2,7 +2,7 @@
 
 use super::alps::{Height, Look};
 use super::plan::{Horizon, Plan};
-use super::{H, LAYERS, Place, Strip, W, clouds, paint};
+use super::{Behind, Falls, H, LAYERS, Place, Strip, W, clouds, paint};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -272,6 +272,36 @@ fn open_and_wet_land_is_another_one_every_time() {
             OPEN_LEAST,
         );
         differ_by(&(-4..4).map(|k| Place { seed: 99, land, stretch: k }).collect::<Vec<_>>(), OPEN_LEAST);
+    }
+}
+
+/// When the leaves are down one still sees that these are trees: trunk, boughs and twigs hang together.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "paints 18 strips, far too slow without optimisation")]
+fn bare_woods_hang_together() {
+    for land in [0, 2, FENS] {
+        let all = side_by_side(6, |k| {
+            let s = paint(Place { seed: k as u64 / 2 * 7 + 1, land, stretch: 0 }, 3 + k % 2);
+            let falls: Vec<Option<Falls>> =
+                s.color.iter().zip(&s.form).map(|(c, f)| Falls::told(*c, *f)).collect();
+            let wood = |i: usize| falls[i].is_some_and(|f| matches!(f.behind, Behind::Wood | Behind::Twig));
+            // What one sees in winter as in summer: ground, trunks, boughs that no leaf hides.
+            let stays = |i: usize| wood(i) || (s.color[i][3] > 127 && falls[i].is_none());
+            let beside = |i: usize| {
+                let at = |dx: usize, dy: usize| {
+                    (i / W + dy).checked_sub(1).filter(|y| *y < H).map(|y| y * W + (i % W + W + dx - 1) % W)
+                };
+                (0..9).filter(|k| *k != 4).filter_map(|k| at(k % 3, k / 3)).any(stays)
+            };
+            let leaves = (0..W * H).filter(|i| s.color[*i][3] > 127 && falls[*i].is_some()).count();
+            let twigs: Vec<usize> = (0..W * H).filter(|i| wood(*i)).collect();
+            let alone = twigs.iter().filter(|i| !beside(**i)).count();
+            (twigs.len() as f32 / leaves.max(1) as f32, alone as f32 / twigs.len().max(1) as f32)
+        });
+        println!("land {land}: wood to leaves, and how much of it stands alone: {all:.3?}");
+        for (much, alone) in all {
+            assert!(much > 0.15 && alone < 0.02, "land {land}: {much:.2} of wood, {alone:.3} of it alone");
+        }
     }
 }
 

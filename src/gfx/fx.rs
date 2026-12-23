@@ -1,12 +1,13 @@
 //! Client-side juice: particles, rings, floating words, shake and hit-stop.
+use super::moments::Moment;
 use super::renderer::{Batch, Look, MAX_RINGS};
+use super::year::Looks;
 use crate::sim::body::{DT, glide};
 use crate::sim::clime::Falls;
 use crate::sim::db::tile_def;
-use crate::sim::game::{Fx, Sfx};
+use crate::sim::game::{Fx, Game, Sfx};
 use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
-use crate::sim::season::{LANDS, table};
 use crate::sim::world::World;
 use glam::{DVec2, Vec2, vec2};
 
@@ -61,6 +62,11 @@ pub struct Effects {
     pub arrivals: Vec<super::arrive::Visit>,
     /// The Flashes setting: off tones down white flashes and glowing sparks.
     pub flashes: bool,
+    /// Leaves and petals in the air and on the ground, fireflies, and how many of these the night has in which part of
+    /// the world (gfx/moments.rs).
+    pub drifts: Vec<super::moments::Drift>,
+    pub flies: Vec<super::moments::Fly>,
+    pub(super) night: (f32, (i32, i32, i32, i32)),
     /// Steps in the snow (gfx/cover.rs).
     pub tracks: super::cover::Tracks,
     /// Where the listener is, so far-off landings shake the screen less. None shakes fully.
@@ -86,6 +92,9 @@ impl Default for Effects {
             hurt: 0.0,
             flash: 0.0,
             time: 0.0,
+            drifts: vec![],
+            flies: vec![],
+            night: (0.0, (0, 0, 0, 0)),
             tracks: super::cover::Tracks::default(),
             shake_scale: 1.0,
             bolt: [0.0; 4],
@@ -206,9 +215,11 @@ impl Effects {
         (r.r * (1.0 - (1.0 - k).powf(1.7)), (1.0 - k).powf(0.7))
     }
 
-    /// Small things that live around lamps, water and caves.
-    pub fn ambient(&mut self, w: &World, view: (i32, i32, i32, i32)) {
+    /// Small things that live around lamps, water and caves, under trees and in the night.
+    pub fn ambient(&mut self, g: &Game, view: (i32, i32, i32, i32)) {
         use crate::sim::db::tile::{CRYSTAL, EMBERBLOOM, FORGE, GLOWCAP, HEARTH, LEAVES, TORCH, WAYSTONE};
+        let (w, looks) = (&g.world, Looks::of(g));
+        self.night = (Moment::at(g, &looks, view.0 + view.2 / 2).flies, view);
         for _ in 0..40 {
             let x = view.0 + self.rng.int(0, view.2);
             let y = view.1 + self.rng.int(0, view.3);
@@ -221,31 +232,14 @@ impl Effects {
                 CRYSTAL => ([200, 210, 255], vec2(0.0, -0.3), 1.2, 1.0, 0.10),
                 EMBERBLOOM => ([255, 160, 70], vec2(self.rng.range(-0.3, 0.3), -0.9), 1.6, 1.0, 0.15),
                 WAYSTONE => ([140, 240, 230], vec2(0.0, -0.8), 1.5, 1.0, 0.5),
+                // A little snow slips from the boughs of the cold country.
+                LEAVES if w.climate_at(x) == 1 => {
+                    let drift = vec2(self.rng.range(-0.6, 0.4) + self.wind * 2.5, 0.7);
+                    ([226, 234, 246], drift, 2.5, 0.0, 0.012)
+                }
                 LEAVES => {
-                    // Each country sheds what its trees carry: autumn leaves, snow, the odd green leaf. Bare boughs
-                    // have nothing left to shed.
-                    let drift = vec2(self.rng.range(-0.6, 0.4) + self.wind * 2.5, 1.0);
-                    let land = w.climate_at(x);
-                    let sheds = table().lands[usize::from(land) % LANDS].sheds;
-                    if self.rng.f() > 1.0 - sheds * (1.0 - w.now.leaf) {
-                        continue;
-                    }
-                    match land {
-                        0 | 4 | 5 if self.rng.f() < w.now.turned * sheds => {
-                            let c =
-                                [[196, 150, 62], [168, 110, 52], [214, 176, 84]][self.rng.int(0, 3) as usize];
-                            (c, drift, 3.0, 0.0, 0.02)
-                        }
-                        2 => {
-                            let c =
-                                [[222, 136, 60], [190, 70, 48], [240, 190, 90]][self.rng.int(0, 3) as usize];
-                            (c, drift, 3.0, 0.0, 0.03)
-                        }
-                        1 => ([226, 234, 246], drift * vec2(1.0, 0.7), 2.5, 0.0, 0.012),
-                        3 | 7 => continue,
-                        4 => ([212, 156, 192], drift, 3.0, 0.0, 0.008),
-                        _ => ([96, 152, 72], drift, 3.0, 0.0, 0.004),
-                    }
+                    self.shed(w, &looks.bloom, (x, y));
+                    continue;
                 }
                 _ => {
                     let (l, lava) = w.liquid(x, y);
@@ -327,6 +321,8 @@ impl Effects {
             self.arrivals_tick(w);
         }
         self.life_tick(w);
+        self.drift(w);
+        self.swarm(w);
         let wind = self.wind * 6.0;
         for p in &mut self.parts {
             p.life -= DT;
@@ -365,6 +361,8 @@ impl Effects {
     }
 
     pub fn draw(&self, white: super::atlas::Spr, world: &mut Batch, glow: &mut Batch) {
+        self.draw_drifts(white, world);
+        self.draw_flies(white, world, glow);
         for p in &self.parts {
             let k = p.life / p.max;
             let s = if k < 0.3 { 1.0 } else { p.size };

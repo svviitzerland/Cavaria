@@ -51,6 +51,8 @@ pub struct Atlas {
     pub mobs: Vec<[Spr; 4]>,
     /// The same creatures shut, asleep or in disguise, for those that do that.
     pub rests: Vec<Vec<Spr>>,
+    /// Some change their coat for the winter: halfway through, and all of it.
+    pub coats: Vec<Option<[[Spr; 4]; 2]>>,
     pub parts: HashMap<&'static str, Spr>,
     /// Tools and weapons as held in hand, by item; empty where the icon is used instead.
     pub held: Vec<Option<Spr>>,
@@ -99,6 +101,7 @@ impl Atlas {
             items: vec![],
             mobs: vec![],
             rests: vec![],
+            coats: vec![],
             parts: HashMap::new(),
             held: vec![],
             beam: Spr::default(),
@@ -178,6 +181,12 @@ impl Atlas {
             let r = (0..super::far_art::rests(&d.name)).map(|f| a.add(&art::mob(&d.name, f + 4)));
             let r = r.collect();
             a.rests.push(r);
+            let coat = d.coat.map(|coat| {
+                [0.5, 1.0].map(|k| {
+                    std::array::from_fn(|f| a.add(&super::season::coat(art::mob(&d.name, f as i32), coat, k)))
+                })
+            });
+            a.coats.push(coat);
         }
         for p in art::PARTS {
             let s = a.add(&art::part(p));

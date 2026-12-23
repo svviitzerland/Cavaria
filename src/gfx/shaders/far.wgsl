@@ -40,6 +40,29 @@ fn stars(q: vec2f, p: vec2f) -> vec3f {
   s *= 0.86 + 0.14 * sin(g.time * (0.4 + r * 0.9) + q.x);
   return vec3f(0.80, 0.86, 1.0) * s * n + vec3f(0.010, 0.013, 0.026) * band * n;
 }
+// Lights in the northern sky: curtains that hang in folds, green at the hem and violet above, as slow as smoke.
+fn northern(q: vec2f, p: vec2f) -> vec3f {
+  let k = g.moment.z;
+  if (k < 0.01) { return vec3f(0.0); }
+  var sum = vec3f(0.0);
+  for (var i = 0.0; i < 3.0; i += 1.0) {
+    // The hem winds over the sky, and each curtain hangs in some places only.
+    let x = q.x + i * 911.0;
+    let fold = vnoise(vec2f(x / 150.0 + g.time * 0.013, i * 5.0 + g.time * 0.008)) - 0.5;
+    let fine = vnoise(vec2f(x / 38.0 - g.time * 0.021, i * 5.0 + 50.0)) - 0.5;
+    let up = far.air.beam.w * (0.66 - 0.17 * i) + fold * 52.0 + fine * 20.0 - p.y;
+    if (up < -26.0) { continue; }
+    let there = smoothstep(0.34, 0.66, vnoise(vec2f(x / 240.0 - g.time * 0.010, i * 9.0 + 20.0 + g.time * 0.01)));
+    // Rays stand upright in it and wander along it.
+    let way = x + fold * 60.0;
+    let fan = vnoise(vec2f(way / 5.5 + g.time * 0.22, i * 3.0)) * (0.6 + 0.8 * vnoise(vec2f(way / 19.0 - g.time * 0.10, i + 40.0)));
+    let tall = 26.0 + 64.0 * vnoise(vec2f(x / 70.0 + g.time * 0.03, i * 2.0 + 70.0));
+    let body = smoothstep(-26.0, 9.0, up) * smoothstep(-26.0, 9.0, up) * exp(-max(up, 0.0) / tall);
+    let c = mix(vec3f(0.055, 0.34, 0.16), vec3f(0.16, 0.06, 0.26), smoothstep(0.25, 1.5, up / tall));
+    sum += c * body * (0.45 + 0.55 * fan) * there * (1.0 - 0.22 * i);
+  }
+  return sum * k;
+}
 // Light around sun and moon.
 fn halo(p: vec2f) -> vec3f {
   let a = far.air;
@@ -84,7 +107,7 @@ fn sky(p: vec2f) -> vec3f {
   return c + glow_at(p);
 }
 fn dome(q: vec2f, p: vec2f) -> vec3f {
-  return sky(p) + stars(q, p) + halo(p) + stroke(p);
+  return sky(p) + stars(q, p) + northern(q, p) + halo(p) + stroke(p);
 }
 
 // A strip of clouds. Its last row lies on the horizon. The lower they are the more they sink into the sky behind
@@ -130,16 +153,45 @@ fn birds(l: Lay, q: vec2f) -> vec4f {
 
 // What the year does to leaf and grass (`leaf` how much of it there is) and to ground where snow lies (`lie`
 // how readily, 0 never).
-fn year(own: vec3f, y: vec4f, mark: f32, lie: f32) -> vec3f {
+fn year(own: vec3f, y: vec4f, leaf: f32, lie: f32) -> vec3f {
   let l = lum(own);
-  // Red woods have their colours all year (SHED in woods.rs).
-  let leaf = select(mark, 0.0, mark > 0.98 && mark < 0.995);
   var c = mix(own, own * vec3f(1.15, 1.25, 0.75), y.x * leaf);
   c = mix(c, vec3f(2.60, 1.15, 0.30) * l, y.y * leaf);
-  c = mix(c, vec3f(1.25, 1.02, 0.86) * l, y.z * leaf);
+  c = mix(c, WITHERED * l, y.z * leaf);
   // Even in the depth of winter the undersides of boughs and steep rock stay dark, or there would be no shapes left.
   let snow = smoothstep(0.0, 0.20, lie + y.w * 0.66 - 1.0);
   return mix(c, vec3f(0.56, 0.64, 0.78), snow);
+}
+const WITHERED = vec3f(1.25, 1.02, 0.86);
+
+// One dot of the land as the year has left it: its colour, how much there is of it, and its light.
+struct Dot { own: vec3f, there: f32, light: f32 };
+// Leaves that fall have marks of their own in the last lane, eight from here on (`Falls` in vista/brush.rs): what stands
+// behind them (0 air, 1 ground, 2 wood, 3 twigs), and 4 more where they are red all year and do not turn.
+const FALLS = 248;
+fn dot_at(at: vec2i, slot: i32, y: vec4f) -> Dot {
+  let c = textureLoad(ink, at, slot, 0);
+  let f = textureLoad(form, at, slot, 0);
+  let light = mix(f.r, f.g, far.air.even.w);
+  let mark = i32(f.a * 255.0 + 0.5) - FALLS;
+  if (mark < 0) { return Dot(year(c.rgb, y, f.a, f.b), c.a, light); }
+  // They fall clump by clump, and the last ones are gone in the depth of winter.
+  let gone = vnoise(vec2f(at) / 3.0) < y.z * 0.84 + 0.16 * smoothstep(0.80, 0.97, y.z);
+  let cover = i32(c.a * 255.0 + 0.5);
+  let leafed = cover > 127;
+  if (!gone) { return Dot(year(c.rgb, y, select(1.0, 0.0, mark > 3), 0.45), select(0.0, 1.0, leafed), light); }
+  let what = mark & 3;
+  // The light behind it lies in the cover: from half on where there was a leaf, below where there never was one.
+  let lit = f32(cover & 127) / 127.0;
+  let held = i32(f.b * 255.0 + 0.5);
+  let own = pow(f32(held >> 4u) / 15.0, 2.2);
+  let lie = f32(held & 15) / 15.0;
+  switch what {
+    case 0: { return Dot(vec3f(0.0), 0.0, 0.0); }
+    case 1: { return Dot(year(WITHERED * own, y, 0.0, lie), 1.0, lit); }
+    // Twigs are finer than a dot, so one sees through them.
+    default: { return Dot(year(vec3f(1.08, 1.0, 0.90) * own, y, 0.0, lie), select(1.0, 0.7, what == 3), lit); }
+  }
 }
 // How much of this country there is at a place, near the border to the next one.
 fn share(l: Lay, x: f32) -> f32 {
@@ -163,16 +215,13 @@ fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   let row = i32(q.y);
   if (row < 0) { return vec4f(0.0); }
   let at = vec2i(i32(q.x) % size.x, min(row, size.y - 1));
-  let c = textureLoad(ink, at, i32(l.slot), 0);
-  let k = c.a * share(l, p.x) * l.shown;
+  let d = dot_at(at, i32(l.slot), l.year);
+  let k = d.there * share(l, p.x) * l.shown;
   if (k <= 0.0) { return vec4f(0.0); }
-  let f = textureLoad(form, at, i32(l.slot), 0);
-  // Trees that shed their leaves grow thin, clump by clump.
-  if (f.a > 0.98 && vnoise(vec2f(at) / 3.0) < l.year.z * 0.72) { return vec4f(0.0); }
   let glow = glow_at(p) * 0.8;
-  var v = year(c.rgb, l.year, f.a, f.b) * shine(mix(f.r, f.g, far.air.even.w));
+  var v = d.own * shine(d.light);
   // Lava and embers have a cover one step below full: they glow by themselves, and the darker it is the more one sees.
-  if (c.a > 0.994 && c.a < 0.998) { v += c.rgb * (0.10 + 1.3 * far.air.mist.w); }
+  if (d.there > 0.994 && d.there < 0.998) { v += d.own * (0.10 + 1.3 * far.air.mist.w); }
   // Air between, then mist. Under the last row there is nothing else.
   let up = f32(size.y - 1 - row);
   // Rain clouds hang low, and what reaches up to them takes their colour.
