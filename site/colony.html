@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-idv="1a029b28">
+<html lang="en" data-idv="cf8ffb66">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -22,7 +22,7 @@
 <link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/site.css?v=f2441be8">
 <script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
-<script src="js/site.js?v=e890a931" defer></script>
+<script src="js/site.js?v=04734dbb" defer></script>
 </head>
 <body data-page="colony">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -32,6 +32,7 @@
     <nav class="links" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
       <a href="start.html"><span data-i18n="nav.start">Start</span></a>
       <a href="controls.html"><span data-i18n="nav.controls">Controls</span></a>
+      <a href="chat.html"><span data-i18n="nav.chat">Chat</span></a>
       <a href="items.html"><span data-i18n="nav.items">Items</span></a>
       <a href="blocks.html"><span data-i18n="nav.blocks">Blocks</span></a>
       <a href="creatures.html"><span data-i18n="nav.creatures">Creatures</span></a>
@@ -58,6 +59,7 @@
   <nav class="menu-grid" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
     <a href="start.html"><span class="ico"><img class="px fit" src="img/icons/i_workbench.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.start">Start</b><small data-i18n="sub.start">The first 10 minutes</small></span></a>
     <a href="controls.html"><span class="ico"><img class="px fit" src="img/icons/i_torch.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.controls">Controls</b><small data-i18n="sub.controls">Keys and mouse</small></span></a>
+    <a href="chat.html"><span class="ico"><img class="px fit" src="img/icons/i_horn_bone.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.chat">Chat</b><small data-i18n="sub.chat">Talk and commands</small></span></a>
     <a href="items.html"><span class="ico"><img class="px fit" src="img/icons/i_pick_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.items">Items</b><small data-i18n="sub.items">Tools, gear, food</small></span></a>
     <a href="blocks.html"><span class="ico"><img class="px fit" src="img/icons/t_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.blocks">Blocks</b><small data-i18n="sub.blocks">Stone, ore, plants</small></span></a>
     <a href="creatures.html"><span class="ico"><img class="px fit" src="img/icons/c_woolback.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.creatures">Creatures</b><small data-i18n="sub.creatures">Beasts and thieves</small></span></a>
@@ -116,12 +118,21 @@
   <h2 id="orders" data-i18n="orders.h">Orders</h2>
   <div class="grid">
     <div class="card"><h3 data-i18n="o1.h">Mark work</h3><p data-i18n="o1.p">Press B and drag. Kin with the Dig or Build job do it, using materials from the Stores.</p></div>
-    <div class="card"><h3 data-i18n="o2.h">Hand out gear</h3><p data-i18n="o2.p">Each Kin can hold a tool, a weapon and garb. Use "Give what I'm holding" in the Kin panel.</p></div>
+    <div class="card"><h3 data-i18n="o2.h">Hand out gear</h3><p data-i18n="o2.p">Each Kin can hold a tool, a weapon and garb. Hold the thing and press Give in the Kin panel.</p></div>
     <div class="card"><h3 data-i18n="o3.h">Follow and Rally</h3><p data-i18n="o3.p">Up to three Kin can follow you. Rally calls everyone home.</p></div>
     <div class="card"><h3 data-i18n="o4.h">Why someone is idle</h3><p data-i18n="o4.p">The Kin panel always shows what each Kin is doing, and why someone is idle.</p></div>
     <div class="card"><h3 data-i18n="o5.h">Rooms of their own</h3><p data-i18n="o5.p">When beds are missing, the Kin build or dig simple rooms near home, then a storeroom, a kitchen and a workshop. Their plans look like your marks. Clear one and they stop.</p></div>
     <div class="card"><h3 data-i18n="o6.h">Expeditions</h3><p data-i18n="o6.p">With five Kin and enough food and torches, two or three go out on a quiet morning and bring back ore and news. They never pass a closed seal. Rally calls them home.</p></div>
     <div class="card"><h3 data-i18n="o7.h">You decide</h3><p data-i18n="o7.p">Your marks and orders always come first. In the Colony panel (T), under Plans, you can switch building and expeditions off.</p></div>
+  </div>
+
+  <h2 id="stocks" data-i18n="stocks.h">Stocks</h2>
+  <p class="dim" data-i18n="stocks.p">The colony knows how much of each thing it wants in the Stores. Free hands fill what is short, and the Colony panel names it.</p>
+  <div class="card"><h3 data-i18n="stocks.a.h">Wanted for a crew of {stock_crew()}</h3><p>{stock_chips()}</p>
+    <p class="dim" data-i18n="stocks.a.p">A crew twice as big wants half as much again. An ore counts once someone has the pick for it, arrows once someone shoots, and twice as many on the day of a raid.</p></div>
+  <div class="grid two" style="margin-top:12px">
+    <div class="card"><h3>{icon("i_stew")} <span data-i18n="stocks.b.h">Food counts in days</span></h3><p data-i18n="stocks.b.p">Under 6 days of food it comes before everything, under 12 days before building and digging.</p></div>
+    <div class="card"><h3>{icon("i_snow")} <span data-i18n="stocks.c.h">Before winter</span></h3><p data-i18n="stocks.c.p">Every day ahead on which nothing grows adds a day of food, and some more wood, coal and torches.</p></div>
   </div>
 
   <h2 id="people" data-i18n="people.h">Newcomers and needs</h2>
@@ -204,7 +215,7 @@
       <p data-i18n="foot.what">A 2D mining and colony game.</p>
       <p class="dim" data-i18n="foot.data">Every number here comes from the game's own data.</p>
     </div>
-    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
+    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="chat.html" data-i18n="nav.chat">Chat</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
     <nav aria-label="Wiki" data-i18n-a="aria-label:foot.wiki"><h2 class="ft" data-i18n="foot.wiki">Wiki</h2><ul><li><a href="items.html" data-i18n="nav.items">Items</a></li><li><a href="blocks.html" data-i18n="nav.blocks">Blocks</a></li><li><a href="creatures.html" data-i18n="nav.creatures">Creatures</a></li><li><a href="recipes.html" data-i18n="nav.recipes">Recipes</a></li></ul></nav>
     <nav aria-label="Project" data-i18n-a="aria-label:foot.project"><h2 class="ft" data-i18n="foot.project">Project</h2><ul>
       <li><a href="https://github.com/svviitzerland/Cavaria">GitHub</a></li>

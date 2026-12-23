@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en" data-idv="cf8ffb66">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-i18n-title="title.chat">Chat · Cavaria wiki</title>
+<meta name="description" content="Talk and commands in Cavaria: what Enter and slash do, every command and who may use it.">
+<meta name="theme-color" content="#120d1a">
+<link rel="canonical" href="https://svviitzerland.github.io/Cavaria/chat.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cavaria">
+<meta property="og:title" content="Chat · Cavaria wiki">
+<meta property="og:description" content="Talk and commands in Cavaria: what Enter and slash do, every command and who may use it.">
+<meta property="og:url" content="https://svviitzerland.github.io/Cavaria/chat.html">
+<meta property="og:image" content="https://svviitzerland.github.io/Cavaria/img/logo/social.png">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="id_ID">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="32x32" href="img/logo/icon-32.png">
+<link rel="icon" type="image/png" sizes="512x512" href="img/logo/icon-512.png">
+<link rel="apple-touch-icon" href="img/logo/icon-256.png">
+<link rel="preload" href="fonts/jersey10.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css?v=f2441be8">
+<script>try{var d=document.documentElement,l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("lang");if(l==="id"){d.lang="id";d.classList.add("swap")}}catch(e){}</script>
+<script src="js/site.js?v=04734dbb" defer></script>
+</head>
+<body data-page="chat">
+<a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+<header class="top" id="top">
+  <div class="wrap bar">
+    <a class="brand" href="./" aria-label="Cavaria home" data-i18n-a="aria-label:home"><img class="px" src="img/logo/logo@2x.png" alt="Cavaria" width="145" height="32"></a>
+    <nav class="links" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
+      <a href="start.html"><span data-i18n="nav.start">Start</span></a>
+      <a href="controls.html"><span data-i18n="nav.controls">Controls</span></a>
+      <a href="chat.html" aria-current="page"><span data-i18n="nav.chat">Chat</span></a>
+      <a href="items.html"><span data-i18n="nav.items">Items</span></a>
+      <a href="blocks.html"><span data-i18n="nav.blocks">Blocks</span></a>
+      <a href="creatures.html"><span data-i18n="nav.creatures">Creatures</span></a>
+      <a href="recipes.html"><span data-i18n="nav.recipes">Recipes</span></a>
+      <a href="colony.html"><span data-i18n="nav.colony">Colony</span></a>
+      <a href="kin.html"><span data-i18n="nav.kin">Kin</span></a>
+      <a href="world.html"><span data-i18n="nav.world">World</span></a>
+      <a href="year.html"><span data-i18n="nav.year">Seasons</span></a>
+    </nav>
+    <div class="tools">
+      <button class="ibtn" type="button" data-search aria-label="Search the wiki" data-i18n-a="aria-label:search.open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><kbd>/</kbd></button>
+      <button class="ibtn lang" type="button" data-lang aria-label="Baca dalam Bahasa Indonesia" data-i18n-a="aria-label:lang.switch"><span data-i18n="lang.other">ID</span></button>
+      <a class="btn gold get" href="index.html#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span data-i18n="nav.get">Download</span></a>
+      <button class="ibtn burger" type="button" data-menu aria-label="Open menu" data-i18n-a="aria-label:menu.open" aria-controls="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+<dialog class="menu" id="menu" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
+  <div class="menu-head">
+    <a class="brand" href="./"><img class="px" src="img/logo/logo@2x.png" alt="Cavaria" width="145" height="32"></a>
+    <button class="ibtn" type="button" data-close aria-label="Close menu" data-i18n-a="aria-label:menu.close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <button class="menu-search" type="button" data-search><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i18n="search.ph2">Search items, blocks, creatures</span></button>
+  <nav class="menu-grid" aria-label="Main menu" data-i18n-a="aria-label:nav.label">
+    <a href="start.html"><span class="ico"><img class="px fit" src="img/icons/i_workbench.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.start">Start</b><small data-i18n="sub.start">The first 10 minutes</small></span></a>
+    <a href="controls.html"><span class="ico"><img class="px fit" src="img/icons/i_torch.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.controls">Controls</b><small data-i18n="sub.controls">Keys and mouse</small></span></a>
+    <a href="chat.html" aria-current="page"><span class="ico"><img class="px fit" src="img/icons/i_horn_bone.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.chat">Chat</b><small data-i18n="sub.chat">Talk and commands</small></span></a>
+    <a href="items.html"><span class="ico"><img class="px fit" src="img/icons/i_pick_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.items">Items</b><small data-i18n="sub.items">Tools, gear, food</small></span></a>
+    <a href="blocks.html"><span class="ico"><img class="px fit" src="img/icons/t_copper.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.blocks">Blocks</b><small data-i18n="sub.blocks">Stone, ore, plants</small></span></a>
+    <a href="creatures.html"><span class="ico"><img class="px fit" src="img/icons/c_woolback.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.creatures">Creatures</b><small data-i18n="sub.creatures">Beasts and thieves</small></span></a>
+    <a href="recipes.html"><span class="ico"><img class="px fit" src="img/icons/i_planks.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.recipes">Recipes</b><small data-i18n="sub.recipes">What you can make</small></span></a>
+    <a href="colony.html"><span class="ico"><img class="px fit" src="img/icons/i_garb_miner.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.colony">Colony</b><small data-i18n="sub.colony">Jobs, homes, raids</small></span></a>
+    <a href="kin.html"><span class="ico"><img class="px fit" src="img/icons/i_tea.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.kin">Kin</b><small data-i18n="sub.kin">Moods, trips, goodbyes</small></span></a>
+    <a href="world.html"><span class="ico"><img class="px fit" src="img/icons/t_trunk.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.world">World</b><small data-i18n="sub.world">Lands, layers, places</small></span></a>
+    <a href="year.html"><span class="ico"><img class="px fit" src="img/icons/t_flower.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"></span><span><b data-i18n="nav.year">Seasons</b><small data-i18n="sub.year">Harvest, lakes, ice</small></span></a>
+  </nav>
+  <div class="menu-foot">
+    <button class="btn ghost" type="button" data-lang><span data-i18n="lang.name">Bahasa Indonesia</span></button>
+    <a class="btn gold" href="index.html#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span data-i18n="nav.get">Download</span></a>
+  </div>
+</dialog>
+<section class="head">
+  <picture class="head-art"><source type="image/webp" srcset="img/shots/chat-600.webp 600w, img/shots/chat.webp 1200w" sizes="100vw"><img src="img/shots/chat-600.webp" alt="" width="600" height="338" fetchpriority="high"></picture>
+  <div class="wrap head-in">
+    <span class="slot big"><img class="px fit" src="img/icons/i_horn_bone.png" alt="" data-box="48" width="48" height="48" loading="lazy" decoding="async"></span>
+    <div>
+      <p class="kicker" data-i18n="chat.eyebrow">Guide</p>
+      <h1 data-i18n="chat.h1">Talk and commands</h1>
+      <p class="lead" data-i18n="chat.lead">One line for both: words for everybody, or a command that starts with a slash.</p>
+    </div>
+  </div>
+</section>
+<main id="main" class="wrap">
+  <div class="grid two">
+    <figure class="shot">
+  <picture><source type="image/webp" srcset="img/shots/chat-600.webp 600w, img/shots/chat.webp 1200w" sizes="(max-width: 760px) 100vw, 580px"><img src="img/shots/chat-600.webp" width="600" height="338" alt="The chat line open in the game with what fits above it" data-i18n-a="alt:alt.chat" loading="lazy" decoding="async"></picture>
+  <figcaption><span data-i18n="cap.chat">The line</span></figcaption>
+</figure>
+    <div class="card">
+      <h3><kbd class="k">Enter</kbd> <span data-i18n="chat.enter.h">Talk</span></h3><p data-i18n="chat.enter.p">Enter opens a line. Everybody who plays in this world reads what you write, and the Kin close by hear it.</p>
+      <h3><kbd class="k">/</kbd> <span data-i18n="chat.slash.h">Command</span></h3><p data-i18n="chat.slash.p">First the word, then what, how many and who. Leave out how many and it is 1, leave out who and it is you.</p>
+      <h3><kbd class="k">Tab</kbd> <span data-i18n="chat.tab.h">Help while you type</span></h3><p data-i18n="chat.tab.p">The game shows what fits, and Tab takes it. The start of a name is enough while only one thing fits. Arrow up brings back what you sent.</p>
+    </div>
+  </div>
+  <h2 id="everybody"><img class="px fit" src="img/icons/i_torch.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="chat.everybody.h">For everybody</span></h2>
+  <p class="dim" data-i18n="chat.everybody.p">Anyone who plays may use these.</p>
+  <div class="card scroll"><table class="plain cmds"><thead><tr><th data-i18n="chat.th.word">Command</th><th data-i18n="chat.th.does">What it does</th><th data-i18n="chat.th.say">Example</th></tr></thead><tbody><tr id="cmd-help"><td><b><code>/help</code></b><br><small class="dim">h, ?</small></td><td><span data-i18n="cmd.help">Lists the commands, or tells about one.</span><br><code>/help [command]</code></td><td><code>/help give</code></td></tr><tr id="cmd-who"><td><b><code>/who</code></b><br><small class="dim">list, players</small></td><td><span data-i18n="cmd.who">Tells who plays and where they are.</span><br><code>/who</code></td><td><code>/who</code></td></tr><tr id="cmd-tell"><td><b><code>/tell</code></b><br><small class="dim">msg, w</small></td><td><span data-i18n="cmd.tell">Says something to one player only.</span><br><code>/tell who your words</code></td><td><code>/tell Ada I found silver</code></td></tr><tr id="cmd-where"><td><b><code>/where</code></b><br><small class="dim">pos</small></td><td><span data-i18n="cmd.where">Tells where you are, the day and the seed.</span><br><code>/where</code></td><td><code>/where</code></td></tr><tr id="cmd-mute"><td><b><code>/mute</code></b><br><small class="dim">ignore</small></td><td><span data-i18n="cmd.mute">Hides what a player writes, or shows it again.</span><br><code>/mute who</code></td><td><code>/mute Ada</code></td></tr><tr id="cmd-rally"><td><b><code>/rally</code></b><br><small class="dim">gather</small></td><td><span data-i18n="cmd.rally">Calls all Kin home, or sends them back to work.</span><br><code>/rally</code></td><td><code>/rally</code></td></tr><tr id="cmd-come"><td><b><code>/come</code></b><br><small class="dim">follow</small></td><td><span data-i18n="cmd.come">Asks a Kin to follow you, or to stop.</span><br><code>/come which Kin</code></td><td><code>/come Bram</code></td></tr><tr id="cmd-job"><td><b><code>/job</code></b><br><small class="dim">work</small></td><td><span data-i18n="cmd.job">Gives a Kin their work.</span><br><code>/job which Kin what work</code></td><td><code>/job Bram digger</code></td></tr><tr id="cmd-make"><td><b><code>/make</code></b><br><small class="dim">craft</small></td><td><span data-i18n="cmd.make">Makes a thing by hand, or orders it from the Kin.</span><br><code>/make what [how many]</code></td><td><code>/make torch 10</code></td></tr></tbody></table></div>
+  <h2 id="keeper"><img class="px fit" src="img/icons/i_key_deep.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="chat.keeper.h">For keepers</span></h2>
+  <p class="dim" data-i18n="chat.keeper.p">Whoever keeps the world. Playing alone, that is you. On a server it is whom the owner named.</p>
+  <div class="card scroll"><table class="plain cmds"><thead><tr><th data-i18n="chat.th.word">Command</th><th data-i18n="chat.th.does">What it does</th><th data-i18n="chat.th.say">Example</th></tr></thead><tbody><tr id="cmd-give"><td><b><code>/give</code></b><br><small class="dim">get</small></td><td><span data-i18n="cmd.give">Puts a thing in a pack.</span><br><code>/give what [how many] [who]</code></td><td><code>/give torch 10</code></td></tr><tr id="cmd-time"><td><b><code>/time</code></b><br><small class="dim">hour</small></td><td><span data-i18n="cmd.time">Moves the day on to an hour.</span><br><code>/time what hour</code></td><td><code>/time night</code></td></tr><tr id="cmd-season"><td><b><code>/season</code></b></td><td><span data-i18n="cmd.season">Moves the year to a season.</span><br><code>/season which season</code></td><td><code>/season winter</code></td></tr><tr id="cmd-weather"><td><b><code>/weather</code></b><br><small class="dim">sky</small></td><td><span data-i18n="cmd.weather">Changes the weather.</span><br><code>/weather what weather</code></td><td><code>/weather snow</code></td></tr><tr id="cmd-go"><td><b><code>/go</code></b><br><small class="dim">tp</small></td><td><span data-i18n="cmd.go">Takes you somewhere, or to a player.</span><br><code>/go where [how far]</code></td><td><code>/go east 200</code></td></tr><tr id="cmd-heal"><td><b><code>/heal</code></b><br><small class="dim">cure</small></td><td><span data-i18n="cmd.heal">Makes you or a player well.</span><br><code>/heal [who]</code></td><td><code>/heal</code></td></tr><tr id="cmd-kin"><td><b><code>/kin</code></b><br><small class="dim">people</small></td><td><span data-i18n="cmd.kin">Brings new Kin.</span><br><code>/kin [how many]</code></td><td><code>/kin 2</code></td></tr><tr id="cmd-spawn"><td><b><code>/spawn</code></b><br><small class="dim">summon</small></td><td><span data-i18n="cmd.spawn">Brings a creature close by.</span><br><code>/spawn what creature [how many]</code></td><td><code>/spawn woolback 3</code></td></tr><tr id="cmd-calm"><td><b><code>/calm</code></b><br><small class="dim">peace</small></td><td><span data-i18n="cmd.calm">Ends a raid or a fight nearby.</span><br><code>/calm</code></td><td><code>/calm</code></td></tr><tr id="cmd-kick"><td><b><code>/kick</code></b></td><td><span data-i18n="cmd.kick">Sends a player away.</span><br><code>/kick who</code></td><td><code>/kick Ada</code></td></tr></tbody></table></div>
+  <h2 id="server"><img class="px fit" src="img/icons/i_forge.png" alt="" data-box="32" width="32" height="32" loading="lazy" decoding="async"> <span data-i18n="chat.server.h">In the server window</span></h2>
+  <p class="dim" data-i18n="chat.server.p">Typed by the owner where the server runs. Every command works there without its slash.</p>
+  <div class="card scroll"><table class="plain cmds"><thead><tr><th data-i18n="chat.th.word">Command</th><th data-i18n="chat.th.does">What it does</th><th data-i18n="chat.th.say">Example</th></tr></thead><tbody><tr id="cmd-keeper"><td><b><code>keeper</code></b></td><td><span data-i18n="cmd.keeper">Lets a player use every command, or takes it back.</span><br><code>keeper who [on or off]</code></td><td><code>keeper Ada on</code></td></tr><tr id="cmd-say"><td><b><code>say</code></b></td><td><span data-i18n="cmd.say">Says something to everybody.</span><br><code>say your words</code></td><td><code>say Back in five minutes</code></td></tr><tr id="cmd-save"><td><b><code>save</code></b></td><td><span data-i18n="cmd.save">Saves the world now.</span><br><code>save</code></td><td><code>save</code></td></tr><tr id="cmd-stop"><td><b><code>stop</code></b><br><small class="dim">quit, exit</small></td><td><span data-i18n="cmd.stop">Saves and stops the server.</span><br><code>stop</code></td><td><code>stop</code></td></tr></tbody></table></div>
+  <h2 id="good" data-i18n="chat.good.h">Good to know</h2>
+  <div class="grid">
+    <div class="card"><h3 data-i18n="chat.g1.h">No harm done</h3><p data-i18n="chat.g1.p">Each command does one thing. Time only moves on, and no command opens a seal or goes past a closed one.</p></div>
+    <div class="card"><h3 data-i18n="chat.g2.h">A mistake</h3><p data-i18n="chat.g2.p">The answer names the nearest right word and nothing changes.</p></div>
+    <div class="card"><h3 data-i18n="chat.g3.h">The Kin answer</h3><p data-i18n="chat.g3.p">Say hello, good night or thanks near them. Call one by name and they come closer.</p></div>
+    <div class="card"><h3 data-i18n="chat.g4.h">Keepers on a server</h3><p data-i18n="chat.g4.p">The owner names them with keeper in the server window, or with --keepers when it starts.</p></div>
+  </div>
+</main>
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <img class="px" src="img/logo/logo@2x.png" alt="Cavaria" width="145" height="32" loading="lazy">
+      <p data-i18n="foot.what">A 2D mining and colony game.</p>
+      <p class="dim" data-i18n="foot.data">Every number here comes from the game's own data.</p>
+    </div>
+    <nav aria-label="Guide" data-i18n-a="aria-label:foot.guide"><h2 class="ft" data-i18n="foot.guide">Guide</h2><ul><li><a href="start.html" data-i18n="nav.start">Start</a></li><li><a href="controls.html" data-i18n="nav.controls">Controls</a></li><li><a href="chat.html" data-i18n="nav.chat">Chat</a></li><li><a href="colony.html" data-i18n="nav.colony">Colony</a></li><li><a href="kin.html" data-i18n="nav.kin">Kin</a></li><li><a href="world.html" data-i18n="nav.world">World</a></li><li><a href="year.html" data-i18n="nav.year">Seasons</a></li></ul></nav>
+    <nav aria-label="Wiki" data-i18n-a="aria-label:foot.wiki"><h2 class="ft" data-i18n="foot.wiki">Wiki</h2><ul><li><a href="items.html" data-i18n="nav.items">Items</a></li><li><a href="blocks.html" data-i18n="nav.blocks">Blocks</a></li><li><a href="creatures.html" data-i18n="nav.creatures">Creatures</a></li><li><a href="recipes.html" data-i18n="nav.recipes">Recipes</a></li></ul></nav>
+    <nav aria-label="Project" data-i18n-a="aria-label:foot.project"><h2 class="ft" data-i18n="foot.project">Project</h2><ul>
+      <li><a href="https://github.com/svviitzerland/Cavaria">GitHub</a></li>
+      <li><a href="https://github.com/svviitzerland/Cavaria/releases" data-i18n="foot.releases">Releases</a></li>
+      <li><a href="https://github.com/svviitzerland/Cavaria/issues" data-i18n="foot.issues">Report a bug</a></li>
+    </ul></nav>
+  </div>
+  <div class="wrap foot-small"><span data-i18n="foot.license">Code under MIT. Font Jersey 10 under OFL.</span><a href="#top" data-i18n="foot.top">Back to top</a></div>
+</footer>
+<dialog class="palette" id="palette" aria-label="Search the wiki" data-i18n-a="aria-label:search.open">
+  <label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" autocomplete="off" spellcheck="false" placeholder="Search items, blocks, creatures, pages" data-i18n-a="placeholder:search.ph" aria-controls="palette-list"><button class="ibtn" type="button" data-close aria-label="Close search" data-i18n-a="aria-label:search.close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></label>
+  <ul id="palette-list" role="listbox"></ul>
+  <div class="hint" data-i18n="search.hint">↑ ↓ to choose, Enter to open, Esc to close</div>
+</dialog>
+</body>
+</html>

@@ -84,6 +84,7 @@
   const SRC = {
     farm: ["Panen Barley yang matang. Tanam di Farm Soil dekat rumah.", "Harvest ripe Barley. Plant it on Farm Soil near home."],
     fish: ["Ditangkap dengan pancing: pegang lalu klik di air.", "Caught with a rod: hold it and click on water."],
+    fish_ice: ["Ditangkap lewat lubang di es.", "Caught through a hole in the ice."],
     fish_lava: ["Ditangkap di lava dengan Emberglass Rod.", "Caught in lava with an Emberglass Rod."],
     tree: ["Kadang jatuh dari pohon yang ditebang.", "Sometimes drops from a felled tree."],
     find: ["Ditemukan di peti, vault dan tempat tua di bawah tanah.", "Found in chests, vaults and old places underground."],
@@ -154,6 +155,8 @@
         if (s.charm && CHARM[s.charm]) fx.push(`${T("Jimat, klik kanan untuk memakai", "Charm, right-click to wear")}: ${pick(CHARM[s.charm])}`);
         if (s.buff && BUFF[s.buff]) fx.push(`${pick(BUFF[s.buff])}, ${s.secs} ${T("detik", "s")}`);
         if (s.pot && POT[s.pot]) fx.push(pick(POT[s.pot]));
+        if (s.wear === "Cold") fx.push(T("Menahan dingin. Simpan di tas, nanti dipakai sendiri.", "Keeps the cold off. Keep it in your pack and you put it on when it is time."));
+        if (s.wear === "Heat") fx.push(T("Menahan panas. Simpan di tas, nanti dipakai sendiri.", "Keeps the heat off. Keep it in your pack and you put it on when it is time."));
         if (s.calls) fx.push(T(`Memanggil ${by.mob[s.calls].name}, ${s.climate == 9 ? "di bawah langit malam terbuka" : `di ${CLIMATE[s.climate][0]}`}. Bersiaplah.`, `Calls ${by.mob[s.calls].name}, ${s.climate == 9 ? "under the open night sky" : `in the ${CLIMATE[s.climate][1]}`}. Be ready.`));
         if (s.use === "crate") fx.push(T("Klik untuk membuka.", "Click to open."));
         if (s.use === "map") fx.push(T("Menandai tempat jauh di petamu.", "Marks a far place on your map."));
@@ -251,7 +254,7 @@
       case "drop": return `${w("dropsby")} ${g.from.map(miniMob).join("")}`;
       case "craft": return T("Dibuat, lihat resep di bawah.", "Crafted, see the recipe below.");
       case "trade": return `${w("tradeby")} ${g.from.join(", ")}`;
-      default: return pick(SRC[g.k] || SRC.find);
+      default: return pick(SRC[g.k === "fish" && ["smelt", "burbot", "rime_pike"].includes(x.id) ? "fish_ice" : g.k] || SRC.find);
     }
   }
 
