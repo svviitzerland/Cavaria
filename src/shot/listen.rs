@@ -1,6 +1,13 @@
 //! What a player hears, written to a WAV file without a sound card, for measuring and listening:
 //! `cavaria shot listen:<scene> <out.wav> [seed] [seconds]`. The whole client runs, so the music, the
 //! places, the digging and the volumes are the game's own.
+//!
+//! `cavaria shot page:<file> <out.wav>` is for who writes music: one page as the band plays it, at the
+//! level of its desk.
+use crate::audio::band::BLOCK;
+use crate::audio::desk::Band;
+use crate::audio::page::Piece;
+use crate::audio::seats::SEATS;
 use crate::audio::{Audio, Synth, score, write_wav};
 use crate::client::{Client, Keys, title_world};
 use crate::sim::body::DT;
@@ -84,5 +91,24 @@ pub fn run(scene: &str, out: &str, seed: u64, secs: f32) {
         c.audio.amb,
         c.game.player.body.pos.y as i32 - c.game.world.hearth.1
     );
+    write_wav(std::path::Path::new(out), &pcm, RATE as u32).expect("write wav");
+}
+
+pub fn page(file: &str, out: &str) {
+    let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let mut band = Band::new(RATE as f32, &SEATS);
+    let read = Piece::read(&text).and_then(|p| band.open(p, 0.0));
+    if let Err(mistake) = read {
+        eprintln!("{file}, {mistake}");
+        std::process::exit(1);
+    }
+    let mut pcm = vec![];
+    while !band.over() {
+        let mut block = [[0.0; 2]; BLOCK];
+        band.play(&mut block);
+        pcm.extend_from_slice(block.as_flattened());
+    }
+    let peak = pcm.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    println!("{:.1} s, peak {:.1} dB", pcm.len() as f32 / 2.0 / RATE as f32, 20.0 * peak.log10());
     write_wav(std::path::Path::new(out), &pcm, RATE as u32).expect("write wav");
 }

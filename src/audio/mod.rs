@@ -2,13 +2,21 @@
 //!
 //! Everything physical (digging, steps, trees, water, doors, blows) is a real recording from
 //! `assets/sounds`, picked by material. The synthesiser is kept for what has no recording: magic,
-//! chimes and laughs. The score comes from a band of its own (`desk.rs`), worked out ahead of time
-//! (`score.rs`), and `director.rs` decides which piece plays when.
+//! chimes and laughs. The score is played by a band of its own: felt piano, muted strings, guitar, harp
+//! and celesta (`seats.rs`) in one hall (`hall.rs`) at one desk (`desk.rs`), from pages of text (`page.rs`).
+//! It is worked out ahead of time (`score.rs`), and `director.rs` decides which piece plays when.
 pub mod adpcm;
+pub mod band;
 pub mod bank;
 pub mod desk;
 pub mod director;
+pub mod hall;
+pub mod page;
+pub mod piano;
+pub mod plucked;
 pub mod score;
+pub mod seats;
+pub mod strings;
 pub mod synth;
 #[cfg(test)]
 mod tests;
@@ -55,7 +63,6 @@ pub struct Mood<'a> {
     pub foe: bool,
     /// A raid, a siege or a fall: no time for music.
     pub still: bool,
-    pub night: bool,
     /// Share of the day gone, and the share at which night begins.
     pub time: f32,
     pub dusk: f32,
@@ -241,14 +248,18 @@ pub fn ambience(m: &Mood) -> [f32; 7] {
     let sky = 1.0 - under;
     let rain = w.rain.clamp(0.0, 1.0);
     let high = ((-m.depth - 6.0) / 24.0).clamp(0.0, 1.0);
-    let birds = sky * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
+    let life = sky * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
+    // The birds go to rest one by one before dark, and after a quiet moment the crickets begin.
+    let gone = |from: f32, to: f32| smooth((m.time - from) / (to - from));
+    let birds = 1.0 - gone(m.dusk - 0.06, m.dusk + 0.01) + gone(0.955, 0.985);
+    let crickets = gone(m.dusk - 0.02, m.dusk + 0.05) - gone(0.94, 0.97);
     // Rain is still faintly heard just under the ground.
     let roof = (sky + 0.15 * (1.0 - (m.depth / 30.0).clamp(0.0, 1.0))).min(1.0);
     let wind = sky * (high * 0.9 + w.wind.abs() * 0.35 + if w.storm { 0.6 } else { 0.0 } + rain * 0.15);
     let quiet = 1.0 - m.hush * 0.6;
     [
-        if m.night { 0.0 } else { birds },
-        if m.night { birds } else { 0.0 },
+        life * birds,
+        life * crickets,
         rain * roof,
         wind.min(1.2),
         under * (0.55 + 0.45 * deep),

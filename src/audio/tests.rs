@@ -3,6 +3,7 @@ use super::bank::{EFFECT_REF, LOOP_REF, files, loudest, rms};
 use super::synth::{MAX_PER_GROUP, MAX_SHOTS};
 use super::*;
 use crate::sim::db::db;
+use crate::sim::game::DAY_SECS;
 
 const ALL: [Sfx; 37] = [
     Sfx::Step,
@@ -67,8 +68,7 @@ pub(super) fn mood(depth: f32, night: bool, weather: Weather) -> Mood<'static> {
         danger: false,
         foe: false,
         still: false,
-        night,
-        time: if night { 0.75 } else { 0.1 },
+        time: if night { 0.8 } else { 0.1 },
         dusk: 0.68,
         space: 0.5,
         hush: 0.0,
@@ -242,71 +242,113 @@ fn digging(a: &mut Audio, secs: f32) -> Vec<Sound> {
 }
 use glam::vec2;
 
-/// Plays a piece through the mixer as a player with the usual settings hears it.
-fn hear(piece: usize, secs: f32) -> Vec<f32> {
-    let set = crate::ui::menu::Settings::default();
-    let mut s = Synth::new(48000.0);
-    s.obey(Msg::Volumes([set.master, set.sfx, set.music]));
-    s.obey(Msg::Score(Cue::Play(piece)));
-    let mut out = vec![0.0; (secs * 48000.0) as usize * 2];
-    out.chunks_mut(1024).for_each(|b| s.render(b));
-    out
+/// Measures loudness in LUFS (ITU-R BS.1770, at 48 kHz): weighted like the ear, silence left out.
+#[derive(Default)]
+struct Meter {
+    held: [[[f64; 4]; 2]; 2],
+    power: f64,
+    frames: usize,
+    /// Power of every tenth of a second.
+    parts: Vec<f64>,
 }
-/// Loudness in LUFS (ITU-R BS.1770, at 48 kHz): weighted like the ear, silence left out.
-fn loudness(stereo: &[f32]) -> f32 {
-    let mut parts = vec![0.0f64; stereo.len() / 2 / 4800];
-    for side in 0..2 {
-        let mut v: Vec<f64> = stereo.iter().skip(side).step_by(2).map(|s| f64::from(*s)).collect();
-        for [b0, b1, b2, a1, a2] in [
-            [
-                1.535_124_859_586_97,
-                -2.691_696_189_406_38,
-                1.198_392_810_852_85,
-                -1.690_659_293_182_41,
-                0.732_480_774_215_85,
-            ],
-            [1.0, -2.0, 1.0, -1.990_047_454_833_98, 0.990_072_250_366_21],
-        ] {
-            let (mut x, mut y) = ([0.0; 2], [0.0; 2]);
-            for s in &mut v {
-                let out = b0 * *s + b1 * x[0] + b2 * x[1] - a1 * y[0] - a2 * y[1];
-                (x, y) = ([*s, x[0]], [out, y[0]]);
-                *s = out;
+impl Meter {
+    const WEIGHTS: [[f64; 5]; 2] = [
+        [
+            1.535_124_859_586_97,
+            -2.691_696_189_406_38,
+            1.198_392_810_852_85,
+            -1.690_659_293_182_41,
+            0.732_480_774_215_85,
+        ],
+        [1.0, -2.0, 1.0, -1.990_047_454_833_98, 0.990_072_250_366_21],
+    ];
+    fn hear(&mut self, stereo: &[f32]) {
+        for frame in stereo.as_chunks::<2>().0 {
+            for (s, held) in frame.iter().zip(&mut self.held) {
+                let mut v = f64::from(*s);
+                for ([b0, b1, b2, a1, a2], h) in Self::WEIGHTS.iter().zip(held) {
+                    let out = b0 * v + b1 * h[0] + b2 * h[1] - a1 * h[2] - a2 * h[3];
+                    *h = [v, h[0], out, h[2]];
+                    v = out;
+                }
+                self.power += v * v / 4800.0;
+            }
+            self.frames += 1;
+            if self.frames.is_multiple_of(4800) {
+                self.parts.push(std::mem::take(&mut self.power));
             }
         }
-        for (p, c) in parts.iter_mut().zip(v.chunks(4800)) {
-            *p += c.iter().map(|s| s * s).sum::<f64>() / 4800.0;
-        }
     }
-    let blocks: Vec<f64> = parts.windows(4).map(|w| w.iter().sum::<f64>() / 4.0).collect();
-    let db = |p: f64| -0.691 + 10.0 * p.log10();
-    let mean = |floor: f64| {
-        let v: Vec<f64> = blocks.iter().copied().filter(|p| db(*p) > floor).collect();
-        v.iter().sum::<f64>() / v.len().max(1) as f64
-    };
-    db(mean(db(mean(-70.0)) - 10.0)) as f32
+    /// Of the whole, and of its loudest 0.4 seconds.
+    fn loudness(&self) -> [f32; 2] {
+        let blocks: Vec<f64> = self.parts.windows(4).map(|w| w.iter().sum::<f64>() / 4.0).collect();
+        let db = |p: f64| -0.691 + 10.0 * p.log10();
+        let mean = |floor: f64| {
+            let v: Vec<f64> = blocks.iter().copied().filter(|p| db(*p) > floor).collect();
+            v.iter().sum::<f64>() / v.len().max(1) as f64
+        };
+        [mean(db(mean(-70.0)) - 10.0), blocks.iter().copied().fold(0.0, f64::max)].map(|p| db(p) as f32)
+    }
 }
 
 /// The score is a guest: heard, never louder than the world, and gone when it is turned off.
 #[test]
 fn the_score_stays_under_the_world() {
     let mut a = Audio::recorder();
-    let dig = bounce(&digging(&mut a, 6.0), 6.0);
-    for (i, (name, _)) in score::PAGES.iter().enumerate() {
-        let out = hear(i, 60.0);
-        dump(&format!("score_{name}.wav"), &out);
-        let (l, pk) = (loudness(&out), 20.0 * peak(&out).log10());
-        println!("{name:8} {l:.1} LUFS, peak {pk:.1} dB (digging {:.1})", loudness(&dig));
-        assert!((-31.0..-25.0).contains(&l), "{name}: {l:.1} LUFS at the usual volume");
-        assert!(pk < -10.0, "{name} peaks at {pk:.1} dB");
-        assert!(l < loudness(&dig) - 6.0, "{name} is as loud as digging");
-    }
+    let mut dig = Meter::default();
+    dig.hear(&bounce(&digging(&mut a, 6.0), 6.0));
+    let dig = dig.loudness()[0];
+    // Every piece from its first note to its last, as a player with the usual settings hears it.
+    let play = |piece: usize| {
+        let set = crate::ui::menu::Settings::default();
+        let mut s = Synth::new(48000.0);
+        s.obey(Msg::Volumes([set.master, set.sfx, set.music]));
+        s.obey(Msg::Score(Cue::Play(piece)));
+        let (mut ear, mut top, mut out) = (Meter::default(), 0.0f32, vec![0.0; 9600]);
+        while s.score.playing().is_some() {
+            s.render(&mut out);
+            ear.hear(&out);
+            top = top.max(peak(&out));
+        }
+        (ear.loudness(), 20.0 * top.log10(), ear.parts.len() as f32 / 10.0)
+    };
+    std::thread::scope(|scope| {
+        for (i, (name, _)) in score::PAGES.iter().enumerate() {
+            scope.spawn(move || {
+                let ([all, most], top, secs) = play(i);
+                println!("{name:8} {secs:.0} s, {all:.1} LUFS, at most {most:.1}, peak {top:.1} dB, digging {dig:.1}");
+                assert!((-31.0..-25.0).contains(&all), "{name}: {all:.1} LUFS at the usual volume");
+                assert!(most < all + 9.0 && top < -10.0, "{name}: too loud a moment: {most:.1} LUFS, {top:.1} dB");
+                assert!(all < dig - 5.0 && most < dig + 1.0, "{name} covers the digging");
+            });
+        }
+    });
     let mut s = Synth::new(48000.0);
     s.obey(Msg::Volumes([1.0, 1.0, 0.0]));
     s.obey(Msg::Score(Cue::Play(0)));
     let mut out = vec![0.0; 480_000];
     s.render(&mut out);
     assert!(peak(&out) < 1e-9, "off is off");
+}
+
+/// What the band plays comes out of the mixer as it is, only softer.
+#[test]
+fn the_mixer_leaves_the_band_alone() {
+    let mut s = Synth::new(48000.0);
+    s.obey(Msg::Volumes([0.8, 1.0, 0.45]));
+    s.obey(Msg::Score(Cue::Play(0)));
+    let mut band = score::Score::new(48000.0);
+    band.play(0);
+    let [mut out, mut want] = [vec![0.0; 480_000], vec![0.0; 480_000]];
+    s.render(&mut out);
+    band.render(&mut want);
+    // Once the slider has settled.
+    let (out, want) = (&out[96_000..], &want[96_000..]);
+    let level = rms(out) / rms(want);
+    let rest: Vec<f32> = out.iter().zip(want).map(|(a, b)| a - b * level).collect();
+    let db = 20.0 * (rms(&rest) / rms(out)).log10();
+    println!("level {level:.3}, difference {db:.0} dB");
+    assert!(level < 1.0 && db < -50.0, "{db:.0} dB");
 }
 
 /// With a foe in sight or while the deep breathes the score steps back, softly, and comes forward again.
@@ -350,32 +392,30 @@ fn the_score_steps_back() {
 fn chimes_are_in_tune() {
     let at = Vec2::ZERO;
     let mut a = Audio::recorder();
-    let mut chimes = |b: &'static BiomeDef, time: f32| -> Vec<f32> {
+    let chimes = |a: &mut Audio, b: &'static BiomeDef, time: f32| -> Vec<f32> {
         a.tick(0.1, &Mood { biome: b, time, ..mood(-1.0, false, Weather::default()) });
         a.handle(&Fx::Ring { at, r: 20.0, color: [1.0; 3], ping: true });
         db().tiles.iter().filter(|t| t.ore).for_each(|t| a.answer(at, t.note, 0.0));
         a.fanfare();
         let tone = |s| if let Sound::Tone(v) = s { Some(v.freq) } else { None };
-        take_log(&mut a).into_iter().filter_map(tone).collect()
+        take_log(a).into_iter().filter_map(tone).collect()
     };
     for b in &db().biomes {
-        for f in chimes(b, 0.4) {
+        for f in chimes(&mut a, b, 0.4) {
             assert!((150.0..3200.0).contains(&f), "{}: a chime at {f:.0} Hz", b.label);
         }
     }
-    // By day a piece begins within the minute. It stands on the scale of D: D E F# A B.
+    // By day a piece begins within the minute.
     for i in 0..500 {
-        chimes(&db().biomes[(i % 3) as usize], 0.1);
+        chimes(&mut a, &db().biomes[(i % 3) as usize], 0.1);
     }
+    let tune = a.director.tune().expect("a piece plays");
+    let notes = tune.scale.map(|s| (tune.root + s) % 12);
     for b in &db().biomes {
-        for f in chimes(b, 0.1) {
+        for f in chimes(&mut a, b, 0.1) {
             let key = 69.0 + 12.0 * (f / 440.0).log2();
             assert!((key - key.round()).abs() < 0.05);
-            assert!(
-                [2, 4, 6, 9, 11].contains(&(key.round() as i32 % 12)),
-                "{}: {key:.1} is not in D",
-                b.label
-            );
+            assert!(notes.contains(&(key.round() as i32 % 12)), "{}: {key:.1} is not in {tune:?}", b.label);
         }
     }
 }
@@ -488,6 +528,25 @@ fn ambience_follows_place_and_weather() {
     let mut wet = mood(0.0, false, dry);
     wet.water = 0.8;
     assert!(ambience(&wet)[idx(G::AmbWater)] > 0.7);
+}
+
+/// Nightfall is no switch: all day long no loop moves faster than a slow fade, and between the last
+/// birds and the crickets there is a quiet moment.
+#[test]
+fn the_evening_comes_slowly() {
+    let at = |s: u32| {
+        let time = s as f32 / DAY_SECS;
+        let [birds, crickets, ..] =
+            ambience(&Mood { time: time.fract(), ..mood(0.0, false, Weather::default()) });
+        (birds, crickets)
+    };
+    for s in 0..DAY_SECS as u32 {
+        let (a, b) = (at(s), at(s + 1));
+        let step = (a.0 - b.0).abs().max((a.1 - b.1).abs());
+        assert!(step < 0.1, "a jump of {step:.2} at {s} s");
+    }
+    let (birds, crickets) = at(406);
+    assert!(birds + crickets < 0.4, "the light is gone: birds {birds:.2}, crickets {crickets:.2}");
 }
 
 #[test]

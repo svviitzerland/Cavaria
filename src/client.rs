@@ -908,7 +908,6 @@ impl Client {
             biome: g.world.biome_def_at(tx, ty),
             stir: g.stir,
             danger: g.tide.is_some() || hunted,
-            night: g.is_night(),
             space: self.space,
             hush: if g.tide.is_some() { 0.5 } else { 0.0 },
         };

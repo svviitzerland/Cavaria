@@ -265,7 +265,8 @@ impl Director {
         self.last.filter(|_| self.left > 0.0).map(|p| self.works[p].tune)
     }
 
-    /// Of the pieces that belong here, the one not heard for longest, and never the last one again.
+    /// Of the pieces that belong here, the one not heard for longest, and never the last one again. Of
+    /// those never heard, one made for this very hour goes first: a first night is a night.
     fn choose(&mut self, here: Place, m: &Mood) -> Option<usize> {
         let fits = |i: &usize| Some(*i) != self.last && self.works[*i].suits(here, m);
         let fits: Vec<usize> = (0..self.works.len()).filter(fits).collect();
@@ -273,8 +274,9 @@ impl Director {
         if here == Place::Title && self.fresh {
             return fits.first().copied();
         }
-        let oldest = fits.iter().map(|i| self.heard[*i]).min()?;
-        let fits: Vec<usize> = fits.into_iter().filter(|i| self.heard[*i] == oldest).collect();
+        let turn = |i: &usize| (self.heard[*i], !self.works[*i].places.contains(&here));
+        let first = fits.iter().map(turn).min()?;
+        let fits: Vec<usize> = fits.iter().copied().filter(|i| turn(i) == first).collect();
         Some(*self.rng.pick(&fits))
     }
 
@@ -398,6 +400,18 @@ mod tests {
         }
     }
 
+    /// By the Hearth two pieces fit a first night, and the one made for the night goes first.
+    #[test]
+    fn a_first_night_is_a_night() {
+        let night = 0.69 * DAY_SECS;
+        for seed in 0..20 {
+            let mut d = Director::new(seed);
+            let all = begun(&live(&mut d, night, night + 30.0, |t| Mood { home: true, ..land(t) }));
+            let (_, p) = all[0];
+            assert!(book().works[p].places.contains(&Place::Night), "seed {seed}: {}", PAGES[p].0);
+        }
+    }
+
     #[test]
     fn danger_sends_it_away() {
         let grave: [fn(Mood<'static>) -> Mood<'static>; 4] = [
@@ -441,6 +455,21 @@ mod tests {
             let again = begun(&live(&mut d, 160.0, 600.0, title));
             assert!(again[0].0 - 160.0 > 5.0 && again[0].1 == 0);
             assert_eq!(again[1].1, 1, "then the other one that fits, after some silence");
+        }
+    }
+
+    /// A chime that rings into a piece belongs to it: most of what the page sounds like are its five notes.
+    #[test]
+    fn the_chimes_are_at_home_in_the_piece() {
+        for ((name, _), (work, piece)) in PAGES.iter().zip(book().works.iter().zip(pieces())) {
+            let notes = work.tune.scale.map(|s| (work.tune.root + s) % 12);
+            let sum = |of: &dyn Fn(i32) -> bool| -> f32 {
+                let all = piece.events.iter().map(|e| e.note).filter(|n| of(n.key.round() as i32 % 12));
+                all.map(|n| n.secs * n.touch).sum()
+            };
+            let share = sum(&|k| notes.contains(&k)) / sum(&|_| true);
+            println!("{name}: {:.0}% of it lies on {:?}", share * 100.0, work.tune);
+            assert!(share > 0.6, "{name}: {:?} is another key", work.tune);
         }
     }
 

@@ -170,9 +170,9 @@ const MAX_VOICES: usize = 320;
 pub const MAX_SHOTS: usize = 40;
 pub const MAX_PER_GROUP: usize = 4;
 const LINES: [usize; 4] = [1687, 2053, 2477, 2903];
-/// Level of the score with its slider all the way up. With the usual settings a piece is heard as loud
-/// as the band plays it, near -28 LUFS: about as loud as the birds, and well under digging and steps.
-const SCORE: f32 = 2.8;
+/// Level of the score with its slider all the way up. With the usual settings a piece is heard
+/// near -28 LUFS, 3 dB under the desk of the band: about as loud as the birds, and well under digging and steps.
+const SCORE: f32 = 2.0;
 /// The share left of it when it steps back.
 const BACK: f32 = 0.3;
 

@@ -2,14 +2,17 @@
 //!
 //! The band costs too much for the sound thread. So a quiet thread of its own plays it some seconds
 //! ahead into a ring, and the sound thread only copies from there, without a lock or an allocation.
-//! When the worker is late there is silence until enough is ready again, never a stutter. It sleeps
-//! while nothing plays, and it ends with the mixer.
-use super::desk::{BLOCK, Band, Block, Piece};
+//! When the worker is late the piece dies away softly and comes back once enough is ready again, never
+//! in bits. The worker sleeps while nothing plays, and it ends with the mixer.
+use super::band::{BLOCK, Block};
+use super::desk::Band;
+use super::page::Piece;
+use super::seats::SEATS;
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, OnceLock};
 use std::thread::{self, Thread};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Every page in `assets/music`, in the order in which pieces are counted.
 pub const PAGES: [(&str, &str); 4] = [
@@ -27,6 +30,13 @@ pub fn pieces() -> &'static [Piece] {
 /// Seconds the worker is ahead, and seconds that must be ready before anything is heard.
 const AHEAD: f32 = 5.0;
 const ENOUGH: f32 = 1.5;
+/// With fewer seconds than this left the worker is late: what plays dies away while they last. It takes
+/// a second to come back.
+const LATE: f32 = 0.6;
+/// A piece that was late so often is let go. This machine has better things to do just now.
+const PATIENCE: u32 = 3;
+/// Blocks after which the worker rests for as long as they took, so it never fills more than half a core.
+const SHIFT: u32 = 64;
 /// Seconds in which one piece makes way for the next.
 const MAKE_WAY: f32 = 2.5;
 
@@ -87,8 +97,8 @@ impl Worker {
             self.order = order;
             let piece = (order as u32).checked_sub(1).and_then(|p| self.book.get(p as usize));
             self.band = piece.map(|p| {
-                let mut b = Box::new(Band::new(self.rate));
-                b.open(p.clone());
+                let mut b = Box::new(Band::new(self.rate, &SEATS));
+                b.open(p.clone(), 0.0).expect("a page the tests have read");
                 b
             });
             ring.from.store(written, Relaxed);
@@ -113,14 +123,21 @@ impl Worker {
         true
     }
     fn run(mut self) {
+        let (mut since, mut blocks) = (Instant::now(), 0);
         while !self.ring.quit.load(Acquire) {
             if self.step() {
+                blocks += 1;
+                if blocks == SHIFT {
+                    thread::sleep(since.elapsed());
+                    (since, blocks) = (Instant::now(), 0);
+                }
                 continue;
             }
             match self.band {
                 Some(_) => thread::park_timeout(Duration::from_millis(100)),
                 None => thread::park(),
             }
+            (since, blocks) = (Instant::now(), 0);
         }
     }
 }
@@ -146,10 +163,15 @@ pub struct Score {
     next: Option<usize>,
     /// The next frame to read, once the worker is at our order.
     read: Option<u64>,
-    /// Frames that must be ready before it goes on. While they are, `flow` is 1.
+    /// Frames that must be ready before it is heard, frames below which the worker is late, and frames
+    /// that must be ready before it comes back.
     enough: u64,
+    late: u64,
+    full: u64,
+    /// Whether it goes on, its level between 0 and 1 because of that, and how often it had to wait.
     flows: bool,
     flow: f32,
+    waits: u32,
     /// Level while a piece dies away, and what it loses in a second.
     level: f32,
     fading: f32,
@@ -174,7 +196,6 @@ impl Score {
         let ring = Ring::new(ahead, own);
         Score {
             hands: Hands::Own(Box::new(Worker::new(&ring, own))),
-            ring,
             dt: 1.0 / rate,
             speed: own / rate,
             near: [[0.0; 2]; 4],
@@ -184,10 +205,14 @@ impl Score {
             next: None,
             read: None,
             enough: (enough * own) as u64 + BLOCK as u64,
+            late: (enough / ENOUGH * LATE * own) as u64,
+            full: ring.cells.len() as u64 - 2 * BLOCK as u64,
             flows: false,
             flow: 0.0,
+            waits: 0,
             level: 0.0,
             fading: 0.0,
+            ring,
         }
     }
     /// Starts a piece from its beginning. One that still plays fades out first.
@@ -212,7 +237,8 @@ impl Score {
         self.order = ((self.order >> 32) + 1) << 32 | piece.map_or(0, |p| p as u64 + 1);
         (self.now, self.read) = (piece, None);
         (self.near, self.past) = ([[0.0; 2]; 4], 0.0);
-        (self.flows, self.flow, self.level, self.fading) = (false, 1.0, 1.0, 0.0);
+        (self.flows, self.flow, self.waits) = (false, 0.0, 0);
+        (self.level, self.fading) = (1.0, 0.0);
         self.ring.read.store(self.ring.written.load(Acquire), Release);
         self.ring.order.store(self.order, Release);
         if let Hands::Thread(Some(t)) = &self.hands {
@@ -229,7 +255,8 @@ impl Score {
                 while w.step() {}
             }
             self.copy(part);
-            if self.level == 0.0 || self.read.is_some_and(|r| r >= self.ring.end.load(Acquire)) {
+            let gone = self.level == 0.0 || (self.waits == PATIENCE && self.flow == 0.0);
+            if gone || self.read.is_some_and(|r| r >= self.ring.end.load(Acquire)) {
                 let next = self.next.take();
                 self.ask(next);
             }
@@ -250,10 +277,11 @@ impl Score {
         for frame in out.as_chunks_mut::<2>().0 {
             self.level = (self.level - self.fading * self.dt).max(0.0);
             let Some(read) = &mut self.read else { continue };
-            // A few blocks are kept back, so that a tone cut short by a late worker still has an end.
             let have = ready.saturating_sub(*read);
-            self.flows = whole || have >= if self.flows { 5 * BLOCK as u64 } else { self.enough };
-            let step = if self.flows { 4.0 } else { -200.0 } * self.dt;
+            let flows = whole || have >= if self.flows { self.late } else { self.full };
+            self.waits += u32::from(self.flows && !flows);
+            self.flows = flows;
+            let step = if self.flows { 1.0 } else { -1.1 / LATE } * self.dt;
             self.flow = (self.flow + step).clamp(0.0, 1.0);
             if self.flow == 0.0 {
                 continue;
@@ -269,7 +297,7 @@ impl Score {
                     *read += 1;
                 }
             }
-            let level = self.flow * self.level * self.level;
+            let level = self.flow * self.flow * self.level * self.level;
             for (side, v) in frame.iter_mut().enumerate() {
                 *v += between(self.near.map(|f| f[side]), self.past) * level;
             }
@@ -385,29 +413,47 @@ mod tests {
     }
 
     #[test]
-    fn a_late_worker_leaves_silence_and_no_stutter() {
+    fn a_late_worker_is_heard_as_a_rest() {
         let (mut s, mut w) = by_hand();
         let mut own = Score::new(RATE);
         own.play(0);
         let want = hear(&mut own, 12.0);
         s.play(0);
         assert!(hear(&mut s, 1.0).iter().all(|v| *v == 0.0), "nothing before enough is ready");
-        // Two to four seconds are ready, then the worker is held up at the worst moment: where the sound
-        // is furthest from zero.
-        let far = |blocks: usize| want[blocks * BLOCK * 2 - 2].abs() + want[blocks * BLOCK * 2 - 1].abs();
-        let blocks = (96_000 / BLOCK..192_000 / BLOCK).max_by(|a, b| far(*a).total_cmp(&far(*b)));
-        let blocks = blocks.expect("some");
-        assert!(far(blocks) > edge(&want) * 4.0, "a cut would click");
-        (0..blocks).for_each(|_| assert!(w.step()));
+        // Three seconds are ready, then the worker is held up.
+        (0..144_000 / BLOCK).for_each(|_| assert!(w.step()));
         let a = hear(&mut s, 5.0);
-        assert!(a[a.len() - 9600..].iter().all(|v| *v == 0.0), "silence while it is late");
-        assert!(edge(&a) <= edge(&want) * 1.5, "without a click: {} and {}", edge(&a), edge(&want));
+        let at = |secs: f32| (secs * RATE) as usize * 2;
+        assert_eq!(a[..at(2.3)], want[..at(2.3)]);
+        let share = |t: f32| rms(&a[at(t)..at(t + 0.1)]) / rms(&want[at(t)..at(t + 0.1)]);
+        assert!((0.5..0.98).contains(&share(2.4)) && (0.1..0.5).contains(&share(2.6)), "it dies away");
+        assert!(share(2.85) < 0.05 && a[at(3.0)..].iter().all(|v| *v == 0.0), "then silence");
+        // A little more is not enough for it to come back, or it would be late again at once.
+        (0..96_000 / BLOCK).for_each(|_| assert!(w.step()));
+        assert!(hear(&mut s, 1.0).iter().all(|v| *v == 0.0));
         while w.step() {}
+        // It goes on where it stopped: nothing is heard twice and nothing is left out.
+        let from = s.read.expect("reading") as usize * 2;
         let b = hear(&mut s, 3.0);
-        assert!(edge(&b) <= edge(&want) * 1.5 && rms(&b) > 0.0);
-        // It goes on where it stopped: nothing is heard twice.
-        let read = s.read.expect("reading") as f32 - (blocks * BLOCK) as f32;
-        assert!((read / RATE - 3.0).abs() < 0.1, "{read} frames in three seconds");
+        assert!(rms(&b[..at(0.1)]) < rms(&want[from..from + at(0.1)]) * 0.1, "softly");
+        assert_eq!(b[at(1.1)..], want[from + at(1.1)..from + at(3.0)]);
+        assert!(edge(&a).max(edge(&b)) <= edge(&want), "without a click");
+    }
+
+    #[test]
+    fn a_machine_that_is_too_slow_lets_a_piece_go() {
+        let (mut s, mut w) = by_hand();
+        s.play(0);
+        let mut heard = vec![false];
+        while s.playing().is_some() {
+            assert!(heard.len() < 900, "it tries for ever");
+            // Half of what a tenth of a second needs.
+            (0..4800 / BLOCK / 2).for_each(|_| _ = w.step());
+            heard.push(peak(&hear(&mut s, 0.1)) > 0.0);
+        }
+        let begins = heard.windows(2).filter(|w| w[1] && !w[0]).count();
+        assert_eq!(begins, PATIENCE as usize, "a few long parts and not many short ones");
+        assert_eq!(s.ring.order.load(Relaxed) as u32, 0, "the worker may sleep");
     }
 
     #[test]

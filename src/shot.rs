@@ -1491,6 +1491,10 @@ pub fn main(args: &[String]) {
         listen::run(scene, &out, n(2).map_or(7, |v| v as u64), n(3).unwrap_or(60.0));
         return;
     }
+    if let Some(file) = name.strip_prefix("page:") {
+        listen::page(file, args.get(1).map_or("shots/page.wav", |s| s));
+        return;
+    }
     let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{name}.png"));
     let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
     let size = args
