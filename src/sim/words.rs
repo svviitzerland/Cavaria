@@ -448,7 +448,9 @@ impl Game {
             }
             Kind::Made => {
                 let mut out: Vec<Named> = vec![];
-                for (i, r) in db().recipes.iter().enumerate().filter(|(i, _)| by == By::Server || self.knows(*i)) {
+                for (i, r) in
+                    db().recipes.iter().enumerate().filter(|(i, _)| by == By::Server || self.knows(*i))
+                {
                     let arg = Arg::Made(r.out);
                     if out.iter().all(|n| n.arg != arg) {
                         out.push(item(r.out, recipe_line(i), arg));
