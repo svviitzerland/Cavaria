@@ -395,6 +395,52 @@ mod tests {
         assert!(l.client.ext.casts.is_empty(), "the rod is put away");
     }
 
+    /// A line that only waits goes on by itself on the screen of whoever holds it. It is told when it lies there,
+    /// shortly before a bite, at the bite and when that is over.
+    #[test]
+    fn a_line_that_waits_is_hardly_told() {
+        use crate::sim::nature::Line;
+        let mut l = Loopback::new(5);
+        let i = l.guest();
+        l.server.keep_world();
+        l.server.set_date(9.4);
+        let h = l.server.world.hearth.0;
+        let k = l.server.world.waters_near(h - 130, h + 130)[0];
+        let bank = vec2((k.x - k.half - 2) as f32 + 0.5, k.level as f32 - 1.0);
+        l.server.player.teleport(bank);
+        let guest = &mut l.server.ext.guests[i].player;
+        guest.teleport(bank);
+        guest.bag.0[0] = Some(Stack { id: item::ROD_SILVER, n: 1 });
+        guest.sel = 0;
+        for _ in 0..90 {
+            l.tick(&Input::default(), 0);
+        }
+        let hook = vec2(k.x as f32 + 0.5, k.level as f32 + 0.1);
+        let wait = Line { bobber: hook, wait: 8.0, ..Line::default() };
+        (l.server.ext.guests[i].line, l.server.ext.guests[i].floating) = (Some(wait), true);
+        let (mut told, mut far, mut off) = (0, 0.0f32, 0.0f32);
+        for t in 0..60 * 9 {
+            let was = l.down.len();
+            l.tick(&Input { aim: hook, ..Input::default() }, 0);
+            if l.down.len() > was
+                && let Some((_, Down::Tick(d))) = l.down.iter().rev().find(|d| matches!(d.1, Down::Tick(_)))
+            {
+                told += usize::from(d.line.is_some());
+            }
+            if let (Some(a), Some(b)) = (l.server.ext.guests[i].line, l.client.ext.nature.line)
+                && t > 20
+                && a.wait < 7.9
+            {
+                far = far.max(a.bobber.distance(b.bobber));
+                off = off.max((a.wait - b.wait).abs());
+            }
+        }
+        println!("told {told} times in 9 s, at most {far:.2} tiles and {off:.2} s off");
+        assert!((3..=6).contains(&told), "told {told} times");
+        assert!(far < 0.25 && off < 0.35, "{far} tiles and {off} s off");
+        assert!(l.client.ext.nature.line.is_some(), "it is still out");
+    }
+
     #[test]
     fn a_guest_fights_a_big_fish_smoothly_over_a_slow_line() {
         use crate::sim::fishing::{Fight, Mood, data};
