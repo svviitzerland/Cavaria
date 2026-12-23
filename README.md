@@ -18,11 +18,7 @@
   <img src="docs/img/hero.png" alt="A colony at dusk: a house and campfire on top, miners working tunnels, a shaft and a lava pool below">
 </p>
 
-<p align="center">
-  <a href="https://svviitzerland.github.io/Cavaria/#film"><img src="docs/img/film.png" width="600" alt="Watch the film of one minute: the crew by the fire at dusk between two houses"></a>
-  <br>
-  <sub>Watch one minute of Cavaria</sub>
-</p>
+https://github.com/user-attachments/assets/ee228651-8c35-4359-bb49-545ae9a0779d
 
 ## What is Cavaria?
 
