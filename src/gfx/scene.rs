@@ -55,6 +55,10 @@ pub struct Frame {
     pub moment: Moment,
     /// life: where the tip of the rod drawn last is, in pixels.
     pub(super) rod_tip: Option<Vec2>,
+    /// While a film is made: everybody as they are drawn.
+    pub stands: Vec<Stand>,
+    /// Where in `world` the first of the people begins: what is put in there is behind them.
+    pub below: usize,
     /// The ice on the water.
     ice: Sheets,
     /// The trees of the near one.
@@ -161,6 +165,19 @@ pub(super) struct Rig<'a> {
     pub(super) bend: f32,
     hips: Vec2,
 }
+/// Where somebody was drawn, in pixels, which way they look and how far they are tipped over.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stand {
+    pub id: u32,
+    pub feet: Vec2,
+    pub head: Vec2,
+    pub hand: Vec2,
+    /// The far end of what the hand holds.
+    pub tip: Vec2,
+    pub dir: f32,
+    pub tilt: f32,
+}
+
 impl<'a> Rig<'a> {
     /// Upright and as they are.
     pub(super) fn plain(out: &'a mut Batch, feet: Vec2, dir: f32) -> Self {
@@ -276,6 +293,7 @@ impl Frame {
     ) -> Globals {
         self.world.0.clear();
         self.glow.0.clear();
+        self.stands.clear();
         self.year.follow(g, dt);
         (self.far.year, self.grove.season) = (self.year.far, self.year.trees());
         self.moment.follow(Moment::at(g, &self.year, cam.pos.x as i32), dt);
@@ -532,6 +550,7 @@ impl Frame {
         for r in &fx.life.rites {
             v.extend(r.lamps());
         }
+        v.extend(fx.life.lamps.iter().copied());
         for m in &g.mobs {
             let l = m.def().light;
             if l != [0.0; 3] {
@@ -944,6 +963,7 @@ impl Frame {
             }
         }
         fx.wakes(&mut self.world, &mut self.glow, at);
+        self.below = self.world.0.len();
         for k in &g.kin {
             let moving = k.step < k.route.len();
             let pose = fx.visit(k.id).and_then(|v| arrival::pose(v, moving, fx.flashes));
@@ -1302,6 +1322,9 @@ impl Frame {
             load: k.carry.first().map(|s| s.id),
         };
         let act = fx.live(anim::act(fig, &ctx), &ctx);
+        if act.pose.is_some_and(|p| p.hidden) {
+            return 0.0;
+        }
         if k.asleep {
             let (x, y) = k.tile();
             self.sleeper(at, k, &act, feet, g.world.get(x, y) == tile::BED, time);
@@ -1565,15 +1588,19 @@ impl Frame {
         }
         match face {
             _ if life.us => {
-                let eyes = match face {
-                    Face::Open => "k_us_open",
-                    Face::Shut => "k_us_shut",
-                    Face::Wide | Face::Pain => "k_us_wide",
-                    Face::Big => "k_us_big",
-                    Face::Cross | Face::Sad => "k_us_down",
-                    Face::Grin => "k_us_grin",
+                let (eyes, brows, mouth) = match face {
+                    Face::Open => ("k_us_open", "k_us_brow", "k_us_lip"),
+                    Face::Shut => ("k_us_shut", "k_us_brow", "k_us_lip"),
+                    Face::Wide => ("k_us_big", "k_us_brow_up", "k_us_jaw"),
+                    Face::Big => ("k_us_big", "k_us_brow_up", "k_us_oh"),
+                    Face::Cross => ("k_us_open", "k_us_brow_x", "k_us_frown"),
+                    Face::Sad => ("k_us_down", "k_us_brow_in", "k_us_frown"),
+                    Face::Pain => ("k_us_pinch", "k_us_brow_in", "k_us_jaw"),
+                    Face::Grin => ("k_us_glad", "k_us_brow_up", "k_us_teeth"),
                 };
                 r.part(part(eyes), head, nod, [255; 3]);
+                r.part(part(brows), head, nod, t(hair));
+                r.part(part(mouth), head, nod, [255; 3]);
             }
             Face::Open => {}
             Face::Shut => r.part(part("k_shut"), head, nod, t(skin)),
@@ -1585,9 +1612,11 @@ impl Frame {
             Face::Grin => r.part(part("k_grin"), head, nod, t(skin)),
         }
         if life.talk {
-            r.part(part(if life.us { "k_us_mouth" } else { "k_wide" }), head, nod, t(skin));
+            r.part(part(if life.us { "k_us_oh" } else { "k_wide" }), head, nod, t(skin));
         }
         if !life.no_hat {
+            // From the front it sits a little higher, so that the eyes are clear of the brim.
+            let head = head - vec2(0.0, if life.us { 2.0 } else { 0.0 });
             r.part(part(who.hat.0), head, nod, t(who.hat.1));
             if who.hat.0 == "w_cap" {
                 r.part(part("w_flaps"), head, nod, t([255; 3]));
@@ -1620,12 +1649,14 @@ impl Frame {
             sleeve(&mut r, back_shoulder, back, true);
         }
         let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
+        let mut tip = hand;
         if let Some(b) = &boring {
             b.draw(r.out, at, dir);
         } else if let Some(id) = in_hand
             && !k.climbing
         {
-            match at.held[id as usize] {
+            let own = if life.sword { Some(part("k_sword")) } else { at.held[id as usize] };
+            match own {
                 _ if hold == Hold::Rod => {
                     let crank = if life.rod.out && life.rod.bend > 0.3 { time * 17.0 } else { 0.6 };
                     let tip = super::angling::rod(&mut r, at, hand, tool_dir, life.rod, (id, crank));
@@ -1639,7 +1670,8 @@ impl Frame {
                     let base = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 };
                     let squash = strike.map_or(1.0, |s| s.squash);
                     r.held_squashed(s, hand, tool_dir, base + extra, squash);
-                    if let Some((d0, e0, k)) = strike.and_then(|s| s.smear) {
+                    tip = hand + Vec2::from_angle(tool_dir) * (base + extra + f32::from(s.h) * 0.5 - 2.0);
+                    if let Some((d0, e0, k)) = strike.and_then(|s| s.smear).filter(|_| !life.sword) {
                         // The arc the head just swept, as a streak of pale pixels.
                         let len = base + f32::from(s.h) * 0.5 - 2.0;
                         let tip = |d: f32, e: f32| {
@@ -1685,6 +1717,12 @@ impl Frame {
                 .map(|p| p * PX),
             tip: self.rod_tip,
         };
+        if fx.life.filmed {
+            let (feet, tilt) = (r.world(Vec2::ZERO), r.tilt + nod * r.dir);
+            let dir = r.dir * turned;
+            let (head, hand, tip) = (r.world(head), r.world(hand), r.world(tip));
+            self.stands.push(Stand { id: k.id, feet, head, hand, tip, dir, tilt });
+        }
         super::acts::hold(&mut r, at, life.prop, &props);
         if act.food {
             r.icon(at.items[BREAD as usize], hand + vec2(0.6, 0.0), 7.0);
@@ -1732,7 +1770,9 @@ impl Frame {
         }
         // A lamp turned to us would only dazzle.
         let dark = if life.dark || life.us { 0.0 } else { dark_at(g, k.body.pos) };
-        self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
+        // In a film the beam goes with the head, up into the sky too.
+        let (aim, up) = if fx.life.filmed { (aim + shape.nod, -1.5) } else { (aim, -0.9) };
+        self.headlamp(at, lamp, aim.clamp(up, 0.9), dir, dark, 0.8);
         shape.sink - shape.lift
     }
 

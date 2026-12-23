@@ -58,8 +58,8 @@ fn snowed(o: Near, a: vec4f, q: vec2f, world: vec2f, ti: vec2i, lit: vec3f) -> N
     let solid = a.a > 0.75;
     if (c.x + c.y > 0.45) {
       let trodden = a.a > 0.05 && a.a < 0.20;
-      // A little into the ground, and over the dark rim of the tile and the soles of boots wherever they are.
-      let skin = select(1.4 + 1.6 * vnoise(vec2f(world.x / 5.0, 2.0)), 4.2, a.a < 0.972 || !tile);
+      // A little into the ground, over the dark rim of the tile, and over all of somebody who sits or lies in it.
+      let skin = select(1.4 + 1.6 * vnoise(vec2f(world.x / 5.0, 2.0)), select(4.2, 11.0, !tile), a.a < 0.972 || !tile);
       let above = up < c.x && !trodden && up > select(-WORN, -c.y - skin, solid);
       // People and creatures sink into it halfway.
       if (above && (!solid || tile || up < c.x * 0.5)) {
