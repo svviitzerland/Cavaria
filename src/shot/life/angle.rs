@@ -75,7 +75,7 @@ fn side_by_side(
             g.world.set_liquid(place(n) + dx, y + dy, 255, false);
         }
     }
-    let mut run = |g: &mut Game, s: &mut Studio, ticks: usize| {
+    let run = |g: &mut Game, s: &mut Studio, ticks: usize| {
         for _ in 0..ticks {
             for (n, k) in g.kin.iter_mut().enumerate().take(ways.len()) {
                 k.reset_task();
