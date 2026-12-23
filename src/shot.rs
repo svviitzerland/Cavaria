@@ -68,7 +68,8 @@ impl Studio {
             if view.2 > 0 && g.tick.is_multiple_of(2) {
                 self.fx.ambient(&g.world, view);
             }
-            self.cam.follow(g, g.player.body.center(), input.aim, DT);
+            let at = g.player.body.center();
+            self.cam.follow(g, at, input.aim - at, DT);
         }
     }
     pub fn snap(&mut self, g: &mut Game, ov: &Overlay, ui: &Batch, path: &str) {
@@ -213,7 +214,8 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                     s.fx.handle(&f);
                 }
                 s.fx.tick(&l.client.world);
-                s.cam.follow(&l.client, l.client.player.body.center(), dig.aim, DT);
+                let at = l.client.player.body.center();
+                s.cam.follow(&l.client, at, dig.aim - at, DT);
                 let p = l.client.player.swing;
                 if t > 150 && p > 0.55 && p < 0.75 && l.client.world.damage.values().any(|d| *d > 0.4) {
                     break;

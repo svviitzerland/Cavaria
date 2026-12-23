@@ -61,17 +61,15 @@ pub struct Lay {
     /// Between which rows of the picture there is anything to see of it. Nothing is drawn above and below.
     rows: Rows,
     pad: [f32; 2],
-    /// Its own share of the year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
+    /// The year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
     year: [f32; 4],
-    /// A tone that lies over its colours, and how much of it.
-    tone: [f32; 4],
 }
 
 /// The air and all layers, nearest first, the open country before what lies below.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Debug, Default)]
 pub struct Sheet {
-    air: Air,
+    pub air: Air,
     lays: [Lay; MOST],
     open_n: f32,
     all_n: f32,
@@ -188,7 +186,7 @@ pub fn strip(place: Place, layer: usize) -> Strip {
     let shelf = || SHELF.lock().unwrap_or_else(PoisonError::into_inner);
     let kept = shelf().take(place, layer);
     kept.unwrap_or_else(|| {
-        let strip = vista::paint(model(place), layer);
+        let strip = vista::paint(place, layer);
         shelf().put(place, layer, &strip);
         strip
     })
@@ -350,7 +348,7 @@ impl Backdrop {
                 let sheet = self.lands.iter().position(|u| u.is_some_and(|u| u.place == place));
                 let Some((sheet, strips)) = sheet.and_then(|n| Some((n, self.lands[n]?))) else { continue };
                 let Some(shown) = strips.shown[k] else { continue };
-                let st = vista::stand(model(place), k);
+                let st = vista::stand(place, k);
                 let pace = f64::from(st.pace);
                 // The border crosses the picture within some hundred tiles, and is softer the farther off it is.
                 let edge = half.x + (s.border - s.at.x) * pace.max(0.5);
@@ -366,7 +364,7 @@ impl Backdrop {
                 l.shown = smooth(0.0, 1.0, shown);
                 // Under its last row there is mist, as far down as one can see.
                 l.on([strips.rows[k][0], f32::MAX]);
-                (l.year, l.tone) = fit(place.land, self.year);
+                l.year = self.year;
                 if bordered {
                     (l.edge, l.soft, l.side) = (edge as f32, soft as f32, side as f32);
                 }
@@ -491,23 +489,6 @@ impl Backdrop {
         };
         land.or_else(sky).or_else(ahead)
     }
-}
-
-/// The place whose painting is taken. The high peaks have none of their own yet and stand in the snow.
-fn model(p: Place) -> Place {
-    Place { land: if p.land == 6 { 1 } else { p.land }, ..p }
-}
-/// How the woods are made to fit a country that has no painting of its own yet: its share of the year, and a tone
-/// over all of it. Behind sand lies sand.
-fn fit(land: u8, year: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-    let (least, tone) = match land {
-        3 => ([0.0, 0.0, 1.0, 0.0], [0.80, 0.56, 0.29, 0.85]),
-        4 => ([0.0, 0.5, 0.0, 0.0], [0.42, 0.25, 0.28, 0.35]),
-        5 => ([0.0, 0.2, 0.0, 0.0], [0.24, 0.27, 0.17, 0.30]),
-        7 => ([0.0, 0.0, 1.0, 0.0], [0.23, 0.21, 0.22, 0.75]),
-        _ => ([0.0; 4], [0.0; 4]),
-    };
-    (std::array::from_fn(|i| year[i].max(least[i])), tone)
 }
 
 /// Where in a layer's strip the middle of the world is, in whole art pixels. Another place, another view.

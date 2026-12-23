@@ -99,7 +99,11 @@ fn room_at(tile: vec2f) -> f32 {
   let sky = cell.b > 0.5;
   var o = Near(vec3f(0.0), vec3f(1.0));
   if (a.a < 0.25) {
-    if (!sky) { o = behind(world, l, room_at(tile)); }
+    if (!sky) {
+      // It lies in the shadow of the tiles around it, as the walls do.
+      let s = light_at(tile - vec2f(0.22, 0.34)).a;
+      o = behind(world, l * mix(1.0, 0.45, smoothstep(0.02, 0.75, s)), dir, room_at(tile));
+    }
   } else {
     var lit = l + ring_light;
     if (a.a < 0.75) {
@@ -125,6 +129,11 @@ fn room_at(tile: vec2f) -> f32 {
       if (fy < top + 1.0 && above.r <= 0.02) { o.c += l * vec3f(0.30, 0.46, 0.50) + vec3f(0.004, 0.010, 0.014); }
     }
   }
-  if (sky) { o = weather_over(fen_mist(o, world, l), p, world, l); }
+  if (sky) {
+    // Weather is in the air. Over the ground it thins out within a tile, or one would see where it stops.
+    let n = weather_over(fen_mist(o, world, l), p, world, l);
+    let air = 1.0 - smoothstep(0.45, 0.95, l4.a);
+    o = Near(mix(o.c, n.c, air), mix(o.thru, n.thru, air));
+  }
   return Out(vec4f(o.c + ring_glow, 1.0), vec4f(o.thru, select(1.0, 0.0, sky)));
 }

@@ -18,7 +18,6 @@ struct Lay {
   pair: f32, a: f32, b: f32, c: f32, // pair: it lies beside the next one, not before it
   rows: vec2f, pad: vec2f, // between which rows of the picture there is anything of it
   year: vec4f, // fresh green, turned leaves, bare boughs, snow
-  tone: vec4f, // a tone over its colours, w how much of it
 };
 struct Far {
   air: Air,

@@ -93,9 +93,10 @@ impl<'a> Cover<'a> {
         s.high + 4.0 * fine > line + 60.0 * smooth(0.16, 0.34, rib) * smooth(98.0, 70.0, s.high)
     }
     fn skin(&self, s: &Spot, fine: f32) -> Skin {
-        if s.high + 90.0 > self.m.snow && self.snowed(s, fine) {
+        let cliff = self.cliff(s);
+        if !cliff && s.high + 90.0 > self.m.snow && self.snowed(s, fine) {
             Skin::Snow
-        } else if self.cliff(s)
+        } else if cliff
             || s.high > self.m.woods + 22.0 * self.ragged.rough(s.x + 500.0, s.z, 3) - 10.0 * s.open
         {
             Skin::Rock
@@ -108,13 +109,14 @@ impl<'a> Cover<'a> {
     fn rock(&self, s: &Spot) -> Rgb {
         let t = if self.m.table > 0.0 {
             // The layers of a table mountain lie level.
-            0.5 + 0.9 * self.bands.rough(s.x * 0.25, s.high * 1.4, 2)
-                + 0.25 * self.crack.at(s.x * 0.5, s.high * 0.3)
+            0.5 + 0.9 * self.bands.cells(7).rough(s.x, s.high * 1.4, 2)
+                + 0.25 * self.crack.cells(210).at(s.x, s.high * 0.3)
         } else if self.m.firs.1 > 0.0 {
             // Pale rock among dark firs would glare, so it keeps to its darker layers.
-            0.30 + 0.35 * self.crack.at(s.x, s.high * 0.4) + 0.25 * self.jag.at(s.x * 0.2, s.high)
+            0.30 + 0.35 * self.crack.at(s.x, s.high * 0.4) + 0.25 * self.jag.cells(18).at(s.x, s.high)
         } else {
-            smooth(-0.35, 0.45, self.bands.rough(s.x * 0.5, s.high + 0.06 * s.x, 2))
+            let dip = 14.0 * self.ragged.cells(5).at(s.x, 7.0);
+            smooth(-0.35, 0.45, self.bands.cells(13).rough(s.x, s.high + dip, 2))
         };
         mix(self.m.rock[0], self.m.rock[1], t.clamp(0.0, 1.0))
     }
@@ -124,8 +126,8 @@ impl<'a> Cover<'a> {
         if self.m.table > 0.0 || self.m.firs.1 <= 0.0 {
             return 1.0;
         }
-        let cleft = smooth(-0.05, -0.40, self.crack.rough(s.x * 0.7, s.high * 0.5, 2));
-        let ledge = self.jag.rough(s.x * 0.35, s.high * 1.6, 2);
+        let cleft = smooth(-0.05, -0.40, self.crack.cells(294).rough(s.x, s.high * 0.5, 2));
+        let ledge = self.jag.cells(32).rough(s.x, s.high * 1.6, 2);
         0.94 - 0.36 * cleft + 0.22 * ledge
     }
     fn light(&self, s: &Spot, v: f32) -> f32 {
@@ -141,7 +143,18 @@ impl<'a> Cover<'a> {
         };
         let worn = if soft { self.light(s, 0.86) } else { 1.05 * self.worn(s) };
         let on = |v: f32| (v * worn + rough * fine).clamp(0.0, 1.0);
-        Dab { own, west: on(s.west), east: on(s.east), snow: if leaf > 0.0 { 0.8 } else { 1.0 }, leaf }
+        // Snow does not hold on an upright wall, only on its ledges and in its gullies. Else a white mountain has no face.
+        // The ledges rise and fall and whole ribs stand bare, else they would lie there in rows.
+        let held = if leaf > 0.0 {
+            0.8
+        } else if self.cliff(s) {
+            let ledge = self.bands.rough(s.x, s.high * 1.2 + 12.0 * self.ragged.at(s.x * 2.0, s.high), 2);
+            let bare = self.ragged.rough(s.x + 900.0, s.high * 0.7, 2);
+            (0.36 + 0.75 * ledge - 0.9 * bare - 0.7 * s.open).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Dab { own, west: on(s.west), east: on(s.east), snow: held, leaf }
     }
 }
 
@@ -216,7 +229,8 @@ fn firs(c: &mut Canvas, g: &Ground, cover: &Cover) {
                 own,
                 west: w * (0.22 + 1.35 * gw),
                 east: e * (0.22 + 1.35 * ge),
-                snow: 0.8,
+                // Some shook it off, so that a white wood keeps its depth.
+                snow: if dice * 23.0 % 1.0 < 0.28 { 0.50 } else { 0.8 },
                 leaf: 0.3,
             });
         },

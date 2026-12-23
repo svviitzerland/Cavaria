@@ -27,6 +27,10 @@ fn view_of(k: i32) -> View {
 fn wander(y: f32, s: f32) -> f32 {
   return (vnoise(vec2f(y * 0.021, s)) - 0.5) * 22.0 + (vnoise(vec2f(y * 0.11, s + 5.0)) - 0.5) * 5.0;
 }
+// Nothing lies level down here: how far floors and roofs rise and sink along `x`.
+fn rolling(x: f32, s: f32) -> f32 {
+  return (vnoise(vec2f(x * 0.012, s + 60.0)) - 0.5) * 44.0 + (vnoise(vec2f(x * 0.07, s + 63.0)) - 0.5) * 9.0;
+}
 // Rock shelves, one to a storey. `t` is how far below the top of the storey a spot lies.
 fn shelf(x: f32, up: f32, seed: f32, thick: f32) -> vec3f {
   let lift = (vnoise(vec2f(x * 0.013, seed)) - 0.5) * 34.0 + (vnoise(vec2f(x * 0.09, seed + 2.0)) - 0.5) * 6.0;
@@ -74,7 +78,10 @@ fn v_crystals(q: vec2f, n: f32) -> vec3f {
   let rh = mix(170.0, 250.0, n); let cw = mix(34.0, 66.0, n);
   let row = floor(q.y / rh); let f = q.y - row * rh;
   let i0 = floor(q.x / cw);
+  // The shelf of this storey, and what hangs down of the one above.
   var r = shelf(q.x, rh - f - 22.0, row + n * 9.0, 40.0);
+  let over = shelf(q.x, -f - 22.0, row - 1.0 + n * 9.0, 40.0);
+  if (over.x > 0.0) { r = over; }
   for (var j = -1; j <= 1; j++) {
     let i = i0 + f32(j);
     for (var k = 0; k < 2; k++) {
@@ -95,7 +102,10 @@ fn v_caps(q: vec2f, n: f32) -> vec3f {
   let rh = mix(150.0, 230.0, n); let cw = mix(56.0, 110.0, n);
   let row = floor(q.y / rh); let f = rh - (q.y - row * rh) - 20.0;
   let i0 = floor(q.x / cw);
+  // The shelf of this storey, and what hangs down of the one above.
   var r = shelf(q.x, f, row + 3.0 + n * 9.0, 34.0);
+  let over = shelf(q.x, f - rh, row + 2.0 + n * 9.0, 34.0);
+  if (over.x > 0.0) { r = over; }
   for (var j = -1; j <= 1; j++) {
     let i = i0 + f32(j);
     let a = h1(i, row * 5.0 + n); let b = h1(i, row * 5.0 + 1.0 + n);
@@ -157,8 +167,8 @@ fn v_basalt(q: vec2f, n: f32) -> vec3f {
   let top = rh * (0.62 - 0.52 * vnoise(vec2f(i * mix(0.13, 0.17, n), row * 3.0 + n))) - a * 12.0;
   let foot = rh * (0.74 + 0.20 * vnoise(vec2f(i * 0.21, row * 3.0 + 9.0))) + a * 14.0;
   // Streams of fire, from under one block down behind the next.
-  let sx = floor(q.x / 210.0);
-  let sd = abs(q.x - (sx + 0.2 + 0.6 * h1(sx, row + 14.0 + n)) * 210.0 - wander(q.y, sx) * 0.15);
+  let sx = floor(q.x / 210.0); let source = select(row, row - 1.0, f < rh * 0.68);
+  let sd = abs(q.x - (sx + 0.2 + 0.6 * h1(sx, source + 14.0 + n)) * 210.0 - wander(q.y, sx) * 0.15);
   let run = select(0.0, 1.0, sd < mix(1.2, 2.4, n)) * (0.55 + 0.45 * step(0.4, vnoise(vec2f(sx, q.y / 12.0 - g.time * 1.6))));
   let hot = run * 0.42 + exp(-sd / 13.0) * 0.05;
   if (f > top && f < foot) {
@@ -256,38 +266,36 @@ fn v_threads(q: vec2f, n: f32) -> vec3f {
   return r;
 }
 
-// The Salt Halls: white cubes grown over each other into steps and towers.
+// The Salt Halls: pillars left standing between wide halls, broad at the head and at the foot. Their white and grey
+// beds are folded like cloth.
 fn v_salt(q: vec2f, n: f32) -> vec3f {
-  let rh = mix(150.0, 230.0, n); let s = mix(11.0, 20.0, n);
-  let row = floor(q.y / rh); let f = q.y - row * rh;
-  var r = vec3f(0.0);
-  // Two ranks of blocks, the smaller ones in front.
-  for (var k = 0; k < 2; k++) {
-    let e = s * select(1.9, 1.0, k == 1);
-    let i = floor(q.x / e);
-    let v = vnoise(vec2f(i * 0.19 * select(1.6, 1.0, k == 1), row * 4.0 + n + f32(k) * 6.0));
-    let w = vnoise(vec2f(i * 0.23, row * 4.0 + 20.0 + n + f32(k) * 6.0));
-    let up = floor(rh * (0.10 + select(0.50, 0.26, k == 1) * v * v * 1.7) / e) * e;
-    let down = floor(rh * select(0.34, 0.12, k == 1) * w * w / e) * e;
-    let below = rh - f;
-    if (below < up || f < down) {
-      let c = vec2f(fract(q.x / e), fract(select(f, below, below < up) / e));
-      // Each block has a lit top and one lit side.
-      let edge = select(below > up - 2.0, false, f < down);
-      var tone = select(-0.45, 0.25, c.x < 0.52);
-      if (c.x < 0.06 || c.y < 0.06) { tone = -0.8; }
-      if (edge) { tone = 1.0; }
-      r = vec3f(1.0, tone, 0.0);
-    }
+  let rh = mix(150.0, 236.0, n); let cw = mix(84.0, 164.0, n);
+  let y = q.y + rolling(q.x, n + 3.0);
+  let row = floor(y / rh); let f = y - row * rh;
+  let v = abs(f / rh * 2.0 - 1.0); // 0 half way up, 1 at floor and roof
+  let i0 = floor(q.x / cw);
+  // How far the next salt is.
+  var gap = (1.0 - v) * rh * 0.5 - 5.0 - 20.0 * vnoise(vec2f(q.x / 47.0, row * 2.0 + select(0.0, 1.0, f > rh * 0.5)));
+  for (var j = -1; j <= 1; j++) {
+    let i = i0 + f32(j);
+    let a = h1(i, row + 33.0 + n);
+    let waist = select(0.0, 0.05 + 0.15 * a, a > 0.35);
+    let at = (i + 0.3 + 0.4 * h1(i, row + 8.0)) * cw + (a - 0.6) * 0.35 * (f - rh * 0.5);
+    gap = min(gap, abs(q.x - at) - cw * (waist + 0.24 * v * v * v * v));
   }
-  return r;
+  gap += (vnoise(q / 9.0) - 0.5) * 5.0;
+  if (gap > 0.0) { return vec3f(0.0); }
+  let fold = q.y + 90.0 * vnoise(q / vec2f(84.0, 110.0) + n * 7.0) + 12.0 * vnoise(q / 21.0) + q.x * 0.12;
+  let bed = h1(floor(fold / mix(5.0, 8.5, n)), 5.0 + n);
+  return vec3f(1.0, select(mix(-0.6, 0.5, bed), 0.9, gap > -1.6 && f > rh * 0.5), 0.0);
 }
 
 // The Stonewood: a forest turned to stone, trunk behind trunk, its boughs meeting overhead.
 fn v_trunks(q: vec2f, n: f32) -> vec3f {
   let cw = mix(48.0, 108.0, n); let rh = mix(210.0, 330.0, n);
   let i0 = floor(q.x / cw);
-  let row = floor(q.y / rh); let f = q.y - row * rh;
+  let y = q.y + rolling(q.x, n);
+  let row = floor(y / rh); let f = y - row * rh;
   // Leaves of stone, in heavy shelves.
   let crown = vnoise(vec2f(q.x / mix(24.0, 40.0, n), q.y / mix(11.0, 17.0, n))) + 0.30 * vnoise(q / 6.0);
   let deep = 1.0 - f / (rh * 0.42);
@@ -357,9 +365,12 @@ fn v_engine(q: vec2f, n: f32) -> vec3f {
 // The Frost Hollows: columns of ice, narrow in the waist, and icicles in rows.
 fn v_ice(q: vec2f, n: f32) -> vec3f {
   let rh = mix(150.0, 236.0, n); let cw = mix(46.0, 94.0, n);
-  let row = floor(q.y / rh); let v = fract(q.y / rh);
+  let y = q.y + rolling(q.x, n + 7.0);
+  let row = floor(y / rh); let v = fract(y / rh);
   let i0 = floor(q.x / cw);
-  var r = vec3f(0.0);
+  // Floor and roof of each storey.
+  let edge = 4.0 + 13.0 * vnoise(vec2f(q.x / 37.0, row + 2.0 + n));
+  var r = vec3f(select(0.0, 1.0, min(v, 1.0 - v) * rh < edge), -0.3, 0.0);
   for (var j = -1; j <= 1; j++) {
     let i = i0 + f32(j);
     let a = h1(i, row + n * 5.0);
@@ -376,8 +387,8 @@ fn v_ice(q: vec2f, n: f32) -> vec3f {
   }
   let s = mix(7.0, 12.0, n); let k = floor(q.x / s);
   let long = rh * 0.34 * pow(h1(k, row + 80.0 + n), 2.0) + 7.0;
-  let f = v * rh;
-  if (f < long && abs(fract(q.x / s) - 0.5) < 0.5 * (1.0 - f / long)) { r = vec3f(1.0, 0.5, 0.0); }
+  let f = v * rh - edge;
+  if (f > 0.0 && f < long && abs(fract(q.x / s) - 0.5) < 0.5 * (1.0 - f / long)) { r = vec3f(1.0, 0.5, 0.0); }
   return r;
 }
 

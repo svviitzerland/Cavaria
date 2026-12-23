@@ -1,4 +1,5 @@
 //! Shots of the endless mountain: its rock, places, creatures and further lands.
+use crate::gfx::camera::level;
 use crate::shot::{Studio, go_climate};
 use crate::sim::body::Body;
 use crate::sim::db::{BiomeId, creature, db, tile, tile_def};
@@ -91,22 +92,38 @@ fn hall(biome: &str, g: &mut Game, s: &mut Studio) {
     }
 }
 
-/// Sets up one of these scenes. False when the name is not one of them.
+/// Sets up one of these scenes. False when the name is not one of them. The part of the day can follow the name:
+/// `land7:0.8` is the ash fields at night.
 pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
+    let (name, hour) = name.split_once(':').unwrap_or((name, "0.3"));
+    let Ok(hour) = hour.parse() else { return false };
     let num = |p: &str| name.strip_prefix(p).and_then(|n| n.parse::<i32>().ok());
-    g.time = 0.3;
+    g.time = hour;
     if let Some(d) = num("border") {
         // `d` tiles east of the first border in the east, less ten tens: border10 is right on it.
         let home = g.world.hearth.0;
         let edge = (home..home + 2000).find(|&x| g.world.climate_at(x) != g.world.climate_at(home));
         let x = edge.unwrap_or(home) + (d - 10) * 10;
         stand(g, s, x, g.world.surface_at(x) - 1);
-        g.time = 0.3;
+        g.time = hour;
         s.run(g, 2.0, &look(g, vec2(3.0, 0.0)));
+        return true;
+    }
+    if let "valley" | "hill" = name {
+        // The place near home that lies deepest below the land around it, or highest above.
+        let (home, side) = (g.world.hearth.0, if name == "hill" { 1.0 } else { -1.0 });
+        let over = |x: i32| side * (level(&g.world, f64::from(x), 48) - f64::from(g.world.surface_at(x)));
+        let best = (home - 400..home + 400).step_by(3).max_by(|&a, &b| over(a).total_cmp(&over(b)));
+        let x = best.unwrap_or(home);
+        stand(g, s, x, g.world.surface_at(x) - 1);
+        s.run(g, 3.0, &look(g, vec2(3.0, 0.0)));
         return true;
     }
     if let Some(c) = num("land") {
         go_climate(g, s, c as u8);
+        // On a dry day, to see far.
+        let w = &mut g.ext.nature.weather;
+        (w.rain, w.fog, w.storm) = (0.0, 0.0, false);
         s.run(g, 3.0, &look(g, vec2(3.0, 0.0)));
         return true;
     }

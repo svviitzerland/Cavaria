@@ -253,18 +253,6 @@ impl Frame {
         let (x0, y0) = ((origin.x / PX).floor() as i32 - 1, (origin.y / PX).floor() as i32 - 1);
         let (nx, ny) = ((res.x / PX) as i32 + 3, (res.y / PX) as i32 + 3);
 
-        self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
-        self.tiles(&g.world, at, x0, y0, nx, ny, fx.time);
-        self.steam(g, at, (x0, y0, nx, ny), fx.time);
-        self.falling(g, fx.time);
-        self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
-        self.things(g, at, fx, player, ov);
-        self.arrivals(at, fx);
-        fx.draw(at.white, &mut self.world, &mut self.glow);
-        if let Some((x, y)) = ov.target {
-            self.frame(at.white, x, y, 1, 1, [255, 236, 190, 110]);
-        }
-
         let day = g.daylight();
         let t = g.time;
         let n = g.night_start();
@@ -289,6 +277,21 @@ impl Frame {
                     g.world.see(x, y);
                 }
             }
+        }
+
+        // The light knows which holes are closed.
+        let light = std::mem::take(&mut self.light);
+        self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
+        self.tiles(&g.world, at, &light, (x0, y0, nx, ny), fx.time);
+        self.light = light;
+        self.steam(g, at, (x0, y0, nx, ny), fx.time);
+        self.falling(g, fx.time);
+        self.marks(g, at, x0, y0, nx, ny, ov, fx.time);
+        self.things(g, at, fx, player, ov);
+        self.arrivals(at, fx);
+        fx.draw(at.white, &mut self.world, &mut self.glow);
+        if let Some((x, y)) = ov.target {
+            self.frame(at.white, x, y, 1, 1, [255, 236, 190, 110]);
         }
 
         let ground = level(&g.world, cam.exact().x, 48);
@@ -472,13 +475,20 @@ impl Frame {
         v
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn tiles(&mut self, w: &World, at: &Atlas, x0: i32, y0: i32, nx: i32, ny: i32, time: f32) {
-        // Background walls.
-        let filled = |x: i32, y: i32| w.wall(x, y) != 0 || w.solid(x, y);
+    fn tiles(&mut self, w: &World, at: &Atlas, light: &Light, view: (i32, i32, i32, i32), time: f32) {
+        let (x0, y0, nx, ny) = view;
+        // Background walls. The first rows under the turf have none, for a pit to show the sky. In a hole that is
+        // closed all round one sees the earth of the rows below, as far as under the worn edge of the turf over it.
+        let wall = |x: i32, y: i32| match w.wall(x, y) {
+            0 if light.earth(x, y) || light.earth(x, y + 1) && w.solid(x, y) => {
+                (y + 1..y + 5).map(|y| w.wall(x, y)).find(|&b| b != 0).unwrap_or(0)
+            }
+            b => b,
+        };
+        let filled = |x: i32, y: i32| wall(x, y) != 0 || w.solid(x, y);
         for y in y0..y0 + ny {
             for x in x0..x0 + nx {
-                let b = w.wall(x, y);
+                let b = wall(x, y);
                 if b == 0 || w.opaque(x, y) && self.buried(w, x, y) {
                     continue;
                 }

@@ -95,6 +95,30 @@ impl Sprite {
         }
         self
     }
+    /// The wind bends it: its top stands `by` art pixels further to the east, its foot stays where it is.
+    pub fn blown(self, by: f32) -> Self {
+        let far = by.abs().ceil() as i32;
+        let mut s = Self {
+            w: self.w + 2 * far,
+            h: self.h,
+            foot: (self.foot.0 + far, self.foot.1),
+            px: vec![(f32::MIN, Dab::default()); ((self.w + 2 * far) * self.h) as usize],
+        };
+        for y in 0..self.h {
+            let up = ((self.foot.1 - y) as f32 / self.foot.1.max(1) as f32).max(0.0);
+            let to = far + (by * up.powf(1.6)).round() as i32;
+            let (from, at) = ((y * self.w) as usize, (y * s.w + to) as usize);
+            s.px[at..at + self.w as usize].copy_from_slice(&self.px[from..from + self.w as usize]);
+        }
+        s
+    }
+    /// In the wind only the upper side of its boughs keeps snow.
+    pub fn shaken(mut self) -> Self {
+        for (_, d) in &mut self.px {
+            d.snow *= 0.62;
+        }
+        self
+    }
     pub fn put(&mut self, i: usize, z: f32, d: Dab) {
         if z > self.px[i].0 {
             self.px[i] = (z, d);
@@ -472,27 +496,27 @@ fn skin(bark: Bark, u: f32, way: f32, r: f32, y: f32, tall: f32, seed: u32) -> (
 #[derive(Clone, Copy)]
 pub struct Habit {
     /// Where the crown begins, and half its width.
-    stem: (f32, f32),
-    wide: (f32, f32),
+    pub stem: (f32, f32),
+    pub wide: (f32, f32),
     /// Where the crown is widest (0 below, 1 on top), and how pointed it is (0.5 round, 1 a cone on both ends).
-    waist: f32,
-    point: f32,
+    pub waist: f32,
+    pub point: f32,
     /// How many boughs, how large one is against half the width of the crown, how many clumps it carries.
-    boughs: (f32, f32),
-    bough: f32,
-    clumps: f32,
+    pub boughs: (f32, f32),
+    pub bough: f32,
+    pub clumps: f32,
     /// Size of a clump against the height of the tree, and how flat it is.
-    clump: f32,
-    flat: f32,
+    pub clump: f32,
+    pub flat: f32,
     /// How far up the trunk goes on through the crown, how crooked wood grows, how far the tree leans.
-    leader: f32,
-    crook: f32,
-    lean: f32,
+    pub leader: f32,
+    pub crook: f32,
+    pub lean: f32,
     /// Half the thickness of the trunk.
-    trunk: f32,
-    bark: Bark,
+    pub trunk: f32,
+    pub bark: Bark,
     /// How much light a clump keeps back.
-    thick: f32,
+    pub thick: f32,
 }
 
 pub const OAK: Habit = Habit {
@@ -581,6 +605,42 @@ pub const DEAD: Habit = Habit {
     trunk: 0.030,
     bark: Bark::Dead,
     thick: 0.0,
+};
+/// A stone pine at the last height where trees stand: short, thick, dense, with a top that storms have broken.
+pub const ARVE: Habit = Habit {
+    stem: (0.14, 0.34),
+    wide: (0.20, 0.32),
+    waist: 0.46,
+    point: 0.62,
+    boughs: (8.0, 12.0),
+    bough: 0.44,
+    clumps: 6.0,
+    clump: 0.050,
+    flat: 0.62,
+    leader: 0.92,
+    crook: 1.5,
+    lean: 0.10,
+    trunk: 0.036,
+    bark: Bark::Pine,
+    thick: 0.80,
+};
+/// A dwarf pine that creeps over the ground, wider than it is high.
+pub const CREEPER: Habit = Habit {
+    stem: (0.02, 0.10),
+    wide: (0.85, 1.45),
+    waist: 0.30,
+    point: 0.5,
+    boughs: (7.0, 12.0),
+    bough: 0.40,
+    clumps: 7.0,
+    clump: 0.10,
+    flat: 0.62,
+    leader: 0.4,
+    crook: 1.0,
+    lean: 0.3,
+    trunk: 0.05,
+    bark: Bark::Pine,
+    thick: 0.7,
 };
 /// Hazel, elder and other shrubs: many stems, leaves down to the ground.
 pub const BUSH: Habit = Habit {

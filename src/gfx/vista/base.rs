@@ -52,6 +52,10 @@ impl Noise {
     pub const fn new(across: i32, tall: f32, seed: u32) -> Self {
         Self { across, tall, seed }
     }
+    /// The same noise with another number of cells over the strip. Read at a fraction of `x` it would not come back to itself.
+    pub const fn cells(self, across: i32) -> Self {
+        Self { across, ..self }
+    }
     pub fn at(&self, x: f32, y: f32) -> f32 {
         const TO: [(f32, f32); 8] = [
             (1.0, 0.0),
