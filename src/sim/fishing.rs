@@ -293,6 +293,7 @@ impl Fight {
     fn choose(&self) -> Mood {
         let m = self.of().moods;
         let mut w = [m.0, m.1, m.2, m.3, m.4, m.5, m.6];
+        w[Mood::Jump as usize] += self.tempted();
         // Never the same twice running, and after three hard ones it must breathe.
         w[self.mood as usize] = 0.0;
         if self.sta < 0.4 {
@@ -1157,8 +1158,9 @@ impl Game {
         if self.frozen_in(&line) {
             return;
         }
-        // Floating: ride the top of the water.
-        let mut y = by;
+        // Floating: ride the top of the water. A float that trembles may be a hair above it.
+        let (_, mut y) = super::icefish::cell(line.bobber);
+        let by = y;
         while self.world.liquid(bx, y - 1).0 > 0 && y > by - 4 {
             y -= 1;
         }

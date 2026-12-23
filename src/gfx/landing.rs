@@ -478,7 +478,7 @@ pub(super) fn held(r: &mut Rig, at: &Atlas, c: &Held, h: &Hands) {
         s.nose = r.turned(s.nose);
     }
     if data().fish.iter().any(|f| f.id == c.it) {
-        fish(r.out, at, c.it, &s);
+        fish(r.out, at, c.it, &s, None);
     } else {
         let mid = (s.at - Vec2::from_angle(s.nose) * s.long * 0.5).round();
         let l = Look { rot: c.flies.map_or(0.0, |_| s.nose), ..Look::default() };

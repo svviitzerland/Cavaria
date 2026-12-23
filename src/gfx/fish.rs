@@ -2,9 +2,11 @@
 //! it holds itself tells its mood: stretched out and fast, nose down, or on its side and spent.
 use super::angling::shade;
 use super::atlas::Atlas;
+use super::camera::PX;
 use super::renderer::{Batch, Look};
 use crate::sim::db::{ItemId, item};
 use crate::sim::rng::hash2;
+use crate::sim::world::{FULL, World};
 use glam::{Vec2, vec2};
 use std::collections::BTreeMap;
 
@@ -188,10 +190,24 @@ fn fill(id: ItemId, f: &Swim) -> Skin {
     out
 }
 
+/// Leaves only what shows of it in this place. Nothing does behind ground or ice, and a shape in the murk is nowhere
+/// but in the water, or whatever else it swims in.
+fn seen(skin: &mut Skin, w: &World, murky: bool) {
+    let tile = PX as i32;
+    skin.retain(|&(y, x), _| {
+        let (cx, cy) = (x.div_euclid(tile), y.div_euclid(tile));
+        let level = i32::from(w.liquid(cx, cy).0) * tile / i32::from(FULL);
+        if murky { level >= tile - y.rem_euclid(tile) } else { !w.solid(cx, cy) }
+    });
+}
+
 /// Draws the fish. In the air it has the dark edge everything in the world has, under the water it is a shape
 /// in the murk.
-pub(super) fn fish(out: &mut Batch, at: &Atlas, id: ItemId, f: &Swim) {
-    let skin = fill(id, f);
+pub(super) fn fish(out: &mut Batch, at: &Atlas, id: ItemId, f: &Swim, w: Option<&World>) {
+    let mut skin = fill(id, f);
+    if let Some(w) = w {
+        seen(&mut skin, w, f.murk > 0.0);
+    }
     if f.murk <= 0.0 {
         for &(y, x) in skin.keys() {
             for (dy, dx) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
@@ -227,7 +243,47 @@ pub(super) fn fish(out: &mut Batch, at: &Atlas, id: ItemId, f: &Swim) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::db::tile;
     use crate::sim::fishing::data;
+
+    /// A shape under water shows in the water and nowhere else: not over the bank, the bed or the ice, nor over the
+    /// surface. One in the air is only hidden by what is solid.
+    #[test]
+    fn a_shape_shows_only_in_the_water() {
+        let mut w = World::empty(1);
+        w.insert((0, 0), crate::sim::world::Region::empty());
+        for x in 0..8 {
+            w.put(x, 8, tile::SAND);
+            w.set_liquid(x, 7, FULL, false);
+            w.set_liquid(x, 6, 50, false);
+        }
+        w.put(3, 7, tile::SAND);
+        w.put(6, 6, tile::LAKE_ICE);
+        let tile = PX as i32;
+        for (x, y) in [(3, 7), (2, 7), (5, 8), (6, 6), (2, 6), (4, 5)] {
+            let mouth = vec2((x * tile) as f32 + 9.0, (y * tile) as f32 + 6.0);
+            let f = Swim { at: mouth, long: 26.0, murk: 0.8, ..Swim::default() };
+            let all = fill(item::MUDCAT, &f);
+            let show = |murky: bool| {
+                let mut s = all.clone();
+                seen(&mut s, &w, murky);
+                s
+            };
+            let cell = |p: &(i32, i32)| (p.1.div_euclid(tile), p.0.div_euclid(tile));
+            for p in show(true).keys() {
+                let (cx, cy) = cell(p);
+                assert!(
+                    cy == 7 && cx != 3 || cy == 6 && cx != 6 && p.0.rem_euclid(tile) >= 8,
+                    "{x} {y}: {p:?}"
+                );
+            }
+            assert!(show(false).keys().all(|p| !w.solid(cell(p).0, cell(p).1)));
+            assert!(
+                (x, y) != (2, 7) || show(true).len() > all.len() / 3,
+                "nothing is left of it in the water"
+            );
+        }
+    }
 
     /// However it bends and turns it stays one body of about the same size, and on its side it
     /// shows its pale belly.

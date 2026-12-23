@@ -7,12 +7,14 @@
 //! to the bait has to be told.
 use super::body::{Body, DT};
 use super::db::{ItemId, ItemKind, item_def, tile, tile_def};
-use super::fishing::{Fight, WINDOW, data};
+use super::fishing::{Fight, Mood, WINDOW, data};
 use super::game::{Fx, Game, Sfx, tile_center};
 use super::ice::{DRILL, HOLE_WIDE, is_ice};
+use super::kin::{Kin, Task};
 use super::nature::Line;
 use super::path::P;
 use super::rng::hash2;
+use super::stage::roll;
 use super::world::World;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
@@ -27,11 +29,16 @@ pub const ROAM: f32 = 6.5;
 const SNAG: f32 = 0.85;
 const AWAY: f32 = 1.6;
 /// What a second of hard sawing at the rim takes off a line, and how much less a worn out one holds.
-const WEAR: f32 = 0.07;
+const WEAR: f32 = 0.3;
 const WORN: f32 = 0.4;
+/// How much likelier a leap is with another hole in reach, and how often it is that one a fish makes for.
+const TEMPTS: f32 = 2.0;
+const OTHER: f32 = 0.6;
 /// Ticks between two blows at the rim, and columns a friend gets through in a second.
 const BLOW: u64 = 24;
 const FRIEND: f32 = 0.25;
+/// Ticks between two calls for a friend, while nobody has come.
+const CALLS: u64 = 90;
 /// Columns a school of small ones is under, and how often in a day it moves on.
 const SCHOOL: i32 = 9;
 const PASSES: f64 = 9.0;
@@ -103,7 +110,7 @@ pub struct Under {
 }
 
 /// The tile a float is in.
-fn cell(at: Vec2) -> P {
+pub(super) fn cell(at: Vec2) -> P {
     (at.x.floor() as i32, (at.y + 0.1).floor() as i32)
 }
 
@@ -146,7 +153,8 @@ impl Line {
         match self.bite() {
             _ if self.wait >= 0.0 => bob,
             Bite::Tug => bob + 0.35,
-            Bite::Tremble => (t * 0.9).sin() * 0.06,
+            // Never higher than the water lets it.
+            Bite::Tremble => (t * 0.9).sin() * 0.06 + 0.02,
             Bite::Still => 0.05,
         }
     }
@@ -176,10 +184,14 @@ impl Fight {
     pub fn snags(&self) -> bool {
         self.under > 0 && self.ice.wide < self.needs()
     }
-    /// It has hung below a hole too small for it, and whoever holds the rod knows. From then on the right mouse button is
-    /// for the ice, also while the fish is off again for a moment, and never lets go of the line.
+    /// It has hung below a hole too small for it, and whoever holds the rod knows.
     pub fn snagged(&self) -> bool {
         self.snags() && self.ice.told
+    }
+    /// From then on the right mouse button is for the ice, and never lets go of the line again: the blow after the one
+    /// that made the hole wide enough must not cost the fish.
+    pub(super) fn keeps_hold(&self) -> bool {
+        self.under > 0 && self.ice.told
     }
     /// The tension at which the line goes. The rim wears it down.
     pub fn holds(&self) -> f32 {
@@ -201,11 +213,21 @@ impl Fight {
         let aside = self.off.abs() * (self.dist / self.start).min(1.0) - f32::from(self.ice.wide) * 0.5;
         (aside / 2.0).clamp(0.0, 1.0) * ((self.ten - 0.3) / 0.5).clamp(0.0, 1.0)
     }
-    /// The opening it makes for when it wants out, as a place aside: its own hole, or another one that is nearer.
+    /// The opening it makes for when it wants out, as a place aside: its own hole, or another one, if that is nearer or
+    /// it has set its mind on it.
     pub(super) fn way_up(&self) -> f32 {
         let there = f32::from(self.ice.other) / (self.dist / self.start).clamp(0.05, 1.0);
-        let nearer = self.ice.other != 0 && (self.off - there).abs() < self.off.abs();
-        if nearer && there.abs() <= ROAM { there } else { 0.0 }
+        if self.ice.other == 0 || there.abs() > ROAM {
+            return 0.0;
+        }
+        // The same answer from the moment it shows that it will leap until it is down again.
+        let leap = i32::from(self.n) + i32::from(self.mood != Mood::Jump);
+        let wants = roll(self.seed, leap * 16 + 8) < OTHER;
+        if wants || (self.off - there).abs() < self.off.abs() { there } else { 0.0 }
+    }
+    /// What another hole near by adds to its wish to leap.
+    pub(super) fn tempted(&self) -> f32 {
+        if self.under > 0 && self.ice.other != 0 { TEMPTS } else { 0.0 }
     }
     /// What the ice does in a step: the rim wears the line, and a fish too big for its hole stays below it.
     pub(super) fn under_ice(&mut self) {
@@ -344,9 +366,9 @@ impl Game {
 
     // ---- too big for the hole ------------------------------------------------------------------------------------
 
-    /// Has the fish on this person's line got a hole that is too small for it?
-    pub(super) fn snagged(&self) -> bool {
-        self.ext.nature.line.and_then(|l| l.fight).is_some_and(|f| f.snagged())
+    /// Is the right mouse button of this person for the ice, and not for letting go of the fish?
+    pub(super) fn keeps_hold(&self) -> bool {
+        self.ext.nature.line.and_then(|l| l.fight).is_some_and(|f| f.keeps_hold())
     }
     /// One tick of a fight from the side of the ice: how wide the hole is by now, and who makes it wider.
     pub(super) fn below_ice(&mut self, f: &mut Fight) {
@@ -355,16 +377,25 @@ impl Game {
             let at = f.hook - vec2(0.0, 2.4);
             self.say(at, "Too big for the hole! Right mouse to widen it", [255, 226, 150]);
             self.fx_at(Sfx::IceCrack, f.hook);
-            self.call_haulers(true);
         }
         if !f.snagged() {
             return;
+        }
+        // Whoever was busy a moment ago may have a hand free now.
+        if f.help == 0 && self.tick.is_multiple_of(CALLS) && !self.helper_comes() {
+            self.call_haulers(true);
         }
         let own = if f.ice.chop { self.hews() } else { 0.0 };
         let pace = own + f32::from(f.help) * FRIEND;
         if pace > 0.0 && self.tick.is_multiple_of(BLOW) {
             self.hew(f.hook, pace * BLOW as f32 * DT);
         }
+    }
+    /// Is somebody on the way to stand behind the angler?
+    fn helper_comes(&self) -> bool {
+        let me = self.player.body.tile();
+        let to = |k: &Kin| k.route.last().is_some_and(|p| (p.0 - me.0).abs() <= 2 && p.1 == me.1);
+        self.kin.iter().any(|k| k.task == Task::Walk && !k.arrived() && to(k))
     }
     /// Columns of ice a second with the best thing in the pack, one hand on the rod. Boots will do.
     fn hews(&self) -> f32 {
@@ -429,7 +460,7 @@ impl Game {
 mod tests {
     use super::*;
     use crate::sim::db::item;
-    use crate::sim::fishing::{Mood, Turned};
+    use crate::sim::fishing::Turned;
     use crate::sim::game::DAY_SECS;
     use crate::sim::inv::Stack;
     use crate::sim::path;
@@ -704,7 +735,7 @@ mod tests {
             for _ in 0..60 * 12 {
                 let i = hold(&g, at);
                 told += said(&mut g, &i, "Too big");
-                stuck += u32::from(g.snagged());
+                stuck += u32::from(g.keeps_hold());
                 keep(&mut g);
             }
             assert_eq!((told, wide(&g), g.ext.nature.fished), (1, 1, had), "giant {giant}: it came through");
@@ -732,12 +763,13 @@ mod tests {
         assert!(!g.kin[0].body.wet, "the helper went in");
     }
 
-    /// Plays a fish under ice of so many rows and says how it ended and how worn the line was.
-    fn play(seed: u32, other: i8, reads: bool) -> (Turned, f32, f32) {
+    /// Plays a fish under a hole so many columns wide and says how it ended, how worn the line was, and how near to
+    /// another hole it leapt.
+    fn play(seed: u32, wide: u8, other: i8, reads: bool) -> (Turned, f32, f32) {
         let n = data().fish.iter().position(|d| d.id == item::RIME_PIKE).expect("a pike");
         let mut f = Fight::new(n, data().fish[n].big * 1.2, 7.0, vec2(0.5, 0.0), seed);
         (f.lid, f.under, f.bank) = (true, 2, -1);
-        (f.ice.wide, f.ice.other) = (4, other);
+        (f.ice.wide, f.ice.other) = (wide, other);
         let mut near = f32::MAX;
         for t in 0..60 * 150 {
             let out = f.step(1.5);
@@ -762,17 +794,18 @@ mod tests {
     }
     #[test]
     fn the_rim_wears_the_line_and_care_saves_it() {
-        let run = |reads: bool| -> (usize, f32) {
-            let all: Vec<_> = (0..80).map(|s| play(s * 7 + 1, 0, reads)).collect();
+        let run = |wide: u8, reads: bool| -> (usize, f32) {
+            let all: Vec<_> = (0..80).map(|s| play(s * 7 + 1, wide, 0, reads)).collect();
             (
                 all.iter().filter(|a| a.0 == Turned::Landed).count(),
                 all.iter().map(|a| a.1).sum::<f32>() / all.len() as f32,
             )
         };
-        let (good, bad) = (run(true), run(false));
-        println!("landed and worn, with care {good:?}, without {bad:?}");
-        assert!(good.0 >= 52, "too hard for someone who reads it: {good:?}");
-        assert!(bad.0 < good.0 * 2 / 3 && bad.1 > good.1, "the rim is no matter: {good:?} {bad:?}");
+        let (good, bad, wider) = (run(2, true), run(2, false), run(4, false));
+        println!("landed and worn, with care {good:?}, without {bad:?}, without in a wide hole {wider:?}");
+        assert!(good.0 >= 70, "too hard for someone who reads it: {good:?}");
+        assert!(bad.0 * 2 < good.0 && bad.1 > good.1 * 2.0, "the rim is no matter: {good:?} {bad:?}");
+        assert!(wider.0 > bad.0 + 10, "a wider hole is no help: {bad:?} {wider:?}");
         // In open water there is no rim.
         let mut f = Fight::new(0, 3.0, 6.0, vec2(0.5, 0.0), 3);
         (f.off, f.ten) = (4.0, 0.9);
@@ -781,10 +814,12 @@ mod tests {
 
     #[test]
     fn it_may_come_up_in_another_hole() {
-        let near = |other: i8| (0..120).filter(|s| play(s * 3 + 2, other, false).2 < 0.4).count();
+        let near = |other: i8| (0..120).filter(|s| play(s * 3 + 2, 2, other, true).2 < 0.4).count();
         let (four, none) = (near(4), near(0));
-        println!("{four} of 120 leapt out of a hole four tiles off");
-        assert!((6..100).contains(&four), "{four}");
+        println!(
+            "{four} of 120 leapt out of a hole four tiles off, {none} out of their own where there is no other"
+        );
+        assert!((18..90).contains(&four), "{four}");
         assert!(none > 0, "and out of their own where there is no other");
         // The hole on the side it is on is found on the ground.
         let (mut g, k) = frozen(0);

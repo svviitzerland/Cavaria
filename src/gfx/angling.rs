@@ -360,9 +360,9 @@ impl Frame {
                 deep: if l.lava { [255, 236, 190] } else { [14, 24, 42] },
                 ..Swim::default()
             };
-            fish(out, at, f.def().id, &shape);
+            fish(out, at, f.def().id, &shape, Some(&g.world));
         }
-        fish(out, at, f.def().id, &swim);
+        fish(out, at, f.def().id, &swim, Some(&g.world));
     }
 }
 

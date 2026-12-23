@@ -1,6 +1,6 @@
 //! What the ice adds to a line on screen: it lies over the edge of its hole and never runs through the sheet, it frays
 //! where it saws at the rim, and in the dark water below somebody looks at the bait.
-use super::angling::{cord, trace};
+use super::angling::{cord, shade, trace};
 use super::arrive::smooth;
 use super::atlas::Atlas;
 use super::camera::PX;
@@ -18,8 +18,11 @@ use crate::sim::world::World;
 use glam::{Vec2, vec2};
 use std::f32::consts::PI;
 
-/// The colour of a shadow in the deep, and seconds before a bite that somebody comes near.
-const DEEP: [u8; 3] = [10, 20, 32];
+/// The colour of a shape right under the ice and of one far down, and the rows between the two.
+const DIM: [u8; 3] = [24, 50, 64];
+const DEEP: [u8; 3] = [8, 20, 30];
+const DOWN: f32 = 9.0;
+/// Seconds before a bite that somebody comes near.
 const COMES: f32 = 7.0;
 /// Seconds between two that pass an empty hole.
 const EVERY: f32 = 11.0;
@@ -139,19 +142,21 @@ pub(super) fn shavings(out: &mut Batch, at: &Atlas, p: Vec2, f: &Fight, t: f32) 
     }
 }
 
-/// A fish that is only a shadow, its mouth at a point and on its way somewhere. `near` is how clearly it is seen.
+/// A fish in the water under the ice whose lower edge is at `low`, its mouth at a point and on its way somewhere. Far
+/// off it is a shape in the colour of the deep, and the nearer it comes (`near`, 0 to 1) the better one sees who it is.
 fn shadow(
-    out: &mut Batch,
-    at: &Atlas,
+    (out, at, w): (&mut Batch, &Atlas, &World),
     (id, long): (ItemId, f32),
     (mouth, way): (Vec2, Vec2),
+    low: f32,
     t: f32,
     near: f32,
 ) {
     let nose = way.normalize_or(Vec2::X).to_angle();
-    let murk = 0.94 - 0.2 * near;
-    let swim = Swim { at: mouth, nose, long, beat: t * 7.0, wag: 0.28, murk, deep: DEEP, ..Swim::default() };
-    fish(out, at, id, &swim);
+    let deep = shade(DIM, DEEP, ((mouth.y - low) / (DOWN * PX)).clamp(0.0, 1.0));
+    let murk = 0.92 - 0.5 * near;
+    let swim = Swim { at: mouth, nose, long, beat: t * 7.0, wag: 0.28, murk, deep, ..Swim::default() };
+    fish(out, at, id, &swim, Some(w));
 }
 /// How long the shadow of a kind is, in pixels, and how many swim together.
 fn shape(n: u8) -> Option<(ItemId, f32, i32)> {
@@ -178,17 +183,23 @@ impl Frame {
         );
         let near = smooth(1.0 - l.wait.max(0.0) / COMES);
         let Some((id, long, many)) = l.who.filter(|_| near > 0.0).and_then(shape) else { return };
+        // It turns round where the water ends.
+        let (column, row) = ((hook.x / PX).floor() as i32, (hook.y / PX).floor() as i32);
+        let open = |s: i32| (1..=5).take_while(|d| g.world.liquid(column + s * d, row).0 > 50).count();
+        let [west, east] = [-1, 1].map(|s| open(s) as f32 * PX);
         for i in 0..many {
             let own = i as f32;
             let a = t * (1.5 - near * 0.7) + own * 1.9;
             let far = (1.0 - near) * 70.0 + 4.0 + own * 5.0;
-            let mut mouth = hook + vec2(a.cos() * far, a.sin() * far * 0.16 + own * 2.0);
+            let aside = a.cos() * far.min(if a.cos() < 0.0 { west } else { east });
+            let mut mouth = hook + vec2(aside, a.sin() * far * 0.16 + own * 2.0);
             let mut way = vec2(-a.sin(), a.cos() * 0.16);
             if l.wait < 0.0 && i == 0 {
                 (mouth, way) = (hook, vec2(1.0, -0.35));
             }
             mouth.y = mouth.y.clamp(r.low + 5.0, (bed - 4.0).max(r.low + 5.0));
-            shadow(&mut self.world, at, (id, long + own % 3.0), (mouth, way), t + own, near);
+            let kind = (id, long + own % 3.0);
+            shadow((&mut self.world, at, &g.world), kind, (mouth, way), r.low, t + own, near);
         }
     }
     /// Whoever stands at an open hole without a line sees who is about there: now and then one passes below.
@@ -217,7 +228,15 @@ impl Frame {
             let along = (u * 2.0 - 1.0) * 80.0 - own * 9.0;
             let y = (r.low + 9.0 + long * 0.3 + (own * 2.3).sin() * 5.0).min(bed - 5.0);
             let mouth = vec2((r.from + r.to) * 0.5 + along * way, y + (t + own).sin() * 1.5);
-            shadow(&mut self.world, at, (id, long), (mouth, vec2(way, 0.0)), t + own, (u * PI).sin() * 0.7);
+            let near = (u * PI).sin() * 0.7;
+            shadow(
+                (&mut self.world, at, &g.world),
+                (id, long),
+                (mouth, vec2(way, 0.0)),
+                r.low,
+                t + own,
+                near,
+            );
         }
     }
 }
