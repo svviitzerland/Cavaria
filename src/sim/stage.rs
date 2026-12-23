@@ -672,11 +672,14 @@ impl Game {
         if self.threatened(self.kin[i].body.pos) {
             return false;
         }
-        let mut odds: Vec<f32> = scenes().iter().map(|s| self.odds(i, s)).collect();
+        let near = self.mates(i, free);
+        // Nothing for more people than there are: the tries go to what can be played.
+        let fits = |s: &Scene| if s.cast > near.len() + 1 { 0.0 } else { self.odds(i, s) };
+        let mut odds: Vec<f32> = scenes().iter().map(fits).collect();
         // A few tries: the likeliest may find nobody to play with, or no room.
         for _ in 0..5 {
             let Some(n) = self.ext.life.dice().weighted(&odds) else { return false };
-            if self.cast(i, n, free) {
+            if self.cast(i, n, &near) {
                 return true;
             }
             odds[n] = 0.0;
@@ -719,8 +722,18 @@ impl Game {
         s.w * kind * mix * pair * if habit { 5.0 } else { 1.0 }
     }
 
+    /// Who else is free close to Kin `i`, the nearest first.
+    fn mates(&self, i: usize, free: &[usize]) -> Vec<usize> {
+        let me = self.kin[i].body.pos;
+        let off = |j: usize| (self.kin[j].body.pos - me).abs();
+        let near = |j: &usize| *j != i && off(*j).x < 14.0 && off(*j).y < 5.0;
+        let mut v: Vec<usize> = free.iter().copied().filter(near).collect();
+        v.sort_by(|x, y| off(*x).length().total_cmp(&off(*y).length()));
+        v
+    }
+
     /// Finds the rest of the cast and a place, and sends them there.
-    fn cast(&mut self, i: usize, n: usize, free: &[usize]) -> bool {
+    fn cast(&mut self, i: usize, n: usize, near: &[usize]) -> bool {
         let sc = &scenes()[n];
         let me = self.kin[i].body.pos;
         let a = self.kin[i].id;
@@ -735,18 +748,6 @@ impl Game {
             let Some(p) = self.stone_to_visit(a) else { return false };
             at = p;
         }
-        let mut near: Vec<usize> = free
-            .iter()
-            .copied()
-            .filter(|j| *j != i)
-            .filter(|j| {
-                let d = (self.kin[*j].body.pos - me).abs();
-                d.x < 14.0 && d.y < 5.0
-            })
-            .collect();
-        near.sort_by(|x, y| {
-            self.kin[*x].body.pos.distance(me).total_cmp(&self.kin[*y].body.pos.distance(me))
-        });
         let mut cast = vec![i];
         while cast.len() < sc.cast {
             let w = cast.len();
