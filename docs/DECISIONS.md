@@ -337,6 +337,12 @@ Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a
 ## Screenshots
 README and site pictures are staged scenes, `cavaria shot show:<name>` in `src/shot/show.rs`. Each lays its own ground, rooms, ore and lamps, places the Kin with a task, and runs a few seconds so swings, sparks and weather are live. One clear focus per picture, no HUD.
 
+## The film
+- **The game makes its own film.** A film cut together from recordings is old with the next change of the art. This one is a script, so it is made again from the newest game with one command.
+- **Acted, not simulated.** On screen a joke has to land on the beat, and a colony never does the same thing twice. So the script says who does what and when, and the world only gives the place, the light, the weather and the sound. Nothing of it reaches the game: outside of a film the list of acts is empty.
+- **One step, one tile, one pixel a tick.** The usual walk of the Kin was measured at 3.68 steps a second. The film takes 3.75, because then a beat is a whole number of ticks and of pictures, and the ground moves evenly.
+- **They look at us.** The Kin of the game are always seen from the side. For the jokes the walker needs a face, so the film has a head from the front that the game never shows.
+
 ## Downloads and releases
 - **Two branches.** Work lands on `dev`, `main` holds what was released. CI (fmt, clippy, tests, headless build) runs on both.
 - **Releases are made by Actions, never by hand.** The Release workflow takes a channel (alpha, beta, stable) and works out the version from the tags and Cargo.toml (`scripts/next-version.py`): `0.1.0-alpha.N`, `0.1.0-beta.N`, then `0.1.0`. Stable only from `main`. Cargo.toml is a floor. The workflow never commits back.

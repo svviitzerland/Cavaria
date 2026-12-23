@@ -477,6 +477,10 @@ impl Frame {
         }
         for k in &g.kin {
             let c = k.body.shown(k01) - vec2(0.0, 1.15);
+            if let Some(color) = fx.life.staged(k.id).and_then(|s| s.light) {
+                v.push(Lamp { x: c.x, y: c.y, color });
+                continue;
+            }
             let on = !k.asleep && k.downed <= 0.0;
             let dark = if on { dark_at(g, k.body.pos) } else { 0.0 };
             let color = if on {
@@ -1423,7 +1427,10 @@ impl Frame {
         }
         // Arms raised lift the shoulders too, so hands get above the hat.
         let shrug = |a: f32| vec2(0.0, -3.0 * (-a.cos()).max(0.0).powi(2));
-        let back_shoulder = vec2(0.8, -10.4 - up) + lean_px + shrug(back);
+        // Seen from the front the arms hang at both sides, and the beard lies over them.
+        let (left, right) = if life.us { (-3.6, 3.6) } else { (0.8, -0.2) };
+        let back_shoulder = vec2(left, -10.4 - up) + lean_px + shrug(back);
+        let shoulder = vec2(right, -10.4 - up) + lean_px + shrug(arm);
         let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
         // A jab with the back fist comes round in front of the body.
         let back_front = strike.is_some_and(|s| s.swap);
@@ -1477,15 +1484,40 @@ impl Frame {
         if who.scarf {
             r.part(part("k_scarf"), torso, 0.0, t(accent));
         }
+        if life.us {
+            sleeve(&mut r, shoulder, arm, false);
+        }
         let head = vec2(0.8, -15.2 - (up + shape.sink) * 1.3 + shape.sink) + lean_px * 1.2;
         // life: an illness shows in the cheeks before anyone reads about it.
         let skin = mix(skin, life.tint.0, life.tint.1);
-        r.part(part(who.head), head, nod, t(skin));
-        r.part(part("k_hair"), head, nod, t(hair));
-        if let Some(b) = who.beard {
-            r.part(part(b), head, nod, t(hair));
+        // Looking back over the shoulder turns the head alone.
+        let turned = if life.over { -1.0 } else { 1.0 };
+        r.dir *= turned;
+        if life.us {
+            r.part(part("k_us"), head, nod, t(skin));
+            r.part(part("k_us_hair"), head, nod, t(hair));
+            if who.beard.is_some() {
+                r.part(part("k_us_beard"), head, nod, t(hair));
+            }
+        } else {
+            r.part(part(who.head), head, nod, t(skin));
+            r.part(part("k_hair"), head, nod, t(hair));
+            if let Some(b) = who.beard {
+                r.part(part(b), head, nod, t(hair));
+            }
         }
         match face {
+            _ if life.us => {
+                let eyes = match face {
+                    Face::Open => "k_us_open",
+                    Face::Shut => "k_us_shut",
+                    Face::Wide | Face::Pain => "k_us_wide",
+                    Face::Big => "k_us_big",
+                    Face::Cross | Face::Sad => "k_us_down",
+                    Face::Grin => "k_us_grin",
+                };
+                r.part(part(eyes), head, nod, [255; 3]);
+            }
             Face::Open => {}
             Face::Shut => r.part(part("k_shut"), head, nod, t(skin)),
             Face::Wide => r.part(part("k_wide"), head, nod, t(skin)),
@@ -1496,15 +1528,17 @@ impl Frame {
             Face::Grin => r.part(part("k_grin"), head, nod, t(skin)),
         }
         if life.talk {
-            r.part(part("k_wide"), head, nod, t(skin));
+            r.part(part(if life.us { "k_us_mouth" } else { "k_wide" }), head, nod, t(skin));
         }
         if !life.no_hat {
             r.part(part(who.hat.0), head, nod, t(who.hat.1));
             if who.hat.0 == "w_cap" {
                 r.part(part("w_flaps"), head, nod, t([255; 3]));
             }
-            r.part(part("k_lamp"), head, nod, [255; 3]);
+            let lamp = part(if life.us { "k_us_lamp" } else { "k_lamp" });
+            r.part(lamp, head, nod, if life.dark { [96, 92, 104] } else { [255; 3] });
         }
+        r.dir *= turned;
         if let Some(s) = life.tears {
             super::acts::tears(&mut r, at, head, s);
         }
@@ -1525,7 +1559,6 @@ impl Frame {
                 letter_z(r.out, at.white, p, if z > 0.5 { 4.0 } else { 3.0 }, [200, 210, 255, a]);
             }
         }
-        let shoulder = vec2(-0.2, -10.4 - up) + lean_px + shrug(arm);
         if back_front {
             sleeve(&mut r, back_shoulder, back, true);
         }
@@ -1603,7 +1636,9 @@ impl Frame {
                 r.dot(at.white, hand + d * i as f32, if i < 4 { [176, 128, 84] } else { [210, 210, 220] });
             }
         }
-        sleeve(&mut r, shoulder, arm, false);
+        if !life.us {
+            sleeve(&mut r, shoulder, arm, false);
+        }
         if who.coat.is_none() && matches!(role, Role::Guard | Role::Builder) {
             r.limb(part("k_glove"), shoulder, 5.0, arm, t([255; 3]));
         }
@@ -1640,7 +1675,8 @@ impl Frame {
             let a = (140.0 + 100.0 * (time * 6.0).sin()) as u8;
             self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
         } else {
-            let dark = dark_at(g, k.body.pos);
+            // A lamp turned to us would only dazzle.
+            let dark = if life.dark || life.us { 0.0 } else { dark_at(g, k.body.pos) };
             self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
         }
         shape.sink - shape.lift

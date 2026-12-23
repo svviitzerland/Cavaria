@@ -179,7 +179,8 @@ pub fn sounds(dir: &std::path::Path) {
     }
 }
 
-pub fn page(file: &str, out: &str) {
+/// A page as the band plays it, at the level of its desk.
+pub(super) fn play(file: &str) -> Vec<f32> {
     let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
     let mut band = Band::new(RATE as f32, &SEATS);
     let read = Piece::read(&text).and_then(|p| band.open(p, 0.0));
@@ -193,6 +194,11 @@ pub fn page(file: &str, out: &str) {
         band.play(&mut block);
         pcm.extend_from_slice(block.as_flattened());
     }
+    pcm
+}
+
+pub fn page(file: &str, out: &str) {
+    let pcm = play(file);
     let peak = pcm.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     println!("{:.1} s, peak {:.1} dB", pcm.len() as f32 / 2.0 / RATE as f32, 20.0 * peak.log10());
     write_wav(std::path::Path::new(out), &pcm, RATE as u32).expect("write wav");

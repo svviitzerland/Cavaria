@@ -149,7 +149,7 @@ fn hold(k: &mut Kin, a: &Actor, t: f32) {
 }
 
 /// The tiles in view of the camera, for weather and ambient motes.
-fn view(s: &Studio) -> (i32, i32, i32, i32) {
+pub(super) fn view(s: &Studio) -> (i32, i32, i32, i32) {
     let t = vec2(s.size.0 as f32, s.size.1 as f32) / (s.cam.zoom * 16.0);
     let c = s.cam.pos - t * 0.5;
     (c.x as i32, c.y as i32, t.x as i32 + 1, t.y as i32 + 1)
@@ -207,7 +207,7 @@ fn roll_with(
 }
 
 /// Clears a box to air, with a back wall (0 for open sky).
-fn carve(g: &mut Game, x0: i32, y0: i32, x1: i32, y1: i32, wall: u8) {
+pub(super) fn carve(g: &mut Game, x0: i32, y0: i32, x1: i32, y1: i32, wall: u8) {
     for x in x0..=x1 {
         for y in y0..=y1 {
             g.world.put(x, y, tile::AIR);
@@ -235,7 +235,7 @@ fn water(g: &mut Game, x0: i32, y0: i32, x1: i32, y1: i32, lava: bool) {
 
 /// Flat land from `x0` to `x1` with grass at `top`: soil, then stone with seams of coal and clay,
 /// walled behind so dug rooms show rock and not sky.
-fn ground(g: &mut Game, x0: i32, x1: i32, top: i32, depth: i32, sky: i32) {
+pub(super) fn ground(g: &mut Game, x0: i32, x1: i32, top: i32, depth: i32, sky: i32) {
     for x in x0..=x1 {
         let (grass, soil) = match g.world.climate_at(x) {
             1 => (tile::SNOW, tile::DIRT),
@@ -663,7 +663,7 @@ pub fn words(s: &Studio) -> crate::gfx::renderer::Batch {
 }
 
 /// Sets the weather and holds it there for the length of the scene.
-fn sky(g: &mut Game, rain: f32, wind: f32, fog: f32) {
+pub(super) fn sky(g: &mut Game, rain: f32, wind: f32, fog: f32) {
     let n = &mut g.ext.nature;
     n.sky = u8::from(rain > 0.05);
     n.spell = 1.0e6;
@@ -704,7 +704,7 @@ fn anchor(g: &mut Game, i: usize, at: Vec2, facing: i8) {
 
 /// A house: walls of `side`, a back wall, a roof, a floor at `y` (the row people stand in) and
 /// rooms of `storey` rows stacked `floors` high. Returns the row of each floor, bottom first.
-fn house(g: &mut Game, x0: i32, x1: i32, y: i32, storey: i32, floors: i32) -> Vec<i32> {
+pub(super) fn house(g: &mut Game, x0: i32, x1: i32, y: i32, storey: i32, floors: i32) -> Vec<i32> {
     let mut rows = vec![];
     for f in 0..floors {
         let fy = y - f * (storey + 1);

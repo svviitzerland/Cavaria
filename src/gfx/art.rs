@@ -1934,7 +1934,7 @@ const TEAL: Rgb = [42, 138, 142];
 
 /// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Lantern bearer,
 /// `g_` and `pg_` are worn garb laid over them.
-pub const PARTS: [&str; 50] = [
+pub const PARTS: [&str; 61] = [
     "k_head",
     "k_head_soot",
     "k_hair",
@@ -1985,6 +1985,17 @@ pub const PARTS: [&str; 50] = [
     "k_sad",
     "k_pain",
     "k_grin",
+    "k_us",
+    "k_us_hair",
+    "k_us_beard",
+    "k_us_lamp",
+    "k_us_open",
+    "k_us_shut",
+    "k_us_wide",
+    "k_us_big",
+    "k_us_grin",
+    "k_us_down",
+    "k_us_mouth",
 ];
 
 /// The pod a newcomer arrives in: a speckled egg, whole, cracked, or as its two halves.
@@ -2121,6 +2132,70 @@ pub fn part(name: &str) -> Canvas {
             c.px(10, 12, [250, 240, 230]);
             c.px(11, 12, [250, 240, 230]);
             c.px(12, 11, [92, 36, 44]);
+            return c;
+        }
+        // The same head from the front: somebody looks out of the picture, at us. Hats fit both ways.
+        "k_us" => {
+            let ear = mix(SKIN, [200, 160, 150], 0.3);
+            c.oval(3.4, 9.6, 1.1, 1.4, ear).oval(12.6, 9.6, 1.1, 1.4, ear);
+            c.oval(8.0, 9.0, 4.7, 4.3, SKIN).oval(8.0, 10.4, 1.6, 1.3, mix(SKIN, [255, 170, 150], 0.35));
+            return c.finish(2.2, true);
+        }
+        "k_us_hair" => {
+            // A round head of hair that will not lie flat.
+            c.oval(8.0, 6.4, 5.4, 4.2, G);
+            clip_below(&mut c, 7);
+            c.poly(&[(6.4, 3.4), (7.4, 0.8), (8.8, 3.2)], G).poly(&[(9.4, 3.2), (11.0, 1.6), (11.2, 4.2)], G);
+            c.poly(&[(2.8, 6.4), (4.6, 6.4), (4.2, 10.6), (2.8, 10.2)], G);
+            c.poly(&[(13.2, 6.4), (11.4, 6.4), (11.8, 10.6), (13.2, 10.2)], G);
+        }
+        "k_us_beard" => {
+            c.poly(&[(3.6, 10.8), (12.4, 10.8), (11.8, 13.6), (8.0, 16.0), (4.2, 13.6)], G);
+            let light = mix(G, [255, 255, 255], 0.3);
+            c.oval(6.2, 11.7, 2.1, 0.9, light).oval(9.8, 11.7, 2.1, 0.9, light);
+        }
+        "k_us_lamp" => {
+            c.rect(6, 2, 4, 3, IRON);
+            let mut c = c.finish(1.0, true);
+            c.lit(250).rect(7, 2, 2, 2, [255, 244, 190]).px(7, 3, [255, 230, 150]);
+            return c;
+        }
+        "k_us_open" | "k_us_shut" | "k_us_wide" | "k_us_big" | "k_us_grin" | "k_us_down" | "k_us_mouth" => {
+            let (ink, lash, white) = ([34, 22, 40], [60, 40, 52], [250, 248, 240]);
+            for x in [5, 10] {
+                match name {
+                    "k_us_open" => {
+                        c.rect(x, 8, 1, 2, ink);
+                    }
+                    "k_us_shut" | "k_us_wide" => {
+                        c.rect(x - 1, 9, 3, 1, lash);
+                    }
+                    "k_us_big" => {
+                        c.rect(x - 1, 7, 3, 3, white).px(x, 8, ink);
+                    }
+                    "k_us_down" => {
+                        c.rect(x - 1, 7, 3, 3, white).px(x, 9, ink);
+                    }
+                    "k_us_grin" => {
+                        c.px(x - 1, 9, lash);
+                        c.px(x, 8, lash);
+                        c.px(x + 1, 9, lash);
+                    }
+                    _ => {}
+                }
+            }
+            match name {
+                "k_us_wide" => {
+                    c.rect(6, 11, 4, 4, [92, 36, 44]).rect(7, 13, 2, 2, [204, 96, 100]);
+                }
+                "k_us_mouth" => {
+                    c.rect(7, 12, 2, 2, [92, 36, 44]);
+                }
+                "k_us_grin" => {
+                    c.rect(6, 12, 4, 1, [250, 240, 230]);
+                }
+                _ => {}
+            }
             return c;
         }
         "k_hair" => {
