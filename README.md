@@ -50,6 +50,7 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 - **Grow.** Goals bring renown. Each level brings a new miner and a perk you choose. Goals and levels never run out.
 - **Live through the year.** Four seasons, with long summer days and a hard winter. Cherries blossom, fireflies come out on warm nights, the woods turn and shed their leaves, and snow lies on the roofs and keeps your steps. In winter wolves come down at night, and with luck you see the northern lights. Crops outside rest in the cold, so store food or grow it below ground.
 - **Mind the cold and the heat.** You see your miners' breath in the frost and they stamp their feet. They warm up at the fire in turns, and sew coats and hats before winter. So can you.
+- **Get ready for winter together.** From the end of summer the Kin stock up on food and wood, bring in the harvest before the frost and close holes in the roofs. Three days before, you hear how the colony stands.
 - **Mind the ice.** Ponds, lakes, rivers and a far sea freeze from the banks inwards. White ice carries you, clear ice may not: get off it when it creaks. Cut a hole wherever you like.
 - **Survive.** Raiders come to steal from your storerooms and homes. Build walls and fight back.
 - **Explore.** Forests, snow, red woods and deserts near home, then heath, fens, high peaks and ash fields further out, with other camps to trade with.

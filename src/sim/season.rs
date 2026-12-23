@@ -154,6 +154,8 @@ pub const FIRST_SKIN: f32 = 0.02;
 const GROWS: f32 = 1.9;
 const THAWS: f32 = 4.0;
 const CRACKS: f32 = 2.6;
+/// With growth under the open sky below this it is no use to sow or to wait for a harvest.
+const RESTS: f32 = 0.3;
 impl Frost {
     /// Some time, in days, in air this warm.
     fn pass(&mut self, air: f32, days: f32) {
@@ -452,6 +454,10 @@ impl Now {
         let first = t.days * s as u32;
         if self.season == s { 0 } else { (first + t.year() - today) % t.year() }
     }
+    /// Is it a time of rest for everything under the open sky, so many days from now?
+    pub fn rests(&self, days: f64) -> bool {
+        along(&table().grow, turn_of(self.t + days)) < RESTS
+    }
 }
 
 /// What a save keeps of the year.
@@ -468,6 +474,11 @@ pub struct Year {
     pub told: u32,
     /// Openings somebody made in the ice (ice.rs).
     pub holes: Vec<super::ice::Hole>,
+    /// Holes in roofs seen to since autumn (ready.rs). Whoever opens one again wants it open.
+    pub mended: Vec<(i32, i32)>,
+    /// What was said about the winter today: what it was about, and which line.
+    #[serde(skip)]
+    pub said: Vec<(u8, u8)>,
 }
 
 /// Air colder than this brings snow instead of rain.
@@ -525,6 +536,7 @@ impl Game {
             self.ext.year.told = self.day;
             self.now_fit();
             self.year_news();
+            self.winter_morning();
         }
     }
     /// Snow piles up where it falls and goes when it is warm, sooner in the rain.
@@ -552,16 +564,14 @@ impl Game {
             return;
         }
         match now.until(Season::Winter) {
-            3 => self.toast(
-                "Winter in three days",
-                "Crops and berries outside will rest until spring. Store food, or plant below ground.",
-                blue,
-            ),
-            1 => self.toast(
-                "Winter tomorrow",
-                "Count the food. New ice is thin, so stay off the lakes at first.",
-                blue,
-            ),
+            3 => {
+                let t = format!("{} Nothing grows outside until spring.", self.winter_words());
+                self.toast("Winter in three days", t, blue);
+            }
+            1 => {
+                let t = format!("{} New ice is thin, so stay off the lakes at first.", self.winter_words());
+                self.toast("Winter tomorrow", t, blue);
+            }
             _ => {
                 if let Some(o) = now.odd {
                     let c = if matches!(o, Odd::Snap | Odd::Cool) { blue } else { [255, 206, 120] };

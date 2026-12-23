@@ -12,6 +12,7 @@ use super::homes::OUTPOST;
 use super::kin::{Mark, MarkEntry, Role, Task, Trait};
 use super::manners::{kin_data, wild};
 use super::path::{self, P};
+use super::ready::About;
 use super::tales::{Tale, short};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
@@ -409,8 +410,9 @@ impl Game {
         self.ext.brain.faces = faces;
     }
 
-    /// The nearest ripe thing to pick that nobody else is after.
-    pub(super) fn ripe_near(&mut self, i: usize, from: P) -> Option<P> {
+    /// The nearest ripe thing to pick that nobody else is after; before the frost (`harvest`) only
+    /// what stands out in the open.
+    pub(super) fn ripe_near(&mut self, i: usize, from: P, harvest: bool) -> Option<P> {
         self.survey();
         let w = &self.world;
         let ready = |p: &P| match w.get(p.0, p.1) {
@@ -425,7 +427,8 @@ impl Game {
         ripe.into_iter()
             .filter(|p| !self.taken(i, *p) && !self.shunned(*p) && !self.wild(*p))
             // Nobody crosses the hills for one berry while the larder is stocked.
-            .filter(|p| hungry || (p.0 - from.0).abs() < 45)
+            .filter(|p| hungry || harvest || (p.0 - from.0).abs() < 45)
+            .filter(|p| !harvest || self.outdoors(p.0, p.1))
             .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs())
     }
 
@@ -544,7 +547,7 @@ impl Game {
         c.into_iter().filter(|x| x.0 > 0).any(|(_, w)| match w {
             Chore::Feed => self.feed_colony(i, from),
             Chore::Repair => self.repair(i, from),
-            Chore::Prepare => self.prepare(i, from),
+            Chore::Prepare => self.prepare(i, from) || self.harvest(i, from),
             Chore::Tools => self.make_tools(i, from),
             Chore::Site => self.site_chore(i, from),
             Chore::Beds => self.make_beds(i, from),
@@ -635,7 +638,12 @@ impl Game {
             match self.route_beside(from, (x, y), 4000) {
                 Some(r) => {
                     self.marks.insert((x, y), MarkEntry { mark: Mark::Build(it), by: id, retry: 0 });
-                    self.kin[i].think("They broke it. We fix it.");
+                    if self.ext.year.mended.contains(&(x, y)) {
+                        self.kin[i].think("There is a hole in that roof.");
+                        self.remark(i, About::Roof);
+                    } else {
+                        self.kin[i].think("They broke it. We fix it.");
+                    }
                     self.kin[i].go(r, Task::Build((x, y)));
                     return true;
                 }
@@ -903,6 +911,7 @@ impl Game {
                 Some(r) => {
                     let t = if axe { "Sorry, tree." } else { "No axe. Fine. Fists it is." };
                     self.kin[i].think(t);
+                    self.remark(i, About::Wood);
                     self.kin[i].go(r, Task::Chop(p));
                     return true;
                 }
@@ -1202,7 +1211,7 @@ impl Game {
         }
         let id = self.kin[i].id;
         for p in self.ext.brain.farm_ends.clone() {
-            if self.taken(i, p) || self.skipped(p) || self.marks.contains_key(&p) {
+            if self.taken(i, p) || self.skipped(p) || self.marks.contains_key(&p) || self.frozen_field(p) {
                 continue;
             }
             let open = self.world.get(p.0, p.1) == tile::AIR;
@@ -1627,6 +1636,9 @@ impl Game {
                 Some(Mark::Build(item::SAPLING)) => Some(("Planting a sapling".into(), "farm")),
                 Some(Mark::Build(item::BED)) => Some(("Putting down a bed for a newcomer".into(), "build")),
                 Some(Mark::Build(item::FARMSOIL)) => Some(("Adding a row to the farm".into(), "farm")),
+                _ if self.ext.year.mended.contains(&p) => {
+                    Some(("Closing a hole in the roof".into(), "build"))
+                }
                 _ if self.ext.repairs.iter().any(|r| (r.0, r.1) == p) => {
                     Some(("Mending what the raiders broke".into(), "build"))
                 }

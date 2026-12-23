@@ -7,6 +7,7 @@ use super::game::{Cmd, Fx, Game, MarkKind, Sfx, tile_center};
 use super::inv::Stack;
 use super::names;
 use super::path::{self, P};
+use super::ready::About;
 use super::renown::Boon;
 use super::tales::{Tale, Tone, short};
 use super::threat::Stance;
@@ -1488,11 +1489,12 @@ impl Game {
 
     pub(super) fn job_grow(&mut self, i: usize, from: P) -> bool {
         if self.food_days() < self.food_want().enough
-            && let Some(p) = self.ripe_near(i, from)
+            && let Some(p) = self.ripe_near(i, from, false)
         {
             match self.way_to_ripe(from, p) {
                 Some(r) => {
                     self.kin[i].think("This one is ready. And this one. And mine.");
+                    self.remark(i, About::Food);
                     self.kin[i].go(r, Task::Gather(p));
                     return true;
                 }
@@ -1500,8 +1502,12 @@ impl Game {
             }
         }
         if self.stores.get(item::BARLEY) > 0 {
-            let soil = self
-                .near_home(from, 60, |w, x, y| w.get(x, y) == tile::FARMSOIL && w.get(x, y - 1) == tile::AIR);
+            // Nothing is sown in frozen ground. The seed keeps until spring.
+            let soil = self.near_home(from, 60, |w, x, y| {
+                w.get(x, y) == tile::FARMSOIL
+                    && w.get(x, y - 1) == tile::AIR
+                    && (!self.frozen_field((x, y - 1)) || super::ready::mutant("sow"))
+            });
             if let Some(p) = soil
                 && let Some(r) = self.route_beside(from, p, 4000)
             {
@@ -1523,12 +1529,13 @@ impl Game {
         if out >= self.kin.len().div_ceil(3) {
             return false;
         }
-        let Some(p) = self.ripe_near(i, from) else { return false };
+        let Some(p) = self.ripe_near(i, from, false) else { return false };
         let Some(r) = self.way_to_ripe(from, p) else {
             self.skip(p);
             return false;
         };
         self.kin[i].think("Nobody asked, but somebody has to.");
+        self.remark(i, About::Food);
         self.kin[i].go(r, Task::Gather(p));
         true
     }

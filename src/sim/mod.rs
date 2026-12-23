@@ -42,6 +42,7 @@ pub mod passing;
 pub mod path;
 pub mod player;
 pub mod reach;
+pub mod ready;
 pub mod renown;
 pub mod rng;
 pub mod rooms;

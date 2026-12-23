@@ -162,6 +162,8 @@ pub(super) enum When {
     Trait(Trait),
     /// The air is hot where they stand.
     Hot,
+    /// Winter is coming, and everybody gets ready for it.
+    Lean,
 }
 
 /// What comes of a scene; numbers name people in the cast.
@@ -875,6 +877,7 @@ impl Game {
             When::Snowy => near(4, &|a, b| self.world.get(a, b) == tile::SNOW),
             When::Cold | When::OrNightCold => bare().cold > 0.05 || self.is_night(),
             When::Hot => bare().hot > 0.12,
+            When::Lean => self.before_winter(),
             When::Night => self.is_night(),
             When::Day => !self.is_night() && self.daylight() > 0.7,
             When::Dawn => self.time < 0.09,

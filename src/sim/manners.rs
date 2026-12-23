@@ -59,6 +59,7 @@ struct RawKinData {
     crew: f32,
     plenty: u32,
     larder: super::stock::Larder,
+    winter: super::ready::Winter,
     keep: Vec<(String, u32)>,
     margin: f32,
     brave: f32,
@@ -80,6 +81,7 @@ pub struct KinData {
     pub crew: f32,
     pub plenty: u32,
     pub larder: super::stock::Larder,
+    pub winter: super::ready::Winter,
     /// Floor per item, indexed by item id.
     keep: Vec<u32>,
     pub margin: f32,
@@ -114,6 +116,7 @@ pub fn kin_data() -> &'static KinData {
             crew: raw.crew,
             plenty: raw.plenty,
             larder: raw.larder,
+            winter: raw.winter,
             keep,
             margin: raw.margin,
             brave: raw.brave,

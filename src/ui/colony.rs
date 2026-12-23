@@ -3,11 +3,13 @@ use super::hud::{goal_progress, renown_span};
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, TEAL, rect};
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
-use crate::sim::db::item_def;
+use crate::sim::db::{ItemId, item_def};
+use crate::sim::feel::CLOTHES;
 use crate::sim::game::{Cmd, Game};
 use crate::sim::mind::Habit;
 use crate::sim::renown::{Perk, data, perk};
 use crate::sim::rooms::Kind;
+use crate::sim::season::Season;
 use crate::sim::siege::KEYS;
 use crate::sim::trek::Stage;
 
@@ -285,6 +287,15 @@ impl Panels {
     }
 }
 
+/// Days before winter from which the panel says how the colony stands.
+const WINTER_NEWS: u32 = 6;
+fn winter_when(g: &Game) -> String {
+    let now = &g.world.now;
+    if now.season == Season::Winter {
+        return format!("Winter for {} more.", count(now.until(Season::Spring), "day"));
+    }
+    format!("Winter in {}.", count(now.until(Season::Winter), "day"))
+}
 fn count(n: u32, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
 }
@@ -355,8 +366,14 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
             Stage::Back => format!("{n} coming home. {}", t.why),
         });
     }
-    let short: Vec<String> =
-        g.lacking().iter().take(4).map(|(it, n)| format!("{n} {}", item_def(*it).label)).collect();
+    if g.world.now.until(Season::Winter) <= WINTER_NEWS && !g.ext.year.still {
+        now.push(format!("{} {}", winter_when(g), g.winter_words()));
+    }
+    let amount = |(it, n): &(ItemId, u32)| {
+        let label = &item_def(*it).label;
+        if CLOTHES.contains(it) { count(*n, label) } else { format!("{n} {label}") }
+    };
+    let short: Vec<String> = g.lacking().iter().take(4).map(amount).collect();
     if !short.is_empty() {
         now.push(format!("The Stores are short of {}.", crate::sim::trek::list(&short)));
     }

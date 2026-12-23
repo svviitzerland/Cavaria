@@ -171,10 +171,14 @@ impl Lack {
 /// Looks for the room around an open tile. The fill never passes a solid tile or a doorway, and
 /// gives up as soon as it is bigger than a room may be.
 pub fn detect(w: &World, from: P) -> Result<Room, Lack> {
+    detect_shut(w, from, &[])
+}
+/// The same as it would be with blocks at `shut`.
+pub(super) fn detect_shut(w: &World, from: P, shut: &[P]) -> Result<Room, Lack> {
     let d = data();
     let open = |p: P| {
         let t = w.get(p.0, p.1);
-        !tile_def(t).solid && !doorway(t)
+        !tile_def(t).solid && !doorway(t) && !shut.contains(&p)
     };
     if !open(from) {
         return Err(Lack::Walls);

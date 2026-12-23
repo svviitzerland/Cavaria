@@ -1607,3 +1607,137 @@ fn life_report() {
         sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], sum[6], sum[7]
     );
 }
+
+/// One season of a colony that is left to itself.
+struct Quarter {
+    kin: usize,
+    /// Food in days at its end, and the least there was.
+    food: (f32, f32),
+    wood: u32,
+    /// Coats and warm hats, worn or hung up.
+    warm: [u32; 2],
+    idle: f32,
+    ill: u32,
+    /// Who died and of what.
+    died: Vec<String>,
+}
+
+/// A village over `days` days, season by season, in a year that goes round or in one that stands
+/// still: the same land, the same people.
+fn year(seed: u64, days: u32, still: bool) -> Vec<Quarter> {
+    let mut g = village(seed);
+    g.ext.year.still = still;
+    g.now_fit();
+    let (hx, hy) = g.world.hearth;
+    let mut v = vec![];
+    let long = super::season::table().days;
+    for q in 0..days.div_ceil(long) {
+        let (sick, told, first) = (g.ext.life.sick, g.chronicle.len(), q * long);
+        let (mut idle, mut awake, mut least) = (0.0f32, 0.0f32, f32::MAX);
+        for d in first..(first + long).min(days) {
+            // A shaft a day for the diggers, on one side of home and then on the other.
+            let x = if d / 12 % 2 == 0 { hx + 18 } else { hx - 40 };
+            let y = hy + 1 + d as i32 % 12 * 2;
+            g.command(Cmd::Mark(super::game::MarkKind::Dig, (x, y), (x + 2, y + 2)));
+            for t in 0..(super::game::DAY_SECS / DT) as usize {
+                g.step(&Input::default());
+                g.fx.clear();
+                for k in g.kin.iter().filter(|k| !k.asleep && k.downed <= 0.0) {
+                    awake += DT;
+                    idle += if super::census::idle(k) { DT } else { 0.0 };
+                }
+                if t % 600 == 0 {
+                    least = least.min(g.food_days());
+                }
+            }
+        }
+        let clad = |bit: u8| g.ext.life.own.iter().filter(|o| o.closet & bit != 0).count() as u32;
+        v.push(Quarter {
+            kin: g.kin.len(),
+            food: (g.food_days(), least),
+            wood: g.stores.get(item::WOOD),
+            warm: [
+                g.stores.get(item::WARM_COAT) + clad(super::feel::COAT),
+                g.stores.get(item::WARM_HAT) + clad(super::feel::WARM_HAT),
+            ],
+            idle: idle / awake.max(1.0),
+            ill: g.ext.life.sick - sick,
+            died: g.chronicle[told.min(g.chronicle.len())..]
+                .iter()
+                .filter(|c| c.1.contains(" died. "))
+                .map(|c| format!("day {} {}", c.0, c.1))
+                .collect(),
+        });
+    }
+    v
+}
+
+/// Several years side by side, each on a thread of its own: `(seed, still)` in the order asked.
+fn years(of: &[(u64, bool)], days: u32) -> Vec<Vec<Quarter>> {
+    let v = std::thread::scope(|s| {
+        let runs: Vec<_> = of.iter().map(|&(seed, still)| s.spawn(move || year(seed, days, still))).collect();
+        runs.into_iter().map(|r| r.join().expect("a year to its end")).collect::<Vec<_>>()
+    });
+    for ((seed, still), y) in of.iter().zip(&v) {
+        for (q, name) in y.iter().zip(["spring", "summer", "autumn", "winter", "spring again"]) {
+            println!(
+                "seed {seed} {} {name}: {} Kin, food {:.1} days (least {:.1}), wood {}, coats {} hats {}, idle {:.0}%, ill {}, died {} {:?}",
+                if *still { "still" } else { "year" },
+                q.kin,
+                q.food.0,
+                q.food.1,
+                q.wood,
+                q.warm[0],
+                q.warm[1],
+                q.idle * 100.0,
+                q.ill,
+                q.died.len(),
+                q.died
+            );
+        }
+    }
+    v
+}
+
+/// A colony that nobody helps lives through a whole year and into the next spring, winter and
+/// all. On the same land with a year that stands still it does not do much better.
+#[test]
+fn balance_of_winter() {
+    let seeds = [1, 2];
+    let runs: Vec<(u64, bool)> = [false, true].iter().flat_map(|s| seeds.map(|n| (n, *s))).collect();
+    let v = years(&runs, 26);
+    for (n, seed) in seeds.into_iter().enumerate() {
+        let (y, still) = (&v[n], &v[n + seeds.len()]);
+        let (autumn, winter, end) = (&y[2], &y[3], &y[4]);
+        assert!(y.iter().all(|q| q.food.1 > 0.0), "seed {seed}: the larder ran dry");
+        assert!(
+            autumn.warm[0] as usize >= autumn.kin,
+            "seed {seed}: {} coats for {}",
+            autumn.warm[0],
+            autumn.kin
+        );
+        assert!(
+            winter.kin * 3 >= autumn.kin * 2 && end.kin * 2 >= still[4].kin,
+            "seed {seed}: {} went into winter, {} came out, {} in a still year",
+            autumn.kin,
+            winter.kin,
+            still[4].kin
+        );
+    }
+}
+
+/// `SEEDS=1,2,3,4 DAYS=24 cargo test --release year_report -- --ignored --nocapture`: whole years,
+/// season by season, with and without a winter.
+#[test]
+#[ignore = "a report, not a check"]
+fn year_report() {
+    let var = |n: &str, or: &str| std::env::var(n).unwrap_or_else(|_| or.into());
+    let seeds: Vec<u64> = var("SEEDS", "1,2,3,4").split(',').filter_map(|s| s.parse().ok()).collect();
+    let days = var("DAYS", "24").parse().unwrap_or(24);
+    let arms = var("ARMS", "year,still");
+    for pair in seeds.chunks(2) {
+        for still in [false, true].into_iter().filter(|s| arms.contains(if *s { "still" } else { "year" })) {
+            years(&pair.iter().map(|s| (*s, still)).collect::<Vec<_>>(), days);
+        }
+    }
+}

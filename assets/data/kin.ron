@@ -15,6 +15,23 @@
     // Food, in days for everyone. Under `hungry` it comes before everything, under `enough` before building
     // and digging. Past `full` nobody picks or sows for the Stores, past `most` nobody cooks for them.
     larder: (hungry: 6.0, enough: 12.0, full: 30.0, most: 40.0),
+    // Every day ahead on which nothing grows adds a day of food to the numbers above, and this share to wood,
+    // coal and torches. Then what they say while they get ready. Nobody says a line twice on one day.
+    winter: (
+        fire: 0.08,
+        say: [
+            (Food, ["One more basket for the winter.", "Berries do not grow in snow.",
+                "What we carry in now we eat then.", "Six days of snow. That is a lot of soup."]),
+            (Wood, ["This one is for the cold nights.", "Another one for the pile.",
+                "Better a blister now than blue toes later.", "Winter is long. The pile is not."]),
+            (Field, ["Everything comes in before the frost.", "The snow gets none of this.",
+                "Not one ear stays out here.", "Quick, before it turns white."]),
+            (Roof, ["No snow on anybody's pillow this year.", "There. The sky stays outside now.",
+                "I could see the stars from my bed. Nice, but no."]),
+            (Coat, ["Arms out. I need to measure you.", "It will itch. It will also be warm.",
+                "Sleeves first. Then the rest."]),
+        ],
+    ),
     // Kin never spend below these on their own work. The rest is the player's to use.
     // Station orders from the player may go below them.
     keep: [
