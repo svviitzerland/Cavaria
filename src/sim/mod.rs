@@ -20,6 +20,8 @@ pub mod denizens;
 #[cfg(test)]
 mod depth_tests;
 pub mod director;
+#[cfg(test)]
+mod endless_tests;
 pub mod feel;
 pub mod fishing;
 pub mod game;
