@@ -51,6 +51,8 @@ pub mod renown;
 pub mod rng;
 pub mod rooms;
 pub mod save;
+#[cfg(test)]
+mod save_tests;
 pub mod season;
 pub mod siege;
 pub mod social;

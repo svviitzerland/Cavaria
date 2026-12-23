@@ -146,6 +146,7 @@ mod tests {
     fn a_choice_from_a_later_build_is_refused_and_not_lost() {
         let mut g = Game::new(3);
         g.ext.life.ask = Some(crate::sim::asks::Ask::default());
+        g.ext.gear = g.kin.iter().map(|k| (k.id, k.gear.clone())).collect();
         let named = ron::to_string(&g.ext).expect("extras serialise");
         let at = named.find("want:").expect("an ask wants something") + 5;
         let end = at + named[at..].find([',', '(', ')']).expect("and something follows");
