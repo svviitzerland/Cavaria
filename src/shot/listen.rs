@@ -2,20 +2,24 @@
 //! `cavaria shot listen:<scene> <out.wav> [seed] [seconds]`. The whole client runs, so the music, the
 //! places, the digging and the volumes are the game's own.
 //!
+//! `cavaria shot sounds:<folder>` writes the sounds one hears most, one file each, and measures them.
+//!
 //! `cavaria shot page:<file> <out.wav>` is for who writes music: one page as the band plays it, at the
 //! level of its desk.
 use crate::audio::band::BLOCK;
+use crate::audio::bank::AMB;
 use crate::audio::desk::Band;
+use crate::audio::meter::Meter;
 use crate::audio::page::Piece;
 use crate::audio::seats::SEATS;
-use crate::audio::{Audio, Synth, score, write_wav};
+use crate::audio::{Audio, Sound, Synth, bounce_with, score, write_wav};
 use crate::client::{Client, Keys, title_world};
 use crate::sim::body::DT;
-use crate::sim::db::{item, tile};
-use crate::sim::game::Game;
+use crate::sim::db::{Station, item, tile};
+use crate::sim::game::{Fx, Game, Sfx};
 use crate::sim::inv::Stack;
 use crate::ui::menu::{Menu, Settings};
-use glam::vec2;
+use glam::{Vec2, vec2};
 
 const RATE: usize = 48000;
 
@@ -92,6 +96,87 @@ pub fn run(scene: &str, out: &str, seed: u64, secs: f32) {
         c.game.player.body.pos.y as i32 - c.game.world.hearth.1
     );
     write_wav(std::path::Path::new(out), &pcm, RATE as u32).expect("write wav");
+}
+
+/// Every sound of the hands ten times in a row at its usual pace, and every place for a while.
+pub fn sounds(dir: &std::path::Path) {
+    type Make = Box<dyn Fn(&mut Audio, u32)>;
+    std::fs::create_dir_all(dir).expect("a folder for the sounds");
+    let at = Vec2::ZERO;
+    let grounds = [
+        ("grass", tile::GRASS),
+        ("dirt", tile::DIRT),
+        ("sand", tile::SAND),
+        ("snow", tile::SNOW),
+        ("stone", tile::STONE),
+        ("planks", tile::PLANKS),
+    ];
+    let more =
+        [("copper", tile::COPPER), ("trunk", tile::TRUNK), ("leaves", tile::LEAVES), ("glass", tile::GLASS)];
+    let mut all: Vec<(String, f32, Make)> = vec![];
+    for (name, t) in grounds {
+        let step = Fx::Sound(Sfx::Footstep(t), at);
+        all.push((format!("step {name}"), 0.33, Box::new(move |a, _| a.handle(&step))));
+    }
+    for (name, tile) in grounds.into_iter().skip(1).chain(more) {
+        let (hit, gone) =
+            (Fx::Strike { at, tile, flow: 0, mine: true }, Fx::Break { at, tile, flow: 0, mine: true });
+        all.push((format!("dig {name}"), 0.2, Box::new(move |a, _| a.handle(&hit))));
+        all.push((format!("break {name}"), 0.8, Box::new(move |a, _| a.handle(&gone))));
+    }
+    for (name, tile) in [("dirt", tile::DIRT), ("stone", tile::STONE), ("planks", tile::PLANKS)] {
+        let put = Fx::Placed { at, tile };
+        all.push((format!("place {name}"), 0.35, Box::new(move |a, _| a.handle(&put))));
+    }
+    let things = [
+        ("pickup", 0.25, Sfx::Pickup),
+        ("craft", 0.9, Sfx::Craft),
+        ("door", 0.9, Sfx::Door),
+        ("chest", 0.9, Sfx::Chest),
+        ("land", 0.7, Sfx::Land),
+        ("swing", 0.4, Sfx::Swing),
+        ("splash", 1.0, Sfx::Splash),
+        ("eat", 0.8, Sfx::Eat),
+        ("deny", 0.5, Sfx::Deny),
+    ];
+    for (name, gap, s) in things {
+        let f = Fx::Sound(s, at);
+        all.push((name.into(), gap, Box::new(move |a, _| a.handle(&f))));
+    }
+    for (name, s) in [("workbench", Station::Workbench), ("forge", Station::Forge)] {
+        all.push((format!("work {name}"), 0.3, Box::new(move |a, i| a.work(s, i))));
+    }
+    all.push(("menu click".into(), 0.4, Box::new(|a, i| a.click(i.is_multiple_of(2)))));
+    all.push(("menu hover".into(), 0.15, Box::new(|a, _| a.hover())));
+    let tell = |name: &str, pcm: &[f32]| {
+        let mut ear = Meter::default();
+        ear.hear(pcm);
+        let (peak, [whole, most]) = (20.0 * ear.peak.log10(), ear.loudness());
+        println!(
+            "{name:16} peak {peak:6.1} dB  {whole:6.1} LUFS, at most {most:6.1}  {:5.0} Hz",
+            ear.brightness()
+        );
+        let file = dir.join(name.replace(' ', "_") + ".wav");
+        write_wav(&file, pcm, RATE as u32).expect("write wav");
+    };
+    for (name, gap, make) in all {
+        let mut a = Audio::recorder();
+        let mut row: Vec<Sound> = vec![];
+        for i in 0..10 {
+            make(&mut a, i);
+            for mut s in a.log.as_mut().map(std::mem::take).unwrap_or_default() {
+                *s.delay_mut() += 0.1 + gap * i as f32;
+                row.push(s);
+            }
+        }
+        tell(&name, &bounce_with(&row, [0.0; AMB.len()], gap * 10.0 + 0.6));
+    }
+    for (i, g) in AMB.into_iter().enumerate() {
+        let mut level = [0.0; AMB.len()];
+        level[i] = 1.0;
+        // The first seconds are the fading in.
+        tell(&format!("{g:?}"), &bounce_with(&[], level, 45.0)[8 * RATE * 2..]);
+    }
 }
 
 pub fn page(file: &str, out: &str) {
