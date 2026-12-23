@@ -78,10 +78,12 @@ pub struct Look {
     pub flip: bool,
     pub glow: f32,
     pub white: f32,
+    /// For ground only: what lies around it, see ground.rs.
+    pub ground: u32,
 }
 impl Default for Look {
     fn default() -> Self {
-        Look { color: [255; 4], rot: 0.0, flip: false, glow: 0.0, white: 0.0 }
+        Look { color: [255; 4], rot: 0.0, flip: false, glow: 0.0, white: 0.0, ground: 0 }
     }
 }
 impl Look {
@@ -103,7 +105,7 @@ impl Batch {
                 f32::from(s.h),
             ],
             color: l.color,
-            misc: [l.rot, l.glow, 1.0, l.white],
+            misc: [l.rot, l.glow, if l.ground == 0 { 1.0 } else { -(l.ground as f32) }, l.white],
             tree: [0.0; 3],
         });
     }

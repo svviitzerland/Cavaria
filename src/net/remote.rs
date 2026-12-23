@@ -501,7 +501,7 @@ impl Remote {
         g.ext.arrivals.retain(|a| !a.done());
         // Things that fly or animate on their own keep going between updates.
         for s in &mut g.shots {
-            s.pos += s.vel * DT;
+            s.fly(1.0);
         }
         for m in &mut g.mobs {
             m.t += DT;

@@ -1349,13 +1349,8 @@ fn contact_sheets(stem: &str) {
             let top = y0 + 28;
             if *kind == 2 {
                 let sp = sprs[0];
-                for k in 0..2usize {
-                    for j in 0..2usize {
-                        s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 6 + k * 64, top + j * 64, 1);
-                    }
-                }
-                s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 140, top, 2);
-                s.blit(&at, sp.sub(64, 0, 256, 64), x0 + 272, top, 1);
+                s.blit(&at, sp.sub(0, 0, 64, 64), x0 + 6, top, 2);
+                s.blit(&at, sp, x0 + 140, top, 1);
                 // The item icon for the block, if there is one.
                 if let Some(i) = item::NAMES.iter().position(|n| n.eq_ignore_ascii_case(name)) {
                     s.blit(&at, at.items[i], x0 + 272, top + 70, 3);

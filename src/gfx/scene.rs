@@ -8,6 +8,7 @@ use super::backdrop::{Backdrop, Sight, around};
 use super::camera::{Camera, PX, level};
 use super::canvas::mix;
 use super::fx::Effects;
+use super::ground::Ground;
 use super::light::{Lamp, Light};
 use super::renderer::{Batch, Globals, Look, MAX_RINGS};
 use super::year::Looks;
@@ -24,7 +25,8 @@ use std::f32::consts::FRAC_PI_2;
 
 /// How the tiles of the world are drawn. Their cover is a little under full: that tells the shader that snow lies on
 /// them (cover.wgsl), and not on people, creatures and trees.
-const OPEN_AIR: Look = Look { color: [255, 255, 255, 250], rot: 0.0, flip: false, glow: 0.0, white: 0.0 };
+pub(super) const OPEN_AIR: Look =
+    Look { color: [255, 255, 255, 250], rot: 0.0, flip: false, glow: 0.0, white: 0.0, ground: 0 };
 /// Tiles on either side of a border over which one land gives way to the next.
 const MEET: f32 = 18.0;
 
@@ -48,6 +50,8 @@ pub struct Frame {
     pub(super) rod_tip: Option<Vec2>,
     /// The trees of the near one.
     pub grove: super::flora::grove::Grove,
+    /// The ground in view, as it was laid last.
+    ground: Ground,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -151,6 +155,7 @@ impl Rig<'_> {
             white: self.white,
             glow: self.glow,
             color: [tint[0], tint[1], tint[2], self.alpha],
+            ..Default::default()
         };
         self.out.rect(s, p.x - w * 0.5, p.y - h * 0.5, w, h, look);
     }
@@ -174,6 +179,7 @@ impl Rig<'_> {
                 white: self.white,
                 glow: self.glow,
                 color: [tint[0], tint[1], tint[2], self.alpha],
+                ..Default::default()
             },
         );
     }
@@ -204,6 +210,7 @@ impl Rig<'_> {
             white: self.white,
             glow: self.glow,
             color: [255, 255, 255, self.alpha],
+            ..Default::default()
         };
         self.out.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, look);
     }
@@ -509,23 +516,13 @@ impl Frame {
         let (x0, y0, nx, ny) = view;
         // Background walls. The first rows under the turf have none, for a pit to show the sky. In a hole that is
         // closed all round one sees the earth of the rows below, as far as under the worn edge of the turf over it.
-        let wall = |x: i32, y: i32| match w.wall(x, y) {
+        self.ground.tend(w, at, [x0, y0, nx, ny], |x, y| match w.wall(x, y) {
             0 if light.earth(x, y) || light.earth(x, y + 1) && w.solid(x, y) => {
                 (y + 1..y + 5).map(|y| w.wall(x, y)).find(|&b| b != 0).unwrap_or(0)
             }
             b => b,
-        };
-        let filled = |x: i32, y: i32| wall(x, y) != 0 || w.solid(x, y);
-        for y in y0..y0 + ny {
-            for x in x0..x0 + nx {
-                let b = wall(x, y);
-                if b == 0 || w.opaque(x, y) && self.buried(w, x, y) {
-                    continue;
-                }
-                let look = Look { color: [178, 172, 206, 128], ..Default::default() };
-                self.blocky(at.sheets[b as usize], x, y, x + 2, y + 1, look, &filled);
-            }
-        }
+        });
+        self.world.0.extend_from_slice(&self.ground.walls.out.0);
         self.trees([x0, y0, x0 + nx, y0 + ny], time);
         // Hearth, beds and friends sit behind terrain so hills can overlap them.
         for y in y0 - 1..y0 + ny + 2 {
@@ -536,81 +533,16 @@ impl Frame {
                 }
             }
         }
-        let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR;
-        for y in y0..y0 + ny {
-            for x in x0..x0 + nx {
-                let t = w.get(x, y);
-                let d = tile_def(t);
-                if !d.solid || t == tile::DOOR {
-                    continue;
-                }
-                let host = if d.ore { w.biome_def_at(x, y).stone_id } else { t };
-                self.blocky(at.sheet_of(t, host), x, y, x, y, OPEN_AIR, &solid);
-                let (px, py) = (x as f32 * PX, y as f32 * PX);
-                if d.ore {
-                    let v = (hash2(x, y) % 4) as usize;
-                    let flip = hash2(y, x) & 1 == 1;
-                    self.world.rect(at.ores[t as usize][v], px, py, PX, PX, Look { flip, ..OPEN_AIR });
-                }
-                if t == tile::GRASS && !w.solid(x, y - 1) {
-                    let deep = y > w.surface_at(x) + 14;
-                    let set = if deep { super::terrain::LANDS } else { w.climate_at(x) };
-                    let s = at.fringe[usize::from(set)][(hash2(x, 3) % 4) as usize];
-                    self.world.rect(s, px, py - 5.0, 16.0, 12.0, OPEN_AIR);
-                }
-                if let Some(dm) = w.damage.get(&(x, y)) {
-                    let k = ((dm / w.hard(x, y, t).max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
-                    self.world.rect(at.cracks[k], px, py, PX, PX, OPEN_AIR);
-                }
+        self.world.0.extend_from_slice(&self.ground.front.out.0);
+        for (&(x, y), dm) in &w.damage {
+            let t = w.get(x, y);
+            let shown = (x0..x0 + nx).contains(&x) && (y0..y0 + ny).contains(&y);
+            if shown && tile_def(t).solid && t != tile::DOOR {
+                let k = ((dm / w.hard(x, y, t).max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
+                self.world.rect(at.cracks[k], x as f32 * PX, y as f32 * PX, PX, PX, OPEN_AIR);
             }
         }
     }
-    fn buried(&self, w: &World, x: i32, y: i32) -> bool {
-        (-1..=1).all(|dy| (-1..=1).all(|dx| w.opaque(x + dx, y + dy)))
-    }
-    /// Draws a tile as four quadrants, each picking its border shape from the neighbours.
-    #[allow(clippy::too_many_arguments)]
-    fn blocky(
-        &mut self,
-        sheet: Spr,
-        x: i32,
-        y: i32,
-        tx: i32,
-        ty: i32,
-        look: Look,
-        full: &dyn Fn(i32, i32) -> bool,
-    ) {
-        let (u, v) = (tx.rem_euclid(4) as u16 * 16, ty.rem_euclid(4) as u16 * 16);
-        let (px, py) = (x as f32 * PX, y as f32 * PX);
-        let mut shapes = [0u16; 4];
-        for (i, s) in shapes.iter_mut().enumerate() {
-            let sx = if i & 1 == 0 { -1 } else { 1 };
-            let sy = if i & 2 == 0 { -1 } else { 1 };
-            let (h, vv) = (full(x + sx, y), full(x, y + sy));
-            *s = match (h, vv) {
-                (true, true) => {
-                    if full(x + sx, y + sy) {
-                        0
-                    } else {
-                        4
-                    }
-                }
-                (true, false) => 1,
-                (false, true) => 2,
-                (false, false) => 3,
-            };
-        }
-        if shapes == [0; 4] {
-            self.world.rect(sheet.sub(u, v, 16, 16), px, py, PX, PX, look);
-            return;
-        }
-        for (i, s) in shapes.iter().enumerate() {
-            let (qx, qy) = ((i as u16 & 1) * 8, (i as u16 >> 1) * 8);
-            let spr = sheet.sub(s * 64 + u + qx, v + qy, 8, 8);
-            self.world.rect(spr, px + f32::from(qx), py + f32::from(qy), 8.0, 8.0, look);
-        }
-    }
-
     fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
         if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) {
             return;
@@ -969,8 +901,14 @@ impl Frame {
             if d.ai == Ai::Tether {
                 self.threads(g, at, m, ov.between, time);
             }
-            let still = at.rests[m.kind as usize].filter(|_| m.phase == 0);
-            let s = still.unwrap_or(at.mobs[m.kind as usize])[f];
+            let still = Some(&at.rests[m.kind as usize]).filter(|r| m.phase == 0 && !r.is_empty());
+            let sleeps = still.is_some() && d.ai == Ai::Giant;
+            let breath = super::beasts::breath(m.t);
+            let s = match still {
+                Some(r) if sleeps => r[(breath.0 * (r.len() - 1) as f32).round() as usize],
+                Some(r) => r[f],
+                None => at.mobs[m.kind as usize][f],
+            };
             let feet = m.body.shown(ov.between) * PX;
             let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };
             let look = Look {
@@ -989,6 +927,9 @@ impl Frame {
             let bottom = p.y + f32::from(s.h) * 0.5 - b.lift;
             self.beast_marks(at, vec2(p.x, bottom - hh), b, time, m.id);
             self.world.rect(s, (p.x - w * 0.5).round(), (bottom - hh).round(), w.round(), hh.round(), look);
+            if sleeps {
+                self.puffs(at, vec2(p.x + 25.0 * f32::from(m.facing), bottom - 7.0), m.facing, breath.1);
+            }
             if d.light != [0.0; 3] {
                 let c = d.light.map(|v| (v * 255.0).min(255.0) as u8);
                 self.halo(at.soft, p, 40.0 + d.w * 20.0, [c[0], c[1], c[2], 60]);

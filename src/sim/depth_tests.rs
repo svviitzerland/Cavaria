@@ -2,7 +2,10 @@
 //! never end.
 use super::body::{Body, DT, GRAVITY, Move};
 use super::db::{Ai, ItemKind, creature, db, item, item_def, tile, tile_def};
-use super::game::{Cmd, Game};
+use super::game::{Cmd, Fx, Game};
+use super::inv::Stack;
+use super::kin::Task;
+use super::mobs::{Shot, ShotKind};
 use super::player::Input;
 use super::save;
 use super::strata::{self, PER_GATE, SEALS};
@@ -242,7 +245,94 @@ fn far_places_are_as_solid_as_home() {
     b.vel = vec2(400.0, 0.0);
     let w = World::empty(1);
     (0..600).for_each(|_| b.step(&w, Move { no_clip: true, ..Default::default() }));
-    assert!(b.pos.x < edge, "the end of the ground is never passed");
+    assert!(b.pos.x <= edge, "the end of the ground is never passed");
+}
+
+/// East, west, below and above: ground up to the last tile, and firm stone behind it that nobody and nothing
+/// gets through.
+#[test]
+fn the_world_ends_in_firm_stone_on_every_side() {
+    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let end = |d: i32, mid: i32| if d == 0 { mid } else { d * EDGE - (d + 1) / 2 };
+        let last = (end(dx, 40), end(dy, 500));
+        let way = vec2(dx as f32, dy as f32);
+        let (x, y) = (last.0 - dx * 6, last.1 + if dy < 0 { 7 } else { 0 });
+        let mut g = hall(3, x, y);
+        (x - 14..=x + 14).for_each(|x| g.world.put(x, y + 1, tile::STONE));
+        g.player.bag.0[0] = Some(Stack { id: item::PICK_HEART, n: 1 });
+        let beyond = |i: i32| (last.0 + dx + dy * i, last.1 + dy + dx * i);
+        let firm = |g: &Game| (-900..900).map(beyond).all(|p| g.world.get(p.0, p.1) == tile::STILLSTONE);
+        assert!(firm(&g) && g.world.get(last.0, last.1) == tile::AIR, "{way}");
+        // Water poured out there stays there.
+        for i in 0..5 {
+            let p = (last.0 - dx * i + dy * i, last.1);
+            g.world.set_liquid(p.0, p.1, 100, false);
+            g.world.wake(p.0, p.1);
+        }
+        let wet = |g: &Game| -> i32 {
+            let round = (-30..=30).flat_map(|x| (-20..=20).map(move |y| (last.0 + x, last.1 + y)));
+            round.map(|p| i32::from(g.world.liquid(p.0, p.1).0)).sum()
+        };
+        let poured = wet(&g);
+        // Runs, falls or flies at it for as long as it takes, and strikes it.
+        let mut said = 0;
+        for t in 0..600 {
+            // Thin water dries, here as at home, but none of it runs out.
+            assert!(t != 60 || poured >= 500 && wet(&g) > poured - 60, "{way}: {} of {poured}", wet(&g));
+            let aim = g.player.body.center() + way * 3.0;
+            if dy < 0 {
+                g.player.body.vel.y = -20.0;
+            }
+            if t % 60 == 0 {
+                let from = g.player.body.center();
+                g.shots.push(Shot::new(ShotKind::Arrow { burn: false }, from, way * 30.0, 5.0, true));
+            }
+            g.step(&Input { x: way.x, main: true, aim, ..Default::default() });
+            said +=
+                g.fx.drain(..).filter(|f| matches!(f, Fx::Say { text, .. } if text.contains("ends"))).count();
+            g.mobs.clear();
+        }
+        let near = (g.player.body.center() - vec2(last.0 as f32, last.1 as f32) - 0.5).dot(way);
+        assert!((-1.6..0.5).contains(&near), "{way}: {near} from the end");
+        assert!(said > 0 && firm(&g), "{way}: said so {said} times");
+        let b = save::decode(&save::encode(&g)).expect("saves");
+        assert_eq!(b.player.body.pos, g.player.body.pos);
+        assert!(firm(&b) && b.world.get(last.0, last.1) == tile::AIR);
+    }
+}
+
+/// Steps far smaller than the space between two places out there still add up.
+#[test]
+fn kin_and_arrows_go_as_fast_far_out_as_at_home() {
+    let measure = |x: i32| {
+        let y = 1000;
+        let mut g = hall(3, x, y);
+        (x - 14..=x + 14).for_each(|x| g.world.put(x, y + 1, tile::STONE));
+        let mut k = Game::new(3).kin[0].clone();
+        k.body.pos = vec2(x as f32 - 9.5, y as f32 + 1.0);
+        (k.task, k.route, k.step, k.wait) = (Task::Walk, (x - 9..x + 9).map(|x| (x, y)).collect(), 0, 0.0);
+        g.kin.push(k);
+        let from = vec2(x as f32 - 12.5, y as f32 - 5.5);
+        g.shots.push(Shot::new(ShotKind::Arrow { burn: false }, from, vec2(14.0, -2.0), 0.0, true));
+        let mut flown = vec![];
+        for t in 0..900i32 {
+            g.step(&Input::default());
+            g.fx.clear();
+            g.mobs.clear();
+            flown.extend(g.shots.first().map(|s| s.pos - from));
+            if g.kin[0].body.pos.x > x as f32 + 8.4 {
+                return (t, flown);
+            }
+        }
+        panic!("the Kin never got there, {:?}", g.kin[0].body.pos);
+    };
+    let (home, near) = measure(300);
+    let (far, there) = measure(1_000_000);
+    assert!(home.abs_diff(far) < 4, "{far} ticks out there, {home} at home");
+    assert!(near.len() > 40 && near.len().abs_diff(there.len()) < 3, "{} and {}", near.len(), there.len());
+    for (a, b) in near.iter().zip(&there) {
+        assert!(a.distance(*b) < 0.1, "at {b} instead of {a}");
+    }
 }
 
 #[test]
@@ -580,7 +670,7 @@ fn when_nobody_is_left_a_wanderer_finds_the_fire() {
     let (mut quiet, mut gone, mut t) = (0.0, false, 0.0);
     while g.ext.me.as_ref().is_none_or(|m| m.id == old) && t < 60.0 {
         g.step(&Input::default());
-        gone |= g.fx.iter().any(|f| matches!(f, super::game::Fx::Alone));
+        gone |= g.fx.iter().any(|f| matches!(f, Fx::Alone));
         g.fx.clear();
         quiet += if g.ext.me.is_none() { DT } else { 0.0 };
         t += DT;

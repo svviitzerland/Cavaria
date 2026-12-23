@@ -248,18 +248,22 @@ impl Light {
                 c[q] = c[q].max(v[q] * p);
             }
         };
+        // Into the open nothing slips between two solid tiles that touch at a corner. The neighbour in the row comes last,
+        // because the next tile waits for it.
         for _ in 0..3 {
             // Down and right: from the left neighbour and the three above.
             for j in 1..h - 1 {
                 let (done, rest) = self.cells.split_at_mut(j * w);
                 let (up, row) = (&done[(j - 1) * w..], &mut rest[..w]);
                 let (pu, pr) = (&self.pass[(j - 1) * w..j * w], &self.pass[j * w..(j + 1) * w]);
+                let (su, sr) = (&self.solid[(j - 1) * w..j * w], &self.solid[j * w..(j + 1) * w]);
                 for i in 1..w - 1 {
+                    let shut = su[i] * (1.0 - sr[i]);
                     let mut c = row[i];
-                    pull(&mut c, row[i - 1], pr[i - 1][0]);
                     pull(&mut c, up[i], pu[i][0]);
-                    pull(&mut c, up[i - 1], pu[i - 1][1]);
-                    pull(&mut c, up[i + 1], pu[i + 1][1]);
+                    pull(&mut c, up[i - 1], pu[i - 1][1] * (1.0 - shut * sr[i - 1]));
+                    pull(&mut c, up[i + 1], pu[i + 1][1] * (1.0 - shut * sr[i + 1]));
+                    pull(&mut c, row[i - 1], pr[i - 1][0]);
                     row[i] = c;
                 }
             }
@@ -268,12 +272,14 @@ impl Light {
                 let (rest, done) = self.cells.split_at_mut((j + 1) * w);
                 let (row, down) = (&mut rest[j * w..], &done[..w]);
                 let (pr, pd) = (&self.pass[j * w..(j + 1) * w], &self.pass[(j + 1) * w..(j + 2) * w]);
+                let (sr, sd) = (&self.solid[j * w..(j + 1) * w], &self.solid[(j + 1) * w..(j + 2) * w]);
                 for i in (1..w - 1).rev() {
+                    let shut = sd[i] * (1.0 - sr[i]);
                     let mut c = row[i];
-                    pull(&mut c, row[i + 1], pr[i + 1][0]);
                     pull(&mut c, down[i], pd[i][0]);
-                    pull(&mut c, down[i + 1], pd[i + 1][1]);
-                    pull(&mut c, down[i - 1], pd[i - 1][1]);
+                    pull(&mut c, down[i + 1], pd[i + 1][1] * (1.0 - shut * sr[i + 1]));
+                    pull(&mut c, down[i - 1], pd[i - 1][1] * (1.0 - shut * sr[i - 1]));
+                    pull(&mut c, row[i + 1], pr[i + 1][0]);
                     row[i] = c;
                 }
             }
@@ -357,6 +363,26 @@ mod tests {
         l.daylight([0.8, 0.9, 1.0]);
         let lit: Vec<bool> = l.cells[6..12].iter().map(|c| c[1] > 0.5).collect();
         assert_eq!(lit, [false, true, false, false, false, false]);
+    }
+
+    #[test]
+    fn no_light_slips_through_where_two_tiles_touch_at_a_corner() {
+        // Turf one tile thick that goes down a step, with a hole under it.
+        let rows = ["......", "##....", "#m####", "#mmmm#", "######"];
+        let mut l = drawn(&rows);
+        l.pass = l.solid.iter().map(|s| if *s > 0.0 { [0.60, 0.485] } else { [0.895, 0.855] }).collect();
+        l.cells = l
+            .map
+            .tiles
+            .iter()
+            .zip(&l.solid)
+            .map(|(t, s)| [if t[2] == SKY { 0.9 - s } else { 0.0 }; 4])
+            .collect();
+        l.spread();
+        let hole = l.cells[13][0];
+        assert!((0.3..0.5).contains(&hole), "through one tile of turf, {hole} of 0.9");
+        // The turf on both sides of the step is lit as ever.
+        assert!(l.cells[7][0] > 0.7 && l.cells[14][0] > 0.7);
     }
 
     #[test]

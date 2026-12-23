@@ -31,6 +31,16 @@ pub struct Body {
     rest: DVec2,
 }
 
+/// A place worked out in full, as an `f32` holds it, and what that leaves out. Next to nothing near home.
+fn rounded(at: DVec2) -> (Vec2, DVec2) {
+    let pos = at.as_vec2();
+    (pos, if pos.abs().max_element() > 4096.0 { at - pos.as_dvec2() } else { DVec2::ZERO })
+}
+/// Adds a small step to a place, and what rounding left out of the last one.
+pub fn glide(at: &mut Vec2, rest: &mut DVec2, by: Vec2) {
+    (*at, *rest) = rounded(at.as_dvec2() + *rest + by.as_dvec2());
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Move {
     pub drop_through: bool,
@@ -166,11 +176,12 @@ impl Body {
     }
     /// Takes up a position worked out in full, and never leaves the world.
     fn settle(&mut self, at: DVec2) {
-        let edge = f64::from(EDGE - 24);
-        let at = at.clamp(DVec2::splat(-edge), DVec2::splat(edge));
-        self.pos = at.as_vec2();
-        self.rest =
-            if self.pos.abs().max_element() > 4096.0 { at - self.pos.as_dvec2() } else { DVec2::ZERO };
+        let edge = DVec2::splat(f64::from(EDGE));
+        (self.pos, self.rest) = rounded(at.clamp(-edge, edge));
+    }
+    /// Moves by hand, past whatever is in the way.
+    pub fn shift(&mut self, by: Vec2) {
+        self.settle(self.pos.as_dvec2() + self.rest + by.as_dvec2());
     }
 
     fn sense(&mut self, w: &World) {

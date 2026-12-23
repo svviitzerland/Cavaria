@@ -309,7 +309,7 @@ impl Frame {
             (c.y - len * 0.5).round(),
             s,
             len,
-            Look { rot, flip: away < 0.0, color, glow, white: 0.0 },
+            Look { rot, flip: away < 0.0, color, glow, ..Default::default() },
         );
         let white = [226, 240, 250];
         match f.mood {

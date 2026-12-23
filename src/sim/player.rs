@@ -7,7 +7,7 @@ use super::mobs::{Shot, ShotKind};
 use super::renown::Boon;
 use super::rooms::Kind;
 use super::tales::{Tale, Tone};
-use super::world::{PlaceKind, World};
+use super::world::{PlaceKind, World, exists, region_of};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -1073,7 +1073,16 @@ impl Game {
     fn work_tile(&mut self, aim: Vec2, tool: Option<(Tool, f32, u8)>, noise: f32) {
         let at = self.player.body.center();
         let Some((x, y)) = self.dig_target(aim) else {
-            self.fx_at(Sfx::Swing, at);
+            let end = self.first_solid(at, (aim - at).normalize_or_zero(), REACH);
+            if let Some((x, y)) = end.filter(|c| !exists(region_of(c.0, c.1))) {
+                let c = tile_center(x, y);
+                self.fx.push(Fx::Strike { at: c, tile: tile::STILLSTONE, flow: 0, mine: true });
+                if self.tick % 40 < 12 {
+                    self.say(c - vec2(0.0, 1.0), "The world ends here".to_string(), [206, 190, 250]);
+                }
+            } else {
+                self.fx_at(Sfx::Swing, at);
+            }
             return;
         };
         let t = self.world.get(x, y);
