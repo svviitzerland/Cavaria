@@ -12,6 +12,7 @@
 use super::body::DT;
 use super::clime::Falls;
 use super::db::{Ai, ItemId, find_item, item_def, tile};
+use super::feel::Dress;
 use super::game::{Fx, Game, Sfx};
 use super::kin::{SKILLS, Task, Trait};
 use super::life::{Dice, Tired};
@@ -99,6 +100,12 @@ pub enum Do {
     WipeBrow,
     Wobble,
     Yawn,
+    // against the weather
+    Stamp,
+    BlowHands,
+    Fan,
+    Pant,
+    Dress,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -151,6 +158,8 @@ pub(super) enum When {
     Stock(String),
     StockFood,
     Trait(Trait),
+    /// The air is hot where they stand.
+    Hot,
 }
 
 /// What comes of a scene; numbers name people in the cast.
@@ -322,6 +331,8 @@ pub struct Stage {
 
 /// Seconds of quiet between scheduled scenes on an ordinary day.
 const GAP: f32 = 29.0;
+/// And never fewer than this, however lively the evening and however many they are.
+const CLOSEST: f32 = 16.0;
 /// Seconds of peace before anyone is in the mood.
 const SETTLE: u64 = 12 * 60;
 /// How far from home they go to fish, in tiles. The pond near home lies within it (waters.rs).
@@ -439,12 +450,13 @@ impl Game {
         let crowd = (6.0 / self.kin.len().max(1) as f32).clamp(0.65, 1.3);
         let d = self.ext.life.dice();
         let long = if d.chance(0.14) { 2.4 } else { 1.0 };
-        // Never so short that two scenes run into each other in a big village in the evening.
-        GAP * d.range(0.65, 1.55)
+        let gap = GAP
+            * d.range(0.55, 1.65)
             * long
             * crowd
             * if evening { 0.75 } else { 1.0 }
-            * if watched { 1.0 } else { 1.7 }
+            * if watched { 1.0 } else { 1.7 };
+        gap.max(CLOSEST)
     }
 
     /// A player hopping on the spot is hard not to copy.
@@ -841,6 +853,8 @@ impl Game {
         let near = |r: i32, f: &dyn Fn(i32, i32) -> bool| {
             (y - 2..=y + 2).any(|ty| (x - r..=x + r).any(|tx| f(tx, ty)))
         };
+        // What the weather is like, whatever they have put on against it.
+        let bare = || self.comfort((x, y), Dress { wet: k.body.wet, ..Dress::default() });
         match w {
             When::Surface => top,
             When::Under => y > self.world.surface_at(x) + 12,
@@ -848,9 +862,8 @@ impl Game {
             When::Dry => nat.rain < 0.3 || !top,
             When::Windy => nat.wind.abs() > 0.35,
             When::Snowy => near(4, &|a, b| self.world.get(a, b) == tile::SNOW),
-            When::Cold | When::OrNightCold => {
-                self.comfort((x, y), k.body.wet, false).cold > 0.05 || self.is_night()
-            }
+            When::Cold | When::OrNightCold => bare().cold > 0.05 || self.is_night(),
+            When::Hot => bare().hot > 0.12,
             When::Night => self.is_night(),
             When::Day => !self.is_night() && self.daylight() > 0.7,
             When::Dawn => self.time < 0.09,

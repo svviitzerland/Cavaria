@@ -376,4 +376,23 @@
    (w:0,t:0.0,s:2.6,d:Fish), (w:0,t:2.6,s:4.0,d:Doze), (w:0,t:6.6,s:0.8,d:Startle,say:["A bite! Was it? It was."]),
    (w:0,t:7.4,s:1.4,d:Reel), (w:0,t:8.8,s:1.2,d:Shrug,say:["He was not hungry anyway."])],
   end:[(1.0,Rest(0,8)),(1.0,Spirits(0,2))]),
+// ---- in the cold and in the heat ------------------------------------------------------------------
+ (name:"chimney", kind:Antic, cast:1, when:[Surface, Cold, Day], w:3.0, beats:[
+   (w:0,t:0.0,s:1.6,d:BlowHands), (w:0,t:1.6,s:2.0,d:Look,say:["Look. I am a chimney.","My breath got out."]),
+   (w:0,t:3.6,s:1.8,d:Stamp)],
+  end:[(1.0,Spirits(0,3))]),
+ (name:"stamping", kind:Kind, cast:2, when:[Surface, Cold], w:3.0, beats:[
+   (w:0,t:0.0,s:2.4,d:Stamp,say:["Keep moving. It helps.","Ten toes. Nine. No, ten."]),
+   (w:1,t:0.6,s:3.0,d:Stamp), (w:1,t:3.6,s:1.6,d:Nod,say:["It does help. A bit.","I lost count of mine."]),
+   (w:0,t:3.6,s:1.8,d:Laugh)],
+  end:[(1.0,Chill(0,-6)),(1.0,Chill(1,-6)),(1.0,Bond(5)),(1.0,Spirits(1,3))]),
+ (name:"thick_air", kind:Kind, cast:2, when:[Surface, Hot], w:3.0, beats:[
+   (w:0,t:0.0,s:2.4,d:Fan,say:["Is it me, or is the air thick?","I could fry an egg on you."]),
+   (w:1,t:1.0,s:3.0,d:Fan), (w:1,t:4.0,s:1.4,d:Nod,say:["It is the air. And you.","Please do not."]),
+   (w:0,t:4.2,s:1.6,d:Laugh)],
+  end:[(1.0,Bond(5)),(1.0,Spirits(0,3))]),
+ (name:"melting", kind:Antic, cast:1, when:[Surface, Hot], w:2.6, beats:[
+   (w:0,t:0.0,s:2.2,d:Pant), (w:0,t:2.2,s:1.4,d:WipeBrow,say:["If I melt, keep my hat.","I am mostly soup now."]),
+   (w:0,t:3.6,s:2.0,d:Fan)],
+  end:[(1.0,Spirits(0,2))]),
 ]

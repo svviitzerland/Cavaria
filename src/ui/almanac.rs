@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 pub const PAGES: [&str; 6] = ["Getting Started", "Items", "Creatures", "Places", "Dangers", "Controls"];
 
-const START: [(&str, &str); 18] = [
+const START: [(&str, &str); 19] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 10 Planks make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
@@ -70,6 +70,10 @@ const START: [(&str, &str); 18] = [
     (
         "Bodies, sleep and illness",
         "No two Kin are built alike. The Kin panel shows strength, stamina and health, and each grows with use. Tired Kin slow down, yawn and stumble, so let them sleep. Illness has a cause: cold and wet, doubtful food, spores, a wound left alone, the Hush, or no sleep. You can see it on them. Rest in a warm room, tea or soup, and a friend at the bedside mend it. Stand beside them with something that helps and press E to give it. Only long neglect can kill, and never without warning.",
+    ),
+    (
+        "Cold and heat",
+        "Everybody feels the weather, you as well. A sign under the day tells you when you are cold or hot. Below that the cold only shows: breath in the air, stamping feet. Really cold or hot, people work slower and tire sooner, and Kin left out in the cold for long fall ill. It never hurts you. A fire or a room warms, shade and water cool, and hard work keeps you warm. Make a warm coat, a warm hat or a straw hat at a Workbench and keep it in your pack: you put it on when it is time. Kin take theirs from the Stores and make some before winter if they have hide or fibre. In a blizzard they stay near a fire.",
     ),
     (
         "Friends and quarrels",

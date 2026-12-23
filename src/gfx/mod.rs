@@ -10,6 +10,7 @@ pub mod backdrop;
 mod beasts;
 pub mod camera;
 pub mod canvas;
+mod clothes;
 pub mod cover;
 pub mod far_art;
 mod fish;

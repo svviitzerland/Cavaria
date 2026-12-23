@@ -7,10 +7,12 @@ use crate::gfx::renderer::Look;
 use crate::sim::db::{
     Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item, item_def, tile, tile_def,
 };
+use crate::sim::feel::Felt;
 use crate::sim::game::{Game, MarkKind};
 use crate::sim::ice::{DRILL, is_ice};
 use crate::sim::inv::HOTBAR;
 use crate::sim::kin::Task;
+use crate::sim::life::Own;
 use crate::sim::renown::Test;
 use crate::sim::strata::SEALS;
 use glam::{Vec2, vec2};
@@ -253,6 +255,10 @@ pub fn item_tip(p: &mut Pen, g: &Game, id: ItemId) {
         ItemKind::Rod(power) => {
             p.tip(format!("Fishing rod · lure {power:.1}"), TEAL);
             p.tip("Hold it and click on water to cast. Click again when the float dips.", INK);
+        }
+        ItemKind::Clothes { cold, .. } => {
+            let when = if *cold < 1.0 { "cold" } else { "hot" };
+            p.tip(format!("Keep it in your pack. You put it on when it is {when}"), TEAL);
         }
         ItemKind::Auger => p.tip("Stand on ice and hold the button. It drills right before your feet", TEAL),
         ItemKind::Use(t) => {
@@ -572,6 +578,36 @@ fn shade(p: &mut Pen, y: f32, w: f32, h: f32) {
     p.band_left(rect(x, y - 2.0, p.w - x, h), 130);
 }
 
+/// Under the day, and only while it matters: how the cold or the heat has got to you.
+fn weather_sign(p: &mut Pen, g: &Game, y: f32) -> f32 {
+    let Some((felt, hot)) = g.ext.me.as_ref().and_then(|m| g.ext.life.own(m.id)).map(Own::felt) else {
+        return 0.0;
+    };
+    let (word, c) = match (felt, hot) {
+        (Felt::Fine, _) => return 0.0,
+        (Felt::Mild, false) => ("Chilly", [184, 212, 240]),
+        (Felt::Strong, false) => ("Cold", [140, 192, 252]),
+        (Felt::Severe, false) => ("Freezing", [120, 168, 255]),
+        (Felt::Mild, true) => ("Warm", [246, 220, 164]),
+        (Felt::Strong, true) => ("Hot", [255, 186, 100]),
+        (Felt::Severe, true) => ("Sweltering", [255, 140, 90]),
+    };
+    // It beats slowly once it slows you down.
+    let k = if felt >= Felt::Strong { 0.8 + 0.2 * (p.time * 3.0).sin() } else { 0.9 };
+    let row = rail(p, y, if hot { Icon::Heat } else { Icon::Flake }, word, with_a(c, k), INK);
+    if p.hover(row) {
+        p.tip(word, c);
+        if felt >= Felt::Strong {
+            p.tip("You work slower and wounds heal slowly.", INK);
+        }
+        p.tip(
+            if hot { "Shade, water or a straw hat helps." } else { "A fire, a room or a warm coat helps." },
+            INK,
+        );
+    }
+    26.0
+}
+
 /// The right column: time, depth, the Stir, what is coming, and the one thing to do next.
 fn right_column(p: &mut Pen, g: &Game) {
     let r = p.w - 16.0;
@@ -599,6 +635,7 @@ fn right_column(p: &mut Pen, g: &Game) {
         );
     }
     y += 34.0;
+    y += weather_sign(p, g, y);
 
     let depth = g.world.depth_m(g.player.body.pos.y);
     let (px, py) = g.player.body.tile();

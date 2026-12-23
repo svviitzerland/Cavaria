@@ -41,7 +41,7 @@ pub fn category(id: ItemId) -> usize {
         | ItemKind::Horn { .. }
         | ItemKind::Ammo
         | ItemKind::Throw(_) => 2,
-        ItemKind::Garb(_) => 3,
+        ItemKind::Garb(_) | ItemKind::Clothes { .. } => 3,
         ItemKind::Block(_) => 4,
         ItemKind::Place(_) => {
             let t = d.tile.map(tile_def);

@@ -60,7 +60,7 @@ pub mod item {
         RESIN
         STORECHEST KEY_ROOT KEY_VEIN KEY_DEEP KEY_EMBER KEY_HEART
         THREADSTONE SALTSTONE BARKSTONE RUSTSTONE CLOUDSTONE HARKSTONE SALT SKYBLOOM SALT_MEAT ASH
-        ICE_AUGER
+        ICE_AUGER WARM_COAT WARM_HAT STRAW_HAT
     }
 }
 
@@ -233,13 +233,42 @@ pub enum ItemKind {
     Block(String),
     Place(String),
     Material,
-    Food { heal: f32, buff: Buff, secs: f32, nourish: f32 },
-    Pick { power: f32, tier: u8, noise: f32 },
-    Axe { power: f32, tier: u8 },
-    Shovel { power: f32, tier: u8 },
-    Blade { dmg: f32, rate: f32, reach: f32, kb: f32, burn: bool },
-    Bow { dmg: f32, rate: f32, speed: f32 },
-    Horn { dmg: f32, range: f32, cool: f32 },
+    Food {
+        heal: f32,
+        buff: Buff,
+        secs: f32,
+        nourish: f32,
+    },
+    Pick {
+        power: f32,
+        tier: u8,
+        noise: f32,
+    },
+    Axe {
+        power: f32,
+        tier: u8,
+    },
+    Shovel {
+        power: f32,
+        tier: u8,
+    },
+    Blade {
+        dmg: f32,
+        rate: f32,
+        reach: f32,
+        kb: f32,
+        burn: bool,
+    },
+    Bow {
+        dmg: f32,
+        rate: f32,
+        speed: f32,
+    },
+    Horn {
+        dmg: f32,
+        range: f32,
+        cool: f32,
+    },
     Ammo,
     Garb(f32),
     Charm(Charm),
@@ -247,6 +276,12 @@ pub enum ItemKind {
     Rod(f32),
     Use(Trick),
     Auger,
+    /// Worn over everything when the weather asks for it (feel.rs): how much of the cold and of the
+    /// heat still gets through.
+    Clothes {
+        cold: f32,
+        hot: f32,
+    },
 }
 /// Things used up by a click.
 #[derive(Clone, Debug, Deserialize, PartialEq)]

@@ -237,4 +237,7 @@
  (name:"ash", label:"Ash", kind:Block("ash"), stack:999, desc:"The hills out here burned for a long time."),
  // the year
  (name:"ice_auger", label:"Ice Auger", kind:Auger, stack:1, desc:"Hold it to the ice and turn. A clean hole in two seconds, however thick."),
+ (name:"warm_coat", label:"Warm Coat", kind:Clothes(cold:0.55, hot:1.4), stack:9, desc:"Lined, long and a little too big. Everyone looks the same in it, which is to say warm."),
+ (name:"warm_hat", label:"Warm Hat", kind:Clothes(cold:0.80, hot:1.2), stack:9, desc:"With flaps for the ears. You will not hear a word, and you will not mind."),
+ (name:"straw_hat", label:"Straw Hat", kind:Clothes(cold:1.0, hot:0.60), stack:9, desc:"A small shade to carry about."),
 ]

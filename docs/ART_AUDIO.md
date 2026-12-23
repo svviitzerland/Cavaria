@@ -27,6 +27,8 @@
 
 The fish is a drawn body with a spine that bends (`gfx/fish.rs`). The rod is one pixel thin and bends with the pull. With no line out the float dangles from its tip (`gfx/angling.rs`).
 
+**People in the weather** show it before any number does. In the cold their breath hangs white in the air, each at their own pace, and they hug themselves, shiver, stamp and blow on their hands. In the heat they sweat, pant and fan themselves. Coat, flap hat and straw hat are parts of the same moving figure (`gfx/clothes.rs`), so they bend with every pose, and a coat keeps the colour of the person in it.
+
 **Audio:** the world sounds like itself. Dirt sounds like dirt and stone like stone: every physical sound is a real recording (`assets/sounds`, 80 short IMA ADPCM WAVs, about 2 MB, cut from CC0 packs by `scripts/build-sounds.py`; one CC-BY source, see credits). They are built into the binary and decoded once at startup by a small decoder in `src/audio/adpcm.rs`, then levelled per group in `bank.rs` so every kind of hit is about equally loud.
 - *Digging* picks a recording by material (`tile_def(t).timbre`, with sand, snow, leaves and grass, tree trunks and ores handled specially). A tool too weak for the rock gives a dull clank. Placing a block is a soft thud of its material. Each hit takes a different take from its group (never the same twice in a row), with ±6% pitch and a little level variation, placed in stereo and distance like every other sound. Digging plays no notes.
 - *Footsteps* follow the tile underfoot (grass, dirt, stone, wood, snow, sand).

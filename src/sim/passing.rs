@@ -189,6 +189,7 @@ impl Game {
         self.world.set(at.0, at.1, tile::GRAVE);
         let mut things: Vec<ItemId> =
             [k.gear.tool, k.gear.weapon, k.gear.garb].into_iter().flatten().collect();
+        self.leave_clothes(k.id);
         // The pack they had while a player led them.
         if let Some(n) = self.ext.packs.iter().position(|p| p.0 == k.id) {
             let p = self.ext.packs.swap_remove(n).1;

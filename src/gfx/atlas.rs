@@ -185,6 +185,10 @@ impl Atlas {
             let s = super::cover::icicles(p).map(|c| a.add(&c)).unwrap_or_default();
             a.parts.insert(p, s);
         }
+        for p in super::clothes::PARTS {
+            let s = super::clothes::part(p).map(|c| a.add(&c)).unwrap_or_default();
+            a.parts.insert(p, s);
+        }
         for p in super::season::PARTS {
             let s = super::season::part(p).map(|c| a.add(&c)).unwrap_or_default();
             a.parts.insert(p, s);

@@ -1,8 +1,10 @@
 //! Kin life caught frame by frame: `cavaria shot life:<what> out.png 7 480x300` writes
 //! `out-0.png`, `out-1.png`... What: `scene:<name>` for any row of scenes.ron, `ill:<name>` for
 //! any of ails.ron, `tired`, `builds`, `ask`, `flee`, `beast:<name>`, `death:<where>` (surface, ember, glow, bed,
-//! friend, snow), and `rod`, `mood`, `fish` and `told` (life/angle.rs). Set `LIFE_ZOOM` for
-//! another zoom and `LIFE_FRAMES` for the number of frames.
+//! friend, snow), `weather:<cold|coat|heat|straw|dress|walk|fire>` (with `@0.62` for another hour)
+//! and `rod`, `mood`, `fish` and `told` (life/angle.rs). Set `LIFE_ZOOM` for another zoom,
+//! `LIFE_FRAMES` for the number of frames and `LIFE_WORN` for clothes on everybody in any of
+//! these: 3 is a coat and a warm hat, 4 a straw hat.
 mod angle;
 
 use super::{Studio, go_climate, series_path, teleport};
@@ -61,8 +63,8 @@ fn set(g: &mut Game, s: &mut Studio, place: &str) -> (i32, i32) {
     let (mut x, mut y) = (hx + 34, 0);
     let mut deep = false;
     match place {
-        "snow" => {
-            go_climate(g, s, 1);
+        "snow" | "dunes" => {
+            go_climate(g, s, if place == "snow" { 1 } else { 3 });
             x = g.player.body.tile().0;
         }
         "ember" | "glow" => {
@@ -105,9 +107,23 @@ fn set(g: &mut Game, s: &mut Studio, place: &str) -> (i32, i32) {
     (x, y)
 }
 
+/// The clothes asked for with `LIFE_WORN`, on everybody. They stay on for this step.
+fn clothe(g: &mut Game) {
+    let bits = envf("LIFE_WORN", 0.0) as u8;
+    if bits > 0 {
+        let me = g.ext.me.as_ref().map(|m| m.id);
+        for id in g.kin.iter().map(|k| k.id).chain(me).collect::<Vec<_>>() {
+            let tick = g.tick;
+            let o = g.ext.life.own_mut(id);
+            (o.worn, o.dressed) = (bits, tick);
+        }
+    }
+}
+
 /// One more step with everyone kept where they are, unless `free`.
 fn step(g: &mut Game, s: &mut Studio, i: &Input, n: usize) {
     for _ in 0..n {
+        clothe(g);
         // The weather asked for stays.
         let w = &mut g.ext.nature.weather;
         w.rain = if w.rain > 0.7 { 0.8 } else { 0.0 };
@@ -187,6 +203,82 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                 }
                 step(g, s, &i, 41);
                 shot(g, s, at + vec2(0.8, -1.4));
+            }
+        }
+        "weather" => {
+            // Four of the Kin and whoever carries the Lantern, on the right, in winter snow or in
+            // summer dunes.
+            let (rest, hour) = rest.split_once('@').unwrap_or((rest, "0.3"));
+            let warm = matches!(rest, "heat" | "straw");
+            g.set_date(if warm { 8.5 } else { 20.5 });
+            let (x, y) = set(g, s, if warm { "dunes" } else { "snow" });
+            for dx in -14..=14 {
+                g.world.set(x + dx, y + 1, if warm { tile::SAND } else { tile::SNOW });
+            }
+            g.time = hour.parse().unwrap_or(0.3);
+            let at = vec2(x as f32 - 1.5, y as f32 + 1.0);
+            let bits = match rest {
+                "coat" | "dress" | "walk" => 3,
+                "straw" => 4,
+                _ => 0,
+            };
+            let roles = [Role::Helper, Role::Digger, Role::Guard, Role::Builder];
+            for (n, it) in crate::sim::feel::CLOTHES.into_iter().enumerate() {
+                g.player.bag.add(it, u32::from(bits >> n & 1 == 1));
+            }
+            g.player.teleport(at + vec2(6.6, 0.0));
+            let me = g.ext.me.as_ref().map_or(0, |m| m.id);
+            let mut ids: Vec<u32> = g.kin.iter().take(4).map(|k| k.id).collect();
+            ids.push(me);
+            for k in 0..4 {
+                g.kin[k].body.pos = at + vec2(k as f32 * 1.6, 0.0);
+                g.kin[k].facing = 1;
+                g.kin[k].role = roles[k];
+                g.kin[k].rest = 90.0;
+            }
+            if rest == "fire" {
+                // Come in from the cold, on both sides of it.
+                g.world.set(x + 1, y, tile::CAMPFIRE);
+                for k in 0..4 {
+                    g.kin[k].body.pos = at + vec2([0.2, 1.7, 4.3, 5.6][k], 0.0);
+                    g.kin[k].facing = if k < 2 { 1 } else { -1 };
+                    g.kin[k].go(vec![], crate::sim::kin::Task::Rest);
+                }
+            }
+            let feel = |g: &mut Game, worn: u8| {
+                for id in &ids {
+                    let o = g.ext.life.own_mut(*id);
+                    (o.chill, o.heat) = match (warm, bits) {
+                        (true, 0) => (0, 66),
+                        (true, _) => (0, 24),
+                        (_, 0) => (52, 0),
+                        _ => (20, 0),
+                    };
+                    (o.worn, o.closet, o.dressed) = (worn, if *id == me { 0 } else { bits }, g.tick);
+                    o.airing = rest == "fire";
+                }
+            };
+            let i = Input {
+                aim: g.player.body.center() + vec2(3.0, 0.0),
+                x: if rest == "walk" { 1.0 } else { 0.0 },
+                ..Input::default()
+            };
+            let before = if rest == "dress" { 0 } else { bits };
+            feel(g, before);
+            step(g, s, &i, if rest == "walk" { 40 } else { 400 });
+            for f in 0..frames {
+                feel(g, if rest == "dress" && f > 0 { bits } else { before });
+                for k in 0..4 {
+                    g.kin[k].wait = 99.0;
+                    if rest == "walk" && g.kin[k].arrived() {
+                        let t = g.kin[k].tile();
+                        g.kin[k].go((1..=8).map(|d| (t.0 + d, t.1)).collect(), crate::sim::kin::Task::Walk);
+                    }
+                }
+                step(g, s, &i, if rest == "dress" { 9 } else { 31 });
+                let mid =
+                    if rest == "walk" { g.kin[1].body.pos + vec2(1.5, 0.0) } else { at + vec2(3.2, 0.0) };
+                shot(g, s, mid + vec2(0.0, -1.4));
             }
         }
         "tired" | "builds" => {

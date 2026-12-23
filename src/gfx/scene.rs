@@ -15,6 +15,7 @@ use super::year::Looks;
 use crate::sim::anew;
 use crate::sim::body::DT;
 use crate::sim::db::{Ai, BiomeId, ItemId, ItemKind, TileId, item_def, tile, tile_def};
+use crate::sim::feel::{COAT, STRAW_HAT, WARM_HAT};
 use crate::sim::game::Game;
 use crate::sim::kin::{Kin, Mark, Role, Task};
 use crate::sim::mobs::{Mob, ShotKind};
@@ -1456,9 +1457,22 @@ impl Frame {
         let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
         // A jab with the back fist comes round in front of the body.
         let back_front = strike.is_some_and(|s| s.swap);
+        // A coat of everyone's own colour, more or less, with sleeves over the hands' work.
+        let (coated, coat) = (life.worn & COAT != 0, mix(shirt, [150, 102, 72], 0.62));
+        let sleeve = |r: &mut Rig, joint: Vec2, a: f32, far: bool| {
+            let c = |v| if far { dim(v) } else { t(v) };
+            if coated {
+                r.limb(part("k_arm"), joint, 5.0, a, c(skin));
+                r.limb(part("w_mitt"), joint, 5.0, a, c(accent));
+                r.limb(part("w_sleeve"), joint, 5.0, a, c(coat));
+                r.limb(part("w_cuff"), joint, 5.0, a, c([255; 3]));
+            } else {
+                r.limb(part("k_sleeve"), joint, 5.0, a, c(shirt));
+                r.limb(part("k_arm"), joint, 5.0, a, c(skin));
+            }
+        };
         if !back_front {
-            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
-            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+            sleeve(&mut r, back_shoulder, back, true);
         }
         let strides =
             [(-1.6, -ph.sin() * m * 0.8, 0.75, shape.legs[0]), (1.6, ph.sin() * m * 0.8, 1.0, shape.legs[1])];
@@ -1485,6 +1499,12 @@ impl Frame {
         if let Some(gb) = k.gear.garb {
             let (n, c) = art::garb_look(gb);
             r.wide_part(part(&format!("g_{n}")), torso, t(c));
+        }
+        if coated {
+            // Sitting or kneeling, the hem is tucked under.
+            let low = shape.sink > 2.2;
+            r.wide_part(part(if low { "w_coat_sit" } else { "w_coat" }), torso, t(coat));
+            r.wide_part(part(if low { "w_trim_sit" } else { "w_trim" }), torso, t([255; 3]));
         }
         if ((h >> 19).trailing_zeros() >= 2 || role == Role::Helper) && role != Role::Guard {
             r.part(part("k_scarf"), torso, 0.0, t(accent));
@@ -1514,12 +1534,18 @@ impl Frame {
         if life.talk {
             r.part(part("k_wide"), head, nod, t(skin));
         }
+        let hat = match role {
+            _ if life.worn & WARM_HAT != 0 => ("w_cap", accent),
+            _ if life.worn & STRAW_HAT != 0 => ("k_straw", [255; 3]),
+            Role::Grower => ("k_straw", [255; 3]),
+            Role::Guard => ("k_helmet", [255; 3]),
+            Role::Helper => ("k_knit", accent),
+            _ => ("k_hardhat", hat_col),
+        };
         if !life.no_hat {
-            match role {
-                Role::Grower => r.part(part("k_straw"), head, nod, t([255; 3])),
-                Role::Guard => r.part(part("k_helmet"), head, nod, t([255; 3])),
-                Role::Helper => r.part(part("k_knit"), head, nod, t(accent)),
-                _ => r.part(part("k_hardhat"), head, nod, t(hat_col)),
+            r.part(part(hat.0), head, nod, t(hat.1));
+            if hat.0 == "w_cap" {
+                r.part(part("w_flaps"), head, nod, t([255; 3]));
             }
             r.part(part("k_lamp"), head, nod, if rite.is_some() { [96, 92, 104] } else { [255; 3] });
         }
@@ -1533,6 +1559,7 @@ impl Frame {
         let lamp = r.world(head + vec2(5.6, -4.0));
         let crown = r.world(head + vec2(-0.6, -8.0));
         let brow = r.world(head + vec2(3.4, -1.0));
+        let mouth = r.world(head + vec2(5.0, 3.0));
         if rite.is_some() {
             return 0.0;
         }
@@ -1550,8 +1577,7 @@ impl Frame {
         }
         let shoulder = vec2(-0.2, -10.4 - up) + lean_px + shrug(arm);
         if back_front {
-            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
-            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+            sleeve(&mut r, back_shoulder, back, true);
         }
         let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
         if let Some(b) = &boring {
@@ -1612,12 +1638,7 @@ impl Frame {
             head,
             arm,
             time,
-            hat: match role {
-                Role::Grower => ("k_straw", [255; 3]),
-                Role::Guard => ("k_helmet", [255; 3]),
-                Role::Helper => ("k_knit", accent),
-                _ => ("k_hardhat", hat_col),
-            },
+            hat,
             float: matches!(life.prop, super::acts::Prop::Rod(_))
                 .then(|| super::angling::ahead(&g.world, feet / PX, f32::from(k.facing)))
                 .flatten(),
@@ -1632,9 +1653,8 @@ impl Frame {
                 r.dot(at.white, hand + d * i as f32, if i < 4 { [176, 128, 84] } else { [210, 210, 220] });
             }
         }
-        r.limb(part("k_sleeve"), shoulder, 5.0, arm, t(shirt));
-        r.limb(part("k_arm"), shoulder, 5.0, arm, t(skin));
-        if matches!(role, Role::Guard | Role::Builder) {
+        sleeve(&mut r, shoulder, arm, false);
+        if !coated && matches!(role, Role::Guard | Role::Builder) {
             r.limb(part("k_glove"), shoulder, 5.0, arm, t([255; 3]));
         }
         if let Some(w) = life.wear {
@@ -1645,6 +1665,10 @@ impl Frame {
         }
         if let Some((it, true)) = act.load {
             r.icon(at.items[it as usize], head + vec2(-0.4, -9.0), 9.0);
+        }
+        if !lying && !k.body.wet {
+            let out = (&mut self.world, &mut self.glow);
+            super::clothes::breath(out, (at.white, at.soft), mouth, (dir, k.body.vel), life.breath);
         }
         if act.stars > 0.0 {
             self.stars(at.white, crown - vec2(0.0, 2.0), time * 2.0, act.stars);
