@@ -2,10 +2,10 @@
 use crate::gfx::camera::level;
 use crate::shot::{Studio, go_climate};
 use crate::sim::body::Body;
-use crate::sim::db::{BiomeId, creature, db, tile, tile_def};
+use crate::sim::db::{BiomeId, TileId, creature, db, tile, tile_def};
 use crate::sim::game::Game;
 use crate::sim::player::Input;
-use crate::sim::world::{H, PlaceKind, R, region_of};
+use crate::sim::world::{EDGE, H, PlaceKind, R, region_of};
 use glam::{Vec2, vec2};
 
 const NEW: [&str; 13] = [
@@ -45,7 +45,7 @@ fn light_up(g: &mut Game, x: i32, y: i32) {
     }
 }
 /// The roomiest bit of floor in a region where `ok` holds.
-fn floor_in(g: &Game, k: (i32, i32), ok: impl Fn(i32, i32) -> bool) -> Option<(i32, i32)> {
+pub(super) fn floor_in(g: &Game, k: (i32, i32), ok: impl Fn(i32, i32) -> bool) -> Option<(i32, i32)> {
     let w = &g.world;
     let mut best = None;
     let mut most = 0;
@@ -90,6 +90,29 @@ fn hall(biome: &str, g: &mut Game, s: &mut Studio) {
         g.mobs.clear();
         return;
     }
+}
+
+/// Eight kinds of natural ground side by side, each with a lit hollow before its own back wall.
+fn samples(page: usize, g: &mut Game, s: &mut Studio) {
+    let kinds = (0..db().tiles.len()).map(|t| t as TileId).filter(|t| crate::gfx::stones::natural(*t));
+    let kinds: Vec<TileId> = kinds.skip(page * 8).take(8).collect();
+    let (x0, y0) = (R / 2 - 20, 400);
+    g.world.ensure(region_of(x0, y0));
+    for (y, x) in (-4..28i32).flat_map(|y| (-4..44i32).map(move |x| (y, x))) {
+        let Some(t) = kinds.get(((x / 10).clamp(0, 3) + i32::from(y > 11) * 4) as usize) else { continue };
+        // A round hollow with a step in it.
+        let (dx, dy) = ((x.rem_euclid(10) - 4) as f32 - 0.5, (y.rem_euclid(12) - 5) as f32);
+        let open = (dx / 3.4).powi(2) + (dy / 2.8).powi(2) < 1.0 && (0..40).contains(&x);
+        g.world.put(x0 + x, y0 + y, if open { tile::AIR } else { *t });
+        g.world.put_wall(x0 + x, y0 + y, *t);
+        g.world.set_liquid(x0 + x, y0 + y, 0, false);
+        if x % 10 == 3 && y.rem_euclid(12) == 4 {
+            g.world.put(x0 + x, y0 + y, tile::TORCH);
+        }
+    }
+    stand(g, s, x0 + 15, y0 + 7);
+    g.mobs.clear();
+    s.run(g, 1.0, &look(g, vec2(3.0, 0.0)));
 }
 
 /// Sets up one of these scenes. False when the name is not one of them. The part of the day can follow the name:
@@ -138,17 +161,17 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
         s.run(g, 2.0, &look(g, vec2(3.0, 0.0)));
         return true;
     }
+    if let Some(k) = num("samples") {
+        samples(k as usize - 1, g, s);
+        return true;
+    }
     if let Some(b) = name.strip_prefix("view_") {
         hall(b, g, s);
         return true;
     }
     if let Some(b) = name.strip_prefix("biome_") {
-        let want = match b {
-            "weft" => BiomeId::Weft,
-            "salt" => BiomeId::Salt,
-            "wood" => BiomeId::Stonewood,
-            _ => BiomeId::Rust,
-        };
+        let named = |id: &BiomeId| format!("{id:?}").to_lowercase().ends_with(b);
+        let Some(want) = db().biomes.iter().map(|b| b.id).find(named) else { return false };
         for r in [0, 1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8] {
             for b in 0..4 {
                 g.world.ensure((r, b));
@@ -255,6 +278,14 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
             return true;
         }
         "sky" => PlaceKind::Loft,
+        // The last ground in the east, or in the west, and the wall it ends in.
+        "edge" | "westedge" => {
+            let x = if name == "edge" { EDGE - 9 } else { 8 - EDGE };
+            g.world.ensure(region_of(x, 60));
+            stand(g, s, x, g.world.surface_at(x) - 1);
+            s.run(g, 3.0, &look(g, vec2(3.0, 0.0)));
+            return true;
+        }
         "farout" => {
             let x = 1_000_000;
             g.world.ensure(region_of(x, 60));
@@ -296,6 +327,8 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
             g.world.ensure((r, b));
         }
         if let Some((x, y)) = g.world.places.iter().find(|p| p.kind == kind).map(|p| (p.x, p.y)) {
+            // Beside whoever sleeps there, not on top.
+            let x = if kind == PlaceKind::Sleeper { x - 11 } else { x };
             let feet =
                 (y - 2..y + 14).find(|yy| !g.world.solid(x, *yy) && g.world.solid(x, *yy + 1)).unwrap_or(y);
             stand(g, s, x, feet);
@@ -303,7 +336,7 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
             if y > g.world.surface_at(x) + 10 {
                 light_up(g, x, feet);
             }
-            s.run(g, 1.0, &look(g, vec2(3.0, 0.0)));
+            s.run(g, if kind == PlaceKind::Sleeper { 2.5 } else { 1.0 }, &look(g, vec2(3.0, 0.0)));
             return true;
         }
     }

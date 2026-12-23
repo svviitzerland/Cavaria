@@ -245,7 +245,7 @@ impl Kin {
         self.work = 0.0;
         self.task = task;
     }
-    pub(super) fn arrived(&self) -> bool {
+    pub fn arrived(&self) -> bool {
         self.step >= self.route.len()
     }
 }
@@ -888,6 +888,7 @@ impl Game {
             return false;
         }
         if !self.help_player(i, from) && !self.wade_out(i, from) {
+            self.plead(i);
             let k = &mut self.kin[i];
             k.wait = k.wait.max(0.4);
         }
@@ -947,8 +948,9 @@ impl Game {
         if (rest < 20.0 || s.night && rest < tired && self.tide.is_none()) && self.go_to_bed(i, from) {
             return true;
         }
-        // life: the ill go to bed, and somebody looks in on them.
-        if self.tide.is_none() && (self.sick_bed(i, from) || self.tend(i, from)) {
+        // life: the ill go to bed, somebody looks in on them, and the cold and the hot see to
+        // themselves.
+        if self.tide.is_none() && (self.sick_bed(i, from) || self.tend(i, from)) || self.take_cover(i, from) {
             return true;
         }
         self.kin[i].carried() >= self.pockets(&self.kin[i])
@@ -956,8 +958,8 @@ impl Game {
     }
 
     pub(super) fn go_to_bed(&mut self, i: usize, from: P) -> bool {
-        // No bed: around the nearest campfire, as in the first days.
-        let fire = self.campfire_near(from);
+        // No bed: around a campfire, as in the first days.
+        let fire = self.camp_of(from);
         let bed = self.claim_bed(i);
         let goal = bed.unwrap_or((fire.0 - 4 + (self.kin[i].id % 9) as i32, fire.1));
         let near = if bed.is_some() { 0 } else { 2 };
@@ -1614,7 +1616,7 @@ impl Game {
                 Some(r) => (p.0 - from.0).abs() <= r && (p.1 - from.1).abs() <= r,
                 None => (p.0 - hx).abs() < 120 && (p.1 - hy).abs() < 60,
             })
-            .filter(|p| !taken.contains(p) && !skip.iter().any(|s| s.0 == *p))
+            .filter(|p| !taken.contains(p) && !skip.iter().any(|s| s.0 == *p) && !self.wild(*p))
             .filter(|p| near.is_some() || self.worth_a_trip(*p))
             .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs());
         let Some(p) = spot else { return false };
@@ -1728,7 +1730,7 @@ impl Game {
             if path::stands(w, x, y, awake) || cling && path::rests(w, x, y, true) {
                 let floor = (y + 1) as f32;
                 let d = floor - k.body.pos.y;
-                k.body.pos.y += d.clamp(-6.0 * DT, 10.0 * DT);
+                k.body.shift(vec2(0.0, d.clamp(-6.0 * DT, 10.0 * DT)));
                 k.body.vel = Vec2::ZERO;
                 if !w.solid(x, y + 1) && !tile_def(w.get(x, y + 1)).platform {
                     k.climbing = true;
@@ -1751,7 +1753,7 @@ impl Game {
                     && let Some(s) = [-1, 1].into_iter().find(|s| path::stands(w, x + s, y, awake))
                 {
                     let to = (x + s) as f32 + 0.5;
-                    k.body.pos.x += (to - k.body.pos.x).clamp(-3.0 * DT, 3.0 * DT);
+                    k.body.shift(vec2((to - k.body.pos.x).clamp(-3.0 * DT, 3.0 * DT), 0.0));
                 }
                 if k.body.landed > 19.0 {
                     let name = k.name.clone();
@@ -1795,8 +1797,8 @@ impl Game {
             let start = vec2(prev.0 as f32 + 0.5, prev.1 as f32 + 1.0);
             let span = target - start;
             let v = 5.4 * nimble * hurry * sad * stride;
-            let nx = k.body.pos.x + span.x.signum() * v * DT;
-            let f = ((nx - start.x) / span.x).clamp(0.0, 1.0);
+            k.body.shift(vec2(span.x.signum() * v * DT, 0.0));
+            let f = ((k.body.pos.x - start.x) / span.x).clamp(0.0, 1.0);
             // Over a gap: a long low arc. Up a ledge: up first, so the feet clear its edge.
             let (arc, rise) = if span.x.abs() > 1.5 { (0.9, f) } else { (0.2, (f * 5.0).min(1.0)) };
             k.facing = span.x.signum() as i8;
@@ -1808,7 +1810,7 @@ impl Game {
                 k.step += 1;
                 k.gear.fall = 0;
             } else {
-                k.body.pos = vec2(nx, start.y + span.y * rise - arc * 4.0 * f * (1.0 - f));
+                k.body.pos.y = start.y + span.y * rise - arc * 4.0 * f * (1.0 - f);
             }
             return;
         }
@@ -1854,7 +1856,7 @@ impl Game {
                 }
             }
         } else {
-            k.body.pos += d.normalize_or_zero() * m;
+            k.body.shift(d.normalize_or_zero() * m);
         }
         let (a, lava) = w.liquid(x, y);
         let was = k.body.wet;
@@ -2188,8 +2190,11 @@ impl Game {
                 }
             }
             Task::Rest => {
-                for s in std::mem::take(&mut self.kin[i].carry) {
-                    self.stores.add(s.id, s.n);
+                // In the shade of a tree somewhere they keep what they carry.
+                if !self.kin[i].carry.is_empty() && self.at_home(i, self.kin[i].tile()) {
+                    for s in std::mem::take(&mut self.kin[i].carry) {
+                        self.stores.add(s.id, s.n);
+                    }
                 }
                 self.kin[i].spirits = (self.kin[i].spirits + DT * 0.8).min(100.0);
                 if self.kin[i].muted > 0.0 {
@@ -2197,16 +2202,15 @@ impl Game {
                 }
                 // A daytime rest is a short one: there is work to see to.
                 let day = self.time < self.night_start() - 0.06 && self.tide.is_none();
-                // life: the ill take a longer one.
-                if work
-                    > if self.poorly(i) {
-                        40.0
-                    } else if day {
-                        8.0
-                    } else {
-                        14.0
-                    }
-                {
+                // life: the ill take a longer one, and the cold and the hot stay until it is better.
+                let long = if self.poorly(i) {
+                    40.0
+                } else if day {
+                    8.0
+                } else {
+                    14.0
+                };
+                if work > long && !self.still_mending(i, work) {
                     self.kin[i].reset_task();
                 }
             }

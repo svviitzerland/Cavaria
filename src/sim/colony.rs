@@ -186,6 +186,9 @@ pub struct Ext {
     /// People landing right now (arrive.rs); never saved.
     #[serde(skip)]
     pub arrivals: Vec<super::arrive::Arriving>,
+    /// The rods and lines of the other players on this screen (`view_as` and the net fill it).
+    #[serde(skip)]
+    pub casts: Vec<super::guests::Cast>,
     /// The guest (by peer) whose turn the world is running right now, if any (`as_person`).
     #[serde(skip)]
     pub acting: Option<u32>,

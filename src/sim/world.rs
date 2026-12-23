@@ -7,9 +7,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 /// Height of one region. The mountain has no width, no bottom and no top: regions sit side by
 /// side and one above another. Rows 0 to `H` are band 0, all that v0.1.0 had.
 pub const H: i32 = 800;
-/// How far the ground really goes, in tiles from (0, 0), every way: twice as far an `f32` could
-/// no longer tell one pixel from the next. Walking there takes a day and a half without a rest.
-pub const EDGE: i32 = 1 << 20;
+/// How far the ground goes, in tiles from (0, 0), every way: a whole number of regions, and close to
+/// the last place where an `f32` still tells one pixel from the next. Walking there takes a day and a
+/// half without a rest. What lies beyond is firm on every side.
+pub const EDGE: i32 = 1_048_000;
 /// A region by its column and band. Band 0 holds the surface, 1 and on lie under it, -1 and up
 /// are sky.
 pub type Rk = (i32, i32);
@@ -755,7 +756,8 @@ impl World {
     pub fn get(&self, x: i32, y: i32) -> TileId {
         match self.at(x, y) {
             Some((g, i)) => g.fg[i],
-            None if y < 0 => tile::AIR,
+            // Sky that is not in memory is open, but past the end of the world there is none.
+            None if y < 0 && exists(region_of(x, y)) => tile::AIR,
             None => tile::STILLSTONE,
         }
     }

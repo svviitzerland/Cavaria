@@ -195,6 +195,12 @@ impl Canvas {
         let gy = z(x, y - 1) - z(x, y + 1);
         ((gx * 0.7).clamp(-1.0, 1.0), (gy * 0.7).clamp(-1.0, 1.0))
     }
+    /// The mean colour of what is painted.
+    pub fn mean(&self) -> [u8; 4] {
+        let n = self.rgba.iter().filter(|c| c[3] > 0).count().max(1);
+        let sum = |k: usize| self.rgba.iter().filter(|c| c[3] > 0).map(|c| c[k] as usize).sum::<usize>();
+        [0, 1, 2, 3].map(|k| (sum(k) / n) as u8)
+    }
     pub fn flipped(&self) -> Self {
         let mut o = self.clone();
         for y in 0..self.h {

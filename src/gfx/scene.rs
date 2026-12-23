@@ -1,5 +1,5 @@
 //! Turns the simulation into sprites, light and globals for one frame.
-use super::air::{Now, Season, smooth};
+use super::air::{Now, Season, lum, smooth};
 use super::anim::{self, Blow, Ctx, Face, Fig};
 use super::arrive::{self as arrival, Pose};
 use super::art::{self, Hold};
@@ -8,9 +8,12 @@ use super::backdrop::{Backdrop, Sight, around};
 use super::camera::{Camera, PX, level};
 use super::canvas::mix;
 use super::fx::Effects;
+use super::ground::Ground;
 use super::ice::Sheets;
 use super::light::{Lamp, Light};
+use super::moments::Moment;
 use super::renderer::{Batch, Globals, Look, MAX_RINGS};
+use super::rest::Outfit;
 use super::year::Looks;
 use crate::sim::anew;
 use crate::sim::body::DT;
@@ -25,7 +28,8 @@ use std::f32::consts::FRAC_PI_2;
 
 /// How the tiles of the world are drawn. Their cover is a little under full: that tells the shader that snow lies on
 /// them (cover.wgsl), and not on people, creatures and trees.
-const OPEN_AIR: Look = Look { color: [255, 255, 255, 250], rot: 0.0, flip: false, glow: 0.0, white: 0.0 };
+pub(super) const OPEN_AIR: Look =
+    Look { color: [255, 255, 255, 250], rot: 0.0, flip: false, glow: 0.0, white: 0.0, ground: 0 };
 /// Tiles on either side of a border over which one land gives way to the next.
 const MEET: f32 = 18.0;
 
@@ -45,12 +49,18 @@ pub struct Frame {
     pub far: Backdrop,
     /// What the year has made of every land.
     pub year: Looks,
-    /// life: where the tip of the steered person's rod is this frame, in pixels.
+    /// Trembling air, a blizzard, lights in the northern sky.
+    pub moment: Moment,
+    /// life: where the tip of the rod drawn last is, in pixels.
     pub(super) rod_tip: Option<Vec2>,
     /// The ice on the water.
     ice: Sheets,
     /// The trees of the near one.
     pub grove: super::flora::grove::Grove,
+    /// The ground in view, as it was laid last.
+    ground: Ground,
+    /// Turf, snow and sand of the ground, and what is low on it.
+    pub turf: super::flora::turf::Turf,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -113,7 +123,7 @@ pub const HAIR: [[u8; 3]; 7] = [
 pub const SKIN: [[u8; 3]; 6] =
     [[255, 222, 192], [240, 190, 150], [214, 156, 112], [170, 114, 80], [126, 84, 62], [255, 206, 178]];
 /// Dungarees and trousers.
-const DENIM: [[u8; 3]; 6] =
+pub(super) const DENIM: [[u8; 3]; 6] =
     [[92, 118, 170], [74, 96, 140], [130, 104, 84], [104, 124, 96], [150, 96, 76], [96, 96, 118]];
 /// Hard hats.
 pub const HATS: [[u8; 3]; 6] =
@@ -132,30 +142,37 @@ pub const CLOTH: [[u8; 3]; 8] = [
 /// A posed figure: places parts relative to the feet, with flip and whole-body rotation.
 pub(super) struct Rig<'a> {
     pub(super) out: &'a mut Batch,
-    feet: Vec2,
+    pub(super) feet: Vec2,
     pub(super) dir: f32,
-    tilt: f32,
-    white: f32,
-    glow: f32,
+    pub(super) tilt: f32,
+    pub(super) white: f32,
+    pub(super) glow: f32,
     squash: f32,
     /// Opacity, used by the faint copies that trail a swing.
-    alpha: u8,
+    pub(super) alpha: u8,
     /// life: how broad the body is, 1 being ordinary.
-    wide: f32,
+    pub(super) wide: f32,
 }
-impl Rig<'_> {
-    /// A part of the trunk, as broad as they are.
-    fn wide_part(&mut self, s: Spr, off: Vec2, tint: [u8; 3]) {
-        let p = self.world(off).round();
-        let (w, h) = ((f32::from(s.w) * self.wide).round(), f32::from(s.h));
-        let look = Look {
+impl<'a> Rig<'a> {
+    /// Upright and as they are.
+    pub(super) fn plain(out: &'a mut Batch, feet: Vec2, dir: f32) -> Self {
+        Rig { out, feet, dir, tilt: 0.0, white: 0.0, glow: 0.0, squash: 1.0, alpha: 255, wide: 1.0 }
+    }
+    fn look(&self, tint: [u8; 3]) -> Look {
+        Look {
             rot: self.tilt,
             flip: self.dir < 0.0,
             white: self.white,
             glow: self.glow,
             color: [tint[0], tint[1], tint[2], self.alpha],
-        };
-        self.out.rect(s, p.x - w * 0.5, p.y - h * 0.5, w, h, look);
+            ..Default::default()
+        }
+    }
+    /// A part of the trunk, as broad as they are.
+    fn wide_part(&mut self, s: Spr, off: Vec2, tint: [u8; 3]) {
+        let p = self.world(off).round();
+        let (w, h) = ((f32::from(s.w) * self.wide).round(), f32::from(s.h));
+        self.out.rect(s, p.x - w * 0.5, p.y - h * 0.5, w, h, self.look(tint));
     }
     /// Where a rig-space offset lands in world pixels.
     pub(super) fn world(&self, off: Vec2) -> Vec2 {
@@ -168,20 +185,11 @@ impl Rig<'_> {
     }
     pub(super) fn part(&mut self, s: Spr, off: Vec2, rot: f32, tint: [u8; 3]) {
         let p = self.world(off);
-        self.out.at(
-            s,
-            p.round(),
-            Look {
-                rot: rot * self.dir + self.tilt,
-                flip: self.dir < 0.0,
-                white: self.white,
-                glow: self.glow,
-                color: [tint[0], tint[1], tint[2], self.alpha],
-            },
-        );
+        let look = self.look(tint);
+        self.out.at(s, p.round(), Look { rot: rot * self.dir + self.tilt, ..look });
     }
     /// A limb that hangs `drop` pixels below its joint at `joint`.
-    fn limb(&mut self, s: Spr, joint: Vec2, drop: f32, rot: f32, tint: [u8; 3]) {
+    pub(super) fn limb(&mut self, s: Spr, joint: Vec2, drop: f32, rot: f32, tint: [u8; 3]) {
         self.part(s, joint + Vec2::from_angle(rot).rotate(vec2(0.0, drop)), rot, tint);
     }
     fn tool(&mut self, s: Spr, hand: Vec2, angle: f32, reach: f32) {
@@ -201,13 +209,7 @@ impl Rig<'_> {
         }
         let (w, h) = (f32::from(s.w) * (1.0 + (1.0 - k) * 0.6), f32::from(s.h) * k);
         let c = self.world(hand + Vec2::from_angle(dir) * (reach - f32::from(s.h) * (1.0 - k) * 0.5)).round();
-        let look = Look {
-            rot: (dir + FRAC_PI_2) * self.dir + self.tilt,
-            flip: self.dir < 0.0,
-            white: self.white,
-            glow: self.glow,
-            color: [255, 255, 255, self.alpha],
-        };
+        let look = Look { rot: (dir + FRAC_PI_2) * self.dir + self.tilt, ..self.look([255; 3]) };
         self.out.rect(s, c.x - w * 0.5, c.y - h * 0.5, w, h, look);
     }
     /// An item's icon, `size` pixels across, centred at `off`.
@@ -245,7 +247,8 @@ impl Frame {
         self.world.0.clear();
         self.glow.0.clear();
         self.year.follow(g, dt);
-        (self.far.year, self.grove.season) = (self.year.woods, self.year.woods);
+        (self.far.year, self.grove.season) = (self.year.far, self.year.trees());
+        self.moment.follow(Moment::at(g, &self.year, cam.pos.x as i32), dt);
         // Leaves and grass follow the wind, but never snap to a new one.
         let wx0 = g.ext.nature.weather;
         let ease = |v: &mut f32, to: f32, secs: f32| *v += (to - *v) * (dt / secs).min(1.0);
@@ -282,7 +285,8 @@ impl Frame {
         let sky: [f32; 3] = std::array::from_fn(|i| {
             let c = (warm[i] * season.near[i] * day + [0.30, 0.36, 0.58][i] * (1.0 - day)).max(0.0) * 0.90;
             let grey = (warm[0] + warm[1] + warm[2]) / 3.0 * day * 0.9;
-            (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike
+            let north = [0.0, 0.045, 0.012][i] * self.moment.lights;
+            (c + (grey - c) * wx.rain * 0.5) * overcast + [0.9, 0.95, 1.2][i] * strike + north
         });
         let lamps = self.lamps(ov.between, g, player, fx);
         self.light.compute(&g.world, (x0, y0, nx, ny), sky, &lamps, fx.time);
@@ -309,6 +313,8 @@ impl Frame {
         // The light knows which holes are closed.
         let (light, ice) = (std::mem::take(&mut self.light), std::mem::take(&mut self.ice));
         self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
+        self.turf.season = self.year.turf();
+        self.turf.tend(&g.world, [x0, y0, x0 + nx, y0 + ny], at.rows(), &mut self.grove.fresh);
         self.tiles(&g.world, at, &light, &ice, (x0, y0, nx, ny), fx.time);
         (self.light, self.ice) = (light, ice);
         self.icicles(&g.world, at, (x0, y0, nx, ny), |x| between(x, lands.map(|l| year.drips[l])));
@@ -339,6 +345,7 @@ impl Frame {
                 rain: calm[1],
                 storm: calm[2],
                 fog: wx.fog,
+                north: self.moment.lights,
                 dune: land.share(cam.pos.x, 3),
                 seed: g.world.seed,
                 day: g.day,
@@ -435,6 +442,11 @@ impl Frame {
                 let row = ground as i32;
                 [year.flakes(a, row), year.flakes(b, row), year.bloom[a], year.bloom[b]]
             },
+            moment: [self.moment.heat, self.moment.blizzard, self.moment.lights, lum(sky)],
+            eye: {
+                let p = player * PX - origin;
+                [p.x, p.y, 0.0, 0.0]
+            },
             rings,
             ring_c,
         }
@@ -465,6 +477,10 @@ impl Frame {
         }
         for k in &g.kin {
             let c = k.body.shown(k01) - vec2(0.0, 1.15);
+            if let Some(color) = fx.life.staged(k.id).and_then(|s| s.light) {
+                v.push(Lamp { x: c.x, y: c.y, color });
+                continue;
+            }
             let on = !k.asleep && k.downed <= 0.0;
             let dark = if on { dark_at(g, k.body.pos) } else { 0.0 };
             let color = if on {
@@ -481,7 +497,7 @@ impl Frame {
             }
         }
         for r in &fx.life.rites {
-            v.extend(r.lamp());
+            v.extend(r.lamps());
         }
         for m in &g.mobs {
             let l = m.def().light;
@@ -521,25 +537,18 @@ impl Frame {
         let (x0, y0, nx, ny) = view;
         // Background walls. The first rows under the turf have none, for a pit to show the sky. In a hole that is
         // closed all round one sees the earth of the rows below, as far as under the worn edge of the turf over it.
-        let wall = |x: i32, y: i32| match w.wall(x, y) {
+        // Ice in a sheet is painted by `ice.wgsl`, and a bank ends at it as it does at water.
+        let what = |x: i32, y: i32| if ice.holds(x, y) { tile::AIR } else { w.get(x, y) };
+        self.ground.tend(w, at, [x0, y0, nx, ny], what, |x, y| match w.wall(x, y) {
             0 if light.earth(x, y) || light.earth(x, y + 1) && w.solid(x, y) => {
                 (y + 1..y + 5).map(|y| w.wall(x, y)).find(|&b| b != 0).unwrap_or(0)
             }
             b => b,
-        };
-        let filled = |x: i32, y: i32| wall(x, y) != 0 || w.solid(x, y);
-        for y in y0..y0 + ny {
-            for x in x0..x0 + nx {
-                let b = wall(x, y);
-                if b == 0 || w.opaque(x, y) && self.buried(w, x, y) {
-                    continue;
-                }
-                let look = Look { color: [178, 172, 206, 128], ..Default::default() };
-                self.blocky(at.sheets[b as usize], x, y, x + 2, y + 1, look, &filled);
-            }
-        }
+        });
+        self.world.0.extend_from_slice(&self.ground.walls.out.0);
         self.pool(w, at, ice, view, time);
         self.trees([x0, y0, x0 + nx, y0 + ny], time);
+        self.herbs([x0, y0, x0 + nx, y0 + ny]);
         // Hearth, beds and friends sit behind terrain so hills can overlap them.
         for y in y0 - 1..y0 + ny + 2 {
             for x in x0 - 2..x0 + nx + 2 {
@@ -549,89 +558,34 @@ impl Frame {
                 }
             }
         }
-        // Ice in a sheet is painted by `ice.wgsl`, and a bank ends at it as it does at water.
-        let solid = |x: i32, y: i32| w.solid(x, y) && w.get(x, y) != tile::DOOR && !ice.holds(x, y);
+        self.world.0.extend_from_slice(&self.ground.front.out.0);
         for y in y0..y0 + ny {
             for x in x0..x0 + nx {
-                let t = w.get(x, y);
-                let d = tile_def(t);
-                if !solid(x, y) {
-                    continue;
-                }
-                let host = if d.ore { w.biome_def_at(x, y).stone_id } else { t };
-                self.blocky(at.sheet_of(t, host), x, y, x, y, OPEN_AIR, &solid);
-                let (px, py) = (x as f32 * PX, y as f32 * PX);
-                if d.ore {
-                    let v = (hash2(x, y) % 4) as usize;
-                    let flip = hash2(y, x) & 1 == 1;
-                    self.world.rect(at.ores[t as usize][v], px, py, PX, PX, Look { flip, ..OPEN_AIR });
-                }
-                if t == tile::GRASS && !w.solid(x, y - 1) {
-                    let deep = y > w.surface_at(x) + 14;
-                    let set = if deep { super::terrain::LANDS } else { w.climate_at(x) };
-                    let s = at.fringe[usize::from(set)][(hash2(x, 3) % 4) as usize];
-                    self.world.rect(s, px, py - 5.0, 16.0, 12.0, OPEN_AIR);
-                }
-                if let Some(dm) = w.damage.get(&(x, y)) {
-                    let k = ((dm / w.hard(x, y, t).max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
-                    self.world.rect(at.cracks[k], px, py, PX, PX, OPEN_AIR);
-                }
+                self.edge(x, y);
+            }
+        }
+        for (&(x, y), dm) in &w.damage {
+            let t = w.get(x, y);
+            let shown = (x0..x0 + nx).contains(&x) && (y0..y0 + ny).contains(&y);
+            if shown && tile_def(t).solid && t != tile::DOOR && !ice.holds(x, y) {
+                let k = ((dm / w.hard(x, y, t).max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
+                self.world.rect(at.cracks[k], x as f32 * PX, y as f32 * PX, PX, PX, OPEN_AIR);
             }
         }
     }
-    fn buried(&self, w: &World, x: i32, y: i32) -> bool {
-        (-1..=1).all(|dy| (-1..=1).all(|dx| w.opaque(x + dx, y + dy)))
-    }
-    /// Draws a tile as four quadrants, each picking its border shape from the neighbours.
-    #[allow(clippy::too_many_arguments)]
-    fn blocky(
-        &mut self,
-        sheet: Spr,
-        x: i32,
-        y: i32,
-        tx: i32,
-        ty: i32,
-        look: Look,
-        full: &dyn Fn(i32, i32) -> bool,
-    ) {
-        let (u, v) = (tx.rem_euclid(4) as u16 * 16, ty.rem_euclid(4) as u16 * 16);
-        let (px, py) = (x as f32 * PX, y as f32 * PX);
-        let mut shapes = [0u16; 4];
-        for (i, s) in shapes.iter_mut().enumerate() {
-            let sx = if i & 1 == 0 { -1 } else { 1 };
-            let sy = if i & 2 == 0 { -1 } else { 1 };
-            let (h, vv) = (full(x + sx, y), full(x, y + sy));
-            *s = match (h, vv) {
-                (true, true) => {
-                    if full(x + sx, y + sy) {
-                        0
-                    } else {
-                        4
-                    }
-                }
-                (true, false) => 1,
-                (false, true) => 2,
-                (false, false) => 3,
-            };
-        }
-        if shapes == [0; 4] {
-            self.world.rect(sheet.sub(u, v, 16, 16), px, py, PX, PX, look);
-            return;
-        }
-        for (i, s) in shapes.iter().enumerate() {
-            let (qx, qy) = ((i as u16 & 1) * 8, (i as u16 >> 1) * 8);
-            let spr = sheet.sub(s * 64 + u + qx, v + qy, 8, 8);
-            self.world.rect(spr, px + f32::from(qx), py + f32::from(qy), 8.0, 8.0, look);
-        }
-    }
 
-    fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
-        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) {
-            return;
-        }
+    /// The picture a thing at a spot wears, where its middle goes, and how it leans.
+    pub(super) fn stands(
+        &self,
+        w: &World,
+        at: &Atlas,
+        (x, y): (i32, i32),
+        t: TileId,
+        time: f32,
+    ) -> Option<(Spr, Vec2, Look)> {
         let set = &at.objects[t as usize];
         if set.is_empty() {
-            return;
+            return None;
         }
         let h = hash2(x, y) as usize;
         let m = w.meta(x, y) as usize;
@@ -644,14 +598,17 @@ impl Frame {
             tile::CART | tile::LIFT | tile::CALLSTONE | tile::LIGHTSTONE => m.min(1),
             _ => h % set.len(),
         };
-        let s = if t == tile::LEAVES {
-            at.leaves[w.climate_at(x) as usize % 3][h % 4]
-        } else {
-            set[v.min(set.len() - 1)]
+        let land = w.climate_at(x) as usize % at.beds.flower.len();
+        let s = match t {
+            tile::LEAVES => at.leaves[land % 3][h % 4],
+            // Every country has its own.
+            tile::FLOWER => at.beds.flower[land][h % 4],
+            tile::SAPLING => at.beds.sapling[land],
+            _ => set[v.min(set.len() - 1)],
         };
         let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
         let sway = match t {
-            tile::TALLGRASS | tile::FLOWER | tile::BARLEY | tile::REED | tile::SKYBLOOM => {
+            tile::FLOWER | tile::BARLEY | tile::REED | tile::SKYBLOOM => {
                 (time * (1.6 + self.wind.abs() * 2.0) + x as f32 * 0.7).sin()
                     * (0.07 + self.wind.abs() * 0.08)
                     + self.wind * 0.3
@@ -681,17 +638,27 @@ impl Frame {
                 look.rot = -0.35;
             }
         }
-        self.world.at(s, vec2(cx, cy), look);
-        if matches!(t, tile::CALLSTONE | tile::LIGHTSTONE) && m > 0 {
-            let c = tile_def(t).color;
-            self.halo(at.soft, vec2(cx, cy), 60.0 + (time * 3.0).sin() * 4.0, [c[0], c[1], c[2], 70]);
+        Some((s, vec2(cx, cy), look))
+    }
+
+    fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
+        // These are painted with the trees and with the ground they stand on.
+        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP | tile::TALLGRASS | tile::FLOWER) {
+            return;
+        }
+        let Some((s, c, look)) = self.stands(w, at, (x, y), t, time) else { return };
+        self.world.at(s, c, look);
+        if matches!(t, tile::CALLSTONE | tile::LIGHTSTONE) && w.meta(x, y) > 0 {
+            let l = tile_def(t).color;
+            self.halo(at.soft, c, 60.0 + (time * 3.0).sin() * 4.0, [l[0], l[1], l[2], 70]);
         }
         let l = tile_def(t).light;
         if l != [0.0; 3] && l[0].max(l[2]) > 0.3 {
-            let c = l.map(|v| (v * 255.0).min(255.0) as u8);
-            let r = if t == tile::HEARTH { 90.0 } else { 44.0 } + (time * 7.0 + h as f32).sin() * 1.5;
-            let p = vec2(cx, cy - if t == tile::HEARTH { 0.0 } else { 3.0 });
-            self.halo(at.soft, p, r, [c[0], c[1], c[2], 26]);
+            let [r, g, b] = l.map(|v| (v * 255.0).min(255.0) as u8);
+            let flicker = (time * 7.0 + hash2(x, y) as f32).sin() * 1.5;
+            let wide = if t == tile::HEARTH { 90.0 } else { 44.0 } + flicker;
+            let p = c - vec2(0.0, if t == tile::HEARTH { 0.0 } else { 3.0 });
+            self.halo(at.soft, p, wide, [r, g, b, 26]);
         }
     }
     /// What goes with an arrival besides the person: the ember's streak and glow, the scorch it
@@ -945,7 +912,15 @@ impl Frame {
         for k in &g.kin {
             let moving = k.step < k.route.len();
             let pose = fx.visit(k.id).and_then(|v| arrival::pose(v, moving, fx.flashes));
-            let _ = self.kin(k, at, fx, g, k.body.shown(ov.between) * PX, pose, fx.fig(k.id), None);
+            let feet = k.body.shown(ov.between);
+            self.rod_tip = None;
+            let _ = self.kin(k, at, fx, g, feet * PX, pose, fx.fig(k.id), None);
+            // Another player with a line out.
+            if let Some(c) = g.ext.casts.iter().find(|c| c.who == k.id)
+                && let Some(l) = fx.life.lines.iter().find(|l| l.0 == k.id)
+            {
+                self.fishing_line(g, at, c, feet, &l.2);
+            }
         }
         // Folk of the other clans: drawn like the Kin, with a sash in their clan's colour.
         for (k, c) in g.ext.clans.people() {
@@ -966,7 +941,9 @@ impl Frame {
         if g.player.dead <= 0.0 && !ov.hide_player {
             self.rod_tip = None;
             self.player(g, at, fx, player);
-            self.fishing_line(g, at, player);
+            if let Some(c) = g.own_cast() {
+                self.fishing_line(g, at, &c, player, &fx.life.hooked);
+            }
         }
         for m in &g.mobs {
             if m.hidden() {
@@ -983,8 +960,22 @@ impl Frame {
             if d.ai == Ai::Tether {
                 self.threads(g, at, m, ov.between, time);
             }
-            let still = at.rests[m.kind as usize].filter(|_| m.phase == 0);
-            let s = still.unwrap_or(at.mobs[m.kind as usize])[f];
+            let still = Some(&at.rests[m.kind as usize]).filter(|r| m.phase == 0 && !r.is_empty());
+            let sleeps = still.is_some() && d.ai == Ai::Giant;
+            let breath = super::beasts::breath(m.t);
+            let coat = at.coats[m.kind as usize].as_ref().and_then(|c| {
+                let snowland = g.world.climate_at(m.body.pos.x as i32) == 1;
+                let year = !g.ext.year.still || snowland;
+                super::season::wears(m.id, &g.world.now, snowland)
+                    .checked_sub(1)
+                    .filter(|_| year)
+                    .map(|k| c[k])
+            });
+            let s = match still {
+                Some(r) if sleeps => r[(breath.0 * (r.len() - 1) as f32).round() as usize],
+                Some(r) => r[f],
+                None => coat.unwrap_or(at.mobs[m.kind as usize])[f],
+            };
             let feet = m.body.shown(ov.between) * PX;
             let wind = if d.boss && m.phase == 1 { ((time * 50.0).sin() * 1.5).round() } else { 0.0 };
             let look = Look {
@@ -1003,6 +994,9 @@ impl Frame {
             let bottom = p.y + f32::from(s.h) * 0.5 - b.lift;
             self.beast_marks(at, vec2(p.x, bottom - hh), b, time, m.id);
             self.world.rect(s, (p.x - w * 0.5).round(), (bottom - hh).round(), w.round(), hh.round(), look);
+            if sleeps {
+                self.puffs(at, vec2(p.x + 25.0 * f32::from(m.facing), bottom - 7.0), m.facing, breath.1);
+            }
             if d.light != [0.0; 3] {
                 let c = d.light.map(|v| (v * 255.0).min(255.0) as u8);
                 self.halo(at.soft, p, 40.0 + d.w * 20.0, [c[0], c[1], c[2], 60]);
@@ -1234,19 +1228,9 @@ impl Frame {
         }
         let time = fx.time;
         let part = |n: &str| at.parts[n];
-        let h = k.look;
-        let hair = HAIR[(h % 7) as usize];
-        let skin = SKIN[(h >> 3) as usize % SKIN.len()];
-        let shirt = CLOTH[(h >> 8 & 7) as usize];
-        let denim = DENIM[(h >> 11) as usize % DENIM.len()];
-        let hat_col = HATS[(h >> 14) as usize % HATS.len()];
-        let accent = CLOTH[(h >> 21 & 7) as usize];
         let ph = k.walk * std::f32::consts::TAU * 0.5;
         let moving = k.step < k.route.len();
         let down = k.downed > 0.0;
-        // life: someone whose passing is being shown lies here; the light in them goes.
-        let rite = fx.life.rite(k.id);
-        let lying = down || k.asleep;
         let grey = if k.muted > 0.0 { 0.65 } else { 0.0 };
         let t = |c: [u8; 3]| mix(c, [120, 120, 134], grey);
         let resting = k.task == Task::Rest;
@@ -1284,7 +1268,14 @@ impl Frame {
             load: k.carry.first().map(|s| s.id),
         };
         let act = fx.live(anim::act(fig, &ctx), &ctx);
+        if k.asleep {
+            let (x, y) = k.tile();
+            self.sleeper(at, k, &act, feet, g.world.get(x, y) == tile::BED, time);
+            return 0.0;
+        }
         let life = act.more;
+        let who = Outfit::of(k, life.worn);
+        let (hair, skin, shirt, accent) = (who.hair, who.skin, who.shirt, who.accent);
         let m = if moving { life.gait } else { 0.0 };
         let shape = arriving.or(act.pose).unwrap_or_default();
         let bend = |plain: f32, to: f32| plain + (to - plain) * shape.limbs;
@@ -1309,11 +1300,13 @@ impl Frame {
         } else {
             None
         });
-        let tap = act.tap.filter(|_| !lying);
-        let in_hand: Option<ItemId> = if lying || life.busy || arriving.is_some_and(|p| p.limbs > 0.5) {
+        let tap = act.tap.filter(|_| !down);
+        let in_hand: Option<ItemId> = if down || life.busy || arriving.is_some_and(|p| p.limbs > 0.5) {
             None
         } else if let Some(s) = steer {
             s.held
+        } else if let Some(c) = g.ext.casts.iter().find(|c| c.who == k.id) {
+            Some(c.rod)
         } else if tap.is_some() {
             Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER })
         } else if fighting {
@@ -1411,26 +1404,20 @@ impl Frame {
         let flash = if fx.flashes { 0.7f32 } else { 0.35 };
         let mut r = Rig {
             out: &mut self.world,
-            feet: feet + if lying { vec2(-6.0 * dir, -3.0) } else { vec2(life.slide * dir, 0.0) }
+            feet: feet + if down { vec2(-6.0 * dir, -3.0) } else { vec2(life.slide * dir, 0.0) }
                 - vec2(-act.jitter, shape.lift)
                 + spun,
             dir,
-            tilt: if lying { dir * 1.45 } else { lean + dir * (shape.tilt + shape.spin) },
-            white: if k.hurt > 0.1 { flash } else { 0.0 }
-                .max(shape.white)
-                .max(rite.map_or(0.0, |r| (1.0 - r.body()) * 0.8)),
+            tilt: if down { dir * 1.45 } else { lean + dir * (shape.tilt + shape.spin) },
+            white: if k.hurt > 0.1 { flash } else { 0.0 }.max(shape.white),
             glow: 0.0,
-            squash: shape.squash * life.tall * rite.map_or(1.0, super::passing::Rite::breath),
+            squash: shape.squash * life.tall,
             alpha: 255,
             wide: 1.0 + life.girth,
         };
         let nod = shape.nod;
         let role = k.role;
-        let legs = match role {
-            Role::Guard => [70, 66, 84],
-            Role::Grower => mix(denim, [120, 160, 90], 0.5),
-            _ => denim,
-        };
+        let legs = who.legs;
         let pack = vec2(-3.6, -8.6 - up) + lean_px;
         match role {
             Role::Digger => r.part(part("k_pack"), pack, 0.0, t([255; 3])),
@@ -1440,13 +1427,28 @@ impl Frame {
         }
         // Arms raised lift the shoulders too, so hands get above the hat.
         let shrug = |a: f32| vec2(0.0, -3.0 * (-a.cos()).max(0.0).powi(2));
-        let back_shoulder = vec2(0.8, -10.4 - up) + lean_px + shrug(back);
+        // Seen from the front the arms hang at both sides, and the beard lies over them.
+        let (left, right) = if life.us { (-3.6, 3.6) } else { (0.8, -0.2) };
+        let back_shoulder = vec2(left, -10.4 - up) + lean_px + shrug(back);
+        let shoulder = vec2(right, -10.4 - up) + lean_px + shrug(arm);
         let dim = |c: [u8; 3]| t(mix(c, [40, 30, 60], 0.35));
         // A jab with the back fist comes round in front of the body.
         let back_front = strike.is_some_and(|s| s.swap);
+        // The sleeves of a coat go over the hands' work.
+        let sleeve = |r: &mut Rig, joint: Vec2, a: f32, far: bool| {
+            let c = |v| if far { dim(v) } else { t(v) };
+            if let Some(coat) = who.coat {
+                r.limb(part("k_arm"), joint, 5.0, a, c(skin));
+                r.limb(part("w_mitt"), joint, 5.0, a, c(accent));
+                r.limb(part("w_sleeve"), joint, 5.0, a, c(coat));
+                r.limb(part("w_cuff"), joint, 5.0, a, c([255; 3]));
+            } else {
+                r.limb(part("k_sleeve"), joint, 5.0, a, c(shirt));
+                r.limb(part("k_arm"), joint, 5.0, a, c(skin));
+            }
+        };
         if !back_front {
-            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
-            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+            sleeve(&mut r, back_shoulder, back, true);
         }
         let strides =
             [(-1.6, -ph.sin() * m * 0.8, 0.75, shape.legs[0]), (1.6, ph.sin() * m * 0.8, 1.0, shape.legs[1])];
@@ -1470,26 +1472,52 @@ impl Frame {
             }
             Role::Helper => r.part(part("k_belt"), torso, 0.0, t([255; 3])),
         }
-        if let Some(gb) = k.gear.garb {
-            let (n, c) = art::garb_look(gb);
-            r.wide_part(part(&format!("g_{n}")), torso, t(c));
+        if let Some((n, c)) = who.garb {
+            r.wide_part(part(n), torso, t(c));
         }
-        if ((h >> 19).trailing_zeros() >= 2 || role == Role::Helper) && role != Role::Guard {
+        if let Some(coat) = who.coat {
+            // Sitting or kneeling, the hem is tucked under.
+            let low = shape.sink > 2.2;
+            r.wide_part(part(if low { "w_coat_sit" } else { "w_coat" }), torso, t(coat));
+            r.wide_part(part(if low { "w_trim_sit" } else { "w_trim" }), torso, t([255; 3]));
+        }
+        if who.scarf {
             r.part(part("k_scarf"), torso, 0.0, t(accent));
         }
+        if life.us {
+            sleeve(&mut r, shoulder, arm, false);
+        }
         let head = vec2(0.8, -15.2 - (up + shape.sink) * 1.3 + shape.sink) + lean_px * 1.2;
-        let soot = role == Role::Digger || (h >> 24).trailing_zeros() >= 2;
         // life: an illness shows in the cheeks before anyone reads about it.
         let skin = mix(skin, life.tint.0, life.tint.1);
-        r.part(part(if soot { "k_head_soot" } else { "k_head" }), head, nod, t(skin));
-        r.part(part("k_hair"), head, nod, t(hair));
-        match h >> 17 & 3 {
-            1 => r.part(part("k_beard0"), head, nod, t(hair)),
-            2 => r.part(part("k_beard1"), head, nod, t(hair)),
-            3 if role != Role::Guard => r.part(part("k_beard2"), head, nod, t(hair)),
-            _ => {}
+        // Looking back over the shoulder turns the head alone.
+        let turned = if life.over { -1.0 } else { 1.0 };
+        r.dir *= turned;
+        if life.us {
+            r.part(part("k_us"), head, nod, t(skin));
+            r.part(part("k_us_hair"), head, nod, t(hair));
+            if who.beard.is_some() {
+                r.part(part("k_us_beard"), head, nod, t(hair));
+            }
+        } else {
+            r.part(part(who.head), head, nod, t(skin));
+            r.part(part("k_hair"), head, nod, t(hair));
+            if let Some(b) = who.beard {
+                r.part(part(b), head, nod, t(hair));
+            }
         }
         match face {
+            _ if life.us => {
+                let eyes = match face {
+                    Face::Open => "k_us_open",
+                    Face::Shut => "k_us_shut",
+                    Face::Wide | Face::Pain => "k_us_wide",
+                    Face::Big => "k_us_big",
+                    Face::Cross | Face::Sad => "k_us_down",
+                    Face::Grin => "k_us_grin",
+                };
+                r.part(part(eyes), head, nod, [255; 3]);
+            }
             Face::Open => {}
             Face::Shut => r.part(part("k_shut"), head, nod, t(skin)),
             Face::Wide => r.part(part("k_wide"), head, nod, t(skin)),
@@ -1500,17 +1528,17 @@ impl Frame {
             Face::Grin => r.part(part("k_grin"), head, nod, t(skin)),
         }
         if life.talk {
-            r.part(part("k_wide"), head, nod, t(skin));
+            r.part(part(if life.us { "k_us_mouth" } else { "k_wide" }), head, nod, t(skin));
         }
         if !life.no_hat {
-            match role {
-                Role::Grower => r.part(part("k_straw"), head, nod, t([255; 3])),
-                Role::Guard => r.part(part("k_helmet"), head, nod, t([255; 3])),
-                Role::Helper => r.part(part("k_knit"), head, nod, t(accent)),
-                _ => r.part(part("k_hardhat"), head, nod, t(hat_col)),
+            r.part(part(who.hat.0), head, nod, t(who.hat.1));
+            if who.hat.0 == "w_cap" {
+                r.part(part("w_flaps"), head, nod, t([255; 3]));
             }
-            r.part(part("k_lamp"), head, nod, if rite.is_some() { [96, 92, 104] } else { [255; 3] });
+            let lamp = part(if life.us { "k_us_lamp" } else { "k_lamp" });
+            r.part(lamp, head, nod, if life.dark { [96, 92, 104] } else { [255; 3] });
         }
+        r.dir *= turned;
         if let Some(s) = life.tears {
             super::acts::tears(&mut r, at, head, s);
         }
@@ -1521,10 +1549,8 @@ impl Frame {
         let lamp = r.world(head + vec2(5.6, -4.0));
         let crown = r.world(head + vec2(-0.6, -8.0));
         let brow = r.world(head + vec2(3.4, -1.0));
-        if rite.is_some() {
-            return 0.0;
-        }
-        if k.asleep || life.dozing {
+        let mouth = r.world(head + vec2(5.0, 3.0));
+        if life.dozing {
             // Little z's drifting up, each a bit bigger than the last.
             for i in 0..2 {
                 let z = (time * 0.6 + k.id as f32 * 0.3 + i as f32 * 0.5).fract();
@@ -1533,13 +1559,8 @@ impl Frame {
                 letter_z(r.out, at.white, p, if z > 0.5 { 4.0 } else { 3.0 }, [200, 210, 255, a]);
             }
         }
-        if k.asleep {
-            return 0.0;
-        }
-        let shoulder = vec2(-0.2, -10.4 - up) + lean_px + shrug(arm);
         if back_front {
-            r.limb(part("k_sleeve"), back_shoulder, 5.0, back, dim(shirt));
-            r.limb(part("k_arm"), back_shoulder, 5.0, back, dim(skin));
+            sleeve(&mut r, back_shoulder, back, true);
         }
         let hand = shoulder + Vec2::from_angle(arm).rotate(vec2(0.0, 6.4));
         if let Some(b) = &boring {
@@ -1555,9 +1576,7 @@ impl Frame {
                         let swing = (time * 2.1).sin() * 0.1 + ph.sin() * m * 0.25 + k.body.vel.x * 0.04;
                         super::angling::dangle(r.out, at, tip, swing);
                     }
-                    if steer.is_some() {
-                        self.rod_tip = Some(tip);
-                    }
+                    self.rod_tip = Some(tip);
                 }
                 Some(s) => {
                     let base = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 };
@@ -1602,12 +1621,10 @@ impl Frame {
             head,
             arm,
             time,
-            hat: match role {
-                Role::Grower => ("k_straw", [255; 3]),
-                Role::Guard => ("k_helmet", [255; 3]),
-                Role::Helper => ("k_knit", accent),
-                _ => ("k_hardhat", hat_col),
-            },
+            hat: who.hat,
+            float: matches!(life.prop, super::acts::Prop::Rod(_))
+                .then(|| super::angling::ahead(&g.world, feet / PX, f32::from(k.facing)))
+                .flatten(),
         };
         super::acts::hold(&mut r, at, life.prop, &props);
         if act.food {
@@ -1619,9 +1636,10 @@ impl Frame {
                 r.dot(at.white, hand + d * i as f32, if i < 4 { [176, 128, 84] } else { [210, 210, 220] });
             }
         }
-        r.limb(part("k_sleeve"), shoulder, 5.0, arm, t(shirt));
-        r.limb(part("k_arm"), shoulder, 5.0, arm, t(skin));
-        if matches!(role, Role::Guard | Role::Builder) {
+        if !life.us {
+            sleeve(&mut r, shoulder, arm, false);
+        }
+        if who.coat.is_none() && matches!(role, Role::Guard | Role::Builder) {
             r.limb(part("k_glove"), shoulder, 5.0, arm, t([255; 3]));
         }
         if let Some(w) = life.wear {
@@ -1632,6 +1650,10 @@ impl Frame {
         }
         if let Some((it, true)) = act.load {
             r.icon(at.items[it as usize], head + vec2(-0.4, -9.0), 9.0);
+        }
+        if !down && !k.body.wet {
+            let out = (&mut self.world, &mut self.glow);
+            super::clothes::breath(out, (at.white, at.soft), mouth, (dir, k.body.vel), life.breath);
         }
         if act.stars > 0.0 {
             self.stars(at.white, crown - vec2(0.0, 2.0), time * 2.0, act.stars);
@@ -1653,7 +1675,8 @@ impl Frame {
             let a = (140.0 + 100.0 * (time * 6.0).sin()) as u8;
             self.halo(at.soft, p, 40.0, [255, 90, 80, a]);
         } else {
-            let dark = dark_at(g, k.body.pos);
+            // A lamp turned to us would only dazzle.
+            let dark = if life.dark || life.us { 0.0 } else { dark_at(g, k.body.pos) };
             self.headlamp(at, lamp, aim.clamp(-0.9, 0.9), dir, dark, 0.8);
         }
         shape.sink - shape.lift
@@ -1708,7 +1731,7 @@ fn spark(out: &mut Batch, white: Spr, p: Vec2, k: f32, flashes: bool) {
 }
 
 /// A small pixel "z", `s` pixels wide, top left at `p`.
-fn letter_z(out: &mut Batch, white: Spr, p: Vec2, s: f32, c: [u8; 4]) {
+pub(super) fn letter_z(out: &mut Batch, white: Spr, p: Vec2, s: f32, c: [u8; 4]) {
     let look = Look { glow: 0.6, color: c, ..Default::default() };
     out.rect(white, p.x, p.y, s, 1.0, look);
     for i in 1..s as i32 - 1 {
@@ -1718,7 +1741,7 @@ fn letter_z(out: &mut Batch, white: Spr, p: Vec2, s: f32, c: [u8; 4]) {
 }
 
 /// 0 in open daylight, 1 underground or at night.
-fn dark_at(g: &Game, p: Vec2) -> f32 {
+pub(super) fn dark_at(g: &Game, p: Vec2) -> f32 {
     let under = ((p.y - g.world.surface_at(p.x as i32) as f32 - 2.0) / 4.0).clamp(0.0, 1.0);
     (1.0 - g.daylight()).max(under)
 }

@@ -1,6 +1,6 @@
 //! Which trees there are and where they grow: `assets/data/trees.ron`.
 use super::grow::TILE;
-use crate::gfx::year::Dress;
+use crate::gfx::year::Wear;
 use crate::sim::rng::Rng;
 use crate::sim::season::LANDS;
 use glam::{Vec2, Vec3, vec2};
@@ -78,12 +78,20 @@ pub struct Bark {
 /// Colours of leaves, from old and shaded over grown to young and sunny.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Tones(pub [u8; 3], pub [u8; 3], pub [u8; 3]);
+impl Tones {
+    pub fn hues(self) -> [Vec3; 3] {
+        [self.0, self.1, self.2].map(super::sheet::rgb)
+    }
+}
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Leaf {
     pub green: Tones,
     /// What they turn to before they fall. None: they stay all year.
     pub turned: Option<Tones>,
+    /// The blossom of spring, before and among the first leaves. None: nothing one would see from here.
+    #[serde(default)]
+    pub blossom: Option<Tones>,
     /// The size of one spray of them, and how ragged it is.
     pub size: (f32, f32),
     pub ragged: f32,
@@ -142,23 +150,39 @@ pub static TREES: LazyLock<Table> = LazyLock::new(|| {
     ron::from_str(src).unwrap_or_else(|e| panic!("trees.ron: {e}"))
 });
 
-/// What the year has done to the trees: fresh green, turned leaves, bare boughs, snow, in steps from 0 to 16.
+/// Bark and leaves of a young tree in this land, the leaves in shade, middle and light. It comes after
+/// the first of the trees there that has any.
+pub fn young(land: u8) -> ([u8; 3], [[u8; 3]; 3]) {
+    let own = &TREES.lands[usize::from(land)];
+    let mut kinds = own.groups.iter().flatten().map(|n| &TREES.kinds[TREES.number(n)]);
+    let (bark, leaf) = kinds.find_map(|k| Some((k.bark.low.1, k.leaf.as_ref()?))).expect("a leaf");
+    let Tones(a, b, c) = leaf.turned.filter(|_| own.year[1] > 0.5).unwrap_or(leaf.green);
+    (bark, [a, b, c])
+}
+
+/// What the year has done to the trees: fresh green, turned leaves, bare boughs, snow, blossom, in steps from 0 to 16.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Year([u8; 4]);
+pub struct Year([u8; 5]);
 impl Year {
     /// The share of a land and the season of the world together. Every tree takes its steps at a moment of its own, so
     /// a wood changes tree by tree and is never painted anew all at once.
-    pub fn new(land: u8, season: &[Dress; LANDS], seed: u32) -> Self {
+    pub fn new(land: u8, season: &[Wear; LANDS], seed: u32) -> Self {
         let own = TREES.lands[usize::from(land)].year;
         let to = season[usize::from(land)];
         Self(std::array::from_fn(|i| {
-            let late = (seed >> (i * 8) & 255) as f32 / 256.0;
-            (own[i].max(to[i]).clamp(0.0, 1.0) * 16.0 + late).min(16.0) as u8
+            let late = (seed.rotate_right(i as u32 * 8) & 255) as f32 / 256.0;
+            let own = own.get(i).copied().unwrap_or(0.0);
+            (own.max(to[i]).clamp(0.0, 1.0) * 16.0 + late).min(16.0) as u8
         }))
     }
-    pub fn parts(self) -> [f32; 4] {
+    pub fn parts(self) -> [f32; 5] {
         self.0.map(|v| f32::from(v) / 16.0)
     }
+}
+
+/// The blossom of the tree in a column of a land, if it is of a kind that blossoms.
+pub fn blossom(seed: u64, x: i32, land: u8) -> Option<&'static Tones> {
+    TREES.kinds[pick(seed, x, land)].leaf.as_ref()?.blossom.as_ref()
 }
 
 /// The kind of the tree in a column of a land. They stand in groups, with a stranger here and there.
@@ -277,5 +301,14 @@ mod tests {
         for k in &TREES.kinds {
             assert_eq!(of(k), 1, "{}", k.name);
         }
+    }
+
+    #[test]
+    fn some_trees_blossom_and_only_in_spring() {
+        let trees = (0..4000).filter(|x| blossom(7, *x, 0).is_some()).count();
+        assert!((80..1200).contains(&trees), "{trees} of 4000 columns of the green woods");
+        assert!((0..4000).all(|x| blossom(7, x, 3).is_none()), "none in the dunes");
+        let wears = |bloom: f32| Year::new(0, &[[0.0, 0.0, 0.0, 0.0, bloom]; LANDS], 5).parts()[4];
+        assert_eq!((wears(0.0), wears(1.0)), (0.0, 1.0));
     }
 }

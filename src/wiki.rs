@@ -168,6 +168,7 @@ fn stats(id: ItemId) -> String {
         ItemKind::Charm(c) => v.push(("charm", s(&format!("{c:?}")))),
         ItemKind::Rod(p) => v.push(("lure", n(*p))),
         ItemKind::Auger => v.push(("tool", s("Ice"))),
+        ItemKind::Clothes { cold, .. } => v.push(("wear", s(if *cold < 1.0 { "Cold" } else { "Heat" }))),
         ItemKind::Food { heal, buff, secs, nourish } => {
             v.push(("heal", n(*heal)));
             v.push(("food", n(*nourish)));

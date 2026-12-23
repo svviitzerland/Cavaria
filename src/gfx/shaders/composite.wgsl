@@ -170,6 +170,7 @@ fn room_at(tile: vec2f) -> f32 {
     let n = weather_over(fen_mist(o, world, l), p, world, l);
     let air = 1.0 - smoothstep(0.45, 0.95, l4.a);
     o = Near(mix(o.c, n.c, air), mix(o.thru, n.thru, air));
+    if (g.moment.y > 0.01) { o = blizzard(o, p, world, air); }
   }
   return Out(vec4f(o.c + ring_glow, 1.0), vec4f(o.thru, select(1.0, 0.0, sky)));
 }

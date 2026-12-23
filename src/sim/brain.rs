@@ -110,6 +110,7 @@ enum Chore {
     Site,
     Beds,
     Light,
+    Clothes,
     Haul,
     Tend,
     Preserve,
@@ -422,7 +423,7 @@ impl Game {
         let ripe = self.ext.brain.ripe.clone();
         let hungry = self.food_days() < self.food_want().enough;
         ripe.into_iter()
-            .filter(|p| !self.taken(i, *p) && !self.shunned(*p))
+            .filter(|p| !self.taken(i, *p) && !self.shunned(*p) && !self.wild(*p))
             // Nobody crosses the hills for one berry while the larder is stocked.
             .filter(|p| hungry || (p.0 - from.0).abs() < 45)
             .min_by_key(|p| (p.0 - from.0).abs() + (p.1 - from.1).abs())
@@ -528,6 +529,7 @@ impl Game {
             (72, Chore::Beds),
             (if s.dusk { 150 } else { 70 }, Chore::Light),
             (if self.on_way(i, from) { 160 } else { 66 }, Chore::Way),
+            (65, Chore::Clothes),
             (62 + fond(Trait::Tidy, 25), Chore::Haul),
             (60 + fond(Trait::Kindhearted, 45), Chore::Tend),
             (58 + good(3) + fond(Trait::Glutton, 10), Chore::Preserve),
@@ -548,6 +550,7 @@ impl Game {
             Chore::Beds => self.make_beds(i, from),
             Chore::Light => self.light_up(i, from),
             Chore::Way => self.lay_way(i, from, s),
+            Chore::Clothes => self.make_clothes(i, from),
             Chore::Haul => self.haul(i, from),
             Chore::Tend => self.go_bandage(i, from),
             Chore::Preserve => self.preserve(i, from),
@@ -736,7 +739,7 @@ impl Game {
 
     /// Crafts recipe `r` if the Stores can spare it, else goes after the first missing thing it
     /// can get. Only the floor the player keeps (`kin.ron`) is never touched.
-    fn craft_or_gather(&mut self, i: usize, from: P, r: usize, hands: bool, depth: u8) -> bool {
+    pub(super) fn craft_or_gather(&mut self, i: usize, from: P, r: usize, hands: bool, depth: u8) -> bool {
         let rec = &db().recipes[r];
         if self.may_spend(&rec.needs, 1) {
             return self.kin_craft(i, from, r);
@@ -890,6 +893,7 @@ impl Game {
             if self.world.get(p.0, p.1) != tile::TRUNK
                 || self.taken(i, p)
                 || self.skipped(p)
+                || self.wild(p)
                 || self.may_chop(p, false).is_err()
             {
                 continue;
@@ -940,7 +944,7 @@ impl Game {
         self.mine_first(i, from, &mut c);
         let mut far = vec![];
         for p in c {
-            if !kind(self.world.get(p.0, p.1)) || self.taken(i, p) || self.shunned(p) {
+            if !kind(self.world.get(p.0, p.1)) || self.taken(i, p) || self.shunned(p) || self.wild(p) {
                 continue;
             }
             if self.may_dig(p, None, false).is_err() {
