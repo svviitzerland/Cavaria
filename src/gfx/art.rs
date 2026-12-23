@@ -1991,7 +1991,8 @@ const TEAL: Rgb = [42, 138, 142];
 
 /// Parts are light grey where they will be tinted per person. `k_` parts dress the Kin, `p_` the Lantern bearer,
 /// `g_` and `pg_` are worn garb laid over them.
-pub const PARTS: [&str; 61] = [
+pub const PARTS: [&str; 70] = [
+    "k_sword",
     "k_head",
     "k_head_soot",
     "k_hair",
@@ -2047,12 +2048,20 @@ pub const PARTS: [&str; 61] = [
     "k_us_beard",
     "k_us_lamp",
     "k_us_open",
-    "k_us_shut",
-    "k_us_wide",
     "k_us_big",
-    "k_us_grin",
     "k_us_down",
-    "k_us_mouth",
+    "k_us_shut",
+    "k_us_glad",
+    "k_us_pinch",
+    "k_us_brow",
+    "k_us_brow_up",
+    "k_us_brow_in",
+    "k_us_brow_x",
+    "k_us_lip",
+    "k_us_oh",
+    "k_us_jaw",
+    "k_us_teeth",
+    "k_us_frown",
 ];
 
 /// The pod a newcomer arrives in: a speckled egg, whole, cracked, or as its two halves.
@@ -2103,9 +2112,26 @@ pub(super) fn clip_below(c: &mut Canvas, y0: i32) {
     }
 }
 
+/// The sword of the film: longer, slimmer and brighter than a blade in a pack is, so that nobody takes it for a tool. Upright
+/// like all that is held (`held`), the grip 5 px above the bottom.
+fn sword() -> Canvas {
+    let mut c = Canvas::new(13, 34);
+    c.line((6.5, 32.0), (6.5, 25.0), 2.1, [104, 62, 48]).rect(5, 32, 3, 2, GOLD);
+    c.rect(2, 23, 9, 2, GOLD).rect(1, 22, 2, 2, GOLD).rect(10, 22, 2, 2, GOLD);
+    c.lit(56).poly(&[(5.0, 23.0), (8.0, 23.0), (8.0, 4.0), (6.5, 0.2), (5.0, 4.0)], [198, 226, 250]);
+    let mut c = c.finish(0.6, true);
+    // The light runs down the middle of it.
+    c.lit(150).rect(6, 3, 1, 19, [255, 255, 255]);
+    c
+}
+
+/// One of `PARTS`.
 pub fn part(name: &str) -> Canvas {
     if name.starts_with("egg") {
         return egg(name);
+    }
+    if name == "k_sword" {
+        return sword();
     }
     let mut c = Canvas::new(16, 16);
     match name {
@@ -2217,41 +2243,39 @@ pub fn part(name: &str) -> Canvas {
             c.lit(250).rect(7, 2, 2, 2, [255, 244, 190]).px(7, 3, [255, 230, 150]);
             return c;
         }
-        "k_us_open" | "k_us_shut" | "k_us_wide" | "k_us_big" | "k_us_grin" | "k_us_down" | "k_us_mouth" => {
-            let (ink, lash, white) = ([34, 22, 40], [60, 40, 52], [250, 248, 240]);
-            for x in [5, 10] {
-                match name {
-                    "k_us_open" => {
-                        c.rect(x, 8, 1, 2, ink);
-                    }
-                    "k_us_shut" | "k_us_wide" => {
-                        c.rect(x - 1, 9, 3, 1, lash);
-                    }
-                    "k_us_big" => {
-                        c.rect(x - 1, 7, 3, 3, white).px(x, 8, ink);
-                    }
-                    "k_us_down" => {
-                        c.rect(x - 1, 7, 3, 3, white).px(x, 9, ink);
-                    }
-                    "k_us_grin" => {
-                        c.px(x - 1, 9, lash);
-                        c.px(x, 8, lash);
-                        c.px(x + 1, 9, lash);
-                    }
-                    _ => {}
+        n if n.starts_with("k_us_") => {
+            // Two clear eyes, brows that move and a small mouth, a letter a pixel, from column 3 and row 6 on. Read from far
+            // away, on a small screen: white, ink, and nothing in between.
+            let rows: [&str; 9] = match n {
+                "k_us_open" => ["", "", ".www..www.", ".wkw..wkw.", ".wkw..wkw.", "", "", "", ""],
+                "k_us_big" => ["", "wwww..wwww", "wwww..wwww", "wwkw..wkww", "wwww..wwww", "", "", "", ""],
+                "k_us_down" => ["", "", ".www..www.", ".www..www.", ".wkw..wkw.", "", "", "", ""],
+                "k_us_shut" => ["", "", "", "", ".lll..lll.", "", "", "", ""],
+                "k_us_glad" => ["", "", "", "..l....l..", ".l.l..l.l.", "", "", "", ""],
+                "k_us_pinch" => ["", "", ".l......l.", "..ll..ll..", ".l......l.", "", "", "", ""],
+                "k_us_brow" => ["", ".bbb..bbb.", "", "", "", "", "", "", ""],
+                "k_us_brow_up" => [".bbb..bbb.", "", "", "", "", "", "", "", ""],
+                "k_us_brow_in" => ["..bb..bb..", "bb......bb", "", "", "", "", "", "", ""],
+                "k_us_brow_x" => ["bb......bb", ".bbb..bbb.", "", "", "", "", "", "", ""],
+                "k_us_lip" => ["", "", "", "", "", "", "....mm....", "", ""],
+                "k_us_oh" => ["", "", "", "", "", "", "....mm....", "....mm....", ""],
+                "k_us_jaw" => ["", "", "", "", "", "...mmmm...", "...mmmm...", "...mttm...", "....mm...."],
+                "k_us_teeth" => ["", "", "", "", "", "..m....m..", "..mwwwwm..", "...mmmm...", ""],
+                _ => ["", "", "", "", "", "", "....mm....", "...m..m...", ""],
+            };
+            for (y, row) in rows.iter().enumerate() {
+                for (x, ch) in row.chars().enumerate() {
+                    let color = match ch {
+                        'w' => [252, 250, 244],
+                        'k' => [30, 20, 36],
+                        'l' => [60, 40, 52],
+                        'b' => [150, 138, 134],
+                        'm' => [92, 34, 44],
+                        't' => [214, 104, 108],
+                        _ => continue,
+                    };
+                    c.px(x as i32 + 3, y as i32 + 6, color);
                 }
-            }
-            match name {
-                "k_us_wide" => {
-                    c.rect(6, 11, 4, 4, [92, 36, 44]).rect(7, 13, 2, 2, [204, 96, 100]);
-                }
-                "k_us_mouth" => {
-                    c.rect(7, 12, 2, 2, [92, 36, 44]);
-                }
-                "k_us_grin" => {
-                    c.rect(6, 12, 4, 1, [250, 240, 230]);
-                }
-                _ => {}
             }
             return c;
         }

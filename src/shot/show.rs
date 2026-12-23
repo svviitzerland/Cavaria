@@ -713,34 +713,35 @@ fn anchor(g: &mut Game, i: usize, at: Vec2, facing: i8) {
     m.hurt = 0.0;
 }
 
-/// A house: walls of `side`, a back wall, a roof, a floor at `y` (the row people stand in) and
-/// rooms of `storey` rows stacked `floors` high. Returns the row of each floor, bottom first.
+/// A house that stands whole: a row of stone in the ground, brick walls from there up to the roof with a door at both
+/// ends and a window on every floor, boards behind all of it, and a chimney. The floor is at `y` (the row people stand
+/// in), with rooms of `storey` rows stacked `floors` high, at least 4 rows for a wall over the door. Returns the row of
+/// each floor, bottom first.
 pub(super) fn house(g: &mut Game, x0: i32, x1: i32, y: i32, storey: i32, floors: i32) -> Vec<i32> {
+    let storey = storey.max(4);
     let mut rows = vec![];
+    for x in x0..=x1 {
+        g.world.put(x, y + 1, tile::GRANITE);
+        g.world.put_wall(x, y + 1, tile::STONE);
+    }
     for f in 0..floors {
         let fy = y - f * (storey + 1);
         rows.push(fy);
-        carve(g, x0, fy - storey + 1, x1, fy, tile::PLANKS);
+        // The row between two storeys belongs to the house like any other.
+        carve(g, x0, fy - storey + 1, x1, fy + i32::from(f > 0), tile::PLANKS);
         if f > 0 {
-            for x in x0..=x1 {
+            for x in x0 + 1..x1 {
                 g.world.put(x, fy + 1, tile::PLATFORM);
             }
         }
-        for yy in fy - storey + 1..=fy {
-            let window = yy == fy - storey / 2 - 1 || yy == fy - storey / 2;
+        for yy in fy - storey + 1..=fy + i32::from(f > 0) {
             for x in [x0, x1] {
-                let door = f == 0 && yy >= fy - 1;
-                g.world.put(
-                    x,
-                    yy,
-                    if door {
-                        tile::AIR
-                    } else if window {
-                        tile::GLASS
-                    } else {
-                        tile::BRICK
-                    },
-                );
+                let t = match fy - yy {
+                    0 | 1 if f == 0 => tile::DOOR,
+                    1 | 2 if f > 0 => tile::GLASS,
+                    _ => tile::BRICK,
+                };
+                g.world.put(x, yy, t);
             }
         }
     }
@@ -753,6 +754,9 @@ pub(super) fn house(g: &mut Game, x0: i32, x1: i32, y: i32, storey: i32, floors:
         for x in x0 - 1 + k * 2..=x1 + 1 - k * 2 {
             g.world.put(x, roof - 1 - k, tile::ROOF);
         }
+    }
+    for yy in roof - 4..roof - 2 {
+        g.world.put(x1 - 2, yy, tile::BRICK);
     }
     rows
 }
@@ -845,7 +849,7 @@ fn home(g: &mut Game, s: &mut Studio) {
     ground(g, hx - 30, hx + 50, top, 10, 30);
     g.world.put(hx, y, tile::HEARTH);
     let (h0, h1) = (hx + 6, hx + 19);
-    let rows = house(g, h0, h1, y, 3, 2);
+    let rows = house(g, h0, h1, y, 4, 2);
     let up = rows[1];
     // Downstairs: kitchen, table, workbench, stores. Upstairs: beds, books, a clock.
     for (dx, t) in [(1, tile::KITCHEN), (4, tile::TABLE), (9, tile::WORKBENCH), (12, tile::BARREL)] {
@@ -862,9 +866,9 @@ fn home(g: &mut Game, s: &mut Studio) {
         g.world.put(h0 + dx, up, t);
     }
     for (dx, yy, t) in [
-        (3, y - 2, tile::PAPERLAMP),
-        (10, y - 2, tile::PAPERLAMP),
-        (7, up - 2, tile::PAPERLAMP),
+        (3, y - 3, tile::PAPERLAMP),
+        (10, y - 3, tile::PAPERLAMP),
+        (7, up - 3, tile::PAPERLAMP),
         (12, up - 1, tile::PAINTING),
         (3, up - 1, tile::SHELF),
         (12, y - 1, tile::SHELF),

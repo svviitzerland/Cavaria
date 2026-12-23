@@ -143,6 +143,17 @@ pub(super) fn cast(r: &mut Rig, at: &Atlas, h: &Hands, bend: f32) {
     }
 }
 
+/// The same for a film, which says itself where the float is, seen from the feet.
+pub(super) fn laid(r: &mut Rig, at: &Atlas, h: &Hands, bend: f32, float: Vec2) {
+    let end = r.world(float);
+    let line = Rod { bend, to: Some(end), out: true };
+    let tip = rod(r, at, h.hand, h.arm + PI * 0.5 - 1.15, line, (item::ROD_WOOD, 0.0));
+    cord(r.out, at, tip, end, 5.0 * (1.0 - bend * 1.6).max(0.0), [214, 218, 212]);
+    let dip = if bend > 0.3 { (h.time * 21.0).sin() } else { (h.time * 2.0).sin() * 0.6 };
+    r.dot(at.white, float + vec2(0.0, dip), [236, 70, 60]);
+    r.dot(at.white, float + vec2(0.0, 1.0 + dip), [240, 236, 225]);
+}
+
 /// With no line out a short end of it hangs from the tip, float and all, and swings along.
 pub(super) fn dangle(out: &mut Batch, at: &Atlas, tip: Vec2, swing: f32) {
     let end = tip + Vec2::from_angle(PI * 0.5 + swing) * 9.0;

@@ -387,7 +387,12 @@ README and site pictures are staged scenes, `cavaria shot show:<name>` in `src/s
 - **The game makes its own film.** A film cut together from recordings is old with the next change of the art. This one is a script, so it is made again from the newest game with one command.
 - **Acted, not simulated.** On screen a joke has to land on the beat, and a colony never does the same thing twice. So the script says who does what and when, and the world only gives the place, the light, the weather and the sound. Nothing of it reaches the game: outside of a film the list of acts is empty.
 - **One step, one tile, one pixel a tick.** The usual walk of the Kin was measured at 3.68 steps a second. The film takes 3.75, because then a beat is a whole number of ticks and of pictures, and the ground moves evenly.
-- **They look at us.** The Kin of the game are always seen from the side. For the jokes the walker needs a face, so the film has a head from the front that the game never shows.
+- **They look at us.** The Kin of the game are always seen from the side. For the jokes the walker needs a face, so the film has a head from the front that the game never shows. Its eyes are white with a dark middle and its brows move, because on a phone the whole face is as big as a fingernail. It is rare, twice in the film (a test holds that): with every look into the lens it was worth less.
+- **One giant, one flight, one fight.** With more of them nobody understood who was after whom. Now a boulder they all lean on stands up, and it is the same giant from the flight to the last blow.
+- **Nothing in front of a face.** A log carried through a row of people hid every face behind it. What somebody carries is now small and above or behind them.
+- **Whoever dies was somebody.** The friend with the red pot on their head is the first to come along, and jumps between the giant and the walker. Only then does the farewell mean something, and a flower grows out of the pot at home.
+- **A house of the pictures stands whole.** `house()` in `src/shot/show.rs` had no wall behind the row of platforms between two storeys, and its door took the whole ground floor, so houses seemed to float. Now every row has its side walls and a wall behind it, on a row of stone.
+- **Snow covers what is in it.** Legs of somebody who sat in deep snow showed through it in dark dashes, because only the soles of boots were covered. Now all of a body below the snow is.
 
 ## Downloads and releases
 - **Two branches.** Work lands on `dev`, `main` holds what was released. CI (fmt, clippy, tests, headless build) runs on both.

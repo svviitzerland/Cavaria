@@ -54,6 +54,8 @@ pub enum Prop {
     Fly(Option<ItemId>, f32, f32),
     /// A fishing rod, and how far it bends.
     Rod(f32),
+    /// The same with its float somewhere else, seen from the feet. For a film.
+    Line(f32, f32, f32),
     /// What they have just caught, on its way or in their arms.
     Catch(super::landing::Held),
     /// A match, and how high it burns: 0 is out.
@@ -110,6 +112,8 @@ pub struct More {
     pub tended: bool,
     /// How the rod in their hands is bent and where its line goes.
     pub rod: Rod,
+    /// The long bright sword of the film instead of the blade they hold.
+    pub sword: bool,
 }
 impl Default for More {
     fn default() -> Self {
@@ -135,6 +139,7 @@ impl Default for More {
             ail: None,
             tended: false,
             rod: Rod::default(),
+            sword: false,
         }
     }
 }
@@ -251,6 +256,10 @@ pub struct Staged {
     pub act: Act,
     /// The light they carry instead of the lamp on the hat.
     pub light: Option<[f32; 3]>,
+    /// Looks after a soul that goes.
+    pub follow: bool,
+    /// Red cheeks, 0 to 1.
+    pub blush: f32,
 }
 /// How high a head is over the feet, standing and sitting, in tiles.
 const TALL: f32 = 1.95;
@@ -266,6 +275,9 @@ pub struct Life {
     pub rites: Vec<super::passing::Rite>,
     pub cues: Vec<(Cue, Vec2, u32)>,
     pub staged: Vec<Staged>,
+    /// A film is made: lights of its own, and the frame remembers where everybody has their head and hands.
+    pub filmed: bool,
+    pub lamps: Vec<super::light::Lamp>,
     /// The pose of whoever holds the rod on this screen.
     pub anglers: Vec<(u32, Act)>,
     /// Seconds since their line went out, and what the big fish on it shows.
@@ -1647,6 +1659,13 @@ impl Effects {
         if let Some(s) = self.life.staged(c.id) {
             let mut act = s.act;
             act.more = keep(act.more);
+            if s.blush > 0.0 {
+                act.more.tint = ([236, 96, 84], s.blush);
+            }
+            if s.follow {
+                act.pose = act.pose.or(Some(STAND));
+                self.follow(&mut act, c.id);
+            }
             // They still blink on their own.
             if act.face == Face::Open {
                 act.face = a.face;
@@ -1961,6 +1980,7 @@ pub(super) fn hold(r: &mut Rig, at: &Atlas, p: Prop, h: &Hands) {
             }
         }
         Prop::Rod(bend) => super::angling::cast(r, at, h, bend),
+        Prop::Line(bend, x, y) => super::angling::laid(r, at, h, bend, vec2(x, y)),
         Prop::Match(k) => {
             for i in 0..3 {
                 r.dot(at.white, h.hand + vec2(0.6, -(i as f32)), [206, 166, 108]);
