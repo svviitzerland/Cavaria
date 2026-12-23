@@ -603,3 +603,80 @@ fn a_joined_client_sends_controls_and_shows_the_servers_world() {
     assert!(matches!(got.last(), Some(Up::Bye)), "leaving says goodbye");
     assert!(!c.online());
 }
+
+/// Plays for a while at so many pictures a second. For each of them: how far down the picture and the body are, in
+/// tiles, and the row of the horizon, in art pixels.
+fn film(c: &mut Client, k: &mut Keys, hz: f32, secs: f32) -> Vec<[f64; 3]> {
+    (0..(secs * hz).round() as usize)
+        .map(|_| {
+            c.game.mobs.clear();
+            c.update(1.0 / hz, k, WIN);
+            k.end_frame();
+            let horizon = f64::from(c.frame.far.sheet.air.beam[3]);
+            [c.cam.exact().y, f64::from(c.game.player.body.center().y), horizon]
+        })
+        .collect()
+}
+/// How far apart the smallest and the largest of these numbers are.
+fn span(v: &[[f64; 3]], i: usize) -> f64 {
+    let of = |f: fn(f64, f64) -> f64, from: f64| v.iter().map(|v| v[i]).fold(from, f);
+    of(f64::max, f64::MIN) - of(f64::min, f64::MAX)
+}
+
+#[test]
+fn a_jump_leaves_the_picture_still() {
+    for hz in [30.0, 60.0, 144.0] {
+        let (mut c, mut k) = (client(), Keys::default());
+        // The pointer waits up in a corner, as when somebody aims at something.
+        k.mouse = vec2(1150.0, 90.0);
+        film(&mut c, &mut k, hz, 4.0);
+        let mut all = vec![];
+        for _ in 0..3 {
+            k.hit.push(KeyCode::Space);
+            k.held.insert(KeyCode::Space);
+            all.extend(film(&mut c, &mut k, hz, 0.4));
+            k.held.clear();
+            all.extend(film(&mut c, &mut k, hz, 0.6));
+        }
+        assert!(span(&all, 1) > 3.0, "{hz}: they jump {} tiles high", span(&all, 1));
+        let (near, far) = (span(&all, 0) * 16.0, span(&all, 2));
+        assert!(near < 0.25 && far < 0.01, "{hz}: the picture moves {near} art pixels, the horizon {far}");
+    }
+}
+
+#[test]
+fn a_fall_looks_the_same_at_any_number_of_pictures_a_second() {
+    /// Half the height of the picture in tiles.
+    const HALF: f64 = 11.25;
+    // Down a shaft to the ground, and onto a platform half way.
+    for platform in [false, true] {
+        let seen = [30.0, 60.0, 144.0].map(|hz| {
+            let (mut c, mut k) = (client(), Keys::default());
+            film(&mut c, &mut k, hz, 3.0);
+            c.game.player.invuln = 99.0;
+            let (x, y) = c.game.player.body.tile();
+            for x in x - 2..=x + 2 {
+                (y + 1..y + 34).for_each(|y| c.game.world.set(x, y, tile::AIR));
+                if platform {
+                    c.game.world.set(x, y + 17, tile::PLATFORM);
+                }
+            }
+            let all = film(&mut c, &mut k, hz, 4.0);
+            assert!(span(&all, 1) > if platform { 14.0 } else { 30.0 }, "{hz}: fell {}", span(&all, 1));
+            // They stay in the middle half of the picture, and it never has to come back.
+            let off = all.iter().map(|v| (v[1] - v[0]).abs()).fold(0.0, f64::max);
+            assert!(off < HALF * 0.5, "{hz}: {off} tiles from the middle");
+            let back = all.iter().map(|v| v[0]).fold(f64::MIN, f64::max) - all.last().unwrap()[0];
+            assert!(back < 0.1, "{hz}, platform {platform}: {back} tiles too far");
+            // What is far off never leaps.
+            let leap = all.windows(2).map(|v| (v[1][2] - v[0][2]).abs()).fold(0.0, f64::max) * f64::from(hz);
+            assert!(leap < 20.0, "{hz}: the horizon runs {leap} art pixels a second");
+            all.chunks(hz as usize / 6).filter_map(|v| v.last().map(|v| v[0])).collect::<Vec<_>>()
+        });
+        for (i, ((a, b), c)) in seen[0].iter().zip(&seen[1]).zip(&seen[2]).enumerate() {
+            // One picture earlier or later is half a tile in the fastest fall.
+            let off = (a - b).abs().max((b - c).abs());
+            assert!(off < 0.55, "platform {platform}, after {} sixths of a second: {a} {b} {c}", i + 1);
+        }
+    }
+}

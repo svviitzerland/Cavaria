@@ -129,13 +129,12 @@ fn birds(l: Lay, q: vec2f) -> vec4f {
 // ---------------- Land ----------------
 
 // What the year does to leaf and grass (`leaf` how much of it there is) and to ground where snow lies (`lie`
-// how readily, 0 never). Between them comes the tone of the country.
-fn year(own: vec3f, y: vec4f, tone: vec4f, leaf: f32, lie: f32) -> vec3f {
+// how readily, 0 never).
+fn year(own: vec3f, y: vec4f, leaf: f32, lie: f32) -> vec3f {
   let l = lum(own);
   var c = mix(own, own * vec3f(1.15, 1.25, 0.75), y.x * leaf);
   c = mix(c, vec3f(2.60, 1.15, 0.30) * l, y.y * leaf);
   c = mix(c, vec3f(1.25, 1.02, 0.86) * l, y.z * leaf);
-  c = mix(c, tone.rgb * (0.30 + 1.4 * lum(c)), tone.w);
   let snow = smoothstep(0.0, 0.16, lie + y.w * 1.16 - 1.0) * smoothstep(0.0, 0.10, lie);
   return mix(c, vec3f(0.56, 0.64, 0.78), snow);
 }
@@ -168,7 +167,9 @@ fn land(l: Lay, q: vec2f, p: vec2f) -> vec4f {
   // Trees that shed their leaves grow thin, clump by clump.
   if (f.a > 0.99 && vnoise(vec2f(at) / 3.0) < l.year.z * 0.68) { return vec4f(0.0); }
   let glow = glow_at(p) * 0.8;
-  var v = year(c.rgb, l.year, l.tone, f.a, f.b) * shine(mix(f.r, f.g, far.air.even.w));
+  var v = year(c.rgb, l.year, f.a, f.b) * shine(mix(f.r, f.g, far.air.even.w));
+  // Lava and embers have a cover one step below full: they glow by themselves, and the darker it is the more one sees.
+  if (c.a > 0.994 && c.a < 0.998) { v += c.rgb * (0.10 + 1.3 * far.air.mist.w); }
   // Air between, then mist. Under the last row there is nothing else.
   let up = f32(size.y - 1 - row);
   // Rain clouds hang low, and what reaches up to them takes their colour.

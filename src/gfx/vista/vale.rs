@@ -31,19 +31,19 @@ pub struct Lake {
 }
 impl Lake {
     /// 0 on the shore, more on the water, less on land.
-    fn over(&self, x: f32, z: f32) -> f32 {
+    pub fn over(&self, x: f32, z: f32) -> f32 {
         const SHORE: Noise = Noise::new(22, 26.0, 91);
         let (u, v) = (apart(self.x, x) / self.wide, (z - self.z) / self.deep);
         1.0 - u * u - v * v + 0.7 * SHORE.rough(x, z, 2)
     }
-    /// It mirrors the sky, and along the far shore the wood behind it.
-    fn water(&self, s: &Spot) -> Dab {
+    /// It mirrors the sky, and along the far shore the wood behind it, which wears what the land wears and turns with the year.
+    fn water(&self, s: &Spot, tint: Tint) -> Dab {
         const RIPPLE: Noise = Noise::new(36, 3.0, 92);
         let reach = 15.0 + 9.0 * RIPPLE.at(s.x * 3.0, 1.0) + 3.0 * RIPPLE.at(s.x, s.z);
-        let wood = smooth(0.30, -0.02, self.over(s.x, s.z + reach));
-        let own = mix(rgb(156, 180, 196), rgb(52, 72, 58), wood * 0.85);
+        let wood = 0.85 * smooth(0.30, -0.02, self.over(s.x, s.z + reach));
+        let own = mix(rgb(156, 180, 196), tint.on(rgb(52, 72, 58)), wood);
         let light = 0.66 + 0.10 * RIPPLE.at(s.x, s.z);
-        Dab { own, west: light, east: light, snow: 0.0, leaf: 0.0 }
+        Dab { own, west: light, east: light, snow: 0.9 * wood, leaf: 0.8 * wood }
     }
 }
 
@@ -72,7 +72,7 @@ pub fn paint(v: &Vale) -> Canvas {
         |s| (1.0, s.fall.0 * 0.4),
         |s| {
             if let Some(lake) = v.lakes.iter().find(|l| l.over(s.x, s.z) > 0.0) {
-                return lake.water(s);
+                return lake.water(s, v.tint);
             }
             let own = v.tint.on(mix(
                 rgb(108, 126, 64),

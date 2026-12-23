@@ -6,7 +6,7 @@ use super::tree::{Bark, Dice, EAST, Sprite, V3, WEST, dot, limb, unit};
 use std::f32::consts::{PI, TAU};
 
 /// Light on a thing under the open sky that looks towards `n`, of which `open` is left by what stands around it.
-fn lit(n: V3, open: f32) -> (f32, f32) {
+pub fn lit(n: V3, open: f32) -> (f32, f32) {
     let side = |l: V3| 0.06 + 0.26 * open * (0.6 + 0.4 * n[1]) + 0.68 * open * dot(n, l).max(0.0);
     (side(WEST), side(EAST))
 }
@@ -39,7 +39,7 @@ pub fn fern(wide: f32, own: Rgb, seed: u32) -> Sprite {
     s
 }
 
-fn scale(c: Rgb, k: f32) -> Rgb {
+pub fn scale(c: Rgb, k: f32) -> Rgb {
     c.map(|v| v * k)
 }
 

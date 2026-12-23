@@ -1,4 +1,5 @@
 //! The camera: where it looks, and how it follows the one you play.
+use crate::sim::db::tile_def;
 use crate::sim::game::Game;
 use crate::sim::world::World;
 use glam::{DVec2, Vec2, dvec2};
@@ -6,8 +7,12 @@ use glam::{DVec2, Vec2, dvec2};
 /// Art pixels in a tile.
 pub const PX: f32 = 16.0;
 
-/// A plain jump is not higher than this, in tiles. The picture waits for it to come down again.
-const JUMP: f64 = 3.9;
+/// A jump is not higher than this, in tiles, not even with the charm for leaping. The picture waits for it to come
+/// down again.
+const JUMP: f64 = 4.7;
+/// So much higher or lower than the picture's level may somebody stand without moving it, in tiles. Uneven ground
+/// does not rock the picture then.
+const SLACK: [f64; 2] = [2.0, 1.2];
 /// How far down the rule looks for the ground under somebody who falls, in tiles.
 const DOWN: i32 = 16;
 
@@ -16,9 +21,10 @@ const DOWN: i32 = 16;
 pub struct Seen {
     /// The middle of the body.
     pub at: Vec2,
-    /// What they look at: the pointer, or `at`.
-    pub aim: Vec2,
-    /// How fast they go down, in tiles a second.
+    /// Where the pointer is, seen from the middle of the picture. A jump does not change that.
+    pub lean: Vec2,
+    /// How fast they go sideways and down, in tiles a second.
+    pub run: f32,
     pub fall: f32,
     /// They stand, climb or swim. In the air the picture waits for them.
     pub footing: bool,
@@ -28,16 +34,20 @@ pub struct Seen {
     pub ground: f32,
 }
 impl Seen {
-    fn of(g: &Game, at: Vec2, aim: Vec2) -> Self {
+    fn of(g: &Game, at: Vec2, lean: Vec2) -> Self {
         let (p, b, w) = (&g.player, &g.player.body, &g.world);
         let feet = at.y + b.h * 0.5;
         let (x0, x1) = ((at.x - b.w * 0.4).floor() as i32, (at.x + b.w * 0.4).floor() as i32);
         let y0 = feet.floor() as i32;
+        // One lands on a platform as well, but passes it from below.
+        let stops =
+            |x: i32, y: i32| w.solid(x, y) || y as f32 > feet - 0.05 && tile_def(w.get(x, y)).platform;
         let floor =
-            (y0..y0 + DOWN).find(|&y| (x0..=x1).any(|x| w.solid(x, y))).map(|y| (y as f32 - feet).max(0.0));
+            (y0..y0 + DOWN).find(|&y| (x0..=x1).any(|x| stops(x, y))).map(|y| (y as f32 - feet).max(0.0));
         Seen {
             at,
-            aim,
+            lean,
+            run: b.vel.x.abs(),
             fall: b.vel.y,
             footing: b.ground || p.climbing || b.wet,
             floor,
@@ -68,16 +78,20 @@ struct Glide {
     vel: DVec2,
     /// How far it leans towards the pointer.
     look: DVec2,
-    /// The level the picture belongs to: where they last had footing, or, in a fall, where they are.
+    /// Where they last had footing, or, in a fall, where they are.
     stood: f64,
+    /// The level the picture keeps. It gives way when they stand too far above or below it.
+    level: f64,
     /// How far ahead of a fall it looks.
     lead: f64,
+    /// 1 when the level gives way to a fall at once, 0 when it holds.
+    give: f64,
     /// 0 when all is calm, 1 when they go up or down in a hurry: the camera must be quick then.
     haste: f64,
 }
 impl Glide {
     fn at(pos: DVec2) -> Self {
-        Glide { pos, stood: pos.y, ..Default::default() }
+        Glide { pos, stood: pos.y, level: pos.y, ..Default::default() }
     }
     /// At rest where it belongs for somebody seen like this.
     fn settled(s: &Seen) -> Self {
@@ -88,8 +102,8 @@ impl Glide {
     /// Where it wants to be, looking `ahead` of a fall.
     fn goal(&self, s: &Seen, ahead: f64) -> DVec2 {
         // Out in the open the picture shows more sky than ground. Under it, they stand in the middle.
-        let lift = 1.8 * smooth(-12.0, -3.0, f64::from(s.ground) - self.stood);
-        dvec2(f64::from(s.at.x), self.stood + ahead - lift) + self.look
+        let lift = 1.8 * smooth(-12.0, -3.0, f64::from(s.ground) - self.level);
+        dvec2(f64::from(s.at.x), self.level + ahead - lift) + self.look
     }
 }
 
@@ -104,20 +118,30 @@ fn least(a: f64, b: f64, soft: f64) -> f64 {
     b + (a - b) * t - soft * t * (1.0 - t)
 }
 
-/// One step of the camera's rule. It keeps still while somebody jumps on the spot, takes stairs, ladders and
-/// ledges softly, and in a fall runs ahead to the place where it will end, so that it never has to turn back.
+/// One step of the camera's rule. It keeps still while somebody jumps on the spot or walks over uneven ground, takes
+/// stairs, ladders and ledges softly, and in a fall runs ahead to the place where it will end, so that it never has to
+/// turn back.
 fn glide(mut c: Glide, s: &Seen, dt: f64) -> Glide {
     let ease = |v: &mut f64, to: f64, rate: f64| *v += (to - *v) * (1.0 - (-dt * rate).exp());
     let (at, fall) = (s.at.as_dvec2(), f64::from(s.fall));
     c.stood = if s.footing { at.y } else { c.stood.clamp(at.y, at.y + JUMP) };
     // In the air and below the last footing: this is a fall.
     let falls = !s.footing && at.y >= c.stood;
-    ease(&mut c.lead, if falls { fall.max(0.0) * 0.29 } else { 0.0 }, 10.0);
+    ease(&mut c.lead, if falls { fall.max(0.0) * 0.29 } else { 0.0 }, 9.0);
     let hurry = if falls || fall < 0.0 { smooth(2.0, 14.0, fall.abs()) } else { 0.0 };
     let quick = if hurry > c.haste { 25.0 } else { 1.6 };
     ease(&mut c.haste, hurry, quick);
-    let want = (s.aim - s.at).as_dvec2() * dvec2(0.12, 0.09);
-    let want = want.clamp_length_max(2.4);
+    // The deeper the fall the less the picture holds on to its level. A step down is not one, nor is a jump.
+    if falls {
+        c.give = c.give.max(smooth(6.0, 20.0, fall));
+    } else {
+        ease(&mut c.give, 0.0, 1.6);
+    }
+    let [up, down] = SLACK;
+    c.level = c.level.clamp(c.stood - down * (1.0 - c.give), c.stood + up);
+    // Else it only comes after them while they walk. Who stands and digs has a picture that stands still.
+    ease(&mut c.level, c.stood, smooth(1.0, 6.0, f64::from(s.run)));
+    let want = (s.lean.as_dvec2() * dvec2(0.12, 0.09)).clamp_length_max(2.4);
     ease(&mut c.look.x, want.x, 3.0);
     ease(&mut c.look.y, want.y, 3.0);
     let floor = s.floor.map_or(f64::from(DOWN), f64::from);
@@ -159,15 +183,16 @@ impl Camera {
             cave: [0.0, 0.0, 1.0, 0.0],
         }
     }
-    /// Follows the one you play, seen with the middle of the body at `at` and looking at `aim`.
-    pub fn follow(&mut self, g: &Game, at: Vec2, aim: Vec2, dt: f32) {
-        let s = Seen::of(g, at, aim);
+    /// Follows the one you play, seen with the middle of the body at `at`. `lean` is where the pointer is, seen from the
+    /// middle of the picture, in tiles.
+    pub fn follow(&mut self, g: &Game, at: Vec2, lean: Vec2, dt: f32) {
+        let s = Seen::of(g, at, lean);
         if std::mem::take(&mut self.fresh) || at.distance(self.pos) > 40.0 {
             // They came a long way at once.
             self.go = Glide::settled(&s);
         } else if self.go.pos.as_vec2() != self.pos {
             // Somebody put it elsewhere.
-            self.go = Glide::at(self.pos.as_dvec2());
+            self.go = Glide { level: f64::from(at.y), ..Glide::at(self.pos.as_dvec2()) };
         }
         self.go = glide(self.go, &s, f64::from(dt));
         self.pos = self.go.pos.as_vec2();
@@ -209,12 +234,21 @@ mod tests {
     impl Doll {
         fn new() -> Self {
             let at = vec2(0.0, 40.0);
-            let s = Seen { at, aim: at, fall: 0.0, footing: true, floor: Some(0.0), ground: 41.0 };
+            let s = Seen {
+                at,
+                lean: Vec2::ZERO,
+                run: 0.0,
+                fall: 0.0,
+                footing: true,
+                floor: Some(0.0),
+                ground: 41.0,
+            };
             Doll { s, floor: 40.0, y: 40.0, v: 0.0, x: 0.0 }
         }
         /// Falls or stands for one tick.
         fn tick(&mut self, run: f64) {
             self.x += run * DT;
+            self.s.run = run as f32;
             self.v = (self.v + f64::from(GRAVITY) * DT).min(30.0);
             self.y += self.v * DT;
             if self.y >= self.floor {
@@ -233,7 +267,7 @@ mod tests {
             let at = dvec2(self.x, self.y).as_vec2();
             let far = self.floor - self.y;
             let floor = (far < f64::from(DOWN)).then_some(far as f32);
-            self.s = Seen { at, aim: at, fall: self.v as f32, footing, floor, ground: self.s.ground };
+            self.s = Seen { at, fall: self.v as f32, footing, floor, ..self.s };
         }
     }
 
@@ -281,15 +315,46 @@ mod tests {
 
     #[test]
     fn a_plain_jump_leaves_the_picture_still() {
+        let jump = |d: &mut Doll, c: &mut Glide, run: f64| {
+            let r = ride(d, c, 240, |d, i| {
+                if i % 60 == 0 {
+                    d.v = -16.6;
+                }
+                d.tick(run);
+            });
+            assert!(r.moved < 0.01, "{r:?}");
+            assert!(r.up < 0.6 && r.down < 0.6, "{r:?}");
+        };
         let (mut d, mut c) = settled();
-        let r = ride(&mut d, &mut c, 240, |d, i| {
-            if i % 60 == 0 {
-                d.v = -16.6;
-            }
+        jump(&mut d, &mut c, 8.0);
+        // On the spot, a step higher or lower than the level the picture keeps.
+        for step in [-1.0, 1.0] {
+            let (mut d, mut c) = settled();
+            d.floor += step;
+            d.y = d.floor;
+            ride(&mut d, &mut c, 240, |d, _| d.tick(0.0));
+            jump(&mut d, &mut c, 0.0);
+        }
+    }
+
+    #[test]
+    fn uneven_ground_does_not_rock_the_picture() {
+        // At a run over ground that goes a tile up and down again, twice a second.
+        let (mut d, mut c) = settled();
+        let r = ride(&mut d, &mut c, 600, |d, i| {
+            d.floor = if i % 30 < 15 { 39.0 } else { 40.0 };
+            d.y = d.y.min(d.floor);
             d.tick(8.0);
         });
-        assert!(r.moved < 0.01, "{r:?}");
-        assert!(r.up < 0.6 && r.down < 0.6, "{r:?}");
+        assert!(r.speed < 0.8 && r.moved < 0.8, "{r:?}");
+        // Somebody who stands a step higher and digs has a picture that stands still.
+        let (mut d, mut c) = settled();
+        (d.floor, d.y) = (39.0, 39.0);
+        let r = ride(&mut d, &mut c, 600, |d, _| d.tick(0.0));
+        assert!(r.moved < 0.001, "{r:?}");
+        // Some seconds on the way, and they have their place in the picture again.
+        ride(&mut d, &mut c, 480, |d, _| d.tick(8.0));
+        assert!((d.y - c.pos.y - 1.8).abs() < 0.01, "{}", d.y - c.pos.y);
     }
 
     #[test]

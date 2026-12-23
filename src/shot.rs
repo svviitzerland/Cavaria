@@ -63,7 +63,8 @@ impl Studio {
             if view.2 > 0 && g.tick.is_multiple_of(2) {
                 self.fx.ambient(&g.world, view);
             }
-            self.cam.follow(g, g.player.body.center(), input.aim, DT);
+            let at = g.player.body.center();
+            self.cam.follow(g, at, input.aim - at, DT);
         }
     }
     pub fn snap(&mut self, g: &mut Game, ov: &Overlay, ui: &Batch, path: &str) {
@@ -201,7 +202,8 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) {
                     s.fx.handle(&f);
                 }
                 s.fx.tick(&l.client.world);
-                s.cam.follow(&l.client, l.client.player.body.center(), dig.aim, DT);
+                let at = l.client.player.body.center();
+                s.cam.follow(&l.client, at, dig.aim - at, DT);
                 let p = l.client.player.swing;
                 if t > 150 && p > 0.55 && p < 0.75 && l.client.world.damage.values().any(|d| *d > 0.4) {
                     break;
@@ -1495,7 +1497,7 @@ fn series(name: &str, out: &str, seed: u64, size: (u32, u32)) -> bool {
         n if n.starts_with("travel") => {
             // Each country in turn: `travel` at noon, or `travel:<day fraction>`.
             let time = n.split_once(':').and_then(|(_, t)| t.parse().ok()).unwrap_or(0.3);
-            for c in 0..4u8 {
+            for c in 0..8u8 {
                 if !go_climate(&mut g, &mut s, c) {
                     continue;
                 }

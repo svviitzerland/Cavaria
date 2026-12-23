@@ -6,9 +6,11 @@ use std::ops::Range;
 
 /// Extra tiles around the view so off-screen lamps still reach in.
 pub const MARGIN: i32 = 20;
-/// What lies behind a cell without a tile, in the third lane of `map.tiles`: the sky, or not known yet.
+/// What lies behind a cell without a tile, in the third lane of `map.tiles`: the sky, not known yet, or earth in a hole
+/// close under the ground that is closed all round.
 const SKY: u8 = 255;
 const MOUTH: u8 = 1;
+const EARTH: u8 = 2;
 /// How far around a cell `Light::rooms` looks.
 const AROUND: i32 = 6;
 
@@ -93,7 +95,7 @@ impl Light {
                 };
                 self.map.tiles[k] = [(f32::from(liq) * 2.55) as u8, u8::from(lava) * 255, behind, 0];
                 let mut c = [0.0f32; 3];
-                if open && !d.opaque && y <= surface + 1 {
+                if behind == SKY && !d.opaque {
                     c = sky;
                 }
                 if d.light != [0.0; 3] {
@@ -123,6 +125,7 @@ impl Light {
             }
         }
         self.mouths();
+        self.daylight(sky);
         self.rooms();
         for l in lamps {
             // Split between the four nearest cells so moving lights glide.
@@ -174,9 +177,35 @@ impl Light {
         for k in w..tiles.len() - w {
             if tiles[k][2] == MOUTH {
                 let beside = [k - w, k - 1, k + 1, k + w].iter().any(|&n| airy(tiles, n));
-                tiles[k][2] = if beside && solid[k] > 0.0 { SKY } else { 0 };
+                tiles[k][2] = match solid[k] > 0.0 {
+                    true if beside => SKY,
+                    true => 0,
+                    false => EARTH,
+                };
             }
         }
+    }
+
+    /// Day falls into what is open to the sky as far as the first tile below the level of the ground. A closed hole
+    /// stays dark.
+    fn daylight(&mut self, sky: [f32; 3]) {
+        for (i, surface) in self.surface.iter().enumerate() {
+            let j = surface + 1 - self.y;
+            if !(0..self.h).contains(&j) {
+                continue;
+            }
+            let k = j as usize * self.w as usize + i;
+            if self.map.tiles[k][2] == SKY && self.solid[k] == 0.0 {
+                self.cells[k].iter_mut().zip(sky).for_each(|(c, s)| *c = c.max(s));
+            }
+        }
+    }
+    /// Is this a hole close under the ground that is closed all round?
+    pub fn earth(&self, x: i32, y: i32) -> bool {
+        let (i, j) = (x - self.x, y - self.y);
+        (0..self.w).contains(&i)
+            && (0..self.h).contains(&j)
+            && self.map.tiles[(j * self.w + i) as usize][2] == EARTH
     }
 
     /// How open the ground around each cell is, into the last lane of `map.tiles`: the share of
@@ -286,7 +315,7 @@ mod tests {
 
     /// A small map drawn by hand: `.` open sky, `m` air a little below the level of the ground, `#` ground
     /// just as deep, `x` ground deeper down.
-    fn behind(rows: &[&str]) -> Vec<String> {
+    fn drawn(rows: &[&str]) -> Light {
         let (w, h) = (rows[0].len() as i32, rows.len() as i32);
         let cells = || rows.iter().flat_map(|r| r.chars());
         let mut l = Light { w, h, ..Default::default() };
@@ -299,8 +328,12 @@ mod tests {
             })
             .collect();
         l.mouths();
+        l
+    }
+    fn behind(rows: &[&str]) -> Vec<String> {
+        let l = drawn(rows);
         let sky = |t: &[u8; 4]| if t[2] == SKY { 'o' } else { '-' };
-        l.map.tiles.chunks(w as usize).map(|r| r.iter().map(sky).collect()).collect()
+        l.map.tiles.chunks(l.w as usize).map(|r| r.iter().map(sky).collect()).collect()
     }
 
     #[test]
@@ -312,6 +345,18 @@ mod tests {
         assert_eq!(seen[2], "ooooooo-----");
         assert_eq!(seen[3], "-ooooo------");
         assert_eq!(seen[4], "------------");
+    }
+
+    #[test]
+    fn a_closed_hole_is_dark_and_has_earth_behind_it() {
+        // The first row below the level of the ground, with a pit and a closed hole in it.
+        let mut l = drawn(&["....##", "#m##m#", "######"]);
+        assert_eq!([l.earth(1, 1), l.earth(4, 1), l.earth(0, 1), l.earth(9, 9)], [false, true, false, false]);
+        l.cells = vec![[0.1; 4]; 18];
+        l.surface = vec![0; 6];
+        l.daylight([0.8, 0.9, 1.0]);
+        let lit: Vec<bool> = l.cells[6..12].iter().map(|c| c[1] > 0.5).collect();
+        assert_eq!(lit, [false, true, false, false, false, false]);
     }
 
     #[test]

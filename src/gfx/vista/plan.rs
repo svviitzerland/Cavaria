@@ -118,7 +118,7 @@ impl Plan {
 
 /// Masses of a chain at uneven steps. One leads, the others stay lower, none are alike. `gap` is the step from one to
 /// the next in widths.
-fn chain(dice: &mut Dice, wide: (f32, f32), rest: (f32, f32), gap: (f32, f32)) -> Vec<Mass> {
+pub fn chain(dice: &mut Dice, wide: (f32, f32), rest: (f32, f32), gap: (f32, f32)) -> Vec<Mass> {
     let lead = dice.from(0.0, W as f32);
     let mut all =
         vec![Mass(lead, dice.from(0.50, 0.60), wide.1 * dice.from(0.90, 1.10), dice.from(0.44, 0.54), 1.0)];
@@ -139,7 +139,7 @@ fn chain(dice: &mut Dice, wide: (f32, f32), rest: (f32, f32), gap: (f32, f32)) -
 
 /// A range rises to its highest mountain and sinks away from it, once or twice around the land: a wall that is the same
 /// everywhere gives the eye nothing to rest on.
-fn swell(dice: &mut Dice, masses: &mut [Mass]) {
+pub fn swell(dice: &mut Dice, masses: &mut [Mass]) {
     let (lead, low, times) = (masses[0].0, dice.from(0.30, 0.80), if dice.roll() < 0.6 { 1.0 } else { 2.0 });
     for m in &mut masses[1..] {
         m.4 *= lerp(low, 1.0, 0.5 + 0.5 * (apart(lead, m.0) / W as f32 * TAU * times).cos());
@@ -147,7 +147,7 @@ fn swell(dice: &mut Dice, masses: &mut [Mass]) {
 }
 
 /// One great mountain, its shoulders, and low land all round it.
-fn alone(dice: &mut Dice) -> Vec<Mass> {
+pub fn alone(dice: &mut Dice) -> Vec<Mass> {
     let at = dice.from(0.0, W as f32);
     let wide = dice.from(230.0, 340.0);
     let mut all = vec![Mass(at, 0.55, wide, 0.52, 1.0)];
@@ -365,7 +365,7 @@ fn ridge(look: &Look, dice: &mut Dice) -> Massif {
 }
 
 /// Hills at uneven steps, each with a steep and a gentle side. One leads.
-fn downs(dice: &mut Dice, high: (f32, f32)) -> Vec<Hill> {
+pub fn downs(dice: &mut Dice, high: (f32, f32)) -> Vec<Hill> {
     let lead = dice.from(0.0, W as f32);
     let (mut all, mut x) = (Vec::new(), 0.0);
     while x < W as f32 - 150.0 {

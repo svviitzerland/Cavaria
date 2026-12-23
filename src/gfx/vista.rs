@@ -4,19 +4,42 @@
 //! is worked out as a landscape painter would: the land as a relief worn by water, the light that falls on it from the west
 //! and from the east, and all that set down with a brush in a few tones. The same place always gives the same strips.
 
+mod alps;
+mod ash;
 mod base;
+mod brink;
 mod brush;
 mod cloud;
+mod crag;
+mod crest;
+mod dunes;
 mod edge;
+mod fell;
+mod fens;
+mod firn;
 mod floor;
+mod heath;
 mod massif;
+mod mire;
+mod moor;
 mod plan;
+mod plants;
 mod relief;
+mod sand;
 mod stamp;
+mod stone;
+mod strew;
+mod thorn;
 mod tree;
 mod vale;
+mod verge;
+mod waste;
+mod water;
+mod wild;
 mod woods;
 
+#[cfg(test)]
+mod dry;
 #[cfg(test)]
 mod tests;
 
@@ -68,6 +91,21 @@ pub struct Stand {
 }
 
 pub fn stand(place: Place, layer: usize) -> Stand {
+    match place.land {
+        3 => return dunes::stand(place, layer),
+        4 => return heath::stand(place, layer),
+        5 => return fens::stand(layer),
+        7 => return ash::stand(place, layer),
+        _ => {}
+    }
+    if place.land == 6 {
+        // The air up here is thin and clear.
+        return Stand {
+            pace: [0.02, 0.045, 0.10, 0.24, 0.48][layer],
+            foot: [6.0, 26.0, 60.0, 112.0, 205.0][layer],
+            haze: [0.28, 0.20, 0.14, 0.08, 0.05][layer],
+        };
+    }
     // Dark woods at the end of the land need more air before them than snow and rock.
     let far = match plan::Horizon::of(place) {
         plan::Horizon::Ridges | plan::Horizon::Woods | plan::Horizon::Plain => 0.60,
@@ -80,6 +118,28 @@ pub fn stand(place: Place, layer: usize) -> Stand {
     }
 }
 pub fn paint(place: Place, layer: usize) -> Strip {
+    match place.land {
+        3 => return dunes::paint(place, layer),
+        7 => return ash::paint(place, layer),
+        _ => {}
+    }
+    if let 4 | 5 = place.land {
+        let mut strip =
+            if place.land == 4 { heath::paint(place, layer) } else { fens::paint(place, layer) }.strip();
+        if layer >= 3 {
+            clear(&mut strip, 0.2);
+        }
+        return strip;
+    }
+    if place.land == 6 {
+        let mut strip = alps::paint(place, layer).strip();
+        one_side(&mut strip, [0.42, 0.38, 0.25, 0.15, 0.10][layer]);
+        if layer >= 2 {
+            clear(&mut strip, 0.12);
+            snow_over(&mut strip, 0.0, [0.0, 0.0, 14.0, 20.0, 26.0][layer]);
+        }
+        return strip;
+    }
     let plan = plan::Plan::new(place);
     let mut strip = match layer {
         0 => massif::paint(&plan.far),
@@ -93,6 +153,12 @@ pub fn paint(place: Place, layer: usize) -> Strip {
         clear(&mut strip, if layer == 2 { 0.12 } else { 0.2 });
     }
     if place.land == 1 {
+        // Low ridges need it most, a great mountain has shade enough of its own.
+        let low = matches!(
+            plan::Horizon::of(place),
+            plan::Horizon::Ridges | plan::Horizon::Woods | plan::Horizon::Plain
+        );
+        one_side(&mut strip, [if low { 0.75 } else { 0.40 }, 0.65, 0.30, 0.15, 0.0][layer]);
         snow_over(&mut strip, [0.0, 0.25, 0.55, 0.42, 0.16][layer], [8.0, 12.0, 26.0, 30.0, 34.0][layer]);
     }
     strip
@@ -108,6 +174,16 @@ fn clear(strip: &mut Strip, by: f32) {
         }
         for v in &mut f[..2] {
             *v = (112.0 + (f32::from(*v) - 112.0) * (1.0 + by)).clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+/// At noon both sides of a ridge get as much light, and white on white shows no shape. So the sun over the snow never
+/// stands quite in the middle: what looks east keeps some shade all day, what looks west some light.
+fn one_side(strip: &mut Strip, by: f32) {
+    for f in &mut strip.form {
+        let turn = by * (f32::from(f[0]) - f32::from(f[1]));
+        for v in &mut f[..2] {
+            *v = (f32::from(*v) + turn).clamp(0.0, 255.0) as u8;
         }
     }
 }

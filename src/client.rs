@@ -548,8 +548,8 @@ impl Client {
             self.cam.pos = vec2(hx as f32 - 11.0 + drift, hy as f32 - 2.0);
         } else {
             let mid = pos - vec2(0.0, self.game.player.body.h * 0.5);
-            let look = if self.playing() { aim } else { mid };
-            self.cam.follow(&self.game, mid, look, dt);
+            let lean = if self.playing() { aim - self.cam.pos } else { Vec2::ZERO };
+            self.cam.follow(&self.game, mid, lean, dt);
         }
         self.music(dt);
         self.draw(keys, win, aim, pos, dt, title);

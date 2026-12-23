@@ -29,6 +29,8 @@ The sim talks outwards only through a queue of `Fx` events; the client talks inw
 
 The land behind is painted by code (`gfx/vista.rs` and `gfx/vista/`). Dice set by the seed, the land and the stretch draw a plan: which horizon, which rock, which trees, where water runs. The plan is then painted as five strips of 2048 by 320 pixels, and the sky gets three strips of clouds. That happens on a thread of its own, in about a third of a second for each strip. What was painted waits packed for the next time. `assets/data/sky.ron` holds the light of every hour. The menus show the same land in small (`gfx/glimpse.rs`).
 
+The camera (`gfx/camera.rs`) is one rule, worked out exactly for the length of each frame, so it does the same at any frame rate. It knows where the body is, whether it has footing, how fast it falls and how far away the ground is. `shot glide` writes every frame of a pan and a jump.
+
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
 
