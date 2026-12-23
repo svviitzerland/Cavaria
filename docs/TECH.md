@@ -35,6 +35,10 @@ Ice is no sprite. `gfx/ice.rs` works out for every column of pixels in the light
 
 The camera (`gfx/camera.rs`) is one rule, worked out exactly for the length of each frame, so it does the same at any frame rate. It knows where the body is, whether it has footing, how fast it falls and how far away the ground is. `shot glide` writes every frame of a pan and a jump.
 
+Light on top of the near picture is a layer of its own, the glow layer. A sprite there can also cover (`Look.white`): it hides what is behind it and holds the far land back by as much, because the far land is added last and would shine through. Souls and everything of a farewell that is half gone are drawn there.
+
+Lying people and souls are pictures written as letters, one a pixel (`gfx/rest.rs`). The letters take the colours of the person. All parts go on one small sheet, then the sheet gets its outline and is drawn in runs of one colour. A farewell is one effect of the simulation with a clock and a seed. The simulation decides what stays (`sim/passing.rs`, `assets/data/passing.ron`), the client works out every picture from the clock alone (`gfx/passing.rs`). `cavaria shot death:<place>` writes a strip of one.
+
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
 

@@ -348,7 +348,10 @@
    (w:0,t:8.6,s:1.2,d:Stretch,say:["That was the best one yet."])],
   end:[(1.0,Rest(0,18))]),
  (name:"mourn", kind:Direct, cast:1, when:[], w:0.0, beats:[
-   (w:0,t:0.0,s:1.0,d:Slump), (w:0,t:1.0,s:5.0,d:Mourn,say:["@gone"]), (w:0,t:6.0,s:1.4,d:Cry)],
+   (w:0,t:0.0,s:4.2,d:Behold), (w:0,t:4.2,s:3.6,d:Mourn,say:["@gone"]), (w:0,t:7.8,s:0.9,d:Nod)],
+  end:[]),
+ (name:"mourn_close", kind:Direct, cast:1, when:[], w:0.0, beats:[
+   (w:0,t:0.0,s:4.6,d:Behold), (w:0,t:4.6,s:3.6,d:Mourn,say:["@gone"]), (w:0,t:8.2,s:2.2,d:Cry)],
   end:[]),
  (name:"visit_grave", kind:Grief, cast:1, when:[Grave], w:5.0, rest:0.5, beats:[
    (w:0,t:0.0,s:1.6,d:Kneel), (w:0,t:1.6,s:2.6,d:Mourn,say:["You would have laughed at breakfast.","It is your sort of day today.","Still sweeping around your boots."]),

@@ -1,10 +1,15 @@
 //! Kin life caught frame by frame: `cavaria shot life:<what> out.png 7 480x300` writes
 //! `out-0.png`, `out-1.png`... What: `scene:<name>` for any row of scenes.ron, `ill:<name>` for
-//! any of ails.ron, `tired`, `builds`, `ask`, `flee`, `beast:<name>`, `death:<where>` (surface, ember, glow, bed,
-//! friend, snow), `weather:<cold|coat|heat|straw|dress|walk|fire>` (with `@0.62` for another hour)
-//! and `rod`, `mood`, `fish` and `told` (life/angle.rs). Set `LIFE_ZOOM` for another zoom,
-//! `LIFE_FRAMES` for the number of frames and `LIFE_WORN` for clothes on everybody in any of
-//! these: 3 is a coat and a warm hat, 4 a straw hat.
+//! any of ails.ron, `tired`, `builds`, `sleep`, `ask`, `flee`, `beast:<name>`, `death:<where>`,
+//! `weather:<cold|coat|heat|straw|dress|walk|fire>` (with `@0.62` for another hour) and `rod`,
+//! `mood`, `fish` and `told` (life/angle.rs). Set `LIFE_ZOOM` for another zoom, `LIFE_FRAMES` for
+//! the number of frames and `LIFE_WORN` for clothes on everybody in any of these: 3 is a coat and a
+//! warm hat, 4 a straw hat.
+//!
+//! Where: `surface` (home), a country (woods, snow, red, dunes, heath, fens, peaks, ash) or a layer
+//! (rootways, chime, glow, drowned, frost, ember, ossuary, hush, weft, salt, stonewood, rust).
+//! A death takes more after a plus: night, dusk, rain, tunnel, water, slope, bed, friend, crowd,
+//! two, own (this screen's own person). `death:snow+night+friend`, say.
 mod angle;
 
 use super::{Studio, go_climate, series_path, teleport};
@@ -12,9 +17,9 @@ use crate::gfx::renderer::Batch;
 use crate::gfx::scene::Overlay;
 use crate::sim::asks::Want;
 use crate::sim::body::DT;
-use crate::sim::db::{creature, item, tile};
+use crate::sim::db::{BiomeId, creature, item, tile};
 use crate::sim::game::Game;
-use crate::sim::kin::{Role, Trait};
+use crate::sim::kin::{Role, Task, Trait};
 use crate::sim::player::Input;
 use crate::sim::stage::{scene_named, scenes};
 use crate::ui::pen::{Pen, Pointer};
@@ -51,50 +56,67 @@ fn floor(g: &mut Game, x: i32, y: i32, up: i32, ground: crate::sim::db::TileId, 
     }
 }
 
+/// The countries of the surface by number, and the layers.
+const LANDS: [&str; 8] = ["woods", "snow", "red", "dunes", "heath", "fens", "peaks", "ash"];
+const LAYERS: [(&str, BiomeId); 12] = [
+    ("rootways", BiomeId::Rootways),
+    ("chime", BiomeId::Chime),
+    ("glow", BiomeId::Glowmoss),
+    ("drowned", BiomeId::Drowned),
+    ("frost", BiomeId::Frost),
+    ("ember", BiomeId::Ember),
+    ("ossuary", BiomeId::Ossuary),
+    ("hush", BiomeId::Hush),
+    ("weft", BiomeId::Weft),
+    ("salt", BiomeId::Salt),
+    ("stonewood", BiomeId::Stonewood),
+    ("rust", BiomeId::Rust),
+];
+
 /// Room for a scene somewhere: open ground, or a hollow deep down.
 fn set(g: &mut Game, s: &mut Studio, place: &str) -> (i32, i32) {
-    g.time = 0.3;
     g.next_tide = 99;
     g.day = g.day.max(4);
+    // Summer, unless a day of the year was asked for: with no time gone by, the snow of last winter would lie yet.
+    let day = g.world.now.t as f32;
+    g.set_date(if day < 1.0 { 8.3 } else { day.floor() + 0.3 });
     g.ext.nature.weather.rain = 0.0;
     g.ext.life.stage.next = u64::MAX;
     g.ext.life.next_ask = u64::MAX;
     let (hx, _) = g.world.hearth;
     let (mut x, mut y) = (hx + 34, 0);
     let mut deep = false;
-    match place {
-        "snow" | "dunes" => {
-            go_climate(g, s, if place == "snow" { 1 } else { 3 });
-            x = g.player.body.tile().0;
-        }
-        "ember" | "glow" => {
-            let want = if place == "ember" {
-                crate::sim::db::BiomeId::Ember
-            } else {
-                crate::sim::db::BiomeId::Glowmoss
-            };
-            let found = (0..240)
-                .flat_map(|d| [hx + d * 4, hx - d * 4])
-                .flat_map(|x| (40..760).step_by(6).map(move |y| (x, y)))
-                .find(|(x, y)| {
-                    [(-12, 0), (12, 0), (0, -8), (0, 6)]
-                        .iter()
-                        .all(|d| g.world.biome_at(x + d.0, y + d.1) == want)
-                });
-            if let Some(p) = found {
-                (x, y) = p;
-                deep = true;
-                g.player.teleport(vec2(x as f32 + 0.5, y as f32));
-                g.keep_world();
-            }
-        }
-        _ => {}
+    if let Some(c) = LANDS.iter().position(|l| *l == place) {
+        assert!(go_climate(g, s, c as u8), "no {place} in this world");
+        x = g.player.body.tile().0;
+    } else if let Some((_, want)) = LAYERS.iter().find(|l| l.0 == place) {
+        let inside = |(x, y): &(i32, i32)| {
+            let round = [(-24, 0), (24, 0), (0, -12), (0, 10)];
+            round.iter().all(|d| g.world.biome_at(x + d.0, y + d.1) == *want)
+        };
+        let ways = (0..400).flat_map(|d| [hx + d * 60, hx - d * 60]);
+        let spots = ways.flat_map(|x| (100..4000).step_by(20).map(move |y| (x, y)));
+        let found = spots.into_iter().find(inside);
+        (x, y) = found.unwrap_or_else(|| panic!("no {place} in this world"));
+        deep = true;
+        g.player.teleport(vec2(x as f32 + 0.5, y as f32));
+        g.keep_world();
     }
     if !deep {
         y = g.world.surface_at(x) - 1;
     }
-    let ground = if place == "ember" { tile::STONE } else { tile::GRASS };
+    let ground = if deep { g.world.biome_def_at(x, y).stone_id } else { g.world.get(x, y + 1) };
     floor(g, x, y, if deep { 8 } else { 14 }, ground, 14);
+    if deep {
+        // Shut on all sides, or whatever is behind the wall runs in.
+        for d in -15..=15 {
+            g.world.set(x + d, y - 9, ground);
+        }
+        for up in 0..9 {
+            g.world.set(x - 15, y - up, ground);
+            g.world.set(x + 15, y - up, ground);
+        }
+    }
     teleport(g, s, x - 6, y);
     g.player.teleport(vec2(x as f32 - 5.5, y as f32 + 1.0));
     for (n, k) in g.kin.iter_mut().enumerate() {
@@ -198,7 +220,7 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                     let t = g.kin[0].tile();
                     g.kin[0].go(
                         (1..=3).map(|d| (t.0 + if f % 8 == 3 { d } else { -d }, t.1)).collect(),
-                        crate::sim::kin::Task::Walk,
+                        Task::Walk,
                     );
                 }
                 step(g, s, &i, 41);
@@ -242,7 +264,7 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                 for k in 0..4 {
                     g.kin[k].body.pos = at + vec2([0.2, 1.7, 4.3, 5.6][k], 0.0);
                     g.kin[k].facing = if k < 2 { 1 } else { -1 };
-                    g.kin[k].go(vec![], crate::sim::kin::Task::Rest);
+                    g.kin[k].go(vec![], Task::Rest);
                 }
             }
             let feel = |g: &mut Game, worn: u8| {
@@ -272,13 +294,36 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                     g.kin[k].wait = 99.0;
                     if rest == "walk" && g.kin[k].arrived() {
                         let t = g.kin[k].tile();
-                        g.kin[k].go((1..=8).map(|d| (t.0 + d, t.1)).collect(), crate::sim::kin::Task::Walk);
+                        g.kin[k].go((1..=8).map(|d| (t.0 + d, t.1)).collect(), Task::Walk);
                     }
                 }
                 step(g, s, &i, if rest == "dress" { 9 } else { 31 });
                 let mid =
                     if rest == "walk" { g.kin[1].body.pos + vec2(1.5, 0.0) } else { at + vec2(3.2, 0.0) };
                 shot(g, s, mid + vec2(0.0, -1.4));
+            }
+        }
+        "sleep" => {
+            // Three in beds and three on the bare floor, each of another trade.
+            let (x, y) = set(g, s, if rest.is_empty() { "surface" } else { rest });
+            let i = Input { aim: g.player.body.center(), ..Input::default() };
+            crowd(g, 6);
+            g.time = 0.8;
+            let roles = [Role::Digger, Role::Grower, Role::Guard, Role::Builder, Role::Helper, Role::Digger];
+            for n in 0..6 {
+                let at = (x - 4 + n as i32 * 3, y);
+                if n % 2 == 0 {
+                    g.world.set(at.0, at.1, tile::BED);
+                }
+                let k = &mut g.kin[n];
+                k.reset_task();
+                (k.role, k.task, k.asleep, k.rest) = (roles[n], Task::Sleep, true, 5.0);
+                k.body.pos = vec2(at.0 as f32 + 0.5, at.1 as f32 + 1.0);
+                k.body.was = k.body.pos;
+            }
+            for _ in 0..frames {
+                step(g, s, &i, 60);
+                shot(g, s, vec2(x as f32 + 4.0, y as f32 - 0.5));
             }
         }
         "tired" | "builds" => {
@@ -372,28 +417,84 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
             }
         }
         "death" => {
-            let place = if matches!(rest, "ember" | "glow" | "snow") { rest } else { "surface" };
+            let (place, more) = rest.split_once('+').unwrap_or((rest, ""));
+            let has = |c: &str| more.split('+').any(|m| m == c);
             let (x, y) = set(g, s, place);
-            let at = vec2(x as f32 + 0.5, y as f32 + 1.0);
+            let mut at = vec2(x as f32 + 0.5, y as f32 + 1.0);
             let i = Input { aim: g.player.body.center(), ..Input::default() };
+            if has("night") || has("dusk") {
+                g.time = if has("night") { 0.8 } else { g.night_start() - 0.04 };
+            }
+            if has("rain") {
+                g.ext.nature.weather.rain = 0.8;
+            }
+            for dx in -14i32..=14 {
+                for dy in 1..=4 {
+                    if has("tunnel") {
+                        g.world.set(x + dx, y - 1 - dy, tile::STONE);
+                    }
+                    if has("water") && dx.abs() < 7 && dy < 4 {
+                        g.world.set(x + dx, y + dy, tile::AIR);
+                        g.world.set_liquid(x + dx, y + dy, 127, false);
+                    }
+                    if has("slope") && dx > 0 && dy <= dx / 2 {
+                        let ground = g.world.get(x + dx, y + dy);
+                        g.world.set(x + dx, y + dy, tile::AIR);
+                        g.world.set(x + dx, y + dy + 1, ground);
+                    }
+                }
+            }
+            at.y += if has("water") { 3.0 } else { 0.0 };
             g.kin[0].body.pos = at;
             let id = g.kin[0].id;
-            if rest == "friend" || rest == "bed" {
-                g.kin[1].body.pos = at + vec2(4.0, 0.0);
+            if has("friend") || has("bed") {
+                g.kin[1].body.pos = at + vec2(4.5, 0.0);
                 g.kin[1].bonds = vec![(id, 60)];
                 g.kin[1].wait = 0.0;
-                g.time = if rest == "bed" { 0.62 } else { 0.3 };
             }
-            if rest == "bed" {
+            if has("bed") {
                 g.world.set(x, y, tile::BED);
+                g.kin[0].task = Task::Sleep;
                 g.kin[0].asleep = true;
+                g.kin[0].rest = 10.0;
                 g.ext.life.own_mut(id).dying = true;
             }
+            if has("crowd") {
+                crowd(g, 7);
+                for (n, dx) in [-6.5, -3.6, 3.2, 5.0, 8.2].into_iter().enumerate() {
+                    let k = &mut g.kin[n + 1];
+                    k.reset_task();
+                    k.body.pos = vec2(at.x + dx, y as f32 + 1.0);
+                    k.body.was = k.body.pos;
+                    k.bonds = if n == 2 { vec![(id, 60)] } else { vec![] };
+                    k.facing = if n % 2 == 0 { 1 } else { -1 };
+                    k.wait = 0.0;
+                }
+                // One of them only passes by.
+                let from = g.kin[5].tile();
+                g.kin[5].go((1..12).map(|d| (from.0 - d, from.1)).collect(), Task::Walk);
+            }
             step(g, s, &i, 8);
-            g.lay_to_rest(0);
+            if has("own") {
+                let c = g.player.body.center();
+                g.player.invuln = 0.0;
+                g.hurt_player(9999.0, c, "Argued with a boulder.");
+                at = g.player.body.pos;
+            } else {
+                g.lay_to_rest(0);
+            }
+            if has("two") {
+                g.kin[0].body.pos = at + vec2(4.0, 0.0);
+                g.lay_to_rest(0);
+            }
+            let each = envf("LIFE_SECS", 9.6) * 60.0 / frames as f32;
+            let look = if has("friend") { 2.4 } else { 0.4 };
             for _ in 0..frames {
-                step(g, s, &i, (8.8 * 60.0 / frames as f32) as usize);
-                shot(g, s, at + vec2(0.8, -2.2));
+                if !has("own") {
+                    g.player.hp = 100.0;
+                }
+                step(g, s, &i, each as usize);
+                shot(g, s, at + vec2(look, -1.5));
             }
         }
         "rod" | "mood" | "fish" | "told" | "both" => angle::series(kind, rest, g, s, &mut shot),

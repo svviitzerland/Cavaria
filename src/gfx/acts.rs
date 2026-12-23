@@ -9,12 +9,13 @@ use super::angling::{Rod, stance};
 use super::anim::{Act, Ctx, Face};
 use super::arrive::{Pose, STAND, arc, smooth};
 use super::atlas::Atlas;
+use super::camera::PX;
 use super::fx::{Effects, Part};
 use super::scene::Rig;
 use super::signs::Hooked;
 use crate::sim::ails::{Cause, SHOWS, ails};
 use crate::sim::body::DT;
-use crate::sim::db::{BiomeId, ItemId};
+use crate::sim::db::ItemId;
 use crate::sim::feel::{BITES, Felt};
 use crate::sim::game::{Fx, Game};
 use crate::sim::kin::{Kin, Task};
@@ -252,7 +253,7 @@ fn ease_in(d: Do) -> f32 {
         Do::Startle | Do::Hop | Do::Fall | Do::Stumble | Do::Duck | Do::Shove | Do::HighFive | Do::Throw => {
             0.06
         }
-        Do::Mourn | Do::Slump | Do::Doze | Do::Nap | Do::Sit | Do::Hug => 0.32,
+        Do::Behold | Do::Mourn | Do::Slump | Do::Doze | Do::Nap | Do::Sit | Do::Hug => 0.32,
         _ => 0.17,
     }
 }
@@ -310,6 +311,12 @@ pub fn pose(d: Do, t: f32, s: f32, id: u32, seed: u32) -> Act {
         Do::Bandage => {
             let w = wave(8.0) * 0.35;
             (Pose { arms: [-1.1 + w, -1.2 - w], nod: 0.3, ..KNEEL }, Face::Open)
+        }
+        Do::Behold => {
+            // Nobody knows what to do with their hands: at the mouth, on the heart, or nothing.
+            let ease = wave(1.3);
+            let arms = [[0.06, -2.15], [0.05, -1.3], [0.04, -0.05]][(own(id ^ seed, 7) * 3.0) as usize % 3];
+            (Pose { arms, squash: 1.0 + ease * 0.012, sink: 0.4, ..stand }, Face::Sad)
         }
         Do::Bow => {
             let k = smooth(t / 0.3) * (1.0 - smooth((t - s + 0.35) / 0.35));
@@ -1187,8 +1194,10 @@ impl Life {
         self.shows.iter().any(|s| s.cut.is_none() && s.cast.contains(&id))
             || self.ones.iter().any(|o| o.id == id)
     }
-    pub fn rite(&self, id: u32) -> Option<&super::passing::Rite> {
-        self.rites.iter().find(|r| r.who.id == id)
+    /// How somebody is built, and nothing of how they are today.
+    pub(super) fn build(&self, id: u32) -> Option<More> {
+        let m = self.bodies.iter().find(|b| b.id == id)?.more;
+        Some(More { girth: m.girth, tall: m.tall, gait: m.gait, ..More::default() })
     }
 }
 
@@ -1392,7 +1401,7 @@ impl Effects {
             }
         }
         self.said_tick();
-        self.rites_tick(w);
+        self.rites_tick();
     }
 
     /// Everybody with a line out: how they stand, and what a big fish on it shows.
@@ -1552,6 +1561,9 @@ impl Effects {
             }
             n.more = keep(n.more);
             n.load = a.load;
+            if self.life.doing(c.id) == Some(Do::Behold) {
+                self.follow(&mut n, c.id);
+            }
             return if c.moving { upper(n) } else { n };
         }
         if let Some(b) = body
@@ -1590,6 +1602,22 @@ impl Effects {
             }
         }
         a
+    }
+}
+
+impl Effects {
+    /// Whoever beholds somebody leaving follows them with the eyes, wherever they go.
+    fn follow(&self, a: &mut Act, id: u32) {
+        let Some(me) = self.fig(id).map(|f| f.pos * PX - vec2(0.0, 15.0)) else { return };
+        let far = |r: &super::passing::Rite| r.gaze().distance_squared(me);
+        let Some(r) = self.life.rites.iter().min_by(|a, b| far(a).total_cmp(&far(b))) else { return };
+        let d = r.gaze() - me;
+        if d.x.abs() > 4.0 {
+            a.face_to = Some(if d.x > 0.0 { 1 } else { -1 });
+        }
+        if let Some(p) = &mut a.pose {
+            p.nod += (d.y / d.x.abs().max(14.0)).atan().clamp(-0.6, 0.55) * 0.8;
+        }
     }
 }
 
@@ -1674,17 +1702,6 @@ impl Body {
         } else if self.into.0 != worn {
             self.into = (worn, DRESSED);
         }
-    }
-}
-
-/// Where a soul or a body lies, for the colour of its light.
-pub(super) fn light_of(b: BiomeId) -> [u8; 3] {
-    match b {
-        BiomeId::Glowmoss => [190, 255, 226],
-        BiomeId::Ember => [255, 226, 190],
-        BiomeId::Frost => [206, 230, 255],
-        BiomeId::Chime => [226, 214, 255],
-        _ => [240, 246, 255],
     }
 }
 

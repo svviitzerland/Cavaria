@@ -6,7 +6,7 @@ struct Inst {
   @location(0) rect: vec4f,   // centre x, y, width, height
   @location(1) uv: vec4f,     // atlas px: x, y, w, h (negative w flips)
   @location(2) color: vec4f,
-  @location(3) misc: vec4f,   // rotation, added glow (of a tree: art pixels around it), additive strength (0: a tree that is cut), whiteness
+  @location(3) misc: vec4f,   // rotation, added glow (of a tree: art pixels around it), additive strength (0: a tree that is cut), whiteness (as light: how far it covers)
   @location(4) tree: vec3f,   // how a tree stands in the wind: its lean, its own beat, the row of its foot. 0: no tree
 };
 struct V {
@@ -115,9 +115,13 @@ fn grown(own: vec3f, mark: f32, at: vec2f, uv: vec2f) -> vec3f {
   o.normal = vec4f(d * 0.5 + 0.5, n.z, clamp(n.w + v.misc.y, 0.0, 1.0));
   return o;
 }
-@fragment fn fs_add(v: V) -> @location(0) vec4f {
+// The far land comes last of all, through whatever lets it (post.wgsl). What covers keeps it back too.
+struct Glow { @location(0) light: vec4f, @location(1) thru: vec4f };
+@fragment fn fs_add(v: V) -> Glow {
   let t = textureLoad(atlas, vec2i(v.uv), 0);
-  return vec4f(lin(v.color.rgb) * t.a * v.color.a * v.misc.z, 0.0);
+  let a = t.a * v.color.a * v.misc.z;
+  let covers = a * v.misc.w;
+  return Glow(vec4f(lin(v.color.rgb) * a, covers), vec4f(vec3f(0.0), covers));
 }
 @fragment fn fs_ui(v: V) -> @location(0) vec4f {
   let t = textureLoad(atlas, vec2i(v.uv), 0);

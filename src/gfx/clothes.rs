@@ -8,7 +8,7 @@ use glam::{Vec2, vec2};
 
 /// Light grey, tinted per person.
 const G: Rgb = [214, 210, 206];
-const FUR: Rgb = [238, 226, 204];
+pub(super) const FUR: Rgb = [238, 226, 204];
 const HIDE: Rgb = [152, 104, 74];
 const STRAW: Rgb = [228, 196, 116];
 

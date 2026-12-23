@@ -44,6 +44,7 @@ pub struct Atlas {
     pub fringe: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
     pub leaves: [[Spr; 4]; 3],
+    pub beds: super::flowers::Beds,
     pub cracks: [Spr; 4],
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,
@@ -65,7 +66,7 @@ pub const FONT_SIZES: [f32; 4] = [20.0, 30.0, 40.0, 70.0];
 const GREEN: u8 = 230;
 const PETAL: u8 = 204;
 /// Marks the green of herbs and bushes, and the petals of flowers.
-fn living(t: TileId, mut c: Canvas) -> Canvas {
+pub(super) fn living(t: TileId, mut c: Canvas) -> Canvas {
     if matches!(t, tile::TALLGRASS | tile::FLOWER | tile::BERRYBUSH | tile::SAPLING | tile::REED) {
         for p in c.rgba.iter_mut().filter(|p| p[3] == 255) {
             let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
@@ -92,6 +93,7 @@ impl Atlas {
             fringe: vec![],
             objects: vec![],
             leaves: Default::default(),
+            beds: super::flowers::Beds::default(),
             cracks: Default::default(),
             items: vec![],
             mobs: vec![],
@@ -149,6 +151,7 @@ impl Atlas {
             a.fringe.push(f);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
+        a.beds = super::flowers::Beds::build(&mut |c| a.add(c));
         for s in 0..4usize {
             let mut c = Canvas::new(16, 16);
             for k in 0..(s + 1) * 2 {

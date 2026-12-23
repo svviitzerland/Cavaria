@@ -100,6 +100,8 @@ pub enum Do {
     WipeBrow,
     Wobble,
     Yawn,
+    /// Stands and follows with the eyes somebody who is going.
+    Behold,
     // against the weather
     Stamp,
     BlowHands,
@@ -615,9 +617,17 @@ impl Game {
     /// Plays a scene by name with these people, now, where person 0 stands. Whoever is asleep
     /// wakes for it. False if there is no room or someone is busy with something that matters.
     pub fn play_with(&mut self, name: &str, cast: &[u32]) -> bool {
-        self.play_saying(name, cast, "")
+        self.play_facing(name, cast, "", None)
     }
-    pub(super) fn play_saying(&mut self, name: &str, cast: &[u32], text: &str) -> bool {
+    /// The same with something to say. Whoever is alone in it may be told where to stand, and
+    /// which column to look at from there.
+    pub(super) fn play_facing(
+        &mut self,
+        name: &str,
+        cast: &[u32],
+        text: &str,
+        stand: Option<(Vec2, f32)>,
+    ) -> bool {
         let Some(n) = scene_named(name) else { return false };
         let on = |g: &Game, id: &u32| g.kin.iter().find(|k| k.id == *id).map(|k| (k.body.pos, k.downed));
         let at: Option<Vec<_>> = cast.iter().map(|id| on(self, id)).collect();
@@ -626,8 +636,9 @@ impl Game {
         if far || cast.len() < scenes()[n].cast || cast.iter().any(|id| self.on_stage(*id)) {
             return false;
         }
-        let side = at.get(1).map_or(1, |a| if a.0.x >= at[0].0.x { 1 } else { -1 });
-        let Some(dir) = [side, -side].into_iter().find(|d| self.level(at[0].0, *d, &scenes()[n])) else {
+        let (place, to) = stand.unwrap_or((at[0].0, f32::MAX));
+        let side = if at.get(1).map_or(to, |a| a.0.x) >= place.x { 1 } else { -1 };
+        let Some(dir) = [side, -side].into_iter().find(|d| self.level(place, *d, &scenes()[n])) else {
             return false;
         };
         for id in cast {
@@ -635,7 +646,7 @@ impl Game {
                 k.reset_task();
             }
         }
-        let mut p = self.new_play(n, cast.to_vec(), at[0].0, dir);
+        let mut p = self.new_play(n, cast.to_vec(), place, dir);
         p.text = text.into();
         self.begin(&mut p);
         self.ext.life.stage.plays.push(p);

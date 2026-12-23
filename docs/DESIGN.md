@@ -102,7 +102,7 @@ Everything here is decided by the sim and seen by every player.
 - **Feelings** (`sim/social.rs`, `social.ron`): grudges grow from remembered events, cool by themselves, and end in making up. Players can step in with E.
 - **The stage** (`sim/stage.rs`, `scenes.ron`): antics, kindness, squabbles and mourning as short scripts of beats. One scheduler decides when, by quiet, danger and what was shown lately. Kin at work take a breather after a good stint, and that is when most of the day's scenes begin.
 - **Requests** (`sim/asks.rs`, `asks.ron`): one at a time. E agrees, X says not now, walking off is an answer too.
-- **Passing** (`sim/passing.rs`): the body rests, a white soul rises and sinks into the land, something grows, a stone stays to be read.
+- **Passing** (`sim/passing.rs`, `passing.ron`): they lie on their back, their lantern beside them. A white soul with their face and hat rises, goes to a friend and comes apart into what that land is made of. What grows there belongs to that land. The lantern goes out last, and a stone by the Hearth can be read.
 - **Fishing** (`sim/fishing.rs`, `fish.ron`): big fish fight with moods drawn from temper and seed. Tension, arms and the fish's strength are the whole game. The fish, the water, the line, the rod and the sound show each mood a moment before it comes (`gfx/signs.rs`). Words say it only in a player's first three fights, or always with a setting.
 
 ### Player
