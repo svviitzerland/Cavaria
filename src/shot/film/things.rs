@@ -1,13 +1,16 @@
-//! Small things that come into the picture on their beat: a ball of snow, a leaf, a hat on its own, eyes in the dark.
+//! Small things that come into the picture on their beat: a ball of snow, a leaf, a hat on its own, eyes in the dark,
+//! and whatever is painted in letters in `art.ron`.
 //! They are laid over the finished frame, in pixels of the world.
 use super::Now;
-use super::script::{Thing, between, gone};
+use super::script::{Art, On, Thing, along, between, gone};
 use crate::gfx::atlas::Atlas;
 use crate::gfx::fx::{Effects, Part};
 use crate::gfx::renderer::{Batch, Look};
 use crate::sim::rng::hash2;
 use glam::{Vec2, vec2};
 use std::f32::consts::TAU;
+
+type Ink = std::collections::HashMap<char, (u8, u8, u8)>;
 
 /// What a thing is drawn on, and around whom.
 pub struct Sheet<'a> {
@@ -42,9 +45,73 @@ impl Sheet<'_> {
             }
         }
     }
+    /// A picture in letters, the point `art.at` of it at `p`, turned about that by `rot`. Every pixel of the picture looks up
+    /// what lies there, so a turned one has no holes. With a `share` below 1 only so much of it stands out of the ground. One of
+    /// a soul is of light itself, as clear as `soul`.
+    fn pic(
+        &mut self,
+        (art, ink): (&Art, &Ink),
+        p: Vec2,
+        (rot, dir, glow, share): (f32, f32, f32, f32),
+        soul: Option<f32>,
+    ) {
+        let rows: Vec<Vec<char>> = art.rows.iter().map(|r| r.chars().collect()).collect();
+        let wide = rows.iter().map(Vec::len).max().unwrap_or(0) as f32;
+        let own = vec2(art.at.0, art.at.1);
+        let far =
+            [vec2(0.0, 0.0), vec2(wide, 0.0), vec2(0.0, rows.len() as f32), vec2(wide, rows.len() as f32)];
+        let r = far.iter().map(|c| (*c - own).length()).fold(0.0, f32::max).ceil() as i32 + 1;
+        let p = p.round();
+        let shown = rows.len() as f32 * share.clamp(0.0, 1.0);
+        let low = if share < 1.0 { p.y + rows.len() as f32 - own.y } else { f32::MAX };
+        for y in -r..=r {
+            // Neighbours of one colour become one rectangle.
+            let mut run: Option<(i32, [u8; 3])> = None;
+            for x in -r..=r + 1 {
+                let q = Vec2::from_angle(-rot)
+                    .rotate(vec2(x as f32 + 0.5, y as f32 + 0.5 + rows.len() as f32 - shown));
+                let q = vec2(q.x * dir, q.y) + own;
+                let inside = q.x >= 0.0 && q.y >= 0.0 && p.y + (y as f32) < low;
+                let ch = rows.get(q.y as usize).filter(|_| inside).and_then(|r| r.get(q.x as usize));
+                let c = ch.and_then(|c| ink.get(c)).map(|c| [c.0, c.1, c.2]).filter(|_| x <= r);
+                if let Some((from, old)) = run
+                    && c != Some(old)
+                {
+                    let (at, w) = (p + vec2(from as f32, y as f32), (x - from) as f32);
+                    let c = |a: f32| [old[0], old[1], old[2], (a * 255.0) as u8];
+                    if let Some(a) = soul {
+                        let look = Look { color: c(a), white: 1.0, ..Default::default() };
+                        self.glow.rect(self.at.white, at.x, at.y, w, 1.0, look);
+                    } else {
+                        self.dot(at, w, 1.0, c(1.0), glow);
+                    }
+                    run = None;
+                }
+                if let (None, Some(c)) = (run, c) {
+                    run = Some((x, c));
+                }
+            }
+        }
+    }
+    /// Black over all that is there, over lights too.
+    fn dark(&mut self, p: Vec2, w: f32, h: f32) {
+        self.dot(p, w, h, [6, 4, 10, 255], 0.0);
+        let look = Look { color: [0, 0, 0, 255], white: 1.0, ..Default::default() };
+        self.glow.rect(self.at.white, p.x.floor(), p.y.floor(), w, h, look);
+    }
     fn halo(&mut self, c: Vec2, size: f32, color: [u8; 4]) {
-        let look = Look { color, ..Default::default() };
-        self.glow.rect(self.at.soft, c.x - size * 0.5, c.y - size * 0.5, size, size, look);
+        let [r, g, b, a] = color;
+        // The soft spot is 32 pixels wide. A large one is laid down in four, half a step apart, or one would see its steps.
+        let four = size > 40.0 && a >= 32;
+        let look = Look { color: [r, g, b, if four { a / 4 } else { a }], ..Default::default() };
+        let step = if four { size / 128.0 } else { 0.0 };
+        for (x, y) in [(-step, -step), (step, -step), (-step, step), (step, step)].into_iter().take(if four {
+            4
+        } else {
+            1
+        }) {
+            self.glow.rect(self.at.soft, c.x + x - size * 0.5, c.y + y - size * 0.5, size, size, look);
+        }
     }
 }
 
@@ -76,6 +143,7 @@ pub fn draw(thing: &Thing, n: &Now, s: &mut Sheet) {
             let look = Look { rot: m(a.3, b.3), ..Default::default() };
             // The part is drawn round a head: its brim is a little above the middle.
             s.out.at(n.hat.0, p.round(), Look { color: [n.hat.1[0], n.hat.1[1], n.hat.1[2], 255], ..look });
+            s.out.at(n.lamp, p.round(), look);
         }
         Thing::Leaf { at, to } => {
             let art = [
@@ -174,33 +242,40 @@ pub fn draw(thing: &Thing, n: &Now, s: &mut Sheet) {
                 s.halo(e, 44.0, [255, 190, 70, (80.0 * smooth(age / 0.3)) as u8]);
             }
         }
-        Thing::Log { who, reach } => {
-            let Some(who) = n.who.get(*who) else { return };
-            let marks: Vec<_> = reach.iter().map(|r| (r.0, [r.1])).collect();
-            let r = between(&marks, beat, [4.0])[0] * 16.0;
-            let full = reach.iter().fold(0.0f32, |m, r| m.max(r.1.abs())) * 16.0;
-            let (tip, end) = (who.x + r, who.x - r * 0.24);
-            let (x0, x1) = (tip.min(end), tip.max(end));
-            let y = who.y - 17.0;
-            // Turned towards us it is short, and one sees the wood at its end.
-            for (dy, h, c) in [
-                (0.0, 1.0, [120, 86, 62]),
-                (1.0, 1.0, [178, 130, 88]),
-                (2.0, 2.0, [150, 106, 72]),
-                (4.0, 1.0, [112, 78, 58]),
-                (5.0, 1.0, [70, 48, 44]),
-            ] {
-                s.dot(vec2(x0, y + dy), (x1 - x0).round(), h, [c[0], c[1], c[2], 255], 0.0);
+        Thing::Pic { art, rate, on, way, flip, glow, rises, .. } => {
+            let (Some(first), Some(last)) = (way.first(), way.last()) else { return };
+            let soul = matches!(on, On::Soul);
+            if beat < first.0 || beat >= last.0 || soul && n.soul.is_none() {
+                return;
             }
-            for i in 0..5 {
-                let k = hash(i, 5) * 0.9 + 0.04;
-                s.dot(vec2(x0 + (x1 - x0) * k, y + 2.0), 3.0, 1.0, [104, 72, 56, 255], 0.0);
+            let name = &art[(beat * rate).max(0.0) as usize % art.len()];
+            let art = n.album.art.get(name).unwrap_or_else(|| panic!("no picture `{name}` in art.ron"));
+            let marks: Vec<_> = way.iter().map(|m| (m.0, [m.1, m.2, m.3])).collect();
+            let [x, up, turned] = along(&marks, beat);
+            let (p, dir, tilt) = n.at(*on);
+            let p = p + Vec2::from_angle(tilt).rotate(vec2(x * dir, -up));
+            let dir = if *flip { -dir } else { dir };
+            let rises: Vec<_> = rises.iter().map(|r| (r.0, [r.1])).collect();
+            let share = between(&rises, beat, [1.0])[0];
+            let there = n.soul.filter(|_| soul).map(|s| s.3);
+            s.pic((art, &n.album.ink), p, (turned * dir + tilt, dir, *glow, share), there);
+        }
+        Thing::Halo { at, to, on, x, up, size, color, strong } => {
+            if (*at..*to).contains(&beat) {
+                let k = smooth((beat - at) / 0.4) * smooth((to - beat) / 0.4) * strong;
+                let (p, dir, _) = n.at(*on);
+                s.halo(p + vec2(x * dir, -up), *size, [color.0, color.1, color.2, (255.0 * k) as u8]);
             }
-            let face = 1.0 - (r.abs() / full.max(1.0)).clamp(0.0, 1.0);
-            let w = 2.0 + (face * 5.0).round();
-            let x = if r >= 0.0 { x1 - w * 0.5 } else { x0 - w * 0.5 };
-            s.dot(vec2(x, y), w, 6.0, [214, 172, 118, 255], 0.0);
-            s.dot(vec2(x + w * 0.5 - 1.0, y + 2.0), 2.0f32.min(w), 2.0, [166, 122, 82, 255], 0.0);
+        }
+        Thing::Flash { at, long, color, strong } => {
+            let k = 1.0 - (beat - at) / long.max(0.01);
+            if beat >= *at && k > 0.0 {
+                let [x0, y0, x1, y1] = s.view;
+                let color = [color.0, color.1, color.2, (76.0 * k * k * strong) as u8];
+                // Light over all of it. Laid into the picture itself, something clear is a hole in what lies under it.
+                let look = Look { color, ..Default::default() };
+                s.glow.rect(s.at.white, x0 - 2.0, y0 - 2.0, x1 - x0 + 6.0, y1 - y0 + 6.0, look);
+            }
         }
         Thing::Streaks => {
             let (w, h) = (s.view[2] - s.view[0], s.view[3] - s.view[1]);
@@ -211,13 +286,13 @@ pub fn draw(thing: &Thing, n: &Now, s: &mut Sheet) {
                 s.dot(p, 1.0, 16.0 + 26.0 * hash(i, 3), [226, 236, 255, a], 0.2);
             }
         }
-        Thing::Name { at, y } => {
+        Thing::Name { at, y, size } => {
             let k = (beat - at) / 0.5;
             if k < 0.0 {
                 return;
             }
             let spr = s.at.logo;
-            let (w, h) = (f32::from(spr.w), f32::from(spr.h));
+            let (w, h) = (f32::from(spr.w) * size, f32::from(spr.h) * size);
             let mid = (s.view[0] + s.view[2]) * 0.5;
             // It comes a little too large and settles.
             let grow =
@@ -236,7 +311,7 @@ pub fn draw(thing: &Thing, n: &Now, s: &mut Sheet) {
         Thing::Black { to } => {
             if beat < *to {
                 let [x0, y0, x1, y1] = s.view;
-                s.dot(vec2(x0 - 2.0, y0 - 2.0), x1 - x0 + 6.0, y1 - y0 + 6.0, [0, 0, 0, 255], 0.0);
+                s.dark(vec2(x0 - 2.0, y0 - 2.0), x1 - x0 + 6.0, y1 - y0 + 6.0);
             }
         }
         Thing::Iris { at, to } => {
@@ -258,12 +333,11 @@ pub fn draw(thing: &Thing, n: &Now, s: &mut Sheet) {
             for y in (y0 as i32 - 2)..=(y1 as i32 + 2) {
                 let dy = y as f32 + 0.5 - c.y;
                 let half = (r * r - dy * dy).max(0.0).sqrt().round();
-                let black = [6, 4, 10, 255];
-                s.dot(vec2(x0 - 2.0, y as f32), (c.x - half - x0 + 2.0).max(0.0), 1.0, black, 0.0);
-                s.dot(vec2(c.x + half, y as f32), (x1 + 4.0 - c.x - half).max(0.0), 1.0, black, 0.0);
+                s.dark(vec2(x0 - 2.0, y as f32), (c.x - half - x0 + 2.0).max(0.0), 1.0);
+                s.dark(vec2(c.x + half, y as f32), (x1 + 4.0 - c.x - half).max(0.0), 1.0);
             }
         }
-        Thing::Breath | Thing::Puff { .. } => {}
+        Thing::Breath | Thing::Puff { .. } | Thing::Shower { .. } | Thing::Farewell { .. } => {}
     }
 }
 
@@ -276,9 +350,33 @@ pub fn tick(thing: &Thing, was: f32, n: &Now, fx: &mut Effects) {
             fx.burst(feet + vec2(-0.1, -1.35), [246, 250, 255], 26, 2.4, 0.0, 7.0);
             fx.burst(feet + vec2(0.1, -1.2), [206, 222, 242], 12, 1.2, 0.0, 5.0);
         }
-        Thing::Puff { at, x, y, n: count, color, wide } if hits(*at) => {
-            let at = feet + vec2(x / 16.0, -y / 16.0);
-            fx.burst(at, [color.0, color.1, color.2], *count, 1.6, 0.0, *wide);
+        Thing::Puff { at, x, y, n: count, color, wide, glow, on } if hits(*at) => {
+            let (p, dir, _) = n.at(*on);
+            let at = (p + vec2(x * dir, -y)) / 16.0;
+            fx.burst(at, [color.0, color.1, color.2], *count, 1.6, *glow, *wide);
+        }
+        Thing::Shower { at, to, on, x, up, wide, n: count, color, go, fall, lasts, size, glow } => {
+            if !(*at..*to).contains(&n.beat) {
+                return;
+            }
+            let (p, dir, _) = n.at(*on);
+            let from = (n.beat * count).floor() as i32;
+            for i in (was * count).floor() as i32..from {
+                let k = |salt: i32| (hash2(i, salt) % 1000) as f32 / 1000.0;
+                let shade = 0.82 + 0.3 * k(33);
+                let life = lasts * (0.7 + 0.6 * k(34));
+                fx.parts.push(Part {
+                    pos: (p + vec2((x + (k(31) - 0.5) * wide) * dir, -up - k(32) * 3.0)) / 16.0,
+                    vel: vec2(go.0 * dir * (0.8 + 0.4 * k(35)), -go.1 * (0.8 + 0.4 * k(36))),
+                    life,
+                    max: life,
+                    size: if *size > 0.0 { *size } else { 1.0 + (k(37) * 2.0).floor() },
+                    color: [color.0, color.1, color.2].map(|c| (f32::from(c) * shade).min(255.0) as u8),
+                    glow: *glow,
+                    grav: *fall,
+                    collide: false,
+                });
+            }
         }
         // Out with every second step.
         Thing::Breath if (n.beat * 0.75).floor() > (was * 0.75).floor() => {

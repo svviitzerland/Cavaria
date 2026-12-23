@@ -5,7 +5,7 @@ use super::anim::{Act, Face};
 use super::arrive::{Pose, STAND, smooth};
 use super::atlas::Atlas;
 use super::camera::PX;
-use super::fish::{Swim, fish};
+use super::fish::{Swim, body, fish, paint, seen};
 use super::icefish;
 use super::renderer::{Batch, Look};
 use super::scene::{Frame, Rig};
@@ -141,6 +141,17 @@ pub(super) fn cast(r: &mut Rig, at: &Atlas, h: &Hands, bend: f32) {
             Pool { fish: end + vec2(0.0, 4.0), long: 18.0, top: float.y, bed: float.y + 40.0, lid: false };
         super::signs::water(r.out, at, &s, &pool, h.time);
     }
+}
+
+/// The same for a film, which says itself where the float is, seen from the feet.
+pub(super) fn laid(r: &mut Rig, at: &Atlas, h: &Hands, bend: f32, float: Vec2) {
+    let end = r.world(float);
+    let line = Rod { bend, to: Some(end), out: true };
+    let tip = rod(r, at, h.hand, h.arm + PI * 0.5 - 1.15, line, (item::ROD_WOOD, 0.0));
+    cord(r.out, at, tip, end, 5.0 * (1.0 - bend * 1.6).max(0.0), [214, 218, 212]);
+    let dip = if bend > 0.3 { (h.time * 21.0).sin() } else { (h.time * 2.0).sin() * 0.6 };
+    r.dot(at.white, float + vec2(0.0, dip), [236, 70, 60]);
+    r.dot(at.white, float + vec2(0.0, 1.0 + dip), [240, 236, 225]);
 }
 
 /// With no line out a short end of it hangs from the tip, float and all, and swings along.
@@ -310,8 +321,14 @@ impl Frame {
         // Lava hides whatever lies in it, so there the fish is a shape of light.
         let out = if l.lava { &mut self.glow } else { &mut self.world };
         let long = f.long();
-        super::signs::water(out, at, s, &Pool { fish: end, long, top, bed, lid: f.lid }, t);
         let deep = ((end.y - top) / PX).max(0.0);
+        // It stays between the banks, over the bed and, unless it leaps, under the surface or the ice.
+        let roof = if f.lid { (f.hook.y + f32::from(f.under) + 0.6) * PX } else { top };
+        let row = (roof / PX + 0.3).floor() as i32;
+        let shore = |way: i32| (1..5).take_while(|d| g.world.liquid(x + way * d, row).0 >= 20).count() as f32;
+        let over = if f.mood == Mood::Jump { f32::MIN } else { roof - long * (1.0 - smooth(h.wet)) };
+        let x = x as f32;
+        let bounds = Some([(x - shore(-1)) * PX, over, (x + 1.0 + shore(1)) * PX, bed]);
         let swim = Swim {
             at: end,
             nose: s.nose.to_angle(),
@@ -322,7 +339,12 @@ impl Frame {
             roll: s.roll,
             murk: if end.y < top - 2.0 { 0.0 } else { ((0.5 + deep * 0.12) * (1.0 - s.roll * 0.8)).min(0.8) },
             deep: if l.lava { [255, 226, 160] } else { [26, 48, 76] },
+            bounds,
         };
+        let (mut skin, by) = body(f.def().id, &swim);
+        seen(&mut skin, &g.world, swim.murk > 0.0);
+        let end = end + by;
+        super::signs::water(out, at, s, &Pool { fish: end, long, top, bed, lid: f.lid }, t);
         // Tight it runs straight, and loose it hangs in a belly down to the water.
         let sag = (1.0 - f.ten / 0.4).max(0.0) * 7.0 + (f.slack * 8.0).max(s.loose * 16.0);
         let hum = (t * 71.0).sin() * (s.hum * 1.3 + f32::from(f.ten > 0.8));
@@ -362,7 +384,7 @@ impl Frame {
             };
             fish(out, at, f.def().id, &shape, Some(&g.world));
         }
-        fish(out, at, f.def().id, &swim, Some(&g.world));
+        paint(out, at, &skin, swim.murk);
     }
 }
 

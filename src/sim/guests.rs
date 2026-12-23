@@ -420,22 +420,26 @@ impl Cast {
     /// Can a screen that was sent `o` go on from it alone? It lets a float ride and a fish fight by
     /// itself, and only needs the fish's changes of mind and, when `o` is `old`, a word to stay true.
     pub fn follows(&self, o: &Cast, old: bool) -> bool {
-        let stage = |l: &Line| (l.wait < 0.0, l.wait < 1.8);
-        let lines = match (&self.line, &o.line) {
-            (Some(a), Some(b)) => match (&a.fight, &b.fight) {
-                (Some(x), Some(y)) => {
-                    let word = |f: &Fight| (f.n, f.bolts, f.help, f.bolting, f.stalked);
-                    !old && word(x) == word(y)
-                }
-                (None, None) if self.floats => (stage(a), a.who) == (stage(b), b.who),
-                // On ice it slides by itself.
-                (None, None) => a.vel.y == 0.0 && b.vel.y == 0.0,
-                _ => false,
-            },
-            (a, b) => a.is_none() && b.is_none(),
-        };
-        lines && (self.who, self.rod, self.floats) == (o.who, o.rod, o.floats)
+        (self.who, self.rod) == (o.who, o.rod) && goes_on((self.line, self.floats), (o.line, o.floats), old)
     }
+}
+/// The same for a line alone and whether it floats: `a` is how it is, `b` what the screen was told.
+pub fn goes_on(a: (Option<Line>, bool), b: (Option<Line>, bool), old: bool) -> bool {
+    let stage = |l: &Line| (l.wait < 0.0, l.wait < 1.8);
+    let lines = match (&a.0, &b.0) {
+        (Some(x), Some(y)) => match (&x.fight, &y.fight) {
+            (Some(x), Some(y)) => {
+                let word = |f: &Fight| (f.n, f.bolts, f.help, f.bolting, f.stalked);
+                !old && word(x) == word(y)
+            }
+            (None, None) if a.1 => (stage(x), x.who) == (stage(y), y.who),
+            // On ice it slides by itself.
+            (None, None) => x.vel.y == 0.0 && y.vel.y == 0.0,
+            _ => false,
+        },
+        (x, y) => x.is_none() && y.is_none(),
+    };
+    lines && a.1 == b.1
 }
 impl Game {
     /// The rod in the hands of whoever sits at this screen.

@@ -126,6 +126,10 @@ pub struct Rite {
     place: Option<Place>,
     /// This screen's own person, who wakes at home: the light goes there and nothing ends.
     pub home: Option<f32>,
+    /// How many pixels further up the soul goes than the place has it. For a film.
+    pub climb: f32,
+    /// How many pixels above the floor they lie, where the snow is deep. For a film.
+    pub lift: f32,
 }
 
 /// A soul at one moment.
@@ -201,6 +205,8 @@ impl Rite {
             more: More::default(),
             place: None,
             home: None,
+            climb: 0.0,
+            lift: 0.0,
         }
     }
     fn roll(&self, n: i32, lo: f32, hi: f32) -> f32 {
@@ -431,7 +437,7 @@ impl Rite {
     fn body(&self) -> Vec2 {
         let along = self.place.as_ref().map_or(0.0, |p| p.along);
         let rolled = if self.quiet { 1.0 } else { smooth(self.t / 0.35) };
-        self.at * PX + vec2(along * rolled, self.sunk())
+        self.at * PX + vec2(along * rolled, self.sunk() - self.lift)
     }
     /// How they lie: turned over, the hands come together, one more breath, and they turn pale.
     fn lies(&self) -> Lying {
@@ -466,7 +472,7 @@ impl Rite {
             mid = mid.lerp(to, smooth(w)) - vec2(0.0, p.up.min(7.0) * (w * PI).sin());
         }
         let w = ((t - k.visited) / (k.gone - k.visited)).clamp(0.0, 1.0);
-        mid.y -= p.up * w * w;
+        mid.y -= (p.up + self.climb) * w * w;
         let sway = vec2((t * 1.3 + self.roll(93, 0.0, TAU)).sin() * 1.4, (t * 2.1).sin() * 1.1);
         Some((mid + sway * up, tilt))
     }
@@ -577,6 +583,16 @@ impl Rite {
             }
         }
         sheet
+    }
+
+    /// The brow of the soul in pixels, which way it looks, how far it is tipped over, and how clearly it is there.
+    pub fn brow(&self) -> Option<(Vec2, f32, f32, f32)> {
+        let s = self.soul()?;
+        let turned = |v: Vec2, a: f32| Vec2::from_angle(a).rotate(v) * vec2(s.face, 1.0);
+        let (tilt, bent) = (s.pose.tilt, s.pose.tilt + s.pose.nod);
+        let neck = s.mid.round() + turned(vec2(0.0, HIP), tilt) + turned(vec2(0.6, -8.2), tilt);
+        let there = s.solid * (1.0 - s.apart);
+        Some((neck + turned(vec2(0.6, -6.4), bent), s.face, s.face * bent, there))
     }
 
     /// Where those who stand and watch are looking, in pixels.

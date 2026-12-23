@@ -831,12 +831,13 @@ mod tests {
         assert_eq!(ask(&mut g, "/give cop pick"), "1 Copper Pick for you.");
         assert_eq!(g.player.bag.count(item::PICK_COPPER), 1);
         let mut said = String::new();
-        for _ in 0..20 {
+        // Forty slots of 999 and no more.
+        for _ in 0..41 {
             said = ask(&mut g, "/give stone 999");
         }
         assert_eq!(said, "999 Stone for you. What did not fit lies on the ground.");
         let lies: u32 = g.drops.iter().filter(|d| d.id == item::STONE).map(|d| d.n).sum();
-        assert_eq!(g.player.bag.count(item::STONE) + lies, had + 20 * 999);
+        assert_eq!(g.player.bag.count(item::STONE) + lies, had + 41 * 999);
         assert_eq!(no(&mut g, "/give torch 1000"), "999 at once are the most.");
         assert_eq!(no(&mut g, "/give torch 99999999999999999999"), "999 at once are the most.");
         assert_eq!(no(&mut g, "/give torch 0"), "None at all is easy.");
@@ -1006,6 +1007,8 @@ mod tests {
         let said = ask(&mut g, "/go down 90");
         assert!(said.contains(" fathoms down"), "{said}");
         assert!((g.world.depth_m(g.player.body.pos.y) - was - 90).abs() < 40);
+        // Away from home, where the surface is called by its own name.
+        ask(&mut g, "/go east 600");
         let x = g.player.body.tile().0;
         assert!(ask(&mut g, "/go surface").contains("on the surface"));
         assert!((g.player.body.tile().0 - x).abs() <= LAND_R);

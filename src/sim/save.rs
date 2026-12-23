@@ -146,16 +146,19 @@ mod tests {
     fn a_choice_from_a_later_build_is_refused_and_not_lost() {
         let mut g = Game::new(3);
         g.ext.life.ask = Some(crate::sim::asks::Ask::default());
-        let named = ron::to_string(&g.ext).expect("extras serialise");
-        let at = named.find("want:").expect("an ask wants something") + 5;
+        // The extras as they stand in the file, and what comes before and after them.
+        let raw = lz4_flex::decompress_size_prepended(&encode(&g)[6..]).expect("unpacks");
+        let (_, rest): (Game, _) = postcard::take_from_bytes(&raw).expect("the game comes first");
+        let (_, rest): (Parts, _) = postcard::take_from_bytes(rest).expect("then its ground");
+        let (named, after): (String, _) = postcard::take_from_bytes(rest).expect("then the extras");
+        let ask = named.find("ask:Some(").expect("somebody asks");
+        let at = ask + named[ask..].find("want:").expect("an ask wants something") + 5;
         let end = at + named[at..].find([',', '(', ')']).expect("and something follows");
         let later = format!("{}Moonlight{}", &named[..at], &named[end..]);
-        let raw = lz4_flex::decompress_size_prepended(&encode(&g)[6..]).expect("unpacks");
-        let old = postcard::to_stdvec(&named).expect("text serialises");
-        let cut = raw.windows(old.len()).position(|w| w == old).expect("the extras are in there");
         let new = postcard::to_stdvec(&later).expect("text serialises");
         let mut b = [MAGIC.as_slice(), &VERSION.to_le_bytes()].concat();
-        b.extend(lz4_flex::compress_prepend_size(&[&raw[..cut], &new, &raw[cut + old.len()..]].concat()));
+        let before = &raw[..raw.len() - rest.len()];
+        b.extend(lz4_flex::compress_prepend_size(&[before, &new, after].concat()));
         assert_eq!(decode(&b).err().as_deref(), Some(NEWER));
     }
 

@@ -34,6 +34,7 @@ pub struct Light {
     pub map: LightMap,
 }
 
+#[derive(Clone, Copy)]
 pub struct Lamp {
     pub x: f32,
     pub y: f32,

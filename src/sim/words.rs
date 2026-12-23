@@ -448,7 +448,9 @@ impl Game {
             }
             Kind::Made => {
                 let mut out: Vec<Named> = vec![];
-                for (i, r) in db().recipes.iter().enumerate().filter(|(i, _)| self.knows(*i)) {
+                for (i, r) in
+                    db().recipes.iter().enumerate().filter(|(i, _)| by == By::Server || self.knows(*i))
+                {
                     let arg = Arg::Made(r.out);
                     if out.iter().all(|n| n.arg != arg) {
                         out.push(item(r.out, recipe_line(i), arg));
@@ -525,7 +527,8 @@ impl Game {
         let mut best: Option<(u8, usize, Vec<&Named>)> = None;
         for k in (1..=words.len().min(LONGEST)).rev() {
             let typed = fold(&words[..k].iter().map(|w| w.1).collect::<Vec<_>>().join(" "));
-            if typed.is_empty() {
+            // A lone article names nothing, or "The Root Mother" would be whatever begins with "The".
+            if typed.is_empty() || typed == ["the"] {
                 continue;
             }
             let hits: Vec<(u8, &Named)> =

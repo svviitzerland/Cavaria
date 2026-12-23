@@ -315,7 +315,7 @@ impl Game {
         let input = if self.landing() { &still } else { input };
         // life: the same for a guest's own guess (fishing.rs).
         let rod = self.angle(input);
-        self.guess_fight();
+        self.guess_line();
         let input = rod.as_ref().unwrap_or(input);
         let keep = self.player.clone();
         let marks = (self.fx.len(), self.chronicle.len(), self.noises.len(), self.next_id);

@@ -41,3 +41,9 @@ Each case has a test named `audit_*` in `src/sim/tests.rs`.
 **Idle Kin.** `balance_of_colony` (12 days, nobody hands out tools) had Kin idle 66 to 76% of waking time, nearly all on "trees need an axe". Now Kin make what they lack and gather what is short. The colony step went from about 0.008 to 0.014 ms (the 48 colony days run in 25 s instead of 14 s), mostly because busy Kin plan more routes.
 
 **M7 Homes and renown.** *Good:* any closed, lit room with furniture becomes a home, so outposts deep underground work like the first one. Renown goals give a clear next step, and newcomers only come when a bed is free. *Weak:* seed 1 idle was 37%, mostly a guard on night watch. *Changed:* idle Kin gather what the stores lack, light the dark or pick up dropped items. Average idle is about 27% on seeds 1 to 4.
+
+## Reviews of the next version
+**Words and pictures.** All new text and the other words of the interface, the README and the site, screens, lands, caverns, motion, sound and music. *Good:* nothing in the pictures was muddy, flat or flickering, and no sound clicked or clipped. *Weak:* goals and the Almanac named wrong amounts, words spoken out of sight stuck to the edge of the screen, the seal keys and Resin shared one picture, many nights away from home had no music, an open door could be torn in two, and going down with others left standing said you would wake at home. *Changed:* all of these are put right, and most have a test.
+
+**Saves and building.** *Weak:* a save written by a later build with a new choice in a list lost all of the colony's extras, and building could put a block where someone who plays was standing. *Changed:* such a save is refused and stays as it is, and nobody who plays is built into a wall.
+
