@@ -24,7 +24,8 @@ use std::f32::consts::FRAC_PI_2;
 
 /// How the tiles of the world are drawn. Their cover is a little under full: that tells the shader that snow lies on
 /// them (cover.wgsl), and not on people, creatures and trees.
-const OPEN_AIR: Look = Look { color: [255, 255, 255, 250], rot: 0.0, flip: false, glow: 0.0, white: 0.0 };
+pub(super) const OPEN_AIR: Look =
+    Look { color: [255, 255, 255, 250], rot: 0.0, flip: false, glow: 0.0, white: 0.0 };
 /// Tiles on either side of a border over which one land gives way to the next.
 const MEET: f32 = 18.0;
 
@@ -48,6 +49,8 @@ pub struct Frame {
     pub(super) rod_tip: Option<Vec2>,
     /// The trees of the near one.
     pub grove: super::flora::grove::Grove,
+    /// Turf, snow and sand of the ground, and what is low on it.
+    pub turf: super::flora::turf::Turf,
 }
 /// Overlays chosen by the interface.
 #[derive(Clone)]
@@ -305,6 +308,8 @@ impl Frame {
         // The light knows which holes are closed.
         let light = std::mem::take(&mut self.light);
         self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
+        self.turf.season = self.year.turf();
+        self.turf.tend(&g.world, [x0, y0, x0 + nx, y0 + ny], at.rows(), &mut self.grove.fresh);
         self.tiles(&g.world, at, &light, (x0, y0, nx, ny), fx.time);
         self.light = light;
         self.icicles(&g.world, at, (x0, y0, nx, ny), |x| between(x, lands.map(|l| year.drips[l])));
@@ -527,6 +532,7 @@ impl Frame {
             }
         }
         self.trees([x0, y0, x0 + nx, y0 + ny], time);
+        self.herbs([x0, y0, x0 + nx, y0 + ny]);
         // Hearth, beds and friends sit behind terrain so hills can overlap them.
         for y in y0 - 1..y0 + ny + 2 {
             for x in x0 - 2..x0 + nx + 2 {
@@ -552,12 +558,7 @@ impl Frame {
                     let flip = hash2(y, x) & 1 == 1;
                     self.world.rect(at.ores[t as usize][v], px, py, PX, PX, Look { flip, ..OPEN_AIR });
                 }
-                if t == tile::GRASS && !w.solid(x, y - 1) {
-                    let deep = y > w.surface_at(x) + 14;
-                    let set = if deep { super::terrain::LANDS } else { w.climate_at(x) };
-                    let s = at.fringe[usize::from(set)][(hash2(x, 3) % 4) as usize];
-                    self.world.rect(s, px, py - 5.0, 16.0, 12.0, OPEN_AIR);
-                }
+                self.edge(x, y);
                 if let Some(dm) = w.damage.get(&(x, y)) {
                     let k = ((dm / w.hard(x, y, t).max(0.01)) * 4.0).clamp(0.0, 3.0) as usize;
                     self.world.rect(at.cracks[k], px, py, PX, PX, OPEN_AIR);
@@ -612,7 +613,8 @@ impl Frame {
     }
 
     fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
-        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) {
+        // These are painted with the trees and with the ground they stand on.
+        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP | tile::TALLGRASS | tile::FLOWER) {
             return;
         }
         let set = &at.objects[t as usize];
@@ -637,7 +639,7 @@ impl Frame {
         };
         let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
         let sway = match t {
-            tile::TALLGRASS | tile::FLOWER | tile::BARLEY | tile::REED | tile::SKYBLOOM => {
+            tile::BARLEY | tile::REED | tile::SKYBLOOM => {
                 (time * (1.6 + self.wind.abs() * 2.0) + x as f32 * 0.7).sin()
                     * (0.07 + self.wind.abs() * 0.08)
                     + self.wind * 0.3

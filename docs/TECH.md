@@ -31,6 +31,8 @@ The land behind is painted by code (`gfx/vista.rs` and `gfx/vista/`). Dice set b
 
 Trees are painted while the game runs (`gfx/flora/`), each a picture of its own, on a thread and some 26 tiles before it comes into view. `grow.rs` grows the wood and the clumps of leaves, `wood.rs` and `leaves.rs` paint them, `grove.rs` keeps the pictures on 768 rows below the atlas (12 MB on the GPU, whatever the wood) and throws out the farthest. The sprite shader moves them in the wind and turns their light with the hour. `assets/data/trees.ron` lists the kinds, the groups they stand in and what the year has done to them in each land. `cavaria shot grove` shows a row of them for every land, `cavaria shot perf parts` measures them.
 
+The top of the ground is painted tile by tile when it comes near or changes. `turf.rs` in `gfx/flora/` reads how each tile lies (`Sod`) and keeps the pictures on 572 rows below those of the trees (9 MB on the GPU, 704 tiles). `sod.rs` paints the edge, the soil under it and loose ground, `herbs.rs` the plants. A picture has two parts: what stands behind people, and the edge in front. It holds eight art pixels more on each side than its tile, so the wind can blow a blade over the border. Every dice is taken from the column in the world, never from a running count. `assets/data/turf.ron` says for each land what the ground is like and what grows there.
+
 The camera (`gfx/camera.rs`) is one rule, worked out exactly for the length of each frame, so it does the same at any frame rate. It knows where the body is, whether it has footing, how fast it falls and how far away the ground is. `shot glide` writes every frame of a pan and a jump.
 
 ## Targets

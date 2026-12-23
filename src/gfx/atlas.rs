@@ -41,7 +41,6 @@ pub struct Atlas {
     pub soft: Spr,
     pub sheets: Vec<Spr>,
     pub ores: Vec<[Spr; 4]>,
-    pub fringe: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
     pub leaves: [[Spr; 4]; 3],
     pub cracks: [Spr; 4],
@@ -89,7 +88,6 @@ impl Atlas {
             soft: Spr::default(),
             sheets: vec![],
             ores: vec![],
-            fringe: vec![],
             objects: vec![],
             leaves: Default::default(),
             cracks: Default::default(),
@@ -135,18 +133,6 @@ impl Atlas {
                 }
             }
             a.objects.push(v);
-        }
-        // One for each country, and a last one for the glowing moss underground.
-        for set in 0..=terrain::LANDS {
-            let f = std::array::from_fn(|v| {
-                let mut c = terrain::fringe(v as i32, set, set == terrain::LANDS);
-                // Moss below the ground and the white grass of snow country know no year.
-                if set != terrain::LANDS && set != 1 {
-                    c.rgba.iter_mut().filter(|p| p[3] == 255).for_each(|p| p[3] = GREEN);
-                }
-                a.add(&c)
-            });
-            a.fringe.push(f);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
         for s in 0..4usize {

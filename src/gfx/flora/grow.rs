@@ -55,6 +55,8 @@ pub struct Grown {
     pub floor: Floors,
 }
 
+/// The lowest place on a stem where the crown may begin, in art pixels.
+const LOWEST: f32 = 4.0;
 /// Every tree grows up at this height first and is then drawn out to its own: so it stays the same tree when it grows.
 const FIRST: i32 = 8;
 
@@ -104,7 +106,8 @@ impl Grown {
         let (low, high) =
             (rows().min().unwrap_or(h) as f32 * TILE, (rows().max().unwrap_or(h) + 1) as f32 * TILE);
         let half = vec2((2.2 + h as f32 * 0.13) * TILE, (high - low) * 0.48) + Vec2::from(b.over);
-        (half, low, high)
+        // The leaves of a stub of a tile or two would begin under the ground. Its stem still grows up.
+        (half, low.max(LOWEST), high)
     }
     /// Draws the tree out to its height. Its crown gets wider with it.
     fn draw_out(&mut self, b: &Habit, h: i32, cold: bool) {

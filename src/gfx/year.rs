@@ -63,6 +63,13 @@ impl Looks {
     pub fn flakes(&self, land: usize, y: i32) -> f32 {
         smooth(SLEET + 0.03, SLEET - 0.03, self.air[land] - lapse(y))
     }
+    /// The year of the turf (`flora/turf.rs`): it has no snow of its own, that lies on it (`cover.rs`), but it flowers.
+    pub fn turf(&self) -> [[f32; 4]; LANDS] {
+        std::array::from_fn(|i| {
+            let [fresh, turned, withered, _] = self.ground[i];
+            [fresh, turned, withered, self.bloom[i]]
+        })
+    }
     /// Goes after the world, `dt` seconds on. The first time it is there at once.
     pub fn follow(&mut self, g: &Game, dt: f32) {
         let to = Looks::of(g);
