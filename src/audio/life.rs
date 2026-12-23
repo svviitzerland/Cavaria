@@ -9,7 +9,7 @@ use glam::Vec2;
 
 impl Audio {
     /// Plays the cue of a pose, once, where it happens.
-    pub fn cue(&mut self, c: Cue, at: Vec2, id: u32) {
+    pub fn pose(&mut self, c: Cue, at: Vec2, id: u32) {
         // Everyone has a voice of their own.
         let own = 0.82 + (hash2(id as i32, 61) % 100) as f32 * 0.0045;
         let j = own * self.rng.range(0.96, 1.05);

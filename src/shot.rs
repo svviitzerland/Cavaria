@@ -23,6 +23,7 @@ mod anim;
 mod arrive;
 mod far;
 mod life;
+mod listen;
 mod perf;
 mod show;
 
@@ -93,6 +94,7 @@ fn quiet_client() -> Client {
     let mut c = Client::new(Audio::recorder(), Settings::default());
     c.save_enabled = false;
     c.frame.far.patient = true;
+    c.state.glimpses.patient = true;
     c
 }
 fn teleport(g: &mut Game, s: &mut Studio, x: i32, y: i32) {
@@ -1525,6 +1527,16 @@ pub fn main(args: &[String]) {
         return;
     }
     let name = args.first().map_or("noon", |s| s.as_str());
+    if let Some(scene) = name.strip_prefix("listen:") {
+        let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{scene}.wav"));
+        let n = |i: usize| args.get(i).and_then(|s| s.parse::<f32>().ok());
+        listen::run(scene, &out, n(2).map_or(7, |v| v as u64), n(3).unwrap_or(60.0));
+        return;
+    }
+    if let Some(file) = name.strip_prefix("page:") {
+        listen::page(file, args.get(1).map_or("shots/page.wav", |s| s));
+        return;
+    }
     let out = args.get(1).cloned().unwrap_or_else(|| format!("shots/{name}.png"));
     let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
     let size = args

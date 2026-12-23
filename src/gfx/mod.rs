@@ -13,6 +13,7 @@ pub mod canvas;
 pub mod far_art;
 pub mod flora;
 pub mod fx;
+pub mod glimpse;
 pub mod layers;
 pub mod light;
 pub mod logo;

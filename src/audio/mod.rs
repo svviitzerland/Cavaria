@@ -2,10 +2,22 @@
 //!
 //! Everything physical (digging, steps, trees, water, doors, blows) is a real recording from
 //! `assets/sounds`, picked by material. The synthesiser is kept for what has no recording: magic,
-//! chimes, laughs and the sparse score.
+//! chimes and laughs. The score is played by a band of its own: felt piano, muted strings, guitar, harp
+//! and celesta (`seats.rs`) in one hall (`hall.rs`) at one desk (`desk.rs`), from pages of text (`page.rs`).
+//! It is worked out ahead of time (`score.rs`), and `director.rs` decides which piece plays when.
 pub mod adpcm;
+pub mod band;
 pub mod bank;
+pub mod desk;
+pub mod director;
+pub mod hall;
 mod life;
+pub mod page;
+pub mod piano;
+pub mod plucked;
+pub mod score;
+pub mod seats;
+pub mod strings;
 pub mod synth;
 #[cfg(test)]
 mod tests;
@@ -18,24 +30,43 @@ use crate::sim::nature::Weather;
 use crate::sim::rng::Rng;
 use bank::{G, bank};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use director::{Cue, Director};
 use glam::Vec2;
 use std::sync::mpsc::{Receiver, Sender, channel};
 pub use synth::{Bus, Shot, Sound, Synth, Voice, Wave};
 
-enum Msg {
+/// What the game tells the mixer.
+#[derive(Clone, Copy)]
+pub enum Msg {
     Play(Sound),
     Space(f32),
     Volumes([f32; 3]),
     Stop(Bus),
     Ambience([f32; 7]),
+    Score(Cue),
+    /// The score steps back while this holds.
+    Back(bool),
 }
 
 /// Slow-changing facts the music and ambience react to.
 pub struct Mood<'a> {
+    /// The title screen, with its own world behind it.
+    pub title: bool,
     pub biome: &'a BiomeDef,
+    /// Layer under the ground, 0 for the first.
+    pub layer: usize,
+    /// Snow falls here when anything does.
+    pub snow: bool,
     pub stir: f32,
+    /// A tide, or something great hunts nearby.
     pub danger: bool,
-    pub night: bool,
+    /// Something hostile is in sight.
+    pub foe: bool,
+    /// A raid, a siege or a fall: no time for music.
+    pub still: bool,
+    /// Share of the day gone, and the share at which night begins.
+    pub time: f32,
+    pub dusk: f32,
     /// 0 tight tunnel .. 1 huge cave.
     pub space: f32,
     pub hush: f32,
@@ -45,7 +76,7 @@ pub struct Mood<'a> {
     pub depth: f32,
     /// 0 no water nearby .. 1 surrounded by it.
     pub water: f32,
-    /// Near the Hearth, the one place the score may still play a phrase.
+    /// Near the Hearth.
     pub home: bool,
 }
 
@@ -131,9 +162,15 @@ pub struct Audio {
     /// How loud each ambience loop is asked to be, in the order of `bank::AMB`.
     pub amb: [f32; 7],
     flash: f32,
-    /// Seconds until the score may play another phrase at the Hearth.
-    phrase_cd: f32,
+    director: Director,
+    /// Seconds until the score comes forward again after a foe was seen.
+    foe_t: f32,
 }
+
+/// Seconds after the last sight of a foe until the score comes forward again.
+const FOE_GONE: f32 = 6.0;
+/// The Stir above which the deep breathes. The score steps back for it, and none begins.
+const UNEASY: f32 = 35.0;
 
 /// Hertz of a key, counted in half tones with middle C at 60.
 pub fn pitch(key: i32) -> f32 {
@@ -146,19 +183,12 @@ fn open(rx: Receiver<Msg>) -> Option<cpal::Stream> {
     let fmt = conf.sample_format();
     let conf: cpal::StreamConfig = conf.into();
     let ch = conf.channels as usize;
-    let mut syn = Synth::new(conf.sample_rate as f32);
+    let mut syn = Synth::live(conf.sample_rate as f32);
     // Reused for every buffer: the sound thread never allocates while playing.
     let mut tmp: Vec<f32> = vec![];
     let mut fill = move |frames: usize, out: &mut dyn FnMut(&[f32])| {
         for m in rx.try_iter() {
-            match m {
-                Msg::Play(Sound::Tone(v)) => syn.play(v),
-                Msg::Play(Sound::Shot(s)) => syn.shot(s),
-                Msg::Space(s) => syn.space = s,
-                Msg::Volumes([m, s, u]) => (syn.master, syn.sfx, syn.music) = (m, s, u),
-                Msg::Stop(b) => syn.stop(b),
-                Msg::Ambience(a) => syn.ambience(a),
-            }
+            syn.obey(m);
         }
         tmp.resize(frames * 2, 0.0);
         syn.render(&mut tmp);
@@ -219,14 +249,18 @@ pub fn ambience(m: &Mood) -> [f32; 7] {
     let sky = 1.0 - under;
     let rain = w.rain.clamp(0.0, 1.0);
     let high = ((-m.depth - 6.0) / 24.0).clamp(0.0, 1.0);
-    let birds = sky * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
+    let life = sky * (1.0 - rain * 0.8) * if w.storm { 0.2 } else { 1.0 };
+    // The birds go to rest one by one before dark, and after a quiet moment the crickets begin.
+    let gone = |from: f32, to: f32| smooth((m.time - from) / (to - from));
+    let birds = 1.0 - gone(m.dusk - 0.06, m.dusk + 0.01) + gone(0.955, 0.985);
+    let crickets = gone(m.dusk - 0.02, m.dusk + 0.05) - gone(0.94, 0.97);
     // Rain is still faintly heard just under the ground.
     let roof = (sky + 0.15 * (1.0 - (m.depth / 30.0).clamp(0.0, 1.0))).min(1.0);
     let wind = sky * (high * 0.9 + w.wind.abs() * 0.35 + if w.storm { 0.6 } else { 0.0 } + rain * 0.15);
     let quiet = 1.0 - m.hush * 0.6;
     [
-        if m.night { 0.0 } else { birds },
-        if m.night { birds } else { 0.0 },
+        life * birds,
+        life * crickets,
         rain * roof,
         wind.min(1.2),
         under * (0.55 + 0.45 * deep),
@@ -246,13 +280,20 @@ impl Audio {
         if stream.is_none() {
             eprintln!("audio: no usable output device, playing silently");
         }
-        Self::with(tx, stream, None)
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        Self::with(tx, stream, None, now.map_or(5, |d| d.as_nanos() as u64))
     }
     /// Collects sounds for inspection instead of playing them.
     pub fn recorder() -> Self {
-        Self::with(channel().0, None, Some(vec![]))
+        Self::with(channel().0, None, Some(vec![]), 5)
     }
-    fn with(tx: Sender<Msg>, stream: Option<cpal::Stream>, log: Option<Vec<Sound>>) -> Self {
+    /// Without a device: whatever it would have been told comes out of the other end.
+    pub fn piped() -> (Self, Receiver<Msg>) {
+        let (tx, rx) = channel();
+        (Self::with(tx, None, None, 5), rx)
+    }
+    /// The seed is for the score, which may take another course every time the game is opened.
+    fn with(tx: Sender<Msg>, stream: Option<cpal::Stream>, log: Option<Vec<Sound>>, seed: u64) -> Self {
         Audio {
             tx,
             _stream: stream,
@@ -267,15 +308,24 @@ impl Audio {
             last: vec![u16::MAX; G::ALL.len()],
             amb: [0.0; 7],
             flash: 0.0,
-            phrase_cd: 20.0,
+            director: Director::new(seed),
+            foe_t: 0.0,
         }
     }
     fn send(&self, m: Msg) {
         // The receiver is gone when there is no device; staying silent is right.
         let _ = self.tx.send(m);
     }
-    pub fn volumes(&self, master: f32, sfx: f32, music: f32) {
+    pub fn volumes(&mut self, master: f32, sfx: f32, music: f32) {
         self.send(Msg::Volumes([master, sfx, music]));
+        // Less than what the slider shows as 1% is off.
+        let cue = self.director.turn(music >= 0.005);
+        self.cue(cue);
+    }
+    fn cue(&self, c: Option<Cue>) {
+        if let Some(c) = c {
+            self.send(Msg::Score(c));
+        }
     }
     fn out(&mut self, s: Sound) {
         if let Some(l) = &mut self.log {
@@ -286,8 +336,20 @@ impl Audio {
     pub fn play(&mut self, v: Voice) {
         self.out(Sound::Tone(v));
     }
-    pub fn stop_music(&mut self) {
+    /// Another world, or the title screen: what belonged to the old one fades out.
+    pub fn travel(&mut self) {
         self.send(Msg::Stop(Bus::Music));
+        let cue = self.director.travel();
+        self.cue(cue);
+    }
+    /// Something the score must not play over.
+    pub fn hush(&mut self) {
+        let cue = self.director.hush(3.5);
+        self.cue(cue);
+    }
+    /// The game stands still under a menu; what plays plays on.
+    pub fn wait(&mut self, dt: f32) {
+        self.director.wait(dt);
     }
     /// Loudness, pan, cutoff and reverb for a sound heard from a place in the world; None when too far.
     fn place(&self, at: Vec2) -> Option<(f32, f32, f32, f32)> {
@@ -433,7 +495,13 @@ impl Audio {
                 self.at(*at, Voice { wave: Wave::Fm(1.0, 0.7), freq: f, vol: v, dec: 2.2, ..d });
                 self.at(*at, Voice { freq: f * 1.5, vol: v * 0.5, atk: 0.03, dec: 1.8, ..d });
             }
-            Fx::Sound(s, at) => self.effect(*s, *at),
+            Fx::Sound(s, at) => {
+                // The great sounds stand alone.
+                if matches!(s, Sfx::Gong | Sfx::Roar | Sfx::Horn) && self.place(*at).is_some() {
+                    self.hush();
+                }
+                self.effect(*s, *at);
+            }
             Fx::Arrive { style, at, fall, wait, .. } => self.arrival(*style, *at, *fall, *wait),
             _ => {}
         }
@@ -770,15 +838,13 @@ impl Audio {
             });
         }
     }
-    /// Key of a degree of the current layer's five notes.
+    /// Key of a degree of the scale that chimes are in now.
     fn deg(&self, d: i32) -> i32 {
         self.root + self.scale[d.rem_euclid(5) as usize] + 12 * d.div_euclid(5)
     }
 
-    /// Ambience follows the place and the weather; the score stays almost silent.
+    /// Ambience follows the place and the weather, and the director has a look at the moment.
     pub fn tick(&mut self, dt: f32, mood: &Mood) {
-        self.scale = mood.biome.scale;
-        self.root = mood.biome.root;
         self.send(Msg::Space(mood.space));
         self.amb = ambience(mood);
         self.send(Msg::Ambience(self.amb));
@@ -791,37 +857,25 @@ impl Audio {
             self.rec(None, G::Thunder, Shot { delay, cut, wet: 0.3, ..sh(1.0 - under * 0.6) });
         }
         self.flash = w.flash;
+        let cue = self.director.tick(dt, mood);
+        self.cue(cue);
+        // Chimes are in the scale of the layer, the deeper the lower. While a piece plays they take
+        // its notes, as near to those as can be, so a Call never sounds against the music.
+        (self.root, self.scale) = (mood.biome.root, mood.biome.scale);
+        if let Some(t) = self.director.tune() {
+            self.root += (t.root - self.root + 6).rem_euclid(12) - 6;
+            self.scale = t.scale;
+        }
+        let uneasy = !mood.title && (mood.foe || mood.stir > UNEASY);
+        self.foe_t = if uneasy { FOE_GONE } else { (self.foe_t - dt).max(0.0) };
+        self.send(Msg::Back(self.foe_t > 0.0));
         let m = |v: Voice| Voice { bus: Bus::Music, wet: 0.7, ..v };
-        let calm = (1.0 - mood.stir / 70.0).clamp(0.0, 1.0) * (1.0 - mood.hush * 0.8);
-        self.phrase_cd -= dt;
         self.bar_t -= dt;
         if self.bar_t <= 0.0 {
             self.bar_t = 6.4;
-            // Now and then, a few soft notes by the fire. Nothing while out digging.
-            if mood.home && calm > 0.5 && self.phrase_cd <= 0.0 && self.rng.chance(0.3) {
-                self.phrase_cd = self.rng.range(45.0, 90.0);
-                let mut d = self.rng.int(4, 8);
-                let mut t = self.rng.range(0.0, 0.8);
-                for _ in 0..self.rng.int(3, 6) {
-                    d = (d + *self.rng.pick(&[-2, -1, -1, 1, 1, 2])).clamp(3, 12);
-                    let f = pitch(self.deg(d));
-                    let wave = if mood.night { Wave::Fm(3.0, 0.5) } else { Wave::Fm(2.0, 0.9) };
-                    let pan = self.rng.range(-0.4, 0.4);
-                    self.play(m(Voice {
-                        wave,
-                        freq: f,
-                        vol: 0.035 * calm,
-                        dec: 2.2,
-                        delay: t,
-                        pan,
-                        ..Default::default()
-                    }));
-                    t += *self.rng.pick(&[0.5, 0.8, 0.8, 1.2]);
-                }
-            }
             // What is left when music goes: a low breath as the deep stirs.
             let dread = (mood.stir / 100.0).max(mood.hush * 0.7);
-            if dread > 0.35 {
+            if dread * 100.0 > UNEASY {
                 self.play(m(Voice {
                     wave: Wave::Saw,
                     freq: 41.0,

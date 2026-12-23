@@ -212,6 +212,9 @@ pub fn generate(seed: u64) -> World {
 /// A glimpse of a seed for the New World screen: everything decided before any ground is made.
 #[derive(Clone, Debug)]
 pub struct Preview {
+    pub seed: u64,
+    /// The column of home, in tiles.
+    pub home: i32,
     pub name: String,
     pub climate: u8,
     pub omen: Omen,
@@ -235,7 +238,7 @@ pub fn preview_of(w: &World) -> Preview {
             (height(w, &h, x), w.climate_at(x))
         })
         .collect();
-    Preview { name: w.name.clone(), climate: w.climate, omen: w.omen, ground }
+    Preview { seed: w.seed, home: w.hearth.0, name: w.name.clone(), climate: w.climate, omen: w.omen, ground }
 }
 
 /// The name, climate, omen, layers and home of a mountain, with no ground yet.

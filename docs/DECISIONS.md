@@ -82,7 +82,11 @@ What the game does and why. Numbers come from the tests and benches named beside
 - **The horizon stays.** Height moves the land behind by a few pixels only, and a jump not at all: the picture waits for a jumper to come down again. Climbing to the clouds or into a pit shifts it softly towards a limit. A backdrop that goes up and down with every hop made people dizzy.
 - **Painted once, lit by the hour.** The strips hold colour and form, never light. Sun, moon, haze and mist come from a table of hours and are worked out per pixel, so one painting serves the whole day, rain and storms.
 - **Nothing made by hands.** No roofs, fields or roads in the distance. A house nobody can walk to is a promise the world does not keep.
-- **One country fades into the next.** Near a border both lands are drawn, each on its side of a soft edge that crosses the picture layer by layer. At most two are in memory.
+- **No two worlds have the same one.** Seed, land and stretch say what lies behind (`Place`), so a new world has another view from home, and so has every stretch of 230 tiles (`World::stretch_at`). Dice draw the whole plan and not only the place of one mountain: `every_seed_has_its_own_land` measures all pairs of 24 worlds, and a land that was only pushed aside or coloured anew would fail it. A guest sees what the host sees: `a_guest_looks_at_the_same_land_as_the_host`. The New World screen shows it before the world is made.
+- **It fits the ground.** Snow lies behind snow and red woods behind red woods. The dunes, the heath, the fens and the ash fields have no painting of their own yet. They take the woods, toned to match (`fit`), and the high peaks take the snowfields.
+- **The way through the air counts.** Haze and mist grow with the distance, so rain and fog take the mountains first and hardly touch the trees next to you (`reach` in `sky.ron`).
+- **One country fades into the next.** Near a border both lands are drawn, each on its side of a soft edge that crosses the picture layer by layer. Two are on the graphics card. The next one on the way is painted ahead and waits packed, with the last few that were seen.
+- **Every evening has its own colours,** mixed from gold, rose, violet and clear by seed and day (`moods` in `sky.ron`). Noon and night stay the same, so nothing jumps.
 - **A pit shows the sky, a hole shows earth.** Up to three tiles under the level of the ground the far land can be seen where open air leads to it (`Light::mouths`).
 
 ## Homes, renown and seals
@@ -165,6 +169,18 @@ The server lives in `../Cavaria-Server` and depends on this crate by path.
 - **No tool advice.** Hovering or striking a block says what it is and how long it takes, never which tool to use. Players find that out themselves.
 - **One way to join a server.** Join a Server: address first, then an optional name and the player's name. "Save to my server list" is on by default.
 - **Version on the title,** from the build, so bug reports and joining a friend name the build.
+
+## Music
+- **There is music now, also while digging.** Before, there was none out there, only a few notes made by chance at the Hearth. The owner wants comfortable music while playing, most of all at night. So the pieces are written, and `mix_is_balanced` no longer asks for silence while digging. What it kept, music that never covers the sounds of the game, is now held by `the_score_stays_under_the_world`: every piece near -28 LUFS from its first note to its last, and at least 5 dB under digging.
+- **Long silences.** Between two pieces there are mostly two to five minutes of wind, birds and crickets, and about one minute on the title screen and before a night. That keeps a piece something to look forward to. None plays twice in a row.
+- **The night comes first.** A night lasts under three minutes, so a day piece only begins when it will be over before the evening, and a quiet night gets its piece within seconds of dark, unless one from the evening is still playing. With pieces of two to three minutes about 40% of the time has music.
+- **The evening comes slowly.** The birds used to stop and the crickets to start within a second of nightfall. Now the birds go to rest over the last minute of light, there is a quiet moment, and the crickets begin as the night piece does.
+- **Small dangers do not end a piece.** Underground something hostile is in sight all the time. Music that ended each time would only be heard in bits. So it steps back to a third and returns after six quiet seconds. A tide, a raid, a siege or a great hunter ends it.
+- **Every player hears their own.** The director lives in the client with its own dice, seeded by the clock. Nothing of it is simulated, saved or sent.
+- **It counts for itself.** The length of a piece is known from its notes, so the director needs no word from the sound thread and can be tested over 60 days in a blink.
+- **A band of known instruments, made by our own code.** The first try was an invented instrument with single notes, and it sounded thin and like a machine. So now a felt piano, muted strings, a guitar, a harp and a celesta play together, each built from the physics of the real one. No recordings, no crate, no sound files: a piece is 5 to 13 KB of text that anybody can read and change ([MUSIC.md](MUSIC.md)).
+- **Worked out ahead.** The band takes about 9% of a 2.3 GHz core while it plays and 27% in its fullest second, more than a sound thread may spend, and 3 MB of memory with the five seconds it is ahead. It is first heard once a second and a half of sound is ready, so a piece may come a moment late, which nobody notices after minutes of silence. A fade happens on the sound thread, so it is heard at once.
+- **A busy machine hears a rest.** When the worker is late the piece dies away over half a second and comes back after the five seconds are full again, so there are never short bits of music. After the third time it is let go. The worker rests as long as it works, so it leaves the core to the game.
 
 ## Performance
 Measured with `cavaria shot perf` (a busy colony on day 3 with 15 Kin, a raid, a storm and a flooded pit). The bench prints checksums of the world and the sound, so a faster build is shown to play and sound the same.

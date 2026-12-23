@@ -1,5 +1,6 @@
 //! The air over the far country: the colours of the sky and the light on the land, by the hour and the weather.
 //! The hours are a table, `assets/data/sky.ron`.
+use crate::sim::rng::Rng;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, vec2};
 use serde::Deserialize;
@@ -14,16 +15,26 @@ struct Hour {
     haze: [f32; 3],
     mist: [f32; 3],
     thick: f32,
+    reach: f32,
     even: [f32; 3],
     beam: [f32; 3],
     glow: [f32; 3],
     stars: f32,
+}
+/// How one evening differs from the next: shares of red, green and blue that are left of the sky overhead, of the
+/// sky at the horizon, and of the light of the low sun.
+#[derive(Clone, Copy, Deserialize)]
+struct Mood {
+    high: [f32; 3],
+    low: [f32; 3],
+    beam: [f32; 3],
 }
 #[derive(Deserialize)]
 struct Table {
     hours: Vec<Hour>,
     rain: Hour,
     sand: Hour,
+    moods: Vec<Mood>,
 }
 static TABLE: LazyLock<Table> = LazyLock::new(|| {
     let src = include_str!("../../assets/data/sky.ron");
@@ -53,6 +64,17 @@ impl Hour {
             *c = c.map(|v| (v / 255.0).powf(2.2));
         }
     }
+    /// The hour as this day has it, `much` of it.
+    fn tint(mut self, mood: &Mood, much: f32) -> Hour {
+        let by = |c: &mut [f32; 3], m: [f32; 3]| *c = std::array::from_fn(|i| c[i] * lerp(1.0, m[i], much));
+        for (i, c) in self.sky.iter_mut().enumerate() {
+            by(c, mix(mood.high, mood.low, i as f32 / 3.0));
+        }
+        by(&mut self.haze, mix(mood.high, mood.low, 0.6));
+        by(&mut self.mist, mood.low);
+        by(&mut self.beam, mood.beam);
+        self
+    }
     fn mix(&self, b: &Hour, t: f32) -> Hour {
         Hour {
             at: lerp(self.at, b.at, t),
@@ -60,6 +82,7 @@ impl Hour {
             haze: mix(self.haze, b.haze, t),
             mist: mix(self.mist, b.mist, t),
             thick: lerp(self.thick, b.thick, t),
+            reach: lerp(self.reach, b.reach, t),
             even: mix(self.even, b.even, t),
             beam: mix(self.beam, b.beam, t),
             glow: mix(self.glow, b.glow, t),
@@ -92,6 +115,9 @@ impl Hour {
 /// What the sky depends on.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Now {
+    /// The world and its day: no two evenings are alike.
+    pub seed: u64,
+    pub day: u32,
     /// Part of the day, and the part at which night falls.
     pub clock: f32,
     pub night: f32,
@@ -111,6 +137,7 @@ pub struct Now {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Debug, Default)]
 pub struct Air {
+    /// w how much air the eye goes through on its way to the far country, 1 on a clear day.
     pub sky: [[f32; 4]; 4],
     /// w how much mist there is.
     pub haze: [f32; 4],
@@ -126,8 +153,6 @@ pub struct Air {
     pub sun: [f32; 4],
     pub moon: [f32; 4],
     pub bolt: [f32; 4],
-    /// The year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
-    pub year: [f32; 4],
 }
 
 /// The sun comes up at this part of the day.
@@ -141,6 +166,33 @@ fn hour(clock: f32, night: f32) -> f32 {
     if gone < day { gone / day } else { 1.0 + (gone - day) / (1.0 - day) }
 }
 
+/// Colours the morning and the evening as this day of this world has them. By day and at night all are alike.
+fn today(hour: Hour, at: f32, n: &Now) -> Hour {
+    let evening = smooth(0.70, 0.90, at) * smooth(1.16, 1.06, at);
+    let morning = smooth(1.84, 1.94, at) + smooth(0.24, 0.06, at);
+    // The sun of a morning comes up before the day is counted.
+    let (much, day) = if evening > 0.0 {
+        (evening, n.day * 2)
+    } else {
+        (morning, (n.day + u32::from(n.clock > 0.5)) * 2 + 1)
+    };
+    if much <= 0.0 {
+        return hour;
+    }
+    let mut die = Rng::new(n.seed ^ (u64::from(day) << 24));
+    // Always two different ones, or every fifth evening would be one of the few plain ones.
+    let n = TABLE.moods.len() as i32;
+    let first = die.int(0, n);
+    let [a, b] = [first, (first + die.int(1, n)) % n].map(|i| &TABLE.moods[i as usize]);
+    let some = die.range(0.08, 0.5);
+    let mood = Mood {
+        high: mix(a.high, b.high, some),
+        low: mix(a.low, b.low, some),
+        beam: mix(a.beam, b.beam, some),
+    };
+    hour.tint(&mood, much)
+}
+
 /// A place on the arch that sun and moon take across the picture, `way` of it gone.
 fn arch(way: f32, view: Vec2, horizon: f32, top: f32) -> Vec2 {
     let low = horizon + 8.0;
@@ -148,9 +200,9 @@ fn arch(way: f32, view: Vec2, horizon: f32, top: f32) -> Vec2 {
 }
 
 impl Air {
-    pub fn new(n: &Now, year: [f32; 4]) -> Self {
+    pub fn new(n: &Now) -> Self {
         let at = hour(n.clock, n.night);
-        let clear = Hour::of(at);
+        let clear = today(Hour::of(at), at, n);
         // Rain takes the light of the hour with it. Over the dunes it is sand that flies.
         let bright = lum(clear.sky[3]) / lum(Hour::of(0.5).sky[3]);
         // Even a little rain falls from a covered sky.
@@ -161,7 +213,8 @@ impl Air {
             .mix(&clear.dimmed(1.0 / bright.max(0.02)), 0.12)
             .dimmed(bright * (1.0 - 0.3 * n.storm));
         let mut a = clear.mix(&grey, wet).mix(&TABLE.sand.dimmed(bright), sand * 0.7);
-        a.thick = (a.thick + n.fog * 0.5).min(1.25);
+        a.thick += n.fog * 1.5;
+        a.reach += n.fog * 5.0 + n.storm;
         // Fog has no colour of its own.
         let pale = lum(a.mist);
         a.haze = mix(a.haze, mix([pale; 3], a.mist, 0.5), n.fog * 0.6);
@@ -179,7 +232,7 @@ impl Air {
         let risen = |y: f32| smooth(8.0, -10.0, y - n.horizon) * through;
         let night = smooth(1.02, 1.12, at) * smooth(1.98, 1.90, at);
         Air {
-            sky: a.sky.map(|c| lit(c, 0.0)),
+            sky: a.sky.map(|c| lit(c, a.reach)),
             haze: lit(a.haze, a.thick),
             mist: lit(a.mist, a.stars * (1.0 - wet) * (1.0 - n.fog * 0.6)),
             even: lit(a.even, side),
@@ -188,7 +241,6 @@ impl Air {
             sun: [sun.x, sun.y, risen(sun.y), 0.0],
             moon: [moon.x, moon.y, risen(moon.y) * night, 0.0],
             bolt: [n.bolt[0], n.bolt[1], n.bolt[2], f32::from(u8::from(day))],
-            year,
         }
     }
 }
@@ -198,7 +250,15 @@ mod tests {
     use super::*;
 
     fn now(clock: f32) -> Now {
-        Now { clock, night: 0.68, view: vec2(640.0, 360.0), horizon: 180.0, ..Default::default() }
+        Now {
+            seed: 7,
+            day: 3,
+            clock,
+            night: 0.68,
+            view: vec2(640.0, 360.0),
+            horizon: 180.0,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -220,9 +280,9 @@ mod tests {
         };
         // In steps of a tenth of a second or so.
         let n = 9000;
-        let mut was = Air::new(&now(0.0), [0.0; 4]);
+        let mut was = Air::new(&now(0.0));
         for i in 1..=n {
-            let a = Air::new(&now(i as f32 / n as f32), [0.0; 4]);
+            let a = Air::new(&now(i as f32 / n as f32));
             for (x, y) in all(&was).iter().zip(all(&a)) {
                 assert!((x - y).abs() < 0.012, "at {}: {x} {y}", i as f32 / n as f32);
             }
@@ -237,10 +297,27 @@ mod tests {
     }
 
     #[test]
+    fn no_two_evenings_are_alike() {
+        let low =
+            |seed, day, clock| Air::new(&Now { seed, day, ..now(clock) }).sky[3].map(|v| (v * 500.0) as i32);
+        for clock in [0.67, 0.99] {
+            // Every player of a world sees the same one. Another day or another world has its own.
+            assert_eq!(low(7, 3, clock), low(7, 3, clock));
+            let days: std::collections::HashSet<_> = (1..13).map(|d| low(7, d, clock)).collect();
+            let worlds: std::collections::HashSet<_> = (1..13).map(|s| low(s, 3, clock)).collect();
+            assert_eq!((days.len(), worlds.len()), (12, 12));
+        }
+        // Noon and midnight are the same for all, so one mood never jumps to the next.
+        for clock in [0.32, 0.82] {
+            assert_eq!(low(7, 3, clock), low(8, 5, clock));
+        }
+    }
+
+    #[test]
     fn rain_hides_the_sun_and_takes_no_light_the_hour_does_not_have() {
         for clock in [0.3, 0.64, 0.8] {
-            let dry = Air::new(&now(clock), [0.0; 4]);
-            let wet = Air::new(&Now { rain: 1.0, ..now(clock) }, [0.0; 4]);
+            let dry = Air::new(&now(clock));
+            let wet = Air::new(&Now { rain: 1.0, ..now(clock) });
             assert!(wet.sun[2] < 0.02 && wet.moon[2] < 0.02 && wet.mist[3] < 0.02);
             let l = |a: &Air| lum([a.sky[3][0], a.sky[3][1], a.sky[3][2]]);
             assert!(l(&wet) < l(&dry) * 1.05 && l(&wet) > l(&dry) * 0.3, "{clock}: {} {}", l(&wet), l(&dry));

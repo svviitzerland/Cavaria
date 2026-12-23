@@ -4,11 +4,13 @@
 //! pixels, so its shapes never change, and the last pass moves it by the fraction that is left over. The layers are
 //! drawn by `layers.rs`. The land on them is painted by `vista.rs`, on a thread of its own.
 use super::air::{Air, Now, smooth};
-use super::vista::{self, LAYERS, Strip};
-use crate::sim::rng::Rng;
+use super::vista::{self, LAYERS, Place, Strip};
+use crate::sim::world::World;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec2, dvec2};
+use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
 
 /// Layers there can be at once: the sky, clouds, two countries, and what lies below the ground.
 pub const MOST: usize = 18;
@@ -50,6 +52,10 @@ pub struct Lay {
     /// 1 when it lies beside the next layer, not before it.
     pair: f32,
     more: [f32; 3],
+    /// Its own share of the year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
+    year: [f32; 4],
+    /// A tone that lies over its colours, and how much of it.
+    tone: [f32; 4],
 }
 
 /// The air and all layers, nearest first, the open country before what lies below.
@@ -75,13 +81,13 @@ impl Sheet {
 pub struct Sight {
     /// The middle of the picture, in art pixels of the world.
     pub at: DVec2,
-    /// The world's own number: what lies behind home differs from world to world.
-    pub seed: u64,
     /// The level of the land around, in art pixels.
     pub ground: f64,
     /// The countries west and east of the nearest border, and where that is, in art pixels.
-    pub lands: [u8; 2],
+    pub lands: [Place; 2],
     pub border: f64,
+    /// The next one on the other side, to be painted ahead.
+    pub beyond: Option<Place>,
     pub now: Now,
     pub wind: f32,
     /// Whether any of the open sky, or of the far views below, can be seen.
@@ -89,43 +95,135 @@ pub struct Sight {
     pub deep: bool,
 }
 
+/// The land around a column: both sides of the nearest border, and what comes on the other side.
+pub struct Around {
+    pub lands: [Place; 2],
+    /// The first column of the eastern one, in tiles.
+    pub border: i32,
+    pub beyond: Option<Place>,
+}
+/// Looks at the world around column `x`. Every stretch of land has a view of its own, for everybody in this world.
+pub fn around(w: &World, x: i32) -> Around {
+    let here = w.stretch_at(x);
+    let place = |x: i32| Place { seed: w.seed, land: w.climate_at(x), stretch: w.stretch_at(x) };
+    // The first column of the next stretch to one side.
+    let next = |side: i32| {
+        let far = (1..=30).map(|d| d * 8).find(|d| w.stretch_at(x + d * side) != here)?;
+        (far - 7..=far).find(|d| w.stretch_at(x + d * side) != here)
+    };
+    let (west, east) = (next(-1), next(1));
+    let (beyond, side) = match (west, east) {
+        (Some(a), Some(b)) if a < b => (Some(x + b), -a),
+        (Some(a), None) => (None, -a),
+        (a, Some(b)) => (a.map(|a| x - a), b),
+        _ => return Around { lands: [place(x); 2], border: i32::MAX / 32, beyond: None },
+    };
+    let (own, other) = (place(x), place(x + side));
+    let (lands, border) = if side > 0 { ([own, other], x + side) } else { ([other, own], x + side + 1) };
+    Around { lands, border, beyond: beyond.map(place) }
+}
+impl Around {
+    /// How much of the picture belongs to one kind of country.
+    pub fn share(&self, x: f32, land: u8) -> f32 {
+        let m = smooth(-34.0, 34.0, x - self.border as f32);
+        let is = |p: Place| f32::from(u8::from(p.land == land));
+        is(self.lands[0]) * (1.0 - m) + is(self.lands[1]) * m
+    }
+}
+
 /// A strip of one sheet, ready for the GPU.
 pub struct Painted {
     pub sheet: usize,
     pub layer: usize,
     pub strip: Strip,
-    land: u8,
 }
-/// Paints strips on a thread of its own, one after the other.
-struct Painter {
-    ask: Sender<(usize, u8, usize)>,
-    done: Receiver<Painted>,
-    /// It has a strip in hand.
+/// A strip to paint, and the sheet that waits for it. Without one it is only put by for later.
+#[derive(Clone, Copy)]
+struct Job {
+    sheet: Option<usize>,
+    place: Place,
+    layer: usize,
+}
+/// Strips that were painted before, packed. Who turns back sees the old land at once, and a new world has the land
+/// ready that was shown in the menu.
+static SHELF: Mutex<Shelf> = Mutex::new(Shelf(VecDeque::new()));
+struct Shelf(VecDeque<(Place, usize, [Vec<u8>; 2])>);
+impl Shelf {
+    /// As many as six countries have.
+    const ROOM: usize = 6 * LAYERS;
+
+    fn take(&mut self, place: Place, layer: usize) -> Option<Strip> {
+        let at = self.0.iter().position(|(p, l, _)| (*p, *l) == (place, layer))?;
+        let kept = self.0.remove(at)?;
+        let [color, form] = [0, 1].map(|i| {
+            let raw = lz4_flex::decompress_size_prepended(&kept.2[i]).ok()?;
+            Some(raw.as_chunks().0.to_vec())
+        });
+        self.0.push_back(kept);
+        Some(Strip { color: color?, form: form? })
+    }
+    fn put(&mut self, place: Place, layer: usize, strip: &Strip) {
+        let pack = |v: &[[u8; 4]]| lz4_flex::compress_prepend_size(v.as_flattened());
+        self.0.push_back((place, layer, [pack(&strip.color), pack(&strip.form)]));
+        if self.0.len() > Self::ROOM {
+            self.0.pop_front();
+        }
+    }
+}
+/// The strip of a place, from the shelf or painted now. That takes a third of a second or so.
+pub fn strip(place: Place, layer: usize) -> Strip {
+    let shelf = || SHELF.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = shelf().take(place, layer);
+    kept.unwrap_or_else(|| {
+        let strip = vista::paint(model(place), layer);
+        shelf().put(place, layer, &strip);
+        strip
+    })
+}
+
+/// Does one piece of work after the other on a thread of its own.
+pub struct Worker<J, R> {
+    ask: Sender<J>,
+    done: Receiver<(J, R)>,
     busy: bool,
 }
-impl Painter {
-    fn new() -> Self {
-        let (ask, asked) = channel::<(usize, u8, usize)>();
+impl<J: Copy + Send + 'static, R: Send + 'static> Worker<J, R> {
+    pub fn new(work: impl Fn(J) -> R + Send + 'static) -> Self {
+        let (ask, asked) = channel::<J>();
         let (tell, done) = channel();
         std::thread::spawn(move || {
-            for (sheet, land, layer) in asked {
-                let strip = match sheet {
-                    SKY_SHEET => vista::clouds(layer),
-                    _ => vista::paint(usize::from(land), layer),
-                };
-                if tell.send(Painted { sheet, layer, strip, land }).is_err() {
+            for job in asked {
+                if tell.send((job, work(job))).is_err() {
                     break;
                 }
             }
         });
-        Painter { ask, done, busy: false }
+        Worker { ask, done, busy: false }
+    }
+    /// Hands over a job, unless there is one in hand. So a change of plan costs at most one that nobody needs.
+    pub fn give(&mut self, job: J) {
+        if !self.busy {
+            self.busy = self.ask.send(job).is_ok();
+        }
+    }
+    /// The job that is done, if there is one. `wait` waits for the one in hand.
+    pub fn take(&mut self, wait: bool) -> Option<(J, R)> {
+        let got = if wait && self.busy { self.done.recv().ok() } else { self.done.try_recv().ok() };
+        self.busy &= got.is_none();
+        got
+    }
+}
+fn work(job: Job) -> Strip {
+    match job.sheet {
+        Some(SKY_SHEET) => vista::clouds(job.place.seed, job.layer),
+        _ => strip(job.place, job.layer),
     }
 }
 
 /// How far each strip of a sheet has come up out of the haze. None: it is not painted yet.
 #[derive(Clone, Copy, Default)]
 struct Up {
-    land: u8,
+    place: Place,
     shown: [Option<f32>; LAYERS],
 }
 
@@ -140,9 +238,11 @@ pub struct Backdrop {
     pub patient: bool,
     /// The year: fresh green, turned leaves, bare boughs, snow. Each 0 to 1.
     pub year: [f32; 4],
-    painter: Option<Painter>,
+    painter: Option<Worker<Job, Strip>>,
     lands: [Option<Up>; 2],
     clouds: Up,
+    /// The country that is painted ahead, and how many of its strips are put by.
+    ahead: (Option<Place>, usize),
     /// How far the wind has carried the clouds, in art pixels.
     sail: f64,
 }
@@ -152,8 +252,10 @@ fn give(v: f64, up: f64, down: f64) -> f64 {
     let most = if v < 0.0 { up } else { down };
     most * (v / most).tanh()
 }
-/// Whole art pixels and the rest.
+/// Whole art pixels and the rest, in steps small enough for the eye and large enough for the shader's numbers. Else
+/// a rest just under one would come out as one.
 fn split(p: DVec2) -> ([f32; 2], [f32; 2]) {
+    let p = (p * 4096.0).round() / 4096.0;
     let whole = p.floor();
     (whole.as_vec2().into(), (p - whole).as_vec2().into())
 }
@@ -174,14 +276,14 @@ impl Backdrop {
         let horizon = f64::from(view.y) * 0.5 + give(up * 0.02, 10.0, 26.0);
         let half = view.as_dvec2() * 0.5;
         let now = Now { view, horizon: horizon as f32, ..s.now };
-        self.sheet.air = Air::new(&now, self.year);
+        self.sheet.air = Air::new(&now);
         self.uses.clear();
         if s.open {
             self.open(s, up, horizon, half);
         }
         self.sheet.open_n = self.uses.len() as f32;
         if s.deep {
-            self.below(s.at - half);
+            self.below(s.at - half, s.now.seed);
         }
         self.sheet.all_n = self.uses.len() as f32;
     }
@@ -199,25 +301,26 @@ impl Backdrop {
                 if !bordered && i == 1 {
                     continue;
                 }
-                let land = s.lands[i];
-                let sheet = self.lands.iter().position(|u| u.is_some_and(|u| u.land == land));
+                let place = s.lands[i];
+                let sheet = self.lands.iter().position(|u| u.is_some_and(|u| u.place == place));
                 let Some((sheet, shown)) = sheet.and_then(|n| Some((n, self.lands[n]?.shown[k]?))) else {
                     continue;
                 };
-                let st = vista::stand(usize::from(land), k);
+                let st = vista::stand(model(place), k);
                 let pace = f64::from(st.pace);
                 // The border crosses the picture within some hundred tiles, and is softer the farther off it is.
-                let edge = half.x + (s.border - s.at.x) * pace.max(0.4);
-                let soft = 270.0 - 210.0 * (pace / 0.4).min(1.0);
+                let edge = half.x + (s.border - s.at.x) * pace.max(0.5);
+                let soft = 270.0 - 210.0 * (pace / 0.5).min(1.0);
                 let hidden = if side < 0.0 { edge < -soft } else { edge > half.x * 2.0 + soft };
                 if bordered && hidden {
                     continue;
                 }
-                let foot = horizon + f64::from(st.foot) + give(up * pace * 0.16, 24.0, 60.0);
-                let x = (s.at.x * pace - half.x + start(s.seed, k)).rem_euclid(vista::W as f64);
+                let foot = horizon + f64::from(st.foot) + give(up * pace * 0.14, 24.0, 60.0);
+                let x = (s.at.x * pace - half.x + start(place, k)).rem_euclid(vista::W as f64);
                 let mut l = Lay::new(Kind::Land, dvec2(x, vista::H as f64 - foot));
-                (l.slot, l.foot, l.haze) = (k as f32, st.foot, lost(st.haze, k, &s.now));
+                (l.slot, l.foot, l.haze) = (k as f32, st.foot, st.haze);
                 l.shown = smooth(0.0, 1.0, shown);
+                (l.year, l.tone) = fit(place.land, self.year);
                 if bordered {
                     (l.edge, l.soft, l.side) = (edge as f32, soft as f32, side as f32);
                 }
@@ -230,10 +333,13 @@ impl Backdrop {
         for k in (0..CLOUDS).rev() {
             let Some(shown) = self.clouds.shown[k] else { continue };
             let (pace, drift) = ([0.010, 0.022, 0.045][k], [0.5, 0.75, 1.0][k]);
-            let x = s.at.x * pace + self.sail * drift + start(s.seed, LAYERS + k) - half.x;
+            let x = s.at.x * pace
+                + self.sail * drift
+                + start(Place { seed: s.now.seed, ..Default::default() }, LAYERS + k)
+                - half.x;
             let at = dvec2(x.rem_euclid(vista::W as f64), vista::H as f64 - horizon);
             let mut l = Lay::new(Kind::Cloud, at);
-            (l.slot, l.haze, l.shown) = (k as f32, [0.35, 0.40, 0.10][k], smooth(0.0, 1.0, shown));
+            (l.slot, l.haze, l.shown) = (k as f32, [0.10, 0.34, 0.08][k], smooth(0.0, 1.0, shown));
             self.push(l, Some(SKY_SHEET));
         }
         // The stars turn a little in a night.
@@ -241,11 +347,14 @@ impl Backdrop {
     }
 
     /// The far views below the ground. `corner` is the upper left of the picture in the world.
-    fn below(&mut self, corner: DVec2) {
-        let haze = Lay::new(Kind::DeepAir, corner * 0.08);
-        self.push(Lay::new(Kind::Specks, corner * 0.6), None);
+    fn below(&mut self, corner: DVec2, seed: u64) {
+        // Every world has other caverns: it looks at another part of all there could be.
+        let world = Place { seed, ..Default::default() };
+        let from = dvec2(start(world, 20) * 16.0, start(world, 21) * 4.0);
+        let haze = Lay::new(Kind::DeepAir, corner * 0.08 + from);
+        self.push(Lay::new(Kind::Specks, corner * 0.6 + from), None);
         for (kind, pace) in [(Kind::DeepNear, 0.42), (Kind::DeepFar, 0.20)] {
-            let mut l = Lay::new(kind, corner * pace);
+            let mut l = Lay::new(kind, corner * pace + from);
             // The same mist drifts through all of it.
             l.more = [haze.whole[0] - l.whole[0], haze.whole[1] - l.whole[1], 0.0];
             self.push(l, None);
@@ -259,54 +368,83 @@ impl Backdrop {
         if s.border < s.at.x {
             want.swap(0, 1);
         }
-        for land in want {
-            if !self.lands.iter().flatten().any(|u| u.land == land) {
-                let free = self.lands.iter().position(|u| u.is_none_or(|u| !want.contains(&u.land)));
-                self.lands[free.unwrap_or(1)] = Some(Up { land, ..Default::default() });
+        for place in want {
+            if !self.lands.iter().flatten().any(|u| u.place == place) {
+                let free = self.lands.iter().position(|u| u.is_none_or(|u| !want.contains(&u.place)));
+                self.lands[free.unwrap_or(1)] = Some(Up { place, ..Default::default() });
             }
+        }
+        let sky = Place { seed: s.now.seed, ..Default::default() };
+        if self.clouds.place != sky {
+            self.clouds = Up { place: sky, ..Default::default() };
         }
         for up in self.lands.iter_mut().flatten().chain([&mut self.clouds]) {
             up.shown.iter_mut().flatten().for_each(|v| *v = (*v + dt / 0.8).min(1.0));
         }
-        // One strip at a time, so that a change of plan costs at most one that nobody needs.
+        if self.ahead.0 != s.beyond {
+            self.ahead = (s.beyond, 0);
+        }
         while let Some(job) = self.next(want) {
-            let painter = self.painter.get_or_insert_with(Painter::new);
-            if !painter.busy {
-                painter.busy = painter.ask.send(job).is_ok();
-            }
-            let got = if self.patient { painter.done.recv().ok() } else { painter.done.try_recv().ok() };
-            let Some(p) = got else { break };
-            painter.busy = false;
-            let up = if p.sheet == SKY_SHEET { Some(&mut self.clouds) } else { self.lands[p.sheet].as_mut() };
+            let painter = self.painter.get_or_insert_with(|| Worker::new(work));
+            painter.give(job);
+            let Some((job, strip)) = painter.take(self.patient) else { break };
+            let Some(sheet) = job.sheet else {
+                self.ahead.1 += usize::from(self.ahead.0 == Some(job.place));
+                continue;
+            };
+            let up = if sheet == SKY_SHEET { Some(&mut self.clouds) } else { self.lands[sheet].as_mut() };
             // The land may have changed while it was painted.
-            if let Some(up) = up.filter(|u| u.land == p.land) {
-                up.shown[p.layer] = Some(if self.patient { 1.0 } else { 0.0 });
-                self.fresh.push(p);
+            if let Some(up) = up.filter(|u| u.place == job.place) {
+                up.shown[job.layer] = Some(if self.patient { 1.0 } else { 0.0 });
+                self.fresh.push(Painted { sheet, layer: job.layer, strip });
             }
         }
     }
 
-    /// The strip that is missed the most: sheet, land and layer.
-    fn next(&self, want: [u8; 2]) -> Option<(usize, u8, usize)> {
+    /// The strip that is missed the most. When all that can be seen is there, one of the next country.
+    fn next(&self, want: [Place; 2]) -> Option<Job> {
         let first = |up: &Up, n: usize| up.shown[..n].iter().position(Option::is_none);
-        let land = want.iter().find_map(|&land| {
-            let n = self.lands.iter().position(|u| u.is_some_and(|u| u.land == land))?;
-            Some((n, land, first(self.lands[n].as_ref()?, LAYERS)?))
+        let land = want.iter().find_map(|&place| {
+            let n = self.lands.iter().position(|u| u.is_some_and(|u| u.place == place))?;
+            Some(Job { sheet: Some(n), place, layer: first(self.lands[n].as_ref()?, LAYERS)? })
         });
-        land.or_else(|| first(&self.clouds, CLOUDS).map(|k| (SKY_SHEET, 0, k)))
+        let sky = || {
+            let layer = first(&self.clouds, CLOUDS)?;
+            Some(Job { sheet: Some(SKY_SHEET), place: self.clouds.place, layer })
+        };
+        let ahead = || {
+            let (place, layer) = self.ahead;
+            place.filter(|_| layer < LAYERS && !self.patient).map(|place| Job { sheet: None, place, layer })
+        };
+        land.or_else(sky).or_else(ahead)
     }
 }
 
-/// Where in a layer's strip the middle of the world is, in whole art pixels.
-fn start(seed: u64, layer: usize) -> f64 {
-    let n = Rng::new(seed ^ (layer as u64 + 1) << 40).u32();
-    f64::from(n % vista::W as u32)
+/// The place whose painting is taken. The high peaks have none of their own yet and stand in the snow.
+fn model(p: Place) -> Place {
+    Place { land: if p.land == 6 { 1 } else { p.land }, ..p }
+}
+/// How the woods are made to fit a country that has no painting of its own yet: its share of the year, and a tone
+/// over all of it. Behind sand lies sand.
+fn fit(land: u8, year: [f32; 4]) -> ([f32; 4], [f32; 4]) {
+    let (least, tone) = match land {
+        3 => ([0.0, 0.0, 1.0, 0.0], [0.80, 0.56, 0.29, 0.85]),
+        4 => ([0.0, 0.5, 0.0, 0.0], [0.42, 0.25, 0.28, 0.35]),
+        5 => ([0.0, 0.2, 0.0, 0.0], [0.24, 0.27, 0.17, 0.30]),
+        7 => ([0.0, 0.0, 1.0, 0.0], [0.23, 0.21, 0.22, 0.75]),
+        _ => ([0.0; 4], [0.0; 4]),
+    };
+    (std::array::from_fn(|i| year[i].max(least[i])), tone)
 }
 
-/// How much of a layer is lost in the air. Fog and rain take the far ones first.
-fn lost(haze: f32, layer: usize, now: &Now) -> f32 {
-    let far = [1.0, 0.85, 0.62, 0.40, 0.22][layer.min(4)];
-    1.0 - (1.0 - haze) * (-(now.fog * 1.7 + now.rain * 0.55 + now.storm * 0.25) * far).exp()
+/// Where in a layer's strip the middle of the world is, in whole art pixels. Another place, another view.
+pub fn start(p: Place, layer: usize) -> f64 {
+    let mut n = p.seed;
+    for v in [u64::from(p.land), u64::from(p.stretch as u32), layer as u64] {
+        n = (n ^ v).wrapping_add(0x9E37_79B9_7F4A_7C15).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        n ^= n >> 29;
+    }
+    (n >> 20) as u32 as usize as f64 % vista::W as f64
 }
 
 #[cfg(test)]
@@ -317,15 +455,18 @@ mod tests {
 
     /// A backdrop whose strips are all there, without painting them.
     fn painted(lands: [u8; 2]) -> Backdrop {
-        let up = |land| Up { land, shown: [Some(1.0); LAYERS] };
-        Backdrop { lands: lands.map(|l| Some(up(l))), clouds: up(0), ..Default::default() }
+        let up = |place| Up { place, shown: [Some(1.0); LAYERS] };
+        Backdrop { lands: lands.map(|l| Some(up(place(l)))), clouds: up(place(0)), ..Default::default() }
+    }
+    fn place(land: u8) -> Place {
+        Place { land, ..Default::default() }
     }
     fn sight(at: DVec2) -> Sight {
         let now = Now { clock: 0.3, night: 0.68, ..Default::default() };
         Sight {
             at,
             ground: 0.0,
-            lands: [0, 0],
+            lands: [place(0); 2],
             border: 1e9,
             now,
             open: true,
@@ -377,15 +518,59 @@ mod tests {
     }
 
     #[test]
-    fn every_world_has_another_view_from_home() {
-        let of = |seed| {
-            let mut b = painted([0, 1]);
-            b.plan(&Sight { seed, ..sight(dvec2(40.0, -40.0)) }, VIEW, 0.0);
-            places(&b).iter().take(LAYERS).map(|p| p.x as i32).collect::<Vec<_>>()
-        };
-        assert_eq!(of(7), of(7));
-        let all: std::collections::HashSet<_> = (0..200).map(of).collect();
-        assert_eq!(all.len(), 200);
+    fn every_world_and_every_stretch_has_a_view_of_its_own() {
+        // Where the five layers stand in their strips.
+        let of = |p: Place| (0..LAYERS).map(|k| start(p, k) as i32).collect::<Vec<_>>();
+        let mut all = std::collections::HashSet::new();
+        for seed in 0..60 {
+            for stretch in -5..5 {
+                all.insert(of(Place { seed, land: 2, stretch }));
+            }
+        }
+        assert_eq!(all.len(), 600);
+        // Two worlds that follow each other do not only slide by.
+        let (a, b) = (of(Place { seed: 7, ..place(0) }), of(Place { seed: 8, ..place(0) }));
+        let slid: std::collections::HashSet<_> =
+            a.iter().zip(&b).map(|(a, b)| (a - b).rem_euclid(2048)).collect();
+        assert_eq!(slid.len(), LAYERS);
+    }
+
+    #[test]
+    fn a_guest_looks_at_the_same_land_as_the_host() {
+        let l = crate::net::loopback::Loopback::new(7);
+        let (host, guest) = (&l.server.world, &l.client.world);
+        let mut seen = std::collections::HashSet::new();
+        let home = host.hearth.0;
+        for x in (home - 1500..home + 1500).step_by(7) {
+            let (a, b) = (around(host, x), around(guest, x));
+            assert_eq!((a.lands, a.border, a.beyond), (b.lands, b.border, b.beyond), "at {x}");
+            // Both sides of the border are what the world says, and the nearest border is meant.
+            assert_eq!(a.lands[0].stretch + 1, a.lands[1].stretch);
+            assert_eq!(a.lands[0].land, host.climate_at(a.border - 1));
+            assert_eq!(a.lands[1].land, host.climate_at(a.border));
+            assert!((x - a.border).abs() <= 206);
+            assert!(a.lands.iter().all(|p| p.seed == 7));
+            seen.extend(a.lands);
+        }
+        assert!(seen.len() > 11, "{}", seen.len());
+    }
+
+    #[test]
+    fn what_was_painted_is_kept() {
+        let mut shelf = Shelf(VecDeque::new());
+        assert!(shelf.take(place(0), 0).is_none());
+        let new = strip(place(0), 0);
+        shelf.put(place(0), 0, &new);
+        let again = shelf.take(place(0), 0).expect("it was put there");
+        assert!(new.color == again.color && new.form == again.form);
+        assert!(shelf.take(place(1), 0).is_none() && shelf.take(place(0), 1).is_none());
+        // What was not looked at for longest goes first.
+        let none = Strip { color: Vec::new(), form: Vec::new() };
+        for stretch in 1..100 {
+            shelf.put(Place { stretch, ..place(0) }, 0, &none);
+        }
+        assert_eq!(shelf.0.len(), Shelf::ROOM);
+        assert!(shelf.take(place(0), 0).is_none());
     }
 
     #[test]
@@ -418,7 +603,11 @@ mod tests {
     fn two_countries_share_every_layer_at_their_border() {
         let mut b = painted([0, 3]);
         for d in (-1700..1700).step_by(50) {
-            let s = Sight { lands: [0, 3], border: 5000.0, ..sight(dvec2(5000.0 + f64::from(d), -40.0)) };
+            let s = Sight {
+                lands: [place(0), place(3)],
+                border: 5000.0,
+                ..sight(dvec2(5000.0 + f64::from(d), -40.0))
+            };
             b.plan(&s, VIEW, 0.0);
             let lays = &b.sheet.lays[..b.sheet.open_count()];
             for k in 0..LAYERS {
@@ -440,7 +629,11 @@ mod tests {
             }
         }
         // Far from the border there is only one of them.
-        b.plan(&Sight { lands: [0, 3], border: 5000.0, ..sight(dvec2(3200.0, -40.0)) }, VIEW, 0.0);
+        b.plan(
+            &Sight { lands: [place(0), place(3)], border: 5000.0, ..sight(dvec2(3200.0, -40.0)) },
+            VIEW,
+            0.0,
+        );
         assert_eq!(b.sheet.open_count(), LAYERS + CLOUDS + 1);
     }
 
@@ -451,9 +644,16 @@ mod tests {
         assert_eq!(b.fresh.len(), LAYERS + CLOUDS);
         b.fresh.clear();
         // The next one comes into reach: only its strips are new, on the free sheet.
-        let s = Sight { lands: [0, 3], border: 900.0, ..sight(dvec2(40.0, -40.0)) };
+        let s = Sight { lands: [place(0), place(3)], border: 900.0, ..sight(dvec2(40.0, -40.0)) };
         b.plan(&s, VIEW, 0.016);
         let sheets: Vec<usize> = b.fresh.iter().map(|p| p.sheet).collect();
         assert_eq!(sheets, vec![1; LAYERS]);
+        // Another world paints all of it anew.
+        b.fresh.clear();
+        let mut s = sight(dvec2(40.0, -40.0));
+        s.now.seed = 9;
+        s.lands = [Place { seed: 9, ..place(0) }; 2];
+        b.plan(&s, VIEW, 0.016);
+        assert_eq!(b.fresh.len(), LAYERS + CLOUDS);
     }
 }

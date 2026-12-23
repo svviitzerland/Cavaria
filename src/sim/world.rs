@@ -885,12 +885,18 @@ impl World {
     /// Surface country: 0 green wood, 1 snow, 2 red wood, 3 dunes, 4 heath, 5 fen, 6 high peaks,
     /// 7 ash. Home keeps the world's own.
     pub fn climate_at(&self, x: i32) -> u8 {
-        let dx = x - self.hearth.0;
-        if dx.abs() <= 205 {
-            return self.climate;
+        let k = self.stretch_at(x);
+        let (n, side) = (k.abs() - 1, k.signum());
+        match k {
+            0 => self.climate,
+            _ if self.old() => self.old_climate(n, side),
+            _ => self.land(n, side),
         }
-        let n = (dx.abs() - 205) / 230;
-        if self.old() { self.old_climate(n, dx.signum()) } else { self.land(n, dx.signum()) }
+    }
+    /// Which stretch of the endless land a column is in: 0 at home, 1, 2, .. east of it, -1, -2, .. west.
+    pub fn stretch_at(&self, x: i32) -> i32 {
+        let dx = x - self.hearth.0;
+        if dx.abs() <= 205 { 0 } else { ((dx.abs() - 205) / 230 + 1) * dx.signum() }
     }
     /// The `n`th country out from home on one side. All eight come by in every eight, and none
     /// is like the ones beside it.

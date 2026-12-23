@@ -1,0 +1,15 @@
+// Which piece of music may begin where, and how long the game is silent after one.
+// silence: seconds, from and to, on the title screen, on the land and under the ground.
+// pieces: the page in assets/music, and its places (`Place` in src/audio/director.rs). The first piece
+// for the title screen opens the game. Give every place where one stays for long two pieces or more,
+// because none is ever played twice in a row. `tune`: five notes that go with all of it, as a root (0 is C)
+// and half tones above it. The Call and other chimes use them while it plays.
+(
+    silence: (title: (60, 100), land: (140, 320), under: (160, 340)),
+    pieces: [
+        (page: "title", places: [Title], tune: (root: 2, scale: (0, 2, 5, 7, 9))),
+        (page: "day", places: [Day, Upper], tune: (root: 0, scale: (0, 2, 4, 7, 9))),
+        (page: "night", places: [Night, Winter, Deep], tune: (root: 1, scale: (0, 2, 4, 7, 9))),
+        (page: "evening", places: [Evening, Fire, Title, Upper, Deep], tune: (root: 7, scale: (0, 2, 4, 7, 9))),
+    ],
+)

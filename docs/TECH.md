@@ -7,14 +7,14 @@
 | macroquad 0.4 | Simple, fast builds | OpenGL on macOS, no multi-target rendering, hard to render without a window |
 | **wgpu 31 + winit 0.30 (chosen)** | Native Metal/Vulkan/DX12, full control of lighting, *renders to PNG without a window* so the game can be tested automatically | More code to own |
 
-Audio goes through our own mixer on cpal 0.18: recorded clips (IMA ADPCM WAVs built into the binary, decoded at startup by `src/audio/adpcm.rs`), ambience loops, and synth voices for magic, chimes and the sparse score.
+Audio goes through our own mixer on cpal 0.18: recorded clips (IMA ADPCM WAVs built into the binary, decoded at startup by `src/audio/adpcm.rs`), ambience loops, and synth voices for magic and chimes. The score is played by a band of our own, some seconds ahead on its own thread (`src/audio/score.rs`), and reaches the mixer through a lock-free ring.
 
 ## Structure
 - `sim/`: the whole game, no graphics or audio. Fixed 60 Hz, deterministic, unit tested. Plain vectors of structs, no ECS: entity counts are in the hundreds.
 - `gfx/`: renderer, procedural atlas, lighting, scene drawing, particles.
-- `audio/`: recorded clips, ambience, synth voices, reverb and the sparse score.
+- `audio/`: recorded clips, ambience, synth voices, reverb, and the score with the director that decides which piece plays when.
 - `ui/`: immediate-mode widgets, HUD, panels.
-- `app.rs`: window, input, screens. `shot.rs`: headless scenarios that write PNGs.
+- `app.rs`: window, input, screens. `shot.rs`: headless scenarios that write PNGs, and WAVs of what a player hears.
 - `assets/data/*.ron`: tiles, items, recipes, creatures, traits, goals, events, biomes. Embedded in the binary and validated by tests.
 
 The sim talks outwards only through a queue of `Fx` events; the client talks inwards only through an `Input` struct and `Command`s.
@@ -27,7 +27,7 @@ The sim talks outwards only through a queue of `Fx` events; the client talks inw
 5. Bloom chain, then everything is put together at window resolution, each picture with the rest of its own offset. Grade, Hush desaturation.
 6. UI at native resolution.
 
-The land behind is painted by code (`gfx/vista.rs`): five strips of 2048 pixels for each country and three of clouds, on a thread of its own, in well under a second each. `assets/data/sky.ron` holds the light of every hour.
+The land behind is painted by code (`gfx/vista.rs` and `gfx/vista/`). Dice set by the seed, the land and the stretch draw a plan: which horizon, which rock, which trees, where water runs. The plan is then painted as five strips of 2048 by 320 pixels, and the sky gets three strips of clouds. That happens on a thread of its own, in about a third of a second for each strip. What was painted waits packed for the next time. `assets/data/sky.ron` holds the light of every hour. The menus show the same land in small (`gfx/glimpse.rs`).
 
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
