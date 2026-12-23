@@ -125,17 +125,19 @@ impl Site {
             (l - 1..=r + 1).flat_map(|xx| (y - TALL..=y).map(move |yy| (xx, yy))).collect();
         clear.extend((l..=r).map(|xx| (xx, y - TALL - 1)).chain(inside(y + 1)));
         let clear = clear.into_iter().map(|p| (p, Step::Clear)).collect();
-        // Footings where the hill falls away, from the bottom up.
-        let foot = [y + 3, y + 2].into_iter().flat_map(|yy| (l..=r).map(move |xx| (xx, yy)));
-        let foot = foot.map(|p| (p, Step::Put(self.wall))).collect();
+        // Footings where the hill falls away. The lower course first, or nobody could get at it.
+        let foot = |yy: i32| (l..=r).map(|xx| ((xx, yy), Step::Put(self.wall))).collect();
         let floor = (l..=r)
             .map(|xx| ((xx, y + 1), Step::Put(if xx == l || xx == r { self.wall } else { item::PLANKS })))
             .collect();
-        let back = rows.rev().flat_map(inside).map(|p| (p, Step::Back(item::PLANKS))).collect();
+        // Behind the doors as well. A door is a thin thing: with the open sky behind it the whole
+        // end of the house looks as if it stood on a post.
+        let behind = rows.rev().flat_map(inside).chain([(l, y), (r, y)]);
+        let back = behind.map(|p| (p, Step::Back(item::PLANKS))).collect();
         let walls =
             [y - 2, y - 1].into_iter().flat_map(|yy| [(l, yy), (r, yy)]).map(|p| (p, Step::Put(self.wall)));
         let roof = (l..=r).map(|xx| ((xx, y - TALL), Step::Put(item::PLANKS))).collect();
-        let mut v = vec![clear, foot, floor, back, walls.collect(), roof];
+        let mut v = vec![clear, foot(y + 3), foot(y + 2), floor, back, walls.collect(), roof];
         if self.gable {
             v.push((l + 1..r).map(|xx| ((xx, y - TALL - 1), Step::Put(item::PLANKS))).collect());
         }
@@ -451,10 +453,15 @@ impl Game {
         (c.0 - hx).abs() + homes / 2
     }
 
-    /// Done, or a footing nobody can get at: a hollow shut in under the floor needs none.
+    /// Done, or a footing nobody can get at: a hollow shut in under the floor needs none. One that
+    /// shows the sky does, whatever lies on it, as long as there is a side to reach it from.
     fn step_done(&self, s: &Site, p: P, st: Step) -> bool {
-        let shut = !s.dug && p.1 > s.at.1 + 1 && self.world.solid(p.0, p.1 - 1);
-        shut || is_done(&self.world, p, st)
+        let w = &self.world;
+        let shut = |p: P| {
+            let round = [(p.0 - 1, p.1), (p.0 + 1, p.1), (p.0, p.1 + 1)];
+            w.solid(p.0, p.1 - 1) && (w.wall(p.0, p.1) != 0 || round.iter().all(|q| w.solid(q.0, q.1)))
+        };
+        !s.dug && p.1 > s.at.1 + 1 && shut(p) || is_done(w, p, st)
     }
 
     /// Marks out what is next on the site, or finishes it.
@@ -868,6 +875,98 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Where a finished room is not whole: a hole in the shell between its roof and the hill it
+    /// stands on, an end without its door, an open tile with nothing behind it.
+    fn gaps(w: &World, s: &Site) -> Vec<(P, &'static str)> {
+        let ((x, y), l, r) = (s.at, s.at.0 - 1, s.at.0 + s.w);
+        let mut out = vec![];
+        let doors = if s.dug { vec![if s.side < 0 { l } else { r }] } else { vec![l, r] };
+        for xx in l..=r {
+            for yy in y - TALL..=y + 4 {
+                let (t, inside) = (w.get(xx, yy), (x..r).contains(&xx) && (y - TALL + 1..=y).contains(&yy));
+                let door = yy == y && doors.contains(&xx);
+                let solid = tile_def(t).solid && !matches!(t, tile::DOOR | tile::DOOR_OPEN);
+                if door && !matches!(t, tile::DOOR | tile::DOOR_OPEN) {
+                    out.push(((xx, yy), "no door"));
+                } else if !inside && !door && !solid && (yy <= y + 1 || w.wall(xx, yy) == 0) {
+                    out.push(((xx, yy), if yy > y { "hangs" } else { "hole" }));
+                }
+                if (inside || door) && w.wall(xx, yy) == 0 {
+                    out.push(((xx, yy), "nothing behind"));
+                }
+            }
+        }
+        out
+    }
+
+    /// Does what a site asks for the way it gets done in a colony, only always the last thing of a
+    /// phase first: whoever comes takes what is nearest to them.
+    fn raise_backwards(g: &mut Game, s: &Site) {
+        for _ in 0..400 {
+            let phases = s.phases();
+            let left = |ph: &&Vec<(P, Step)>| ph.iter().any(|(p, st)| !g.step_done(s, *p, *st));
+            let Some(ph) = phases.iter().find(left) else { return };
+            let &(p, st) = ph.iter().rfind(|(p, st)| !g.step_done(s, *p, *st)).unwrap();
+            let tile_of = |it: ItemId| item_def(it).tile.unwrap();
+            match st {
+                Step::Clear => g.world.put(p.0, p.1, tile::AIR),
+                Step::Put(it) => g.world.put(p.0, p.1, tile_of(it)),
+                Step::Back(it) => g.world.put_wall(p.0, p.1, tile_of(it)),
+            }
+        }
+        panic!("never done: {s:?}");
+    }
+
+    /// Walls from the ground to the roof, a door at each end, something behind every open tile
+    /// and behind the doors, and firm ground or a footing below. On a slope as well.
+    #[test]
+    fn a_home_of_theirs_has_no_gaps() {
+        let (mut houses, mut slopes, mut dug) = (0, 0, 0);
+        for seed in 1..=8 {
+            let mut g = Game::new(seed);
+            g.kin.clear();
+            g.mobs.clear();
+            g.reach_now();
+            let (hx, hy) = g.world.hearth;
+            let mut sites: Vec<Site> = g.survey_sites().1.into_iter().collect();
+            let kind = if sites.is_empty() { continue } else { sites[0].clone() };
+            sites.retain(|s| s.dug);
+            for x in (hx - 80..hx + 80).step_by(12) {
+                let s = Site {
+                    at: (x, hy),
+                    dug: false,
+                    side: 1,
+                    hall: 0,
+                    w: 6,
+                    beds: 2,
+                    gable: x % 2 == 0,
+                    ..kind.clone()
+                };
+                sites.extend(g.house_fits(s).map(|f| f.1));
+            }
+            for s in sites {
+                let ((x, y), r) = (s.at, s.at.0 + s.w);
+                if s.dug {
+                    dug += 1;
+                } else {
+                    houses += 1;
+                    // Every other one with the hill cut away under one end, the sky behind it.
+                    if houses % 2 == 0 {
+                        slopes += 1;
+                        for p in (r - 2..=r + 1).flat_map(|xx| [(xx, y + 2), (xx, y + 3)]) {
+                            g.world.put(p.0, p.1, tile::AIR);
+                            g.world.put_wall(p.0, p.1, tile::AIR);
+                        }
+                        g.world.put(x + 2, y + 3, tile::AIR);
+                    }
+                }
+                raise_backwards(&mut g, &s);
+                assert_eq!(gaps(&g.world, &s), [], "seed {seed}: {s:?}");
+            }
+        }
+        assert!(houses > 12 && slopes > 5 && dug > 0, "{houses} houses, {slopes} on a slope, {dug} dug");
     }
 
     /// On every kind of land the plan can be built in its own order, makes a real room of the

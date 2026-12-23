@@ -120,6 +120,45 @@ fn bucket(g: &Game, k: &super::kin::Kin) -> &'static str {
     }
 }
 
+/// What somebody is on their way for.
+fn errand(g: &Game, k: &super::kin::Kin) -> String {
+    let duty = k.gear.duty.map_or("", |d| item_def(d).name.as_str());
+    let mark = |p| {
+        let site = g.ext.mind.site.as_ref().is_some_and(|s| s.covers(p));
+        if site {
+            "site"
+        } else if g.ext.mind.plans.contains(&p) {
+            "own plan"
+        } else if g.marks.contains_key(&p) {
+            "mark"
+        } else {
+            duty
+        }
+    };
+    let made = |p| match g.marks.get(&p).map(|m| m.mark) {
+        Some(super::kin::Mark::Build(it)) => item_def(it).name.as_str(),
+        _ => "",
+    };
+    match k.task {
+        Task::Dig(p) => format!("dig {}", mark(p)),
+        Task::Chop(p) => format!("chop {}", mark(p)),
+        Task::Build(p) if mark(p) == "site" => "build site".into(),
+        Task::Build(p) => format!("build {}", made(p)),
+        Task::Cook(j) => format!("make {}", item_def(super::db::db().recipes[j as usize].out).name),
+        Task::Walk | Task::Idle => format!("walk {:?}", k.gear.aid),
+        Task::Rest | Task::Sleep => {
+            format!("rest by {}", if g.situation().evening || g.is_night() { "night" } else { "day" })
+        }
+        Task::Gather(_) => "gather".into(),
+        Task::Fetch(_) => "fetch".into(),
+        Task::Deposit => "deposit".into(),
+        Task::Eat => "eat".into(),
+        Task::Plant(_) => "plant".into(),
+        Task::Chat(_) => "chat".into(),
+        Task::Help(_) => "help".into(),
+    }
+}
+
 /// The map around home, moved and sized by `MX`, `MY`, `MW` and `MH`.
 fn window(g: &Game) -> String {
     let r = |k: &str, d: i32| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
@@ -178,6 +217,9 @@ fn census() {
         let mut last: BTreeMap<u32, &'static str> = BTreeMap::new();
         let mut holds: BTreeMap<(&'static str, &'static str), u32> = BTreeMap::new();
         let (mut awake, mut old_idle) = (0.0f64, 0.0f64);
+        // Every walk: the share of the day, how many there were and how long they were.
+        let mut walks: BTreeMap<String, (f64, u32, usize)> = BTreeMap::new();
+        let mut going: BTreeMap<u32, (Task, Option<super::path::P>)> = BTreeMap::new();
         let roles = |g: &Game| g.kin.iter().filter(|k| k.role == Role::Guard).count();
         let g0 = roles(&g);
         for d in 0..days {
@@ -190,6 +232,17 @@ fn census() {
                 }
                 for k in g.kin.iter().filter(|k| !k.asleep && k.downed <= 0.0) {
                     awake += 1.0;
+                    if k.arrived() {
+                        going.remove(&k.id);
+                    } else {
+                        let e = walks.entry(errand(&g, k)).or_insert((0.0, 0, 0));
+                        e.0 += 1.0;
+                        let now = (k.task, k.route.last().copied());
+                        if going.insert(k.id, now) != Some(now) {
+                            e.1 += 1;
+                            e.2 += k.route.len() - k.step;
+                        }
+                    }
                     let b = bucket(&g, k);
                     *by.entry(b).or_insert(0.0) += 1.0;
                     if idle(k) {
@@ -223,6 +276,14 @@ fn census() {
         let split: Vec<String> = v.iter().map(|(k, n)| format!("{k} {:.1}", n / awake * 100.0)).collect();
         total += old_idle / awake;
         println!("seed {seed}: idle {:.1}%  | {}", old_idle / awake * 100.0, split.join(", "));
+        let mut w: Vec<_> = walks.into_iter().collect();
+        w.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+        let per = f64::from(days) * g.kin.len() as f64;
+        let w = w.iter().take(22).map(|(k, v)| {
+            let (n, long) = (f64::from(v.1) / per, v.2 as f64 / f64::from(v.1));
+            format!("{k} {:.1}% ({n:.1} a day, {long:.0} tiles)", v.0 / awake * 100.0)
+        });
+        println!("   ways: {}", w.collect::<Vec<_>>().join(", "));
         let mut h: Vec<_> = holds.into_iter().collect();
         h.sort_by_key(|x| std::cmp::Reverse(x.1));
         let h = h

@@ -108,27 +108,86 @@ pub fn back(w: &World, way: &[P]) -> Vec<P> {
 pub fn returns(w: &World, a: P, b: P) -> bool {
     back(w, &[a, b]).windows(2).all(|s| step_ok(w, s[0], s[1]))
 }
+// What a search wants to know of a tile, as bits.
+const KNOWN: u8 = 1;
+const OPEN: u8 = 2;
+const HOLDS: u8 = 4;
+const FOOTING: u8 = 8;
+const FLOOR: u8 = 16;
+fn facts(w: &World, (x, y): P) -> u8 {
+    let bit = |on: bool, b: u8| if on { b } else { 0 };
+    let holds = holds(w, x, y);
+    KNOWN
+        | bit(open(w, x, y), OPEN)
+        | bit(holds, HOLDS)
+        | bit(holds || w.solid(x - 1, y + 1) || w.solid(x + 1, y + 1), FOOTING)
+        | bit(floor(w, x, y), FLOOR)
+}
+/// The land as one search sees it. Every tile is asked about a dozen times by its neighbours, and
+/// in the open air each time again all the way down, so what was seen is kept: one square of land
+/// that moves along, a tile further off taking the place of the one it falls on.
+struct Sight<'a> {
+    w: &'a World,
+    avoid: &'a [P],
+    seen: std::cell::RefCell<Vec<(P, u8, i32)>>,
+}
+/// Side of that square, a power of two.
+const SIGHT: i32 = 64;
+impl Sight<'_> {
+    fn at(&self, p: P) -> (u8, i32) {
+        let k = ((p.0 & (SIGHT - 1)) + (p.1 & (SIGHT - 1)) * SIGHT) as usize;
+        let mut v = self.seen.borrow_mut();
+        if v[k].0 != p || v[k].1 == 0 {
+            v[k] = (p, facts(self.w, p), self.dread(p));
+        }
+        (v[k].1, v[k].2)
+    }
+    fn look(&self, p: P) -> u8 {
+        self.at(p).0
+    }
+    fn open(&self, x: i32, y: i32) -> bool {
+        self.look((x, y)) & OPEN != 0
+    }
+    fn holds(&self, x: i32, y: i32) -> bool {
+        self.look((x, y)) & HOLDS != 0
+    }
+    fn footing(&self, x: i32, y: i32) -> bool {
+        self.look((x, y)) & FOOTING != 0
+    }
+    /// Room given to creatures: the closer, the dearer.
+    fn dread(&self, q: P) -> i32 {
+        let near = |a: &P| (AVOID_R - (a.0 - q.0).abs().max((a.1 - q.1).abs())).max(0) * AVOID_COST;
+        self.avoid.iter().map(near).sum()
+    }
+    /// Free-fall tiles below `q` before something can be held. Short drops are fine; long ones are
+    /// how people break legs, so routes avoid them when there is a wall to climb down instead.
+    fn drop_below(&self, q: P) -> i32 {
+        (0..12).take_while(|d| self.look((q.0, q.1 + d)) & (OPEN | FOOTING) == OPEN).count() as i32
+    }
+}
 /// Jumps from a floor over a gap of one to three tiles, landing up to one higher or two lower.
 /// Only looked for where the very next tile has no floor, so plain ground costs nothing extra.
-fn jumps(w: &World, p: P, out: &mut Vec<(P, i32)>) {
-    if !floor(w, p.0, p.1) || !open(w, p.0, p.1 - 1) {
+fn jumps(w: &World, look: &impl Fn(P) -> u8, p: P, out: &mut Vec<(P, i32)>) {
+    let open = |x: i32, y: i32| look((x, y)) & OPEN != 0;
+    let floor = |x: i32, y: i32| look((x, y)) & FLOOR != 0;
+    if !floor(p.0, p.1) || !open(p.0, p.1 - 1) {
         return;
     }
     for s in [-1, 1] {
         let next = (p.0 + s, p.1);
-        if !open(w, next.0, next.1) || floor(w, next.0, next.1) {
+        if !open(next.0, next.1) || floor(next.0, next.1) {
             continue;
         }
         for d in 2..=4 {
             for dy in -1..=2 {
                 let q = (p.0 + s * d, p.1 + dy);
-                if !open(w, q.0, q.1) || !floor(w, q.0, q.1) || lava(w, q.0, q.1) {
+                if !open(q.0, q.1) || !floor(q.0, q.1) || lava(w, q.0, q.1) {
                     continue;
                 }
                 let (top, bot) = (p.1.min(q.1) - 1, p.1.max(q.1));
                 // Down onto a ledge under a roof is no jump: they would come down on that roof.
-                let clear = (p.1..=q.1).all(|r| open(w, q.0, r));
-                if clear && (1..d).all(|k| (top..=bot).all(|r| open(w, p.0 + s * k, r))) {
+                let clear = (p.1..=q.1).all(|r| open(q.0, r));
+                if clear && (1..d).all(|k| (top..=bot).all(|r| open(p.0 + s * k, r))) {
                     out.push((q, 10 * d + 4 + if dy < 0 { 6 } else { 0 }));
                 }
             }
@@ -266,7 +325,7 @@ pub fn steps(w: &World, p: P, out: &mut Vec<P>) {
     let held = footing(w, p.0, p.1);
     let firm = holds(w, p.0, p.1);
     let mut leaps = vec![];
-    jumps(w, p, &mut leaps);
+    jumps(w, &|q| facts(w, q), p, &mut leaps);
     out.extend(leaps.into_iter().map(|l| l.0));
     for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, -1), (-1, -1), (1, 1), (-1, 1)] {
         let q = (p.0 + dx, p.1 + dy);
@@ -292,18 +351,15 @@ pub fn steps(w: &World, p: P, out: &mut Vec<P>) {
     }
 }
 
-/// Free-fall tiles below `q` before something can be held. Short drops are fine; long ones are
-/// how people break legs, so routes avoid them when there is a wall to climb down instead.
-fn drop_below(w: &World, q: P) -> i32 {
-    (0..12).take_while(|d| open(w, q.0, q.1 + d) && !footing(w, q.0, q.1 + d)).count() as i32
-}
-
 /// A* over tiles, with hops, platforms to lay and blocks to dig as the rules allow.
 #[allow(clippy::too_many_lines)] // one A* loop; split up it would only pass its state around
 pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool) -> bool) -> Option<Laid> {
+    let far = ((i32::MIN, i32::MIN), 0, 0);
+    let seen = std::cell::RefCell::new(vec![far; (SIGHT * SIGHT) as usize]);
+    let sight = Sight { w, avoid: rules.avoid, seen };
     let h = |p: P| ((p.0 - toward.0).abs() + (p.1 - toward.1).abs()) * 10;
     let mut heap = BinaryHeap::from([(Reverse(h(from)), from)]);
-    let mut best: HashMap<P, (i32, P), Fast> = HashMap::default();
+    let mut best: HashMap<P, (i32, P), Fast> = HashMap::with_capacity_and_hasher(1024, Fast::default());
     best.insert(from, (0, from));
     // Tiles reached by standing on a platform still to be laid, and where it goes.
     let mut via: HashMap<P, P, Fast> = HashMap::default();
@@ -311,7 +367,7 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
     let mut leaps: Vec<(P, i32)> = Vec::with_capacity(8);
     // A tile is passable if it is open, or if it may be dug (at a price).
     let pass = |x: i32, y: i32| -> Option<i32> {
-        if open(w, x, y) {
+        if sight.open(x, y) {
             Some(0)
         } else if World::inside(x, y) {
             rules.dig.and_then(|d| d((x, y)))
@@ -319,20 +375,17 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             None
         }
     };
-    // Room given to creatures: the closer, the dearer.
-    let wary = |q: P| -> i32 {
-        rules
-            .avoid
-            .iter()
-            .map(|a| (AVOID_R - (a.0 - q.0).abs().max((a.1 - q.1).abs())).max(0) * AVOID_COST)
-            .sum()
-    };
+    let wary = |q: P| sight.at(q).1;
     let done = |seen: usize| {
         if let Some(c) = rules.spent {
             c.set(c.get() + seen as u64);
         }
     };
-    while let Some((_, p)) = heap.pop() {
+    while let Some((Reverse(f), p)) = heap.pop() {
+        // Come upon by a shorter way since it was put here: that one has been looked at already.
+        if f > best[&p].0 + h(p) {
+            continue;
+        }
         let laid = via.get(&p).copied();
         if goal(p, laid.is_some()) {
             done(seen);
@@ -351,17 +404,17 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             break;
         }
         let g = best[&p].0;
-        let held = laid.is_some() || footing(w, p.0, p.1);
-        let firm = laid.is_some() || holds(w, p.0, p.1);
+        let held = laid.is_some() || sight.footing(p.0, p.1);
+        let firm = laid.is_some() || sight.holds(p.0, p.1);
         // Hops first: over a gap, or up onto a one-tile ledge without climbing its face.
         leaps.clear();
-        jumps(w, p, &mut leaps);
-        if floor(w, p.0, p.1) && open(w, p.0, p.1 - 1) {
+        jumps(w, &|q| sight.look(q), p, &mut leaps);
+        if sight.look(p) & FLOOR != 0 && sight.open(p.0, p.1 - 1) {
             for s in [-1, 1] {
                 let q = (p.0 + s, p.1 - 1);
                 if w.solid(q.0, p.1)
                     && w.get(q.0, p.1) != tile::DOOR
-                    && open(w, q.0, q.1)
+                    && sight.open(q.0, q.1)
                     && !lava(w, q.0, q.1)
                 {
                     leaps.push((q, 16));
@@ -391,10 +444,11 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             for (dx, dy) in [(1, 0), (-1, 0), (0, -1)] {
                 let q = (p.0 + dx, p.1 + dy);
                 let b = (q.0, q.1 + 1);
-                if !open(w, q.0, q.1) || w.get(q.0, q.1) == tile::DOOR || footing(w, q.0, q.1) && dy < 0 {
+                if !sight.open(q.0, q.1) || w.get(q.0, q.1) == tile::DOOR || sight.footing(q.0, q.1) && dy < 0
+                {
                     continue;
                 }
-                if dy == 0 && holds(w, q.0, q.1) {
+                if dy == 0 && sight.holds(q.0, q.1) {
                     continue;
                 }
                 let hold =
@@ -421,7 +475,7 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             }
             let diagonal = dx != 0 && dy != 0;
             // Never cut corners through rock, dug or not.
-            if diagonal && !(open(w, p.0 + dx, p.1) && open(w, p.0, p.1 + dy)) {
+            if diagonal && !(sight.open(p.0 + dx, p.1) && sight.open(p.0, p.1 + dy)) {
                 continue;
             }
             if diagonal && extra > 0 {
@@ -436,15 +490,15 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
                 continue;
             }
             // Without footing you only go down.
-            if !held && dy != 1 || dy < 0 && !footing(w, q.0, q.1) {
+            if !held && dy != 1 || dy < 0 && !sight.footing(q.0, q.1) {
                 continue;
             }
             // From a platform still to be laid it is a step back up as well, if there is a hold.
-            if rules.both && !(if laid.is_some() { holds(w, q.0, q.1) } else { returns(w, p, q) }) {
+            if rules.both && !(if laid.is_some() { sight.holds(q.0, q.1) } else { returns(w, p, q) }) {
                 continue;
             }
             // Nobody strolls on air from one corner hold to the next.
-            if !firm && dy == 0 && !holds(w, q.0, q.1) {
+            if !firm && dy == 0 && !sight.holds(q.0, q.1) {
                 continue;
             }
             let floor = w.solid(q.0, q.1 + 1);
@@ -453,8 +507,8 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
                 cost += 12; // climbing is slower than walking
             }
             // Stepping off an edge into a long fall.
-            if dy >= 0 && held && !footing(w, q.0, q.1) {
-                let fall = drop_below(w, q);
+            if dy >= 0 && held && !sight.footing(q.0, q.1) {
+                let fall = sight.drop_below(q);
                 if fall > 5 {
                     cost += (fall - 5) * 80;
                 }
@@ -489,6 +543,25 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// What a search remembers of a tile is what the land says, also where two tiles share a place
+    /// in its memory.
+    #[test]
+    fn a_search_sees_the_land_as_it_is() {
+        let g = crate::sim::game::Game::new(5);
+        let (w, (hx, hy)) = (&g.world, g.world.hearth);
+        let seen = std::cell::RefCell::new(vec![((i32::MIN, i32::MIN), 0, 0); (SIGHT * SIGHT) as usize]);
+        let sight = Sight { w, avoid: &[(hx, hy)], seen };
+        for _ in 0..2 {
+            for (x, y) in (hy - 40..hy + 60).flat_map(|y| (hx - 100..hx + 100).map(move |x| (x, y))) {
+                assert_eq!(sight.open(x, y), open(w, x, y));
+                assert_eq!(sight.holds(x, y), holds(w, x, y));
+                assert_eq!(sight.footing(x, y), footing(w, x, y));
+                assert_eq!(sight.look((x, y)) & FLOOR != 0, floor(w, x, y));
+                assert_eq!(sight.at((x, y)).1 > 0, (x - hx).abs().max((y - hy).abs()) < AVOID_R);
+            }
+        }
+    }
+
     #[test]
     fn climbs_shafts_and_respects_solid_rock() {
         let mut w = World::empty(1);

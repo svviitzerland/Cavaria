@@ -1434,6 +1434,28 @@ fn debug_colony_tasks() {
     );
 }
 
+/// However many think, no tick takes longer than a player would notice. Counted in route tiles, so
+/// it comes out the same on every machine.
+#[test]
+fn forty_kin_think_within_their_budget() {
+    let mut g = village(2);
+    g.next_tide = 9999;
+    let (hx, hy) = g.world.hearth;
+    while g.kin.len() < 40 {
+        g.spawn_kin(vec2(hx as f32 + (g.kin.len() % 9) as f32 - 4.0, hy as f32));
+    }
+    g.stores.add(item::BREAD, 2000);
+    let mut worst = 0;
+    for _ in 0..13_000 {
+        let before = g.ext.brain.nodes.get();
+        g.step(&Input::default());
+        g.fx.clear();
+        worst = worst.max(g.ext.brain.nodes.get() - before);
+    }
+    println!("{worst} route tiles in the worst tick");
+    assert!(worst <= super::brain::CAP * 5 / 4, "{worst} route tiles in one tick");
+}
+
 /// Times the whole simulation with a large colony: `KIN=30 DAYS=2 cargo test --release
 /// bench_kin -- --ignored --nocapture`. Prints ticks per second, milliseconds per tick at the
 /// median, the 99th centile and the worst, and the route tiles searched per tick and second.
@@ -1441,49 +1463,56 @@ fn debug_colony_tasks() {
 #[ignore = "a manual benchmark"]
 fn bench_kin_thinking() {
     let var = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
-    for n in [20, 40] {
-        let n = var("KIN", 0).max(n) as usize;
-        let mut g = village(var("SEED", 2));
-        g.next_tide = 9999;
-        let (hx, hy) = g.world.hearth;
-        while g.kin.len() < n {
-            let at = vec2(hx as f32 + (g.kin.len() % 9) as f32 - 4.0, hy as f32);
-            g.spawn_kin(at);
-        }
-        g.stores.add(item::BREAD, 2000);
-        let ticks = (var("DAYS", 2) as f32 * super::game::DAY_SECS / DT) as usize;
-        let mut times = Vec::with_capacity(ticks);
-        let mut nodes = Vec::with_capacity(ticks);
-        let start = std::time::Instant::now();
-        for d in 0..ticks {
-            if d % (super::game::DAY_SECS / DT) as usize == 0 {
-                let y = hy + 1 + (d / 3600) as i32 * 2;
-                g.command(Cmd::Mark(super::game::MarkKind::Dig, (hx + 18, y), (hx + 20, y + 2)));
+    let crews = if var("KIN", 0) > 0 { vec![var("KIN", 0) as usize] } else { vec![20, 40] };
+    for n in crews {
+        let day = (super::game::DAY_SECS / DT) as usize;
+        let ticks = var("DAYS", 2) as usize * day;
+        // The same days three times over, and of each tick the quickest: what else the machine does
+        // meanwhile is no thinking of theirs.
+        let mut times = vec![f64::MAX; ticks];
+        let mut nodes = vec![0u64; ticks];
+        let mut last = None;
+        for _ in 0..3 {
+            let mut g = village(var("SEED", 2));
+            g.next_tide = 9999;
+            let (hx, hy) = g.world.hearth;
+            while g.kin.len() < n {
+                let at = vec2(hx as f32 + (g.kin.len() % 9) as f32 - 4.0, hy as f32);
+                g.spawn_kin(at);
             }
-            let before = g.ext.brain.nodes.get();
-            let t = std::time::Instant::now();
-            g.step(&Input::default());
-            times.push(t.elapsed().as_secs_f64() * 1000.0);
-            nodes.push(g.ext.brain.nodes.get() - before);
-            g.fx.clear();
+            g.stores.add(item::BREAD, 2000);
+            for d in 0..ticks {
+                if d % day == 0 {
+                    let y = hy + 1 + (d / 3600) as i32 * 2;
+                    g.command(Cmd::Mark(super::game::MarkKind::Dig, (hx + 18, y), (hx + 20, y + 2)));
+                }
+                let before = g.ext.brain.nodes.get();
+                let t = std::time::Instant::now();
+                g.step(&Input::default());
+                let ms = t.elapsed().as_secs_f64() * 1000.0;
+                nodes[d] = g.ext.brain.nodes.get() - before;
+                times[d] = times[d].min(ms);
+                g.fx.clear();
+            }
+            last = Some(g);
         }
-        let secs = start.elapsed().as_secs_f64();
+        let g = last.unwrap();
+        let over = |ms: f64| times.iter().filter(|t| **t > ms).count();
+        let (four, eight) = (over(4.0), over(8.0));
+        let all: f64 = times.iter().sum();
         times.sort_by(f64::total_cmp);
         let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
         let game_secs = ticks as f64 * f64::from(DT);
         let total: u64 = nodes.iter().sum();
         let b = &g.ext.brain;
         println!(
-            "{} Kin: {:.0} ticks/s; ms per tick p50 {:.3} p99 {:.3} max {:.3}; route tiles {:.0}/tick avg, {} worst, {:.0}/s; \
-             thinks {:.1}/s, waited {} times; {} Kin left",
-            n,
-            ticks as f64 / secs,
+            "{n} Kin: {:.0} ticks/s; ms per tick p50 {:.3} p99 {:.3} max {:.3}, {four} over 4 and {eight} over 8; route tiles {:.0}/tick avg, {} worst; thinks {:.1}/s, waited {} times; {} Kin left",
+            ticks as f64 / all * 1000.0,
             at(0.5),
             at(0.99),
             at(1.0),
             total as f64 / ticks as f64,
             nodes.iter().max().unwrap_or(&0),
-            total as f64 / game_secs,
             b.thinks as f64 / game_secs,
             b.waits,
             g.kin.len()

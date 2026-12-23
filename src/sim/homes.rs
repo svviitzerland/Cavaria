@@ -4,7 +4,6 @@
 //! The first campfire (`world.hearth`, kept under its old name in saves) is where a colony
 //! starts, not its one centre. A Kin's home is their bed once it stands in a real room; until
 //! then it is a campfire: the first one, or another they are at or pass on the way there.
-use super::db::tile;
 use super::game::Game;
 use super::path::P;
 use super::rooms::Kind;
@@ -23,19 +22,23 @@ fn dist(a: P, b: P) -> i32 {
 impl Game {
     /// Campfires in the land that is loaded, the first one included.
     pub fn campfires(&self) -> Vec<P> {
-        let mut v = self.world.find_all(tile::CAMPFIRE);
+        let mut v = self.world.campfires().to_vec();
         v.push(self.world.hearth);
         v
     }
+    /// The campfire that costs least, by a price of the caller.
+    fn cheapest_fire(&self, price: impl Fn(P) -> i32) -> P {
+        let hearth = self.world.hearth;
+        self.world.campfires().iter().copied().chain([hearth]).min_by_key(|c| price(*c)).unwrap_or(hearth)
+    }
     /// The campfire nearest to a spot.
     pub fn campfire_near(&self, from: P) -> P {
-        self.campfires().into_iter().min_by_key(|c| dist(*c, from)).unwrap_or(self.world.hearth)
+        self.cheapest_fire(|c| dist(c, from))
     }
     /// The fire someone without a room goes to from a spot. The first one is home, so another is
     /// only as good as it is close by or on the way there. Half its distance from home counts too.
     pub fn camp_of(&self, from: P) -> P {
-        let home = self.world.hearth;
-        self.campfires().into_iter().min_by_key(|c| 2 * dist(*c, from) + dist(*c, home)).unwrap_or(home)
+        self.cheapest_fire(|c| 2 * dist(c, from) + dist(c, self.world.hearth))
     }
 
     /// Where Kin `i` belongs: their bed if it is in a room, else the fire they camp at.
@@ -120,10 +123,24 @@ impl Game {
 mod tests {
     use super::*;
     use crate::sim::body::DT;
+    use crate::sim::db::tile;
     use crate::sim::kin::Task;
     use crate::sim::path;
     use crate::sim::player::Input;
     use glam::vec2;
+
+    /// The campfires are kept in a list, which has to notice when one comes or goes.
+    #[test]
+    fn a_new_campfire_is_home_at_once_and_a_lost_one_no_more() {
+        let mut g = Game::new(3);
+        let home = g.world.hearth;
+        let (camp, from) = ((home.0 + 80, home.1), (home.0 + 90, home.1));
+        assert_eq!(g.campfire_near(from), home);
+        g.world.put(camp.0, camp.1, tile::CAMPFIRE);
+        assert_eq!(g.campfire_near(from), camp);
+        g.world.put(camp.0, camp.1, tile::AIR);
+        assert_eq!(g.campfire_near(from), home);
+    }
 
     #[test]
     fn the_nearest_storeroom_is_the_door_to_the_stores() {

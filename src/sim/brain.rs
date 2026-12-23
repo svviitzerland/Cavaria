@@ -47,17 +47,24 @@ pub const BUSY_FOR: u64 = 360;
 const STRIKE_HOLD: u64 = 120;
 /// Most platforms one way may need, and how far a search for one may look.
 const MAX_LAY: u32 = 24;
-const LAY_SEARCH: usize = 4000;
-/// Route tiles the Kin may search in one tick, all of them together. A tile costs about a
-/// microsecond, so this keeps a tick's thinking near a few milliseconds even with thirty Kin.
-/// Whoever would go over waits a tick.
-pub const BUDGET: u64 = 6000;
+const LAY_SEARCH: usize = 1500;
+/// Route tiles the Kin may search in one tick before nobody else starts to think. A tile costs
+/// one to two microseconds, so together with the ceiling below a tick's thinking stays well under
+/// what a player would see, even with forty Kin. Whoever would go over waits a tick.
+pub const BUDGET: u64 = 800;
 /// The hard ceiling: one think may search this many route tiles, and a tick's thinking stops
 /// here too. A Kin cut short thinks again next tick from a fresh ceiling, skipping the spots
 /// it already found out of reach, so it gets further each time.
-pub const CAP: u64 = 2 * BUDGET;
-/// Thinks in a row cut short before one is let run to the end, so nobody waits for ever.
+pub const CAP: u64 = 3200;
+/// Thinks in a row cut short before one gets more room. After twice as many they make do with what
+/// came of it, so nobody waits for ever.
 pub const CUTS: u8 = 3;
+/// The most tiles looked at for one way. Further than that they go by the ways everyone knows.
+const LOOK: usize = 2000;
+/// The most tiles looked at for a way to ore behind the rock of a tunnel, and for a way out
+/// through rock.
+const BEHIND: usize = 1000;
+const DIG_SEARCH: usize = 1500;
 /// Dark floors remembered from the routes Kin walk, to be lit.
 const TRAIL: usize = 12;
 
@@ -854,18 +861,23 @@ impl Game {
     /// way to stand beside it.
     fn dig_way(&self, i: usize, from: P, p: P) -> Option<(P, Vec<P>)> {
         let w = &self.world;
+        // The rules are many, and every block is asked about from all sides: once is enough.
+        let asked: std::cell::RefCell<std::collections::HashMap<P, Option<i32>, path::Fast>> =
+            std::cell::RefCell::default();
         let cost = |q: P| {
-            let d = tile_def(w.get(q.0, q.1));
-            let plain = d.ore || matches!(d.item, Some(item::STONE | item::DIRT | item::CLAY));
-            let ok = plain && self.may_dig(q, None, false).is_ok();
-            (ok && d.power(self.kin_tool(i, d.tool)).1).then(|| 30 + (d.hard * 10.0) as i32)
+            *asked.borrow_mut().entry(q).or_insert_with(|| {
+                let d = tile_def(w.get(q.0, q.1));
+                let plain = d.ore || matches!(d.item, Some(item::STONE | item::DIRT | item::CLAY));
+                let ok = plain && self.may_dig(q, None, false).is_ok();
+                (ok && d.power(self.kin_tool(i, d.tool)).1).then(|| 30 + (d.hard * 10.0) as i32)
+            })
         };
         let near = |q: P| (q.0 - p.0).abs() + (q.1 - p.1).abs() == 1 && path::footing(w, q.0, q.1);
-        if !self.room(3000) {
+        if !self.room(BEHIND) {
             return None;
         }
         let rules = path::Rules {
-            max: 3000,
+            max: BEHIND,
             dig: Some(&cost),
             spent: Some(&self.ext.brain.nodes),
             ..Default::default()
@@ -933,6 +945,10 @@ impl Game {
         for (n, p) in far.iter().enumerate() {
             if n < 2 && self.build_beside(i, from, *p) {
                 return true;
+            }
+            // Refused for this tick's budget says nothing about the way there.
+            if self.ext.brain.cut.get() {
+                return false;
             }
             self.skip(*p);
         }
@@ -1293,7 +1309,7 @@ impl Game {
         goal: impl Fn(&Game, P, bool) -> bool,
     ) -> bool {
         let have = self.platforms().min(MAX_LAY);
-        if have == 0 {
+        if have == 0 || !self.room(LAY_SEARCH) {
             return false;
         }
         let w = &self.world;
@@ -1533,7 +1549,12 @@ impl Game {
         }
         let w = &self.world;
         // Only through the mountain's own rock and earth: never through what people built.
-        let cost = |p: P| {
+        if !self.room(DIG_SEARCH) {
+            return false;
+        }
+        let asked: std::cell::RefCell<std::collections::HashMap<P, Option<i32>, path::Fast>> =
+            std::cell::RefCell::default();
+        let price = |p: P| {
             let d = tile_def(w.get(p.0, p.1));
             let (pw, ok) = d.power(self.kin_tool(i, d.tool));
             let wet =
@@ -1542,9 +1563,10 @@ impl Game {
             (ok && !wet && !theirs && d.loose != super::db::Loose::Sand)
                 .then(|| 20 + (d.hard / pw * 10.0) as i32)
         };
+        let cost = |p: P| *asked.borrow_mut().entry(p).or_insert_with(|| price(p));
         let goal = |p: P| (p.0 - to.0).abs() <= 2 && (p.1 - to.1).abs() <= 2;
         let rules = path::Rules {
-            max: 6000,
+            max: DIG_SEARCH,
             dig: Some(&cost),
             spent: Some(&self.ext.brain.nodes),
             ..Default::default()
@@ -1579,6 +1601,7 @@ impl Game {
         if let Some(v) = known.filter(|v| v.len() as i32 <= away * 2) {
             return Some(v);
         }
+        let max = max.min(LOOK);
         if !self.room(max) {
             return None;
         }

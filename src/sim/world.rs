@@ -288,6 +288,9 @@ pub struct World {
     /// Chunks whose ground changed, and regions newly in memory, since the rooms were last looked
     /// at (rooms.rs). Ordered, so the rooms come out the same on every machine.
     pub edits: BTreeSet<(i32, i32)>,
+    /// The campfires in the loaded ground. Looked for when somebody asks, forgotten when one comes
+    /// or goes: everybody asks where home is many times a second.
+    fires: std::sync::OnceLock<Vec<(i32, i32)>>,
     pub fresh: Vec<Rk>,
     /// This moment of the year (season.rs). Never saved: it follows from the day.
     pub now: super::season::Now,
@@ -379,6 +382,7 @@ impl World {
             toppled: vec![],
             dirty: None,
             edits: BTreeSet::new(),
+            fires: std::sync::OnceLock::new(),
             fresh: vec![],
             now: super::season::Now::default(),
             thawed: BTreeSet::new(),
@@ -429,6 +433,7 @@ impl World {
         self.ready.iter().copied().collect()
     }
     pub fn insert(&mut self, k: Rk, g: Region) {
+        self.fires = std::sync::OnceLock::new();
         let (r, b) = k;
         if self.ready.is_empty() {
             self.hot.clear();
@@ -619,6 +624,7 @@ impl World {
         }
     }
     pub fn take_region(&mut self, (r, b): Rk) -> Option<Region> {
+        self.fires = std::sync::OnceLock::new();
         let c = self.hot.get_mut((r - self.base) as usize)?;
         let g = c.bands.get_mut((b - c.base) as usize)?.take().map(|g| *g);
         // A column holds no more than it must: somebody may be a long way down it.
@@ -720,6 +726,10 @@ impl World {
             }
         }
     }
+    /// The campfires in the ground that is loaded.
+    pub fn campfires(&self) -> &[(i32, i32)] {
+        self.fires.get_or_init(|| self.find_all(tile::CAMPFIRE))
+    }
     /// Every loaded tile of a kind.
     pub fn find_all(&self, t: TileId) -> Vec<(i32, i32)> {
         let mut v = vec![];
@@ -795,6 +805,9 @@ impl World {
             let held = std::mem::take(&mut g.meta[i]);
             self.touch(x, y);
             if was != t {
+                if [was, t].contains(&tile::CAMPFIRE) {
+                    self.fires = std::sync::OnceLock::new();
+                }
                 self.edits.insert((x.div_euclid(CHUNK), y.div_euclid(CHUNK)));
             }
             // Ice is the water it was made of, whatever becomes of it (ice.rs).
@@ -1240,6 +1253,7 @@ impl World {
             }
         }
         self.edits.insert((c.cx, c.cy));
+        self.fires = std::sync::OnceLock::new();
         true
     }
 }

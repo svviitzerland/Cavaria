@@ -796,7 +796,8 @@ impl Game {
                 let b = &mut self.ext.brain;
                 let now = b.nodes.get();
                 b.limit = if k.gear.cuts >= super::brain::CUTS {
-                    None
+                    // Put off again and again: a little more room.
+                    Some(b.tick_nodes + super::brain::CAP * 5 / 4)
                 } else if k.gear.due || now == b.tick_nodes {
                     Some(now + super::brain::CAP)
                 } else {
@@ -812,7 +813,7 @@ impl Game {
                 self.ext.brain.limit = None;
                 // A search was refused: what came of it may be second best, so think again.
                 let k = &mut self.kin[i];
-                if self.ext.brain.cut.get() {
+                if self.ext.brain.cut.get() && k.gear.cuts < 2 * super::brain::CUTS {
                     k.reset_task();
                     k.gear.due = true;
                     k.gear.cuts += 1;
@@ -1217,9 +1218,13 @@ impl Game {
         let inside = |p: P| room.as_ref().is_none_or(|t| t.binary_search(&p).is_ok());
         let (rx, ry) = if room.is_some() { (6, 3) } else { (2, 2) };
         let w = &self.world;
-        let r = self.way(from, goal, 9000, |p| {
+        // Off every known way, and the last thought ended at the ceiling: the plain way was looked
+        // for then, so now it is the turn of platforms and picks.
+        let tried = self.kin[i].gear.cuts > 0 && !self.ext.brain.reach.has(from);
+        let near = |p: P| {
             (p.0 - goal.0).abs() <= rx && (p.1 - goal.1).abs() <= ry && inside(p) && path::spot(w, p.0, p.1)
-        });
+        };
+        let r = if tried { None } else { self.way(from, goal, 9000, near) };
         if let Some(r) = r {
             self.kin[i].gear.lost = 0;
             self.kin[i].think(thought);
