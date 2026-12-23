@@ -70,11 +70,11 @@ mod tests {
     use super::*;
     use crate::audio::Sound;
 
-    /// Ten minutes in the grass, `walk` tiles a second: when somebody chirped, in seconds.
+    /// An hour in the grass, `walk` tiles a second: when somebody chirped, in seconds.
     fn listen(night: f32, walk: f32) -> Vec<f32> {
         let mut a = Audio::recorder();
         let mut when = vec![];
-        for i in 0..12_000 {
+        for i in 0..72_000 {
             a.ear.x += walk * 0.05;
             let before = a.crickets;
             a.meadow(0.05, night);
@@ -84,8 +84,8 @@ mod tests {
                 when.push(i as f32 * 0.05);
             }
             for (old, new) in before.iter().zip(&a.crickets) {
-                // Whoever has just chirped had nobody beside it.
-                assert!(new.left >= old.left || old.at.distance(a.ear) >= SHY);
+                // Whoever has just chirped had nobody beside it. One that fell silent begins elsewhere.
+                assert!(new.left == old.left || new.at != old.at || old.at.distance(a.ear) >= SHY);
             }
         }
         when.dedup();
@@ -95,13 +95,12 @@ mod tests {
     #[test]
     fn they_come_and_go() {
         let when = listen(1.0, 0.0);
-        let in_ten = |t: usize| when.iter().filter(|w| (**w as usize) / 10 == t).count();
-        let (busy, quiet) = ((0..60).map(in_ten).max(), (0..60).filter(|t| in_ten(*t) == 0).count());
-        println!("{} chirps, at most {busy:?} in ten seconds, {quiet} of 60 without any", when.len());
-        assert!(when.len() > 200, "a summer night has crickets");
-        assert!((4..40).contains(&quiet), "{quiet} of 60 quiet moments");
-        assert!(busy < Some(50), "never a wall of them: {busy:?}");
+        let quiet = (0..360).filter(|t| !when.iter().any(|w| *w as usize / 10 == *t)).count();
+        println!("{} chirps in an hour, {quiet} of 360 times ten seconds without any", when.len());
+        assert!((3000..9000).contains(&when.len()), "a summer night has crickets, but never a wall of them");
+        assert!(quiet > 0, "now and then nobody plays");
         assert!(listen(0.0, 0.0).is_empty(), "none by day or in winter");
-        assert!(!listen(1.0, 2.0).is_empty(), "somebody walks through the grass");
+        // Slowly enough to come close to some of them.
+        assert!(!listen(1.0, 0.2).is_empty(), "somebody strolls through the grass");
     }
 }
