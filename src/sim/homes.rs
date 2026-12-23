@@ -3,7 +3,7 @@
 //!
 //! The first campfire (`world.hearth`, kept under its old name in saves) is where a colony
 //! starts, not its one centre. A Kin's home is their bed once it stands in a real room; until
-//! then it is the campfire nearest to them.
+//! then it is a campfire: the first one, or another they are at or pass on the way there.
 use super::db::tile;
 use super::game::Game;
 use super::path::P;
@@ -31,13 +31,19 @@ impl Game {
     pub fn campfire_near(&self, from: P) -> P {
         self.campfires().into_iter().min_by_key(|c| dist(*c, from)).unwrap_or(self.world.hearth)
     }
+    /// The fire someone without a room goes to from a spot. The first one is home, so another is
+    /// only as good as it is close by or on the way there. Half its distance from home counts too.
+    pub fn camp_of(&self, from: P) -> P {
+        let home = self.world.hearth;
+        self.campfires().into_iter().min_by_key(|c| 2 * dist(*c, from) + dist(*c, home)).unwrap_or(home)
+    }
 
-    /// Where Kin `i` belongs: their bed if it is in a room, else the campfire nearest to them.
+    /// Where Kin `i` belongs: their bed if it is in a room, else the fire they camp at.
     pub fn home_of(&self, i: usize) -> P {
         let k = &self.kin[i];
         match k.bed.filter(|b| self.is_home(*b)) {
             Some(b) => b,
-            None => self.campfire_near(k.tile()),
+            None => self.camp_of(k.tile()),
         }
     }
     /// Is a spot at Kin `i`'s home: in the room of their bed, or by their campfire?
@@ -115,6 +121,7 @@ mod tests {
     use super::*;
     use crate::sim::body::DT;
     use crate::sim::kin::Task;
+    use crate::sim::path;
     use crate::sim::player::Input;
     use glam::vec2;
 
@@ -176,6 +183,27 @@ mod tests {
         let here = g.kin[0].tile();
         assert!(g.at_home(0, here), "{here:?} is at home in the room by {bed:?}");
         assert!(g.ext.rooms.at(here).is_some(), "{here:?} is inside the room");
+    }
+
+    /// A fire left behind far out is no reason to walk away from home at night.
+    #[test]
+    fn nobody_walks_away_from_home_to_sleep() {
+        let mut g = Game::new(7);
+        g.kin.truncate(1);
+        let (hx, hy) = g.world.hearth;
+        let ground = |x: i32| (x, g.world.surface_at(x) - 1);
+        let (from, old) = (ground(hx + 40), ground(hx + 66));
+        assert!([from, old].iter().all(|p| path::spot(&g.world, p.0, p.1)), "level ground");
+        g.world.put(old.0, old.1, tile::CAMPFIRE);
+        g.kin[0].bed = None;
+        g.kin[0].body.pos = vec2(from.0 as f32 + 0.5, from.1 as f32 + 1.0);
+        assert_eq!(g.campfire_near(from), old, "the old fire is the nearest");
+        assert!(g.go_to_bed(0, from), "a way to bed");
+        let goal = *g.kin[0].route.last().expect("a way to bed");
+        assert!((goal.0 - hx).abs() <= 6 && (goal.1 - hy).abs() <= 3, "{goal:?} is not at home, {hx} {hy}");
+        // Out there by its light, it is good enough.
+        assert_eq!(g.camp_of((old.0 - 5, old.1)), old);
+        assert_eq!(g.camp_of((old.0 + 8, old.1)), old);
     }
 
     #[test]

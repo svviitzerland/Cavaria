@@ -45,7 +45,7 @@ pub struct Frame {
     pub far: Backdrop,
     /// What the year has made of every land.
     pub year: Looks,
-    /// life: where the tip of the steered person's rod is this frame, in pixels.
+    /// life: where the tip of the rod drawn last is, in pixels.
     pub(super) rod_tip: Option<Vec2>,
     /// The ice on the water.
     ice: Sheets,
@@ -945,7 +945,15 @@ impl Frame {
         for k in &g.kin {
             let moving = k.step < k.route.len();
             let pose = fx.visit(k.id).and_then(|v| arrival::pose(v, moving, fx.flashes));
-            let _ = self.kin(k, at, fx, g, k.body.shown(ov.between) * PX, pose, fx.fig(k.id), None);
+            let feet = k.body.shown(ov.between);
+            self.rod_tip = None;
+            let _ = self.kin(k, at, fx, g, feet * PX, pose, fx.fig(k.id), None);
+            // Another player with a line out.
+            if let Some(c) = g.ext.casts.iter().find(|c| c.who == k.id)
+                && let Some(l) = fx.life.lines.iter().find(|l| l.0 == k.id)
+            {
+                self.fishing_line(g, at, c, feet, &l.2);
+            }
         }
         // Folk of the other clans: drawn like the Kin, with a sash in their clan's colour.
         for (k, c) in g.ext.clans.people() {
@@ -966,7 +974,9 @@ impl Frame {
         if g.player.dead <= 0.0 && !ov.hide_player {
             self.rod_tip = None;
             self.player(g, at, fx, player);
-            self.fishing_line(g, at, player);
+            if let Some(c) = g.own_cast() {
+                self.fishing_line(g, at, &c, player, &fx.life.hooked);
+            }
         }
         for m in &g.mobs {
             if m.hidden() {
@@ -1314,6 +1324,8 @@ impl Frame {
             None
         } else if let Some(s) = steer {
             s.held
+        } else if let Some(c) = g.ext.casts.iter().find(|c| c.who == k.id) {
+            Some(c.rod)
         } else if tap.is_some() {
             Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER })
         } else if fighting {
@@ -1555,9 +1567,7 @@ impl Frame {
                         let swing = (time * 2.1).sin() * 0.1 + ph.sin() * m * 0.25 + k.body.vel.x * 0.04;
                         super::angling::dangle(r.out, at, tip, swing);
                     }
-                    if steer.is_some() {
-                        self.rod_tip = Some(tip);
-                    }
+                    self.rod_tip = Some(tip);
                 }
                 Some(s) => {
                     let base = if hold == Hold::Bow { 0.0 } else { f32::from(s.h) * 0.5 - 5.0 };
@@ -1608,6 +1618,9 @@ impl Frame {
                 Role::Helper => ("k_knit", accent),
                 _ => ("k_hardhat", hat_col),
             },
+            float: matches!(life.prop, super::acts::Prop::Rod(_))
+                .then(|| super::angling::ahead(&g.world, feet / PX, f32::from(k.facing)))
+                .flatten(),
         };
         super::acts::hold(&mut r, at, life.prop, &props);
         if act.food {

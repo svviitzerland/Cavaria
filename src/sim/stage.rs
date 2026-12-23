@@ -17,6 +17,7 @@ use super::kin::{SKILLS, Task, Trait};
 use super::life::{Dice, Tired};
 use super::path::{self, P};
 use super::rng::hash2;
+use super::world::FULL;
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -323,6 +324,12 @@ pub struct Stage {
 const GAP: f32 = 29.0;
 /// Seconds of peace before anyone is in the mood.
 const SETTLE: u64 = 12 * 60;
+/// How far from home they go to fish, in tiles. The pond near home lies within it (waters.rs).
+const STROLL: i32 = 130;
+/// Tiles looked at for the way there. Over plain land it takes a few hundred.
+const WALK: usize = 2000;
+/// Tiles of water worth a line.
+const POOL: usize = 24;
 
 impl Game {
     /// Is this person in a scene that has begun?
@@ -432,7 +439,8 @@ impl Game {
         let crowd = (6.0 / self.kin.len().max(1) as f32).clamp(0.65, 1.3);
         let d = self.ext.life.dice();
         let long = if d.chance(0.14) { 2.4 } else { 1.0 };
-        GAP * d.range(0.55, 1.65)
+        // Never so short that two scenes run into each other in a big village in the evening.
+        GAP * d.range(0.65, 1.55)
             * long
             * crowd
             * if evening { 0.75 } else { 1.0 }
@@ -766,8 +774,12 @@ impl Game {
         for (w, j) in cast.iter().enumerate() {
             let from = self.kin[*j].tile();
             let x = (feet.x + sc.slot(w) * f32::from(dir)).floor() as i32;
-            let far = sc.kind == Kind::Shore || sc.kind == Kind::Grief;
-            let Some(r) = self.way(from, (x, at.1), if far { 5000 } else { 700 }, |p| p == (x, at.1)) else {
+            let far = match sc.kind {
+                Kind::Shore => WALK,
+                Kind::Grief => 5000,
+                _ => 700,
+            };
+            let Some(r) = self.way(from, (x, at.1), far, |p| p == (x, at.1)) else {
                 return false;
             };
             ways.push(r);
@@ -882,30 +894,41 @@ impl Game {
             .position(|m| m.def().ai == Ai::Graze && m.hp > 0.0 && m.body.center().distance(at) < 7.0)
     }
 
-    /// Where to fish from near home, looked up once a day.
+    /// Where to fish from near home, looked up once a day, and again when the water there has frozen.
     fn bank(&mut self) -> Option<(P, i8)> {
         if let Some((day, at)) = self.ext.life.stage.shore
             && day == self.day
+            && at.is_none_or(|(p, side)| self.casts(p, side.into()))
         {
             return at;
         }
-        let (hx, _) = self.world.hearth;
         let w = &self.world;
-        let wet = |x: i32, y: i32| {
-            let (a, lava) = w.liquid(x, y);
-            a > 120 && !lava
+        let hx = w.hearth.0;
+        // The nearest water on either side of home, if there is a way to it.
+        let first = |way: i32| {
+            (0..STROLL).map(|d| hx + d * way).find_map(|x| {
+                let dry = |y: &i32| path::open(w, x, *y) && path::spot(w, x, *y);
+                let y = (-3..=3).map(|d| w.surface_at(x) + d).find(dry)?;
+                let side = [1, -1].into_iter().find(|s| self.casts((x, y), *s))?;
+                Some(((x, y), side as i8))
+            })
         };
-        let at = (0..120).map(|d| hx + if d % 2 == 0 { d / 2 } else { -d / 2 }).find_map(|x| {
-            let y = (-3..=3).map(|d| w.surface_at(x) + d).find(|y| path::spot(w, x, *y))?;
-            let side = [1, -1].into_iter().find(|s| {
-                (1..=4).any(|y1| wet(x + s * 2, y + y1) && wet(x + s * 3, y + y1))
-                    && !w.solid(x + s, y)
-                    && !w.solid(x + s * 2, y)
-            })?;
-            (!wet(x, y)).then_some(((x, y), side as i8))
-        });
+        let mut banks: Vec<(P, i8)> = [1, -1].into_iter().filter_map(first).collect();
+        banks.sort_by_key(|b| (b.0.0 - hx).abs());
+        let at = banks.into_iter().find(|b| path::find(w, w.hearth, b.0, WALK, |p| p == b.0).is_some());
         self.ext.life.stage.shore = Some((self.day, at));
         at
+    }
+    /// Is there open water to cast into from `at`, towards `side`? A puddle is none, nor is ice.
+    fn casts(&self, (x, y): P, side: i32) -> bool {
+        let w = &self.world;
+        let full = |x: i32, y: i32| matches!(w.liquid(x, y), (a, false) if a >= FULL / 2);
+        // What a float meets first on its way down.
+        let meets = |x: i32| (0..=4).map(|d| y + d).find(|y| w.solid(x, *y) || full(x, *y));
+        let open = |d: i32| meets(x + side * d).filter(|y| !w.solid(x + side * d, *y));
+        !w.solid(x + side, y)
+            && open(2).is_some()
+            && open(3).is_some_and(|y| self.pool_size(x + side * 3, y, false, POOL) >= POOL)
     }
 
     /// The scene has ended as it should: whatever comes of it, comes.
@@ -1166,6 +1189,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every new world has a pond near home, and in summer the Kin know a dry place by it with open
+    /// water in front, if there is a way to it. Where it stays frozen nobody casts a line onto the
+    /// ice, and in winter nowhere.
+    #[test]
+    fn the_kin_find_the_pond_near_home() {
+        use crate::sim::fishing::surface;
+        use crate::sim::ice::is_ice;
+        let mut open = 0;
+        for seed in 1..=12 {
+            let mut g = Game::new(seed);
+            g.keep_world();
+            g.set_date(9.4);
+            let hx = g.world.hearth.0;
+            let pond = g.world.waters_near(hx - 100, hx + 100)[0];
+            if is_ice(g.world.get(pond.x, pond.level)) {
+                assert_eq!(g.bank(), None, "seed {seed}: a line on the ice");
+                continue;
+            }
+            let Some((at, side)) = g.bank() else {
+                // Some homes have a chasm between them and the pond.
+                let w = &g.world;
+                let banks =
+                    [pond.x - pond.half - 2, pond.x + pond.half + 2].map(|x| (x, w.surface_at(x) - 1));
+                let way = banks.iter().any(|b| path::find(w, w.hearth, *b, 20_000, |p| p == *b).is_some());
+                assert!(!way, "seed {seed}: no place to fish from at {pond:?}");
+                continue;
+            };
+            open += 1;
+            let x = at.0 as f32 + 0.5 + 2.0 * f32::from(side);
+            let top = surface(&g.world, vec2(x, at.1 as f32)).map(|y| y - at.1 as f32);
+            assert!(top.is_some_and(|y| (0.9..5.0).contains(&y)), "seed {seed}: water {top:?} under {at:?}");
+            let stand = path::open(&g.world, at.0, at.1) && path::spot(&g.world, at.0, at.1);
+            assert!(stand, "seed {seed}: {at:?} is no place to stand");
+            let from = g.kin[0].tile();
+            assert!(
+                g.way(from, at, WALK, |p| p == at).is_some(),
+                "seed {seed}: no way from {from:?} to {at:?}"
+            );
+            g.set_date(21.3);
+            assert_eq!(g.bank(), None, "seed {seed}: a line on the ice in winter");
+        }
+        assert!(open >= 5, "only {open} open ponds");
     }
 
     /// Weeks of quiet life: many different scenes, no short repeats, none in danger, and gaps

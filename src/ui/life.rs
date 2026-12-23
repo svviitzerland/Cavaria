@@ -8,7 +8,7 @@ use crate::gfx::camera::Camera;
 use crate::gfx::renderer::Look;
 use crate::sim::asks::{Ask, At, Want};
 use crate::sim::db::{ItemId, item_def};
-use crate::sim::fishing::{Mood, kilos};
+use crate::sim::fishing::{Mood, kilos, surface};
 use crate::sim::game::Game;
 use crate::sim::kin::Kin;
 use crate::sim::life::{Tired, grade};
@@ -128,8 +128,8 @@ fn slim(p: &mut Pen, r: Rect, k: f32, c: Rgb) {
 }
 
 /// The fight: how tight the line is over your head with your arms under it, and at the fish what
-/// strength it has left and what to do about it.
-fn fight(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2) {
+/// strength it has left. The first few times, words say what to do about it as well.
+fn fight(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, tips: bool) {
     let Some(l) = g.ext.nature.line else { return };
     let Some(f) = l.fight else { return };
     let me = cam.to_screen(g.player.body.pos - vec2(0.0, 2.3), win) / p.s;
@@ -141,14 +141,19 @@ fn fight(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2) {
     p.fill(rect(r.x + w * 0.85, r.y - 2.0, 2.0, r.h + 4.0), [255, 120, 96, 255]);
     let tired = if f.arms < 0.3 { [240, 140, 110] } else { [226, 200, 160] };
     slim(p, rect(r.x, r.y + 17.0, w, 5.0), f.arms, tired);
-    let mut at = cam.to_screen(l.bobber, win) / p.s;
+    // Over the fish and over the water it is in.
+    let top = surface(&g.world, l.bobber).map_or(l.bobber.y, |y| y.min(l.bobber.y));
+    let mut at = cam.to_screen(vec2(l.bobber.x, top), win) / p.s;
     // A long run may leave the screen: what to do about it stays on.
     at.x = at.x.clamp(60.0, (win.x / p.s - 60.0).max(60.0));
     at.y = at.y.clamp(100.0, (win.y / p.s - 20.0).max(100.0));
-    let up = if f.mood == Mood::Jump { 74.0 } else { 58.0 };
+    let up = if f.mood == Mood::Jump { 66.0 } else { 44.0 };
     let r = rect((at.x - 40.0).round(), (at.y - up).round(), 80.0, 6.0);
     let c = [[150, 206, 236], [255, 196, 110], [255, 132, 96]][usize::from(f.size().min(2))];
     slim(p, r, f.sta, c);
+    if !tips {
+        return;
+    }
     let next = f.warns();
     let tip = next.unwrap_or(f.mood).tip();
     let tip = match next.unwrap_or(f.mood) {
@@ -191,7 +196,7 @@ pub fn overlay(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, life: &Life, take
     if g.player.dead > 0.0 {
         return;
     }
-    fight(p, g, cam, win);
+    fight(p, g, cam, win, life.tips);
     if let Some(b) = &life.catch {
         catch(p, b, g, cam, win);
     }

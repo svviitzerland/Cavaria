@@ -6,6 +6,7 @@
 //! side has. Deltas are taken against it without acknowledgements.
 use crate::sim::db::Buff;
 use crate::sim::game::{Drop, Fx, Game};
+use crate::sim::guests::Cast;
 use crate::sim::kin::{Kin, Task};
 use crate::sim::mobs::{Mob, Shot, ShotKind};
 use crate::sim::nature::Line;
@@ -462,6 +463,8 @@ pub struct Tick {
     pub trees: Option<Vec<Falling>>,
     /// Their own fishing line and whether it floats, when it changed.
     pub line: Option<(Option<Line>, bool)>,
+    /// The rods and lines of the other players in sight, when one of them changed.
+    pub casts: Option<Vec<Cast>>,
 }
 impl Tick {
     /// Nothing but the clock: worth sending only as a sign of life.
@@ -480,6 +483,7 @@ impl Tick {
             && self.cracks.is_none()
             && self.trees.is_none()
             && self.line.is_none()
+            && self.casts.is_none()
     }
 }
 
@@ -514,6 +518,9 @@ pub struct Sent {
     pub line: (Option<Line>, bool),
     /// Tick the line was last sent.
     line_at: u64,
+    /// The rods and lines of others, and the tick they were last sent.
+    casts: Vec<Cast>,
+    casts_at: u64,
 }
 
 impl Sent {
@@ -629,6 +636,14 @@ impl Sent {
             self.line = line;
             self.line_at = g.tick;
             t.line = Some(line);
+        }
+        let casts: Vec<Cast> = g.ext.casts.iter().filter(|c| near.contains(&c.who)).cloned().collect();
+        let old = g.tick >= self.casts_at + 30;
+        let same = casts.len() == self.casts.len();
+        if !same || casts.iter().zip(&self.casts).any(|(a, b)| !a.follows(b, old)) {
+            self.casts.clone_from(&casts);
+            self.casts_at = g.tick;
+            t.casts = Some(casts);
         }
         t
     }

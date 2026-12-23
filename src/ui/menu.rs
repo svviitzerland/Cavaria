@@ -24,6 +24,9 @@ pub struct Settings {
     pub player: String,
     /// Key prompts that teach while playing.
     pub hints: bool,
+    /// Say what to do about a big fish, whatever the number of fights so far. The first few always do.
+    pub fishing_tips: bool,
+    pub fights: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -39,6 +42,8 @@ impl Default for Settings {
             fps: false,
             player: String::new(),
             hints: true,
+            fishing_tips: false,
+            fights: 0,
         }
     }
 }
@@ -748,7 +753,7 @@ pub fn draw(
             if !title {
                 p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
             }
-            let f = rect((cx - 320.0).round(), (p.h * 0.5 - 280.0).round(), 640.0, 560.0);
+            let f = rect((cx - 320.0).round(), (p.h * 0.5 - 296.0).round(), 640.0, 592.0);
             p.frame(f);
             p.centered(cx, f.y + 18.0, 40.0, "Settings", [255, 214, 130, 255]);
             let mut ch = false;
@@ -784,6 +789,7 @@ pub fn draw(
                 ("Fullscreen", &mut set.fullscreen),
                 ("Frame rate", &mut set.fps),
                 ("Hints while playing", &mut set.hints),
+                ("Always show fishing tips", &mut set.fishing_tips),
             ] {
                 ch |= p.toggle(rect(x, y, w, 26.0), l, v);
                 y += 32.0;

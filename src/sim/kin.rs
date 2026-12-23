@@ -956,8 +956,8 @@ impl Game {
     }
 
     pub(super) fn go_to_bed(&mut self, i: usize, from: P) -> bool {
-        // No bed: around the nearest campfire, as in the first days.
-        let fire = self.campfire_near(from);
+        // No bed: around a campfire, as in the first days.
+        let fire = self.camp_of(from);
         let bed = self.claim_bed(i);
         let goal = bed.unwrap_or((fire.0 - 4 + (self.kin[i].id % 9) as i32, fire.1));
         let near = if bed.is_some() { 0 } else { 2 };

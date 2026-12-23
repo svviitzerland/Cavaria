@@ -64,6 +64,8 @@ struct Prep {
 
 /// The loading screen stays at least this long, so it reads as a moment and not a flicker.
 const LOAD_MIN: f32 = 0.9;
+/// In so many fights with big fish words say what to do.
+const TOLD: u32 = 3;
 
 pub struct Client {
     /// Presses seen on frames where the world did not step yet; kept for the next step.
@@ -787,6 +789,14 @@ impl Client {
                 self.audio.pose(c, at, id);
             }
         }
+        // The first big fish are told in words, after that they speak for themselves.
+        if std::mem::take(&mut self.fx.life.hooked.fresh) {
+            self.settings.fights += 1;
+            if self.save_enabled {
+                self.settings.save();
+            }
+        }
+        self.fx.life.tips = self.settings.fishing_tips || self.settings.fights <= TOLD;
         for f in std::mem::take(&mut self.game.fx) {
             if self.menus.is_empty() {
                 self.audio.handle(&f);

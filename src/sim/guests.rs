@@ -6,10 +6,10 @@
 //! out afterwards. Everything the one Lantern can do, a guest can do the same way, checked by the
 //! same code. What runs once a tick for the whole world (creatures, Kin, weather) still looks at
 //! the first Lantern only; see docs/DECISIONS.md.
-use super::db::ItemKind;
-use super::db::db;
+use super::db::{ItemId, ItemKind, db, item_def};
 use super::game::{Cmd, Fx, Game, MarkKind, Sfx};
 use super::kin::{Kin, Task};
+use super::nature::Line;
 use super::player::{Input, Player};
 use glam::vec2;
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ pub struct Guest {
     pub player: Player,
     /// Their own fishing line, which `Nature` holds while their turn runs.
     #[serde(skip)]
-    pub line: Option<super::nature::Line>,
+    pub line: Option<Line>,
     #[serde(skip)]
     pub floating: bool,
     #[serde(skip)]
@@ -357,13 +357,54 @@ impl Game {
         let others: Vec<Kin> = self.ext.guests.iter().filter_map(steered_kin).collect();
         self.kin.extend(others);
         let guests = std::mem::take(&mut self.ext.guests);
+        let cast = |g: &Guest| Cast::of(g.me.as_ref()?.id, &g.player, g.line, g.floating);
+        self.ext.casts = guests.iter().filter_map(cast).collect();
         let out = f(self);
+        self.ext.casts.clear();
         self.ext.guests = guests;
         self.kin.truncate(n);
         if let Some(i) = guest {
             self.swap_guest(i);
         }
         out
+    }
+}
+
+/// The rod in the hands of someone who plays and their line, for every screen that shows them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cast {
+    /// The Kin they steer.
+    pub who: u32,
+    pub rod: ItemId,
+    /// The line if it is out, and whether it floats.
+    pub line: Option<Line>,
+    pub floats: bool,
+}
+impl Cast {
+    fn of(who: u32, p: &Player, line: Option<Line>, floats: bool) -> Option<Cast> {
+        let rod = p.held().map(|s| s.id).filter(|id| matches!(item_def(*id).kind, ItemKind::Rod(_)))?;
+        (p.dead <= 0.0).then_some(Cast { who, rod, line, floats })
+    }
+    /// Can a screen that was sent `o` go on from it alone? It lets a float ride and a fish fight by
+    /// itself, and only needs the fish's changes of mind and, when `o` is `old`, a word to stay true.
+    pub fn follows(&self, o: &Cast, old: bool) -> bool {
+        let stage = |l: &Line| (l.wait < 0.0, l.wait < 1.8);
+        let lines = match (&self.line, &o.line) {
+            (Some(a), Some(b)) => match (&a.fight, &b.fight) {
+                (Some(x), Some(y)) => !old && (x.n, x.bolts, x.help) == (y.n, y.bolts, y.help),
+                (None, None) => self.floats && stage(a) == stage(b),
+                _ => false,
+            },
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        lines && (self.who, self.rod, self.floats) == (o.who, o.rod, o.floats)
+    }
+}
+impl Game {
+    /// The rod in the hands of whoever sits at this screen.
+    pub fn own_cast(&self) -> Option<Cast> {
+        let who = self.ext.me.as_ref().map_or(0, |k| k.id);
+        Cast::of(who, &self.player, self.ext.nature.line, self.ext.nature.floating)
     }
 }
 
@@ -390,7 +431,7 @@ fn steered_kin(g: &Guest) -> Option<Kin> {
 /// What a steered person is busy with, told the way a Kin's task is, so others see them dig,
 /// chop or build.
 fn doing(p: &Player) -> Task {
-    let held = p.held().map(|s| &super::db::item_def(s.id).kind);
+    let held = p.held().map(|s| &item_def(s.id).kind);
     if p.swing <= 0.0 || p.dead > 0.0 {
         return if p.body.vel.x.abs() > 1.0 { Task::Walk } else { Task::Idle };
     }

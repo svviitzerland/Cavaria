@@ -1,7 +1,7 @@
 //! Kin life caught frame by frame: `cavaria shot life:<what> out.png 7 480x300` writes
 //! `out-0.png`, `out-1.png`... What: `scene:<name>` for any row of scenes.ron, `ill:<name>` for
 //! any of ails.ron, `tired`, `builds`, `ask`, `flee`, `beast:<name>`, `death:<where>` (surface, ember, glow, bed,
-//! friend, snow), and `rod`, `mood` and `fish` (life/angle.rs). Set `LIFE_ZOOM` for
+//! friend, snow), and `rod`, `mood`, `fish` and `told` (life/angle.rs). Set `LIFE_ZOOM` for
 //! another zoom and `LIFE_FRAMES` for the number of frames.
 mod angle;
 
@@ -304,7 +304,7 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
                 shot(g, s, at + vec2(0.8, -2.2));
             }
         }
-        "rod" | "mood" | "fish" => angle::series(kind, rest, g, s, &mut shot),
+        "rod" | "mood" | "fish" | "told" | "both" => angle::series(kind, rest, g, s, &mut shot),
         _ => {}
     }
 }

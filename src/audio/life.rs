@@ -35,6 +35,91 @@ impl Audio {
             ..d
         };
         match c {
+            Cue::Reel => {
+                self.at(
+                    at,
+                    Voice { wave: Wave::Fm(3.1, 0.9), freq: 1700.0 * j, vol: 0.016, dec: 0.014, ..d },
+                );
+            }
+            // Line torn off the reel: a buzz.
+            Cue::Drag => {
+                let v = Voice {
+                    wave: Wave::Saw,
+                    freq: 196.0 * j,
+                    to: 168.0 * j,
+                    ..breath(0.03, 0.01, 0.09, 3600.0, 0.0)
+                };
+                self.at(at, Voice { hold: 0.17, ..v });
+                self.at(at, Voice { hold: 0.17, ..breath(0.02, 0.01, 0.09, 6500.0, 0.0) });
+            }
+            Cue::Creak => {
+                for i in 0..2 {
+                    let k = i as f32;
+                    let f = self.rng.range(78.0, 104.0);
+                    let v = Voice {
+                        wave: Wave::Saw,
+                        freq: f,
+                        to: f * 1.22,
+                        ..breath(0.05, 0.05, 0.1, 760.0, k * 0.17)
+                    };
+                    self.at(at, Voice { hold: 0.08, ..v });
+                }
+            }
+            Cue::Plunge => {
+                self.at(at, Voice { freq: 156.0 * j, to: 44.0, vol: 0.17, dec: 0.5, ..d });
+                self.at(at, breath(0.07, 0.03, 0.4, 480.0, 0.0));
+            }
+            Cue::Settle => {
+                self.at(at, Voice { freq: 88.0 * j, to: 50.0, vol: 0.15, dec: 0.24, ..d });
+                self.at(at, breath(0.05, 0.04, 0.5, 340.0, 0.05));
+            }
+            Cue::Blub => {
+                for i in 0..3 {
+                    let f = self.rng.range(210.0, 330.0);
+                    let delay = i as f32 * 0.09 + self.rng.range(0.0, 0.05);
+                    self.at(at, Voice { freq: f, to: f * 2.1, vol: 0.045, dec: 0.06, delay, ..d });
+                }
+            }
+            // Something comes up fast from below.
+            Cue::Rush => {
+                self.at(at, breath(0.075, 0.46, 0.1, 1500.0, 0.0));
+                self.at(at, Voice { freq: 96.0 * j, to: 250.0 * j, atk: 0.4, dec: 0.16, vol: 0.06, ..d });
+            }
+            Cue::Slap => {
+                let rate = self.rng.range(1.35, 1.7);
+                self.rec(p, G::Splash, Shot { rate, cut: 7000.0, ..sh(0.34) });
+            }
+            // The pull is gone.
+            Cue::Slack => {
+                self.at(at, hum(640.0, 190.0, 0.05, 0.3, 0.0));
+                self.at(at, breath(0.03, 0.02, 0.24, 2600.0, 0.0));
+            }
+            Cue::Flutter => {
+                for i in 0..3 {
+                    self.at(at, breath(0.022, 0.006, 0.04, 2400.0, i as f32 * 0.075));
+                }
+            }
+            // Out of the water: a sheet of it comes along.
+            Cue::Leap => {
+                self.rec(p, G::Splash, Shot { rate: 0.85, ..sh(0.5) });
+                self.at(at, breath(0.05, 0.02, 0.5, 5200.0, 0.06));
+            }
+            // Something heavy shifts in the mud.
+            Cue::Mutter => {
+                self.at(
+                    at,
+                    Voice {
+                        wave: Wave::Tri,
+                        freq: 62.0 * j,
+                        to: 47.0,
+                        ..breath(0.11, 0.08, 0.4, 420.0, 0.0)
+                    },
+                );
+                self.at(at, Voice { freq: 250.0 * j, to: 480.0 * j, vol: 0.03, dec: 0.07, delay: 0.3, ..d });
+            }
+            Cue::Lap => {
+                self.rec(p, G::Splash, Shot { rate: 0.72, cut: 1300.0, ..sh(0.16) });
+            }
             Cue::Laugh => {
                 for i in 0..4 {
                     let k = i as f32;
@@ -148,6 +233,75 @@ impl Audio {
                     self.at(at, v);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::{Sound, bounce, write_wav};
+    use crate::gfx::signs::Hooked;
+    use crate::sim::body::DT;
+    use crate::sim::fishing::{Fight, Mood, Turned};
+    use glam::vec2;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// A fight is heard: every mood has a sound no other has, and the whole of it stays softer
+    /// than digging.
+    #[test]
+    fn a_fight_is_heard_and_never_loud() {
+        let mut a = Audio::recorder();
+        let mut heard: BTreeMap<u8, BTreeSet<String>> = BTreeMap::new();
+        for seed in 1..=12u32 {
+            let (mut h, mut f) = (Hooked::default(), Fight::new(3, 9.0, 7.0, Vec2::ZERO, seed));
+            f.bank = -1;
+            let mut track = vec![];
+            for n in 0..60 * 40 {
+                f.reel = f.mood != Mood::Jump && f.ten < 0.75;
+                f.lean = match f.mood {
+                    Mood::Run => -f.side,
+                    Mood::Sulk => [1, -1][n / 14 % 2],
+                    _ => 0,
+                };
+                let end = f.step(1.0);
+                if matches!(end, Some(Turned::Landed | Turned::Snapped | Turned::Slipped | Turned::Left)) {
+                    break;
+                }
+                let mut cues = vec![];
+                h.tick(Some(f), vec2(7.0, 0.0), Vec2::ZERO, &mut cues);
+                for (c, at, id) in cues {
+                    if !matches!(c, Cue::Reel) && f.warns().is_none() {
+                        heard.entry(f.mood as u8).or_default().insert(format!("{c:?}"));
+                    }
+                    a.pose(c, at, id);
+                }
+                for mut s in a.log.replace(vec![]).unwrap_or_default() {
+                    match &mut s {
+                        Sound::Tone(v) => v.delay += n as f32 * DT,
+                        Sound::Shot(v) => v.delay += n as f32 * DT,
+                    }
+                    track.push(s);
+                }
+            }
+            let out = bounce(&track, track.iter().map(Sound::delay).fold(0.0, f32::max) + 1.5);
+            if let Ok(dir) = std::env::var("CAVARIA_AUDIO_DUMP") {
+                let path = std::path::Path::new(&dir).join(format!("fight{seed}.wav"));
+                write_wav(&path, &out, 48000).expect("write wav");
+            }
+            let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let rms = (out.iter().map(|v| v * v).sum::<f32>() / out.len() as f32).sqrt();
+            println!("seed {seed}: {} sounds, peak {peak:.3}, rms {rms:.4}", track.len());
+            assert!((0.02..0.7).contains(&peak) && (0.002..0.06).contains(&rms), "{peak} {rms}");
+        }
+        assert_eq!(heard.len(), Mood::ALL.len(), "{heard:?}");
+        for (m, own) in &heard {
+            let others: BTreeSet<&String> = heard.iter().filter(|o| o.0 != m).flat_map(|o| o.1).collect();
+            assert!(
+                own.iter().any(|c| !others.contains(c)),
+                "{:?} has no sound of its own: {heard:?}",
+                Mood::ALL[*m as usize]
+            );
         }
     }
 }
