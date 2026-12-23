@@ -7,6 +7,7 @@ use super::atlas::{Atlas, Spr};
 use super::backdrop::{Backdrop, Sight, around};
 use super::camera::{Camera, PX, level};
 use super::canvas::mix;
+use super::flora::turf::paints;
 use super::fx::Effects;
 use super::ground::Ground;
 use super::ice::Sheets;
@@ -314,6 +315,8 @@ impl Frame {
         let (light, ice) = (std::mem::take(&mut self.light), std::mem::take(&mut self.ice));
         self.grove.tend(&g.world, &g.ext.trees, [x0, y0, x0 + nx, y0 + ny], at.rows());
         self.turf.season = self.year.turf();
+        let sprouts = fx.life.rites.iter().flat_map(|r| r.sprouts(&g.world));
+        self.turf.sprouts = sprouts.filter(|s| paints(s.1)).collect();
         self.turf.tend(&g.world, [x0, y0, x0 + nx, y0 + ny], at.rows(), &mut self.grove.fresh);
         self.tiles(&g.world, at, &light, &ice, (x0, y0, nx, ny), fx.time);
         (self.light, self.ice) = (light, ice);
@@ -598,17 +601,16 @@ impl Frame {
             tile::CART | tile::LIFT | tile::CALLSTONE | tile::LIGHTSTONE => m.min(1),
             _ => h % set.len(),
         };
-        let land = w.climate_at(x) as usize % at.beds.flower.len();
+        let land = w.climate_at(x) as usize % at.saplings.len();
         let s = match t {
             tile::LEAVES => at.leaves[land % 3][h % 4],
             // Every country has its own.
-            tile::FLOWER => at.beds.flower[land][h % 4],
-            tile::SAPLING => at.beds.sapling[land],
+            tile::SAPLING => at.saplings[land],
             _ => set[v.min(set.len() - 1)],
         };
         let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
         let sway = match t {
-            tile::FLOWER | tile::BARLEY | tile::REED | tile::SKYBLOOM => {
+            tile::BARLEY | tile::REED | tile::SKYBLOOM => {
                 (time * (1.6 + self.wind.abs() * 2.0) + x as f32 * 0.7).sin()
                     * (0.07 + self.wind.abs() * 0.08)
                     + self.wind * 0.3
@@ -643,7 +645,7 @@ impl Frame {
 
     fn object(&mut self, w: &World, at: &Atlas, x: i32, y: i32, t: TileId, time: f32) {
         // These are painted with the trees and with the ground they stand on.
-        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP | tile::TALLGRASS | tile::FLOWER) {
+        if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) || paints(t) {
             return;
         }
         let Some((s, c, look)) = self.stands(w, at, (x, y), t, time) else { return };

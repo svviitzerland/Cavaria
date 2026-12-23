@@ -423,15 +423,19 @@ fn paint(t: TileId) -> Option<Canvas> {
         SAND => {
             loose(Earth { lumps: (4, 7), high: 1.5, stones: 0.02, ripples: (11, 0.4), light: 0.6, ..SOIL })
         }
-        SNOW => loose(Earth {
-            lumps: (4, 6),
-            high: 3.2,
-            stones: 0.0,
-            ripples: (9, 0.55),
-            patch: 0.25,
-            light: 0.7,
-            shadow: [88, 124, 186],
-        }),
+        // The inside of a drift, in the blue shade that the bright snow on top of it ends in (`turf.ron`).
+        SNOW => {
+            let e = Earth {
+                lumps: (4, 6),
+                high: 3.2,
+                stones: 0.0,
+                ripples: (9, 0.55),
+                patch: 0.25,
+                light: 0.7,
+                shadow: [88, 124, 186],
+            };
+            earth([165, 188, 225], &e, seed, |_| Mark::default())
+        }
         ASH => loose(Earth { lumps: (5, 9), high: 1.6, stones: 0.05, ripples: (9, 0.5), ..SOIL }),
         CLOUDSTONE => loose(Earth {
             lumps: (5, 6),
