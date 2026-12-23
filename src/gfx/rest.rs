@@ -745,23 +745,24 @@ mod tests {
     }
 
     /// Asleep in a bed the head is on the pillow, whichever way they came to it. On the ground they
-    /// lie the way they were facing from, and nobody lies on their face.
+    /// lie the way they were facing from, and nobody sleeps on their feet.
     #[test]
     fn a_head_belongs_on_the_pillow() {
         let at = Atlas::build();
         let mut k = people()[7].clone();
         k.body.pos = vec2(0.5, 1.0);
+        let feet = k.body.pos * PX;
         for facing in [1, -1] {
             k.facing = facing;
             for bed in [true, false] {
-                let act = Act::default();
                 let mut f = Frame::default();
-                f.sleeper(&at, &k, &act, Vec2::ZERO, bed, 0.0);
+                f.sleeper(&at, &k, &Act::default(), feet, bed, 0.0);
                 // The hat stands behind the head, and is what reaches furthest.
                 let (lo, hi) = f.world.bounds();
-                let left = -lo.x > hi.x + 6.0;
-                assert_eq!(left, bed || facing > 0, "bed {bed}, facing {facing}: {lo} to {hi}");
-                assert!(-lo.y < if bed { 20.0 } else { 13.0 }, "they do not lie: {lo}");
+                let (left, right) = (feet.x - lo.x, hi.x - feet.x);
+                let on_the_left = left > right + 6.0;
+                assert_eq!(on_the_left, bed || facing > 0, "bed {bed}, facing {facing}: {left} and {right}");
+                assert!(left + right > 36.0, "bed {bed}, facing {facing}: only {} wide", left + right);
             }
         }
     }
