@@ -128,6 +128,8 @@ pub struct Hooked {
     pub sign: Sign,
     /// Where the tail is in its beat.
     pub beat: f32,
+    /// How far it is in the water again after a leap, 0 to 1.
+    pub wet: f32,
     /// A new fish has just been hooked.
     pub fresh: bool,
     seed: u32,
@@ -147,6 +149,11 @@ impl Hooked {
         let new = self.was.is_none() || self.seed != f.seed;
         self.sign = if new { sign(&f) } else { self.sign.to(sign(&f), 0.2) };
         self.beat += self.sign.pace * DT;
+        self.wet = match f.mood {
+            Mood::Jump => 0.0,
+            _ if new => 1.0,
+            _ => (self.wet + DT / 0.35).min(1.0),
+        };
         (self.fresh, self.seed) = (self.fresh || new, f.seed);
         let mut say = |c: Cue, p: Vec2| cues.push((c, p, f.seed));
         if f.stalked && !self.stalked {
@@ -372,33 +379,53 @@ mod tests {
         }
     }
 
-    /// Somebody who goes only by the signs, a third of a second behind them, lands big fish.
-    #[test]
-    fn a_big_fish_can_be_landed_by_its_signs_alone() {
-        let mut won = 0;
+    /// Two hundred big fish on the line of somebody who goes by the signs alone, a third of a second behind them,
+    /// or of somebody who only watches the bar and leans one way all the time: `blind`. How many came ashore, and
+    /// how many seconds the middle one took.
+    fn two_hundred(blind: Option<i8>) -> (usize, f32) {
+        let mut secs = vec![];
         for i in 0..200u32 {
             let n = i as usize % data().fish.len();
             let d = &data().fish[n];
             let mut f = Fight::new(n, d.big * 1.4, 7.0, Vec2::ZERO, i * 7919 + 13);
             f.bank = -1;
-            let mut late = std::collections::VecDeque::from(vec![(sign(&f), f.ten); 20]);
-            let end = (0..60 * 120).find_map(|t| {
-                late.push_back((sign(&f), f.ten));
-                let (s, ten) = late.pop_front().unwrap_or_default();
-                let (m, side) = read(&s);
-                f.reel = matches!(m, Mood::Rest | Mood::Turn) || m != Mood::Jump && ten < 0.72;
-                f.lean = match m {
-                    Mood::Run => -side,
-                    Mood::Sulk => [1, -1][t / 14 % 2],
-                    _ => 0,
+            // The signs, whether it is out of the water, and the bar.
+            let mut late = std::collections::VecDeque::from(vec![(sign(&f), false, f.ten); 20]);
+            let end = (0..60 * 240).find_map(|t| {
+                late.push_back((sign(&f), f.mood == Mood::Jump, f.ten));
+                let (s, out, ten) = late.pop_front().unwrap_or_default();
+                let (m, side) = if out { (Mood::Jump, 0) } else { read(&s) };
+                (f.reel, f.lean) = match (blind, m) {
+                    (Some(way), _) => (f.ten < 0.72, way),
+                    (None, Mood::Jump) => (false, 0),
+                    (None, Mood::Rest | Mood::Turn) => (true, 0),
+                    (None, Mood::Run) => (ten < 0.72, -side),
+                    (None, Mood::Sulk) => (ten < 0.72, [1, -1][t / 14 % 2]),
+                    (None, _) => (ten < 0.72, 0),
                 };
                 f.step(1.0).filter(|e| {
                     matches!(e, Turned::Landed | Turned::Snapped | Turned::Slipped | Turned::Left)
                 })
             });
-            won += u32::from(end == Some(Turned::Landed));
+            if end == Some(Turned::Landed) {
+                secs.push(f.t);
+            }
         }
-        println!("{won} of 200 big ones landed by their signs alone");
-        assert!(won > 170, "{won} of 200");
+        secs.sort_by(f32::total_cmp);
+        (secs.len(), secs.get(secs.len() / 2).copied().unwrap_or(0.0))
+    }
+
+    /// Reading the fish pays: the signs are enough to land nine of ten big ones, and without them a third is lost
+    /// or it takes half as long again.
+    #[test]
+    fn a_big_fish_can_be_landed_by_its_signs_alone() {
+        let (won, secs) = two_hundred(None);
+        println!("by the signs {won} of 200 big ones, {secs:.1} s");
+        assert!(won >= 180, "{won} of 200");
+        for way in [-1, 0, 1] {
+            let (blind, slow) = two_hundred(Some(way));
+            println!("by the bar alone, leaning {way}: {blind} of 200, {slow:.1} s");
+            assert!(blind <= 140 || slow > secs * 1.5, "blind is as good: {blind} of 200 in {slow} s");
+        }
     }
 }
