@@ -22,6 +22,10 @@ const UNREACHED_FOR: u64 = 1800;
 const TO_BED: u8 = 1;
 const TO_HOME: u8 = 2;
 const TO_STORES: u8 = 4;
+/// How many dig in the Kin's own mine at a time.
+const MINERS: usize = 2;
+/// Fuller than this nobody eats just because they stand at the larder.
+const PECKISH: f32 = 65.0;
 /// Searches without a way (about ten seconds) before a follower says they cannot reach you.
 const LOST: u16 = 40;
 /// How far a Kin's blow reaches, counted to a beast's hide as a player's is.
@@ -1381,9 +1385,23 @@ impl Game {
         })
     }
 
+    /// How many others are at work in the Kin's own mine, or on their way there.
+    fn at_the_mine(&self, id: u32) -> usize {
+        let Some(m) = self.ext.mind.mine else { return 0 };
+        let near = |p: P| (p.0 - m.at.0).abs() + (p.1 - m.at.1).abs() <= 14;
+        let there = |k: &&Kin| {
+            near(k.tile()) || matches!(k.task, Task::Dig(p) | Task::Build(p) if near(p) && self.side_plan(p))
+        };
+        self.kin.iter().filter(|k| k.id != id && k.downed <= 0.0 && !k.asleep).filter(there).count()
+    }
+
     /// Marks to dig or to build. The Kin's own mine is `side` work, done when nothing else calls.
     pub(super) fn job_mark(&mut self, i: usize, from: P, dig: bool, side: bool) -> bool {
         let id = self.kin[i].id;
+        // There is room for two at the end of a gallery. Nobody else walks all the way there.
+        if side && self.at_the_mine(id) >= MINERS {
+            return false;
+        }
         // A mark is somebody's only while they are at it.
         let held: Vec<P> = self
             .kin
@@ -1921,14 +1939,48 @@ impl Game {
         if landed > 8 {
             self.hurt_kin(i, f32::from(landed - 8) * 6.0, "Fell a long way.");
         }
-        if self.kin[i].gear.aid == super::brain::Aid::Trek && self.kin[i].step.is_multiple_of(3) {
-            self.trail_torch(i);
+        if self.kin[i].gear.aid == super::brain::Aid::Trek {
+            if self.kin[i].step.is_multiple_of(3) {
+                self.trail_torch(i);
+            }
+        } else if self.kin[i].step.is_multiple_of(2) {
+            self.light_in_passing(i);
         }
         if walked {
             let route = std::mem::take(&mut self.kin[i].route);
             self.note_trail(&route);
             self.kin[i].route = route;
         }
+    }
+
+    /// A dark spot right beside the way: a torch goes up in passing, and nobody has to come all
+    /// this way again for it.
+    fn light_in_passing(&mut self, i: usize) {
+        let (from, b) = (self.kin[i].tile(), &self.ext.brain);
+        let near = |p: &P| (p.0 - from.0).abs() <= 2 && (p.1 - from.1).abs() <= 2;
+        let Some(p) = b.dark.iter().chain(&b.trail).copied().find(near) else { return };
+        if self.kin[i].follow || self.stores.get(item::TORCH) == 0 {
+            return;
+        }
+        self.ext.brain.dark.retain(|d| *d != p);
+        self.ext.brain.trail.retain(|d| *d != p);
+        if self.lit(p.0, p.1) || self.site_keeps(p) || !self.can_place(item::TORCH, p.0, p.1, false) {
+            return;
+        }
+        if !self.thrifty() {
+            self.stores.take(item::TORCH, 1);
+        }
+        self.marks.remove(&p);
+        self.put_item(item::TORCH, p.0, p.1, false);
+        self.kin[i].swing = 1.0;
+        self.learn(i, 1, 0.04);
+    }
+
+    /// Do they eat something now that they stand at the larder? A bite in passing saves the way
+    /// back for one later, but only what they can finish.
+    fn fancies_a_bite(&self, i: usize) -> bool {
+        let food = self.kin[i].food;
+        food < PECKISH && self.best_food().is_some_and(|(_, n)| food + n * 11.0 <= 100.0)
     }
 
     fn kin_work(&mut self, i: usize) {
@@ -2193,6 +2245,9 @@ impl Game {
                     self.stores.add(s.id, s.n);
                 }
                 self.kin[i].reset_task();
+                if self.fancies_a_bite(i) {
+                    self.kin[i].go(vec![], Task::Eat);
+                }
             }
             Task::Eat => {
                 if work < 1.5 {

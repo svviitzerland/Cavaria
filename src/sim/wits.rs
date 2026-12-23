@@ -363,6 +363,41 @@ fn a_new_tunnel_leads_back_to_the_known_way() {
     assert!(spent < 400, "{spent} tiles looked at");
 }
 
+/// Less way for the same work: what lies on the way is done in passing.
+#[test]
+fn a_dark_spot_is_lit_in_passing_and_the_larder_visited_once() {
+    let mut g = village(5);
+    calm(&mut g);
+    let (x, y) = hall(&mut g, 1);
+    for c in 0..5 {
+        g.world.put(x + 2 + c * 8, y - 3, tile::AIR);
+    }
+    let dark = (x + 20, y);
+    g.ext.brain.dark = vec![dark];
+    g.kin[0].go((x + 4..=x + 30).map(|xx| (xx, y)).collect(), Task::Walk);
+    for _ in 0..(8.0 / DT) as usize {
+        // Nothing but the walk itself.
+        g.kin[0].wait = 1.0;
+        g.step(&Input::default());
+        g.fx.clear();
+    }
+    assert_eq!(g.world.get(dark.0, dark.1), tile::TORCH, "walked past the dark");
+    // At the larder with their hands full, and fit for a meal later: a bite now, if there is one that is not half wasted.
+    for (food, bite) in [(60.0, true), (95.0, false)] {
+        for it in g.stores.iter().map(|s| s.0).filter(|it| *it != item::BARLEY).collect::<Vec<_>>() {
+            let n = g.stores.get(it);
+            g.stores.take(it, n);
+        }
+        g.stores.add(item::BERRY, 9);
+        g.kin[0].food = food;
+        g.kin[0].pocket(item::STONE, 3);
+        g.kin[0].go(vec![], Task::Deposit);
+        run(&mut g, 1.0);
+        assert_eq!(g.kin[0].task == Task::Eat, bite, "at {food}: {:?}", g.kin[0].task);
+        g.kin[0].reset_task();
+    }
+}
+
 /// Down below they need light, over the hills by day they do not.
 #[test]
 fn without_torches_they_only_go_over_the_hills() {
