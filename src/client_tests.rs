@@ -680,3 +680,30 @@ fn a_fall_looks_the_same_at_any_number_of_pictures_a_second() {
         }
     }
 }
+
+/// Words say what to do in the first three fights with a big fish, and after that only for those
+/// who ask for them.
+#[test]
+fn words_about_a_big_fish_stop_after_three_fights() {
+    use crate::sim::fishing::Fight;
+    use crate::sim::nature::Line;
+    let (mut c, mut k) = (client(), Keys::default());
+    c.game.player.bag.0[0] = Some(crate::sim::inv::Stack { id: item::ROD_WOOD, n: 1 });
+    c.game.player.sel = 0;
+    run(&mut c, &mut k, 2);
+    let mut told = vec![];
+    for n in 0..5 {
+        c.settings.fishing_tips = n == 4;
+        let hook = c.game.player.body.center() + vec2(4.0, 0.0);
+        let fight = Some(Fight::new(0, 3.0, 4.0, hook, n + 1));
+        c.game.ext.nature.line = Some(Line { bobber: hook, vel: Vec2::ZERO, wait: 0.0, lava: false, fight });
+        c.game.ext.nature.floating = true;
+        run(&mut c, &mut k, 4);
+        assert!(c.game.ext.nature.line.is_some_and(|l| l.fight.is_some()), "still on");
+        told.push(c.fx.life.tips);
+        c.game.ext.nature.line = None;
+        run(&mut c, &mut k, 2);
+    }
+    assert_eq!(told, [true, true, true, false, true]);
+    assert_eq!(c.settings.fights, 5);
+}

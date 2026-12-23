@@ -89,7 +89,7 @@ Everything here is decided by the sim and seen by every player.
 - **The stage** (`sim/stage.rs`, `scenes.ron`): antics, kindness, squabbles and mourning as short scripts of beats. One scheduler decides when, by quiet, danger and what was shown lately.
 - **Requests** (`sim/asks.rs`, `asks.ron`): one at a time. E agrees, X says not now, walking off is an answer too.
 - **Passing** (`sim/passing.rs`): the body rests, a white soul rises and sinks into the land, something grows, a stone stays to be read.
-- **Fishing** (`sim/fishing.rs`, `fish.ron`): big fish fight with moods drawn from temper and seed. Tension, arms and the fish's strength are the whole game.
+- **Fishing** (`sim/fishing.rs`, `fish.ron`): big fish fight with moods drawn from temper and seed. Tension, arms and the fish's strength are the whole game. The fish, the water, the line, the rod and the sound show each mood a moment before it comes (`gfx/signs.rs`). Words say it only in a player's first three fights, or always with a setting.
 
 ### Player
 Runs, jumps, clings to and climbs walls, ropes down, calls, digs, builds, fights. No hunger; meals are buffs. Holding **H** takes you home (your bed, or the campfire) after a short wait, so there is no long walk back. From home you can travel to Waystones, open seals and outposts. On death you wake at home and your loose materials wait where you fell.

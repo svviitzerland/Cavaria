@@ -10,6 +10,17 @@
 
 **Trees** are of the same family as the land behind, only near: crisp, in full colour and with all their contrast. Each one has grown by itself, and no two are alike. Bark, leaves and the build of the crown tell the kind at a glance: oak, beech, birch and pine in the green woods, maple and beech in red and gold, firs and bare birches under snow, acacias, palms and bleached wood in the dunes, leaning birches and old pines on the heath, willows, alders and mossy dead trees in the fens, stone pines on the high peaks, burnt trunks with a few green shoots in the ash. The side towards the light is bright, the heart of the crown is dark. In the wind the stem hardly moves, boughs nod and leaves flutter.
 
+**A fish on the line** shows its mood without a word, and begins to before it comes (`gfx/signs.rs`).
+- *Run:* it coils like a bow, then a wave goes before its nose, and the reel buzzes.
+- *Dive:* nose down, bubbles, rings that close in on the water. The rod is dragged down and creaks.
+- *Sulk:* a cloud of mud over the bed, and something heavy shifting in it.
+- *Jump:* the water swells over it, with a rush from below.
+- *Thrash:* white water and slaps. The line hums.
+- *Turn:* it swims at you, and the line hangs loose and flutters.
+- *Rest:* on its side with its pale belly up, slow rings, a quiet lapping.
+
+The fish is a drawn body with a spine that bends (`gfx/fish.rs`). The rod is one pixel thin and bends with the pull. With no line out the float dangles from its tip (`gfx/angling.rs`).
+
 **Audio:** the world sounds like itself. Dirt sounds like dirt and stone like stone: every physical sound is a real recording (`assets/sounds`, 80 short IMA ADPCM WAVs, about 2 MB, cut from CC0 packs by `scripts/build-sounds.py`; one CC-BY source, see credits). They are built into the binary and decoded once at startup by a small decoder in `src/audio/adpcm.rs`, then levelled per group in `bank.rs` so every kind of hit is about equally loud.
 - *Digging* picks a recording by material (`tile_def(t).timbre`, with sand, snow, leaves and grass, tree trunks and ores handled specially). A tool too weak for the rock gives a dull clank. Placing a block is a soft thud of its material. Each hit takes a different take from its group (never the same twice in a row), with ±6% pitch and a little level variation, placed in stereo and distance like every other sound. Digging plays no notes.
 - *Footsteps* follow the tile underfoot (grass, dirt, stone, wood, snow, sand).

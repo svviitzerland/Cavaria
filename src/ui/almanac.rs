@@ -73,7 +73,7 @@ const START: [(&str, &str); 16] = [
     ),
     (
         "Fishing",
-        "Cast with a rod and click when the float dips. Small fish come straight in. A big one fights: hold the mouse to reel, ease off before the line turns red, and do what the words by the fish say. A and D lean the rod against a run. Every fish has its own temper and may change it. Friends nearby come to haul. Bait, hour, rain and depth decide what bites.",
+        "Cast with a rod and click when the float dips. Small fish come straight in. A big one fights: hold the mouse to reel, ease off before the line turns red, and watch the fish. It shows what it will do. A wave at its nose means a run, so lean the other way with A or D. Nose down, hold on. In a cloud of mud, wiggle the rod. When the water swells it will jump, so ease off. White water needs short pulls. A loose line means it swims at you, so reel fast. On its side it is tired, so bring it in. Every fish has its own temper and may change it. Friends nearby come to haul. Bait, hour, rain and depth decide what bites.",
     ),
     (
         "The Stir",

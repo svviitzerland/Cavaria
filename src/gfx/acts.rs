@@ -5,19 +5,20 @@
 //! every screen shows the same moment. Each pose is keyed: a wind-up, the thing itself and a
 //! follow-through. Everyone keeps their own pace, so a crowd never moves in step. None of it
 //! writes to the game.
-use super::angling::{Rod, cord, rod};
+use super::angling::{Rod, stance};
 use super::anim::{Act, Ctx, Face};
 use super::arrive::{Pose, STAND, arc, smooth};
 use super::atlas::Atlas;
 use super::fx::{Effects, Part};
 use super::scene::Rig;
+use super::signs::Hooked;
 use crate::sim::ails::{Cause, SHOWS, ails};
 use crate::sim::body::DT;
-use crate::sim::db::item::ROD_WOOD;
 use crate::sim::db::{BiomeId, ItemId};
 use crate::sim::game::{Fx, Game};
 use crate::sim::kin::{Kin, Task};
 use crate::sim::life::Tired;
+use crate::sim::nature::Line;
 use crate::sim::rng::hash2;
 use crate::sim::stage::{Beat, Do, prop_item, scenes, words};
 use glam::{Vec2, vec2};
@@ -134,6 +135,20 @@ pub enum Cue {
     Breath,
     Rise,
     Motes,
+    /// A big fish on the line (signs.rs).
+    Reel,
+    Drag,
+    Creak,
+    Plunge,
+    Settle,
+    Blub,
+    Rush,
+    Slap,
+    Slack,
+    Flutter,
+    Lap,
+    Leap,
+    Mutter,
 }
 
 /// A scene being shown.
@@ -198,9 +213,14 @@ pub struct Life {
     pub rites: Vec<super::passing::Rite>,
     pub cues: Vec<(Cue, Vec2, u32)>,
     /// The pose of whoever holds the rod on this screen.
-    pub angler: Option<(u32, Act)>,
-    /// Seconds since their line went out.
+    pub anglers: Vec<(u32, Act)>,
+    /// Seconds since their line went out, and what the big fish on it shows.
     cast: f32,
+    pub hooked: Hooked,
+    /// The same for the lines of the other players.
+    pub lines: Vec<(u32, f32, Hooked)>,
+    /// Say in words what to do about a fish.
+    pub tips: bool,
     pub catch: Option<super::angling::Banner>,
     /// What is remembered of each creature in sight (beasts.rs).
     pub beasts: Vec<super::beasts::Beast>,
@@ -1309,13 +1329,44 @@ impl Effects {
         self.rites_tick(w);
     }
 
+    /// Everybody with a line out: how they stand, and what a big fish on it shows.
+    fn watch_lines(&mut self, g: &Game) {
+        let clock = g.tick as f32 / 60.0;
+        let at = |l: Option<Line>| l.map_or(Vec2::ZERO, |l| l.bobber);
+        self.life.anglers.clear();
+        let own = g.own_cast();
+        let line = own.as_ref().and_then(|c| c.line);
+        self.life.cast = if line.is_some() { self.life.cast + DT } else { 0.0 };
+        self.life.hooked.tick(
+            line.and_then(|l| l.fight),
+            at(line),
+            g.player.body.center(),
+            &mut self.life.cues,
+        );
+        if let Some(c) = &own {
+            let act = stance(c, g.player.facing, clock, self.life.cast, &self.life.hooked.sign);
+            self.life.anglers.extend(act.map(|a| (c.who, a)));
+        }
+        self.life.lines.retain(|l| g.ext.casts.iter().any(|c| c.who == l.0 && c.line.is_some()));
+        for c in g.ext.casts.iter().filter(|c| c.line.is_some()) {
+            let Some(k) = g.kin.iter().find(|k| k.id == c.who) else { continue };
+            let i = self.life.lines.iter().position(|l| l.0 == c.who).unwrap_or_else(|| {
+                self.life.lines.push((c.who, 0.0, Hooked::default()));
+                self.life.lines.len() - 1
+            });
+            let (_, since, hooked) = &mut self.life.lines[i];
+            *since += DT;
+            hooked.tick(c.line.and_then(|l| l.fight), at(c.line), k.body.center(), &mut self.life.cues);
+            let act = stance(c, k.facing, clock, *since, &hooked.sign);
+            self.life.anglers.extend(act.map(|a| (c.who, a)));
+        }
+    }
+
     /// Reads how everyone is from the world, after `watch`.
     pub(super) fn watch_life(&mut self, g: &Game) {
         self.life.beat = self.life.beat.wrapping_add(1);
         self.watch_beasts(g);
-        self.life.cast = if g.ext.nature.line.is_some() { self.life.cast + DT } else { 0.0 };
-        let stance = super::angling::stance(g, self.life.cast);
-        self.life.angler = g.ext.me.as_ref().and_then(|m| stance.map(|a| (m.id, a)));
+        self.watch_lines(g);
         if self.life.beat.is_multiple_of(30) || self.life.bodies.is_empty() {
             for b in &mut self.life.bodies {
                 b.seen = false;
@@ -1376,9 +1427,7 @@ impl Effects {
             m
         };
         a.more = keep(a.more);
-        if let Some((id, act)) = &self.life.angler
-            && *id == c.id
-        {
+        if let Some((_, act)) = self.life.anglers.iter().find(|a| a.0 == c.id) {
             let mut act = *act;
             act.more = keep(act.more);
             return if c.moving { upper(act) } else { act };
@@ -1508,6 +1557,8 @@ pub(super) struct Hands {
     pub arm: f32,
     pub time: f32,
     pub hat: (&'static str, [u8; 3]),
+    /// Where a line cast ahead of them lies on the water, in world pixels.
+    pub float: Option<Vec2>,
 }
 
 /// Tears running down, one after the other.
@@ -1713,14 +1764,6 @@ pub(super) fn hold(r: &mut Rig, at: &Atlas, p: Prop, h: &Hands) {
                 }
             }
         }
-        Prop::Rod(bend) => {
-            let end = vec2(30.0 - bend * 5.0, 7.0);
-            let line = Rod { bend, to: Some(r.world(end)), out: true };
-            let tip = rod(r, at, h.hand, h.arm + std::f32::consts::FRAC_PI_2 - 1.15, line, (ROD_WOOD, 0.0));
-            cord(r.out, at, tip, r.world(end), 5.0 * (1.0 - bend * 1.6).max(0.0), [214, 218, 212]);
-            let dip = if bend > 0.3 { (h.time * 21.0).sin() } else { (h.time * 2.0).sin() * 0.6 };
-            r.dot(at.white, end + vec2(0.0, dip), [236, 70, 60]);
-            r.dot(at.white, end + vec2(0.0, 1.0 + dip), [240, 236, 225]);
-        }
+        Prop::Rod(bend) => super::angling::cast(r, at, h, bend),
     }
 }
