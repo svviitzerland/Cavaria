@@ -11,7 +11,7 @@ use crate::sim::trek::{Stage, Trek};
 use glam::vec2;
 
 /// A campfire with a bench, a kitchen, three beds in the open and a small farm.
-fn camp(g: &mut Game) {
+pub(super) fn camp(g: &mut Game) {
     let (hx, hy) = g.world.hearth;
     for (dx, t) in
         [(-8, tile::WORKBENCH), (7, tile::KITCHEN), (10, tile::BED), (13, tile::BED), (-12, tile::BED)]

@@ -6,7 +6,7 @@
 //! side has. Deltas are taken against it without acknowledgements.
 use crate::sim::db::Buff;
 use crate::sim::game::{Drop, Fx, Game};
-use crate::sim::guests::Cast;
+use crate::sim::guests::{Cast, goes_on};
 use crate::sim::kin::{Kin, Task};
 use crate::sim::mobs::{Mob, Shot, ShotKind};
 use crate::sim::nature::Line;
@@ -624,15 +624,9 @@ impl Sent {
             t.trees = Some(g.ext.trees.clone());
         }
         let line = (g.ext.nature.line, g.ext.nature.floating);
-        // A fight goes on by itself on the guest's screen: it only needs the fish's changes of
-        // mind and a word twice a second to stay true (`Fight::settle`).
-        let same = match (line.0.and_then(|l| l.fight), self.line.0.and_then(|l| l.fight)) {
-            (Some(a), Some(b)) => {
-                (a.n, a.bolts, a.help) == (b.n, b.bolts, b.help) && g.tick < self.line_at + 30
-            }
-            _ => line == self.line,
-        };
-        if !same {
+        // It goes on by itself on the guest's screen, and a fight stays true by a word twice a second
+        // (`Fight::settle`).
+        if !goes_on(line, self.line, g.tick >= self.line_at + 30) {
             self.line = line;
             self.line_at = g.tick;
             t.line = Some(line);

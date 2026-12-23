@@ -2,7 +2,8 @@
 //! `out-0.png`, `out-1.png`... What: `scene:<name>,<name>` for any rows of scenes.ron, `ill:<name>` for
 //! any of ails.ron, `ill:all` and `ill:bed` for the six beside each other, `tired`, `builds`,
 //! `sleep`, `down`, `me`, `ask`, `flee`, `beast:<name>`, `death:<where>`,
-//! `weather:<cold|coat|heat|straw|dress|walk|fire>` (with `@0.62` for another hour) and `rod`,
+//! `weather:<cold|coat|heat|straw|dress|walk|fire>` (with `@0.62` for another hour),
+//! `ready:<home|field|roof|coat|wood>` for the last days of autumn (life/ready.rs) and `rod`,
 //! `mood`, `fish` and `told` (life/angle.rs). Set `LIFE_ZOOM` for another zoom, `LIFE_FRAMES` for
 //! the number of frames and `LIFE_WORN` for clothes on everybody in any of these: 3 is a coat and a
 //! warm hat, 4 a straw hat.
@@ -12,6 +13,7 @@
 //! A death takes more after a plus: night, dusk, rain, tunnel, water, slope, bed, friend, crowd,
 //! two, own (this screen's own person). `death:snow+night+friend`, say.
 mod angle;
+mod ready;
 
 use super::{Studio, go_climate, series_path, teleport};
 use crate::gfx::renderer::Batch;
@@ -624,8 +626,9 @@ pub fn series(what: &str, out: &str, g: &mut Game, s: &mut Studio) {
             }
         }
         "rod" | "mood" | "fish" | "told" | "both" | "land" | "lands" | "sign" => {
-            angle::series(kind, rest, g, s, &mut shot)
+            angle::series(kind, rest, g, s, &mut shot);
         }
+        "ready" => ready::series(rest, g, s, &mut shot),
         _ => {}
     }
 }

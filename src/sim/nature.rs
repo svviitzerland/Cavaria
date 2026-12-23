@@ -1509,6 +1509,8 @@ mod tests {
         let mut g = Game::new(seed);
         g.next_tide = 9999;
         g.ext.next_raid = 9999;
+        // No frost: a line that waits does not keep the water open.
+        g.ext.year.still = true;
         let (hx, _) = g.world.hearth;
         let x0 = hx + 20;
         let top = g.world.surface_at(x0);
@@ -1591,6 +1593,10 @@ mod tests {
                     // A bigger one puts up a fight: here it gives in at once.
                     if let Some(f) = g.ext.nature.line.as_mut().and_then(|l| l.fight.as_mut()) {
                         (f.dist, f.sta, f.changed) = (0.5, 0.0, true);
+                        g.step(&idle);
+                    }
+                    // It is theirs once it has flown over to them.
+                    while g.ext.nature.coming.is_some() {
                         g.step(&idle);
                     }
                     assert_eq!(g.ext.nature.fished, had + 1);

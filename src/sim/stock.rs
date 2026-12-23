@@ -177,6 +177,7 @@ mod tests {
     #[test]
     fn what_is_shortest_comes_first() {
         let mut g = Game::new(3);
+        // Among them the coats, for this colony begins in the snow.
         for it in kin_data().stock.iter().map(|s| s.item).chain(CLOTHES) {
             g.stores.add(it, g.want(it).full);
         }

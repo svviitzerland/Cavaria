@@ -1566,7 +1566,7 @@ impl Game {
             let soil = self.near_home(from, 60, |w, x, y| {
                 w.get(x, y) == tile::FARMSOIL
                     && w.get(x, y - 1) == tile::AIR
-                    && (!self.frozen_field((x, y - 1)) || super::ready::mutant("sow"))
+                    && !self.frozen_field((x, y - 1))
             });
             if let Some(p) = soil
                 && let Some(r) = self.route_beside(from, p, 4000)

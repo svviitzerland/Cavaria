@@ -22,6 +22,7 @@ use winit::keyboard::KeyCode;
 
 mod anim;
 mod arrive;
+mod clock;
 mod far;
 mod film;
 mod grove;
@@ -980,6 +981,15 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
             }
             f.toast("A rumour".into(), "They say a vault lies to the east.".into(), [160, 230, 220]);
         }
+        "news" => {
+            // What the next morning brings: `ui:news day=14` is three days before winter.
+            c.feed.alerts.clear();
+            let day = c.game.world.now.t.floor() as f32;
+            c.game.set_date(day + 0.9999);
+            for _ in 0..90 {
+                c.update(DT, &keys, win);
+            }
+        }
         "hint" | "hint_bench" | "hint_walk" => {
             // A prompt over the thing it is about: a tree to chop, or the Workbench.
             c.feed.alerts.clear();
@@ -1661,6 +1671,10 @@ pub fn main(args: &[String]) {
             Some("mem") => perf::memory(),
             Some("parts") => perf::quick(),
             Some("year") => perf::year(),
+            Some("clock") => clock::main(
+                args.get(2).map_or("list", String::as_str),
+                args.get(3).map_or("", String::as_str),
+            ),
             _ => perf::run(),
         }
         return;

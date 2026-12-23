@@ -1,5 +1,13 @@
 # Technical design
 
+## Start here
+- `cargo run --release` starts the game, `cargo test --release` runs every test. `CAVARIA_DATA` names another data folder, so a try never touches real saves.
+- `cargo run --release -- shot <scenario> out.png <seed> 1280x720` draws any scene to a file without a window. This is the quickest way to see a change.
+- The server is its own repository, `Cavaria-Server`, expected beside this one. It builds this crate with `default-features = false`: the simulation, saves and the protocol, nothing else.
+- Numbers, names and lines of text are in `assets/data/*.ron`. Look there before looking in the code.
+- One tick is `Game::step` in `sim/game.rs`, one frame of the client is in `client.rs`, one frame of the picture starts in `gfx/renderer.rs` and `gfx/scene.rs`.
+- Why something is the way it is: [DECISIONS.md](DECISIONS.md). The rules as players meet them: [DESIGN.md](DESIGN.md).
+
 ## Engine choice
 | Option | For | Against |
 |---|---|---|
@@ -13,14 +21,34 @@ Audio goes through our own mixer on cpal 0.18: recorded clips (IMA ADPCM WAVs bu
 - `sim/`: the whole game, no graphics or audio. Fixed 60 Hz, deterministic, unit tested. Plain vectors of structs, no ECS: entity counts are in the hundreds.
 - `gfx/`: renderer, procedural atlas, lighting, scene drawing, particles.
 - `audio/`: recorded clips, ambience, synth voices, reverb, and the score with the director that decides which piece plays when.
+- `net/`: messages, framing, the player's side of a connection, and a server and a guest in one process for tests.
 - `ui/`: immediate-mode widgets, HUD, panels.
-- `app.rs`: window, input, screens. `shot.rs`: headless scenarios that write PNGs, and WAVs of what a player hears.
+- `app.rs`: window and input. `client.rs`: screens, the world being played, the network. `shot.rs` and `shot/`: headless scenarios that write PNGs, and WAVs of what a player hears. `wiki.rs`: the numbers the site shows.
 - `assets/data/*.ron`: tiles, items, recipes, creatures, traits, goals, events, biomes. Embedded in the binary and validated by tests.
+
+Where to look inside `sim/`:
+
+| Subject | Files |
+|---|---|
+| Tiles, regions, world generation, caves | `world.rs`, `worldgen.rs`, `landforms.rs`, `strata.rs`, `deep.rs` |
+| People: the player, bodies, feelings, illness | `player.rs`, `body.rs`, `life.rs`, `social.rs`, `ails.rs`, `passing.rs` |
+| The Kin: choosing work, routes, homes, trips | `kin.rs`, `brain.rs`, `path.rs`, `reach.rs`, `build.rs`, `stock.rs`, `trek.rs`, `aims.rs`, `mind.rs` |
+| Creatures, raids, seals, renown | `mobs.rs`, `threat.rs`, `siege.rs`, `goals.rs`, `renown.rs`, `director.rs` |
+| Saving and guests | `save.rs`, `colony.rs`, `guests.rs` |
 
 The sim talks outwards only through a queue of `Fx` events; the client talks inwards only through an `Input` struct and `Command`s.
 
 Typed lines are one of these commands (`Cmd::Say`). `sim/words.rs` reads them with the table in `assets/data/commands.ron`, `sim/orders.rs` has one function for each row, `sim/talk.rs` says who hears what. `Game::help_typing` gives what fits at the caret from the same reader, so a screen offers only what is then understood. Answers and words come back as `Fx::Answer` and `Fx::Said`, each owned by the one person it is for. A server says who plays with `Game::seat_voices`, types with `Game::console` and does what is left in `Ext::talk.asks`: send somebody away, name a keeper, save, stop, write to its log.
 On the screen all of it is `ui/line.rs`: the open line (caret, what was sent before, what fits, mistakes from `Game::fault`), and the words that come and go. `client.rs` hands it the keys and nothing else gets them meanwhile. What the Kin make of it is `sim/hear.rs` with `assets/data/heard.ron`, played by the stage (`Kind::Direct` scenes).
+
+## Threads
+The simulation and the drawing run on the main thread. A server has no drawing. Everything else is made to the side and handed over, and nothing of it decides anything in the game:
+- the world generator may make regions on several cores (`sim/worldgen.rs`),
+- `gfx/stones.rs` paints rock and earth once at startup, on all cores, and the recordings are softened the same way,
+- one thread paints the land behind (`gfx/backdrop.rs`), one paints trees (`gfx/flora/grove.rs`),
+- the band plays ahead on the `score` thread, and the sound device has its own,
+- a connection to a server reads and writes on threads of its own (`net/remote.rs`),
+- the menu makes or reads a world on a thread behind the loading screen.
 
 ## Frame
 1. CPU flood-fill light (RGB, tile resolution, view plus margin).
@@ -49,6 +77,8 @@ Lying people and souls are pictures written as letters, one a pixel (`gfx/rest.r
 ## Targets
 60 fps at 1440p on an integrated GPU. Simulation under 2 ms, light under 1 ms, scene building under 2 ms per frame. World generation under 2 s. Saves under 1 MB and 100 ms.
 
+`cavaria shot perf clock <scene>` times the ticks and the frames of one scene and prints one line of a table, so two versions can be laid side by side. `list` names the scenes, and `road` walks 64,000 tiles and watches the memory.
+
 ## Films
 `src/shot/film.rs` plays a script take by take with the studio of the screenshots: the world steps, the script holds everybody to their marks (`Play::hold`), and what they act is handed to the figures as `Life::staged`, which is drawn instead of whatever they would do by themselves. Outside of a film that list is empty. Pictures go as raw pixels straight into `ffmpeg`, sound through the game's own mixer into a file. Every scene is a part of its own, so scenes can be made side by side and joined. `film/set.rs` finds and evens the places, `film/things.rs` draws what no simulation brings on the beat (a ball of snow, a hat without a head, the pictures of `art.ron`). While a film is made the frame remembers where everybody has their head and hands (`Frame::stands`, only with `Life::filmed`), so that these things sit right. Creatures are put where the script has them every tick and think nothing. A farewell is the game's own `Rite` with its moments set to beats.
 
@@ -60,9 +90,29 @@ Lying people and souls are pictures written as letters, one a pixel (`gfx/rest.r
 - `sim/waters.rs` finds the place of each water from the seed alone and shapes its banks into the ground line, before anything else is dug.
 - `gfx/year.rs` turns this into what the painters want: four numbers for the woods and for the grass of each land, and how much of what falls is snow, eased over a few seconds. `gfx/cover.rs` writes into the tile map where snow lies, `cover.wgsl` draws it. It keeps the steps in the snow too, on each client for itself.
 - `gfx/moments.rs` works out how much there is of each moment of the year (`Moment::at`, a pure function of the world) and lets leaves, petals and fireflies move on this one screen. Its numbers are in `assets/data/moments.ron`. The far land carries under each leaf that falls what shows without it (`Falls` in `gfx/vista/brush.rs`, read by `far.wgsl` and `gfx/glimpse.rs`).
-- `cavaria shot <scene> out.png <seed> <size> day=21.4` takes any scene on a day of the year, the fraction is the hour. `cavaria shot year` or `year:<land>` shows one place on twelve days. `cavaria shot moment:<name>` takes six pictures of a moment, some seconds apart: blossom, leaves, fireflies, heat, blizzard or lights. `moment:coats` shows who changes their coat.
+- `cavaria shot <scene> out.png <seed> <size> day=21.4` takes any scene on a day of the year, the fraction is the hour. `cavaria shot year` or `year:<land>` shows one place on twelve days. `cavaria shot moment:<name>` takes six pictures of a moment, some seconds apart: blossom, leaves, fireflies, heat, blizzard or lights. `moment:coats` shows who changes their coat. `life:ready:<field|roof|coat|wood|home>` lets a colony live through the last days of autumn and follows whoever is the first at it, and `ui:news day=14` is what the next morning tells the player.
 - `sim/icefish.rs` is what the ice adds to fishing. How wide the hole is, where the next one lies and how a float slides follow from the ground, so every screen works them out by itself. Only who has come to the bait is sent, one number with the line.
 - `sim/ice.rs` looks at two columns of every region in memory each tick and moves each one step towards the ice it should have. Ground that comes into memory is brought up to the day at once.
 
 ## Saves
-postcard + lz4 with a magic number and version, `Ext` as named RON fields; written to a temporary file and renamed. Autosave every morning. See DECISIONS.md, "Saves".
+One file for each world: `CAVR`, the version (2), then lz4 of these parts:
+1. `Game` in postcard: the world's rules state, the player, the Kin,
+2. the regions of band 0,
+3. `Ext` as named RON fields (`sim/colony.rs`): everything added since v0.1.0. That is the colony (raids, gear, renown, rooms, mind, guests and seats, temper, waystones), the life of the Kin (`Ext::life`: bodies, illness, feelings, scenes, asks, stones, catches), the year (`Ext::year`: when it began, snow, holes in the ice), chat (`Ext::talk`) and more. A field can be skipped from the save and rebuilt on load,
+4. all further ground (`Far`): packed regions and the changes to ground the seed can make again,
+5. the number of the world generator.
+
+It is written to a temporary file and renamed. Autosave every morning and when the pause menu opens.
+
+## What must stay the same
+- **Saves of v0.1.0 open and play on.** Never change the postcard layout of `Game`, `Player`, `Kin` or `World`, nor the order of an enum that is saved. New saved state goes in `Ext` with `#[serde(default)]`. New tiles, items, creatures, effects, sounds and commands go at the end of their list. `tests/first_release.rs` and `tests/old_save.rs` open real old saves.
+- **The same seed makes the same ground,** on every machine, whatever is loaded. A save holds the generator's number, and `land_of_this_generator_never_changes` compares the ground with `tests/fixtures/`.
+- **The network is `PROTOCOL` 2** (`net/mod.rs`). Game and server must match exactly. A change to a message is a new protocol.
+- **The simulation decides, every player sees the same.** What only one screen does (pictures, sound, camera) never feeds back into it.
+- **Bandwidth stays at a few KB/s for each player.** The server's `two_players` test prints it.
+
+## Measuring speed
+- `cavaria shot perf` times world making, saving, the ticks of a busy colony and the CPU side of drawing, and prints a checksum of the world, so a faster build is shown to play the same game.
+- `cavaria shot perf parts` times only the new parts (trees among them), `perf year` the year, `perf mem` the memory.
+- `cargo test --release bench_ -- --ignored --nocapture` runs `bench_regions` (making ground) and `bench_kin_thinking` (route searches).
+- F3 in the game shows the frame rate and the CPU time of a frame.
