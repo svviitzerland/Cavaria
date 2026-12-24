@@ -216,3 +216,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh workflow run pages.yml --ref main
+      # The server looks for new game releases by itself. With a token it starts at once.
+      - name: Start the server release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.SERVER_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "No SERVER_TOKEN: the server follows within the hour."; exit 0; fi
+          gh workflow run release.yml -R svviitzerland/Cavaria-Server --ref dev -f tag="$TAG"

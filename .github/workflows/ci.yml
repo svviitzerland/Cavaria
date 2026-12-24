@@ -43,3 +43,26 @@ jobs:
       # The dedicated server builds the simulation alone, without the window or sound.
       - name: Headless build
         run: cargo build --release --no-default-features
+
+  # The dedicated server is a repository of its own. A change here that breaks it, or shuts out
+  # players of earlier releases, shows before it is released.
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Cavaria
+      - uses: actions/checkout@v4
+        with:
+          repository: svviitzerland/Cavaria-Server
+          ref: dev
+          path: Cavaria-Server
+      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Cavaria-Server
+      - working-directory: Cavaria-Server
+        run: |
+          cargo test --release
+          cargo build --release
+          scripts/versions.sh target/release/cavaria-server
