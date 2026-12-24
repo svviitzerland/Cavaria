@@ -45,7 +45,7 @@ pub struct Atlas {
     pub ores: Vec<[Spr; 4]>,
     pub objects: Vec<Vec<Spr>>,
     pub leaves: [[Spr; 4]; 3],
-    pub saplings: [Spr; super::saplings::LANDS],
+    pub saplings: [super::saplings::Steps; super::saplings::LANDS],
     pub cracks: [Spr; 4],
     pub items: Vec<Spr>,
     pub mobs: Vec<[Spr; 4]>,

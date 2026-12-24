@@ -133,7 +133,7 @@ pub(super) fn cast(r: &mut Rig, at: &Atlas, h: &Hands, bend: f32) {
     let end = float + drag + vec2(0.0, (h.time * 2.0).sin() * 0.6);
     let line = Rod { bend, to: Some(end), out: true };
     let tip = rod(r, at, h.hand, h.arm + PI * 0.5 - 1.15, line, (item::ROD_WOOD, h.time * 9.0 * on));
-    cord(r.out, at, tip, end, 10.0 * (1.0 - bend * 1.6).max(0.0), [214, 218, 212]);
+    cord(r.out, at, tip, end, hang(tip, end, 10.0 * (1.0 - bend * 1.6).max(0.0)), [214, 218, 212]);
     bobber(r.out, at, end.round(), false);
     if on > 0.0 {
         let s = Sign { foam: 0.45 * on, ..Sign::default() };
@@ -152,6 +152,12 @@ pub(super) fn laid(r: &mut Rig, at: &Atlas, h: &Hands, bend: f32, float: Vec2) {
     let dip = if bend > 0.3 { (h.time * 21.0).sin() } else { (h.time * 2.0).sin() * 0.6 };
     r.dot(at.white, float + vec2(0.0, dip), [236, 70, 60]);
     r.dot(at.white, float + vec2(0.0, 1.0 + dip), [240, 236, 225]);
+}
+
+/// How far a line may hang between `tip` and a float at `end`: `most`, but never so low that it dips
+/// under the water before it gets to the float.
+pub(super) fn hang(tip: Vec2, end: Vec2, most: f32) -> f32 {
+    most.min((end.y - tip.y).max(0.0) / PI)
 }
 
 /// With no line out a short end of it hangs from the tip, float and all, and swings along.
@@ -291,7 +297,7 @@ impl Frame {
         let end = l.bobber * PX + vec2(0.0, low);
         let t = g.tick as f32 / 60.0;
         let Some(f) = l.fight else {
-            let sag = if c.floats { 10.0 } else { 2.0 };
+            let sag = hang(tip, end, if c.floats { 10.0 } else { 2.0 });
             let on = l.wait < 0.0 && c.floats;
             let bite = on && l.bite() == Bite::Tug;
             // Something noses at the bait before it bites.
@@ -402,6 +408,19 @@ mod tests {
                 let v = trace(&curve);
                 assert!(v.windows(2).all(|w| (w[1] - w[0]).abs().max_element() == 1.0), "a gap: {v:?}");
                 assert!(v.windows(3).all(|w| (w[2] - w[0]).abs() != Vec2::ONE), "a corner: {v:?}");
+            }
+        }
+    }
+
+    /// A line that waits meets the water at its float and not before.
+    #[test]
+    fn a_waiting_line_stays_out_of_the_water() {
+        for end in [vec2(70.0, 12.0), vec2(110.0, 30.0), vec2(-60.0, 20.0), vec2(50.0, 3.0)] {
+            let sag = hang(Vec2::ZERO, end, 10.0);
+            for k in 0..=100 {
+                let t = k as f32 / 100.0;
+                let y = end.y * t + (t * PI).sin() * sag;
+                assert!(y <= end.y + 0.51, "{y} is under the float at {end}");
             }
         }
     }

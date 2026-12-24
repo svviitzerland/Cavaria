@@ -1,0 +1,17 @@
+// What the Mixing Table makes of two things. The order does not matter. (first, second, what comes out, how many)
+[
+ ("club", "torch", "torch_club", 1),
+ ("club", "thorns", "thorn_club", 1),
+ ("dagger_flint", "salt", "salt_dagger", 1),
+ ("spear_copper", "emberbloom", "ember_spear", 1),
+ ("bow_wood", "brass_gear", "gear_bow", 1),
+ ("pick_copper", "brass_gear", "gear_pick", 1),
+ ("thunderpot", "resin", "firepot", 1),
+ ("rope", "coal", "fuse", 3),
+ ("sand", "coal", "glass", 2),
+ ("clay", "coal", "brick", 2),
+ ("torch", "glass", "lantern", 1),
+ ("clay", "glowcap", "glowpot", 5),
+ ("raw_meat", "salt", "salt_meat", 1),
+ ("snow", "torch", "clay", 1),
+]

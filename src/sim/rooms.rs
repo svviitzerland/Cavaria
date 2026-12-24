@@ -274,7 +274,7 @@ pub struct Rooms {
     /// Which room each open tile belongs to, by index into `list`.
     index: BTreeMap<P, usize>,
     /// Furniture in rooms of places nobody has found yet. They are nobody's until then.
-    waiting: Vec<P>,
+    pub(super) waiting: Vec<P>,
     /// Built at least once.
     pub ready: bool,
     /// Bumped whenever the list changes, so others can tell.

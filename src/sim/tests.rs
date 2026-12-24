@@ -1075,6 +1075,7 @@ fn kin_resting_at_the_fire_fall_into_a_shaft_dug_under_them() {
         let mut g = Game::new(seed);
         g.next_tide = 99;
         g.time = g.night_start() - 0.05;
+        g.kin.iter_mut().for_each(|k| k.rest = 35.0);
         run(&mut g, 20.0, &Input::default());
         // As in a player's report: a two-wide shaft opens under whoever sits at the fire.
         let resting: Vec<usize> =
@@ -1691,8 +1692,7 @@ fn kin_make_a_better_pick_when_the_stores_can_spare_it() {
     stand(&mut g, 0, x + 2, y);
     g.ext.brain.surveyed = 0;
     g.survey();
-    g.kin[0].gear.tool = None;
-    g.stores.add(item::PICK_FLINT, 1);
+    g.kin[0].gear.tool = Some(item::PICK_FLINT);
     g.stores.add(item::WOOD, 40);
     let keep = super::manners::kin_data().keep(item::COPPER_BAR);
     g.stores.add(item::COPPER_BAR, keep + 3);
@@ -1703,12 +1703,13 @@ fn kin_make_a_better_pick_when_the_stores_can_spare_it() {
     let pick = db_recipe(item::PICK_COPPER) as u16;
     assert_eq!(g.kin[0].task, Task::Cook(pick));
     run(&mut g, 12.0, &Input::default());
-    assert_eq!(g.stores.get(item::PICK_COPPER), 1, "{:?} {}", g.kin[0].task, g.kin[0].thought);
+    assert!(g.has_tool(0, super::db::Tool::Pick, 2), "{:?} {}", g.kin[0].task, g.kin[0].thought);
+    assert_eq!(g.stores.get(item::PICK_FLINT), 1, "the old one is for somebody else");
     assert!(g.stores.get(item::COPPER_BAR) >= keep, "dipped under the player's floor");
     // Copper ore and coal to spare: bars are smelted first.
     g.stores.add(item::COPPER_ORE, 60);
     g.stores.add(item::COAL, 40);
-    g.stores.take(item::PICK_COPPER, 1);
+    g.kin[0].gear.tool = Some(item::PICK_FLINT);
     g.stores.take(item::COPPER_BAR, 99);
     stand(&mut g, 0, x + 2, y);
     let from = g.kin[0].tile();

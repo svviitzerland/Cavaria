@@ -5,9 +5,19 @@ use super::db::{TileId, item, tile};
 use super::game::{Game, tile_center};
 use super::rng::hash2;
 use super::season::{LANDS, Season, table};
+use super::worldgen::{crown, grow_tree};
 
 /// Rows below the surface from which the weather no longer matters to roots.
 const CELLAR: i32 = 5;
+/// Steps a sapling takes from a sprout to the last one before it is a tree.
+pub const SAPLING_STEPS: u8 = 4;
+/// Mark on the foot of a tree that is still growing.
+pub const YOUNG: u8 = 1;
+/// Height at which a sapling counts as a tree.
+const FIRST: i32 = 3;
+/// Odds of a step up at each look, on a mild day. A step takes about a third of a day that way, and the
+/// whole way from a sprout to a grown tree about three.
+const STEP: f32 = 0.18;
 
 impl Game {
     /// Is this spot out in the weather? A room keeps it out, and so does enough ground.
@@ -65,6 +75,52 @@ impl Game {
         let cold = self.world.now.air[usize::from(self.world.climate_at(x)) % LANDS] < table().freeze;
         if cold && self.outdoors(x, y) && !self.ext.year.still && self.rng.chance(0.4) {
             self.world.set(x, y, tile::AIR);
+        }
+    }
+
+    /// A sprout, a seedling, a bush of a tree, and then a small tree.
+    pub(super) fn sapling_grows(&mut self, x: i32, y: i32) {
+        if !self.rng.chance(STEP * self.crop_pace(x, y)) {
+            return;
+        }
+        let m = self.world.meta(x, y);
+        if m + 1 < SAPLING_STEPS {
+            self.world.set_meta(x, y, m + 1);
+        } else if (1..FIRST + 2).all(|d| !self.world.solid(x, y - d)) {
+            grow_tree(&mut self.world, x, y, FIRST);
+            self.world.set_meta(x, y, YOUNG);
+        }
+    }
+    /// A young tree gets one tile taller, up to a height of its own. With something in its way it waits.
+    pub(super) fn tree_grows(&mut self, x: i32, y: i32) {
+        if !self.rng.chance(STEP * self.crop_pace(x, y)) {
+            return;
+        }
+        let h = (0..40).take_while(|d| self.world.get(x, y - d) == tile::TRUNK).count() as i32;
+        if h >= 5 + (hash2(x, y) % 5) as i32 {
+            self.world.set_meta(x, y, 0);
+            return;
+        }
+        let w = &mut self.world;
+        if (h..h + 2).any(|d| w.solid(x, y - d)) || !matches!(w.get(x, y - h), tile::AIR | tile::LEAVES) {
+            return;
+        }
+        // The crown moves up. A neighbour's leaves stay where they are.
+        let cold = w.climate_at(x) == 1;
+        for (dx, dy) in crown(cold, h) {
+            let (tx, ty) = (x + dx, y - h + dy);
+            let other =
+                (tx - 3..=tx + 3).any(|c| c != x && (-3..=4).any(|d| w.get(c, ty + d) == tile::TRUNK));
+            if w.get(tx, ty) == tile::LEAVES && !other {
+                w.put(tx, ty, tile::AIR);
+            }
+        }
+        w.put(x, y - h, tile::TRUNK);
+        for (dx, dy) in crown(cold, h + 1) {
+            let at = (x + dx, y - h - 1 + dy);
+            if w.get(at.0, at.1) == tile::AIR {
+                w.put(at.0, at.1, tile::LEAVES);
+            }
         }
     }
 
@@ -157,6 +213,48 @@ mod tests {
         g.world.put(x + 1, y - 2, tile::TORCH);
         g.rooms_now();
         assert!(grown(&mut g, x, y, tile::BARLEY, 0, 0.5) >= 90, "a lit room");
+    }
+
+    /// From a sprout to a tree takes days, and every size in between is seen on the way.
+    #[test]
+    fn a_sapling_grows_up_step_by_step() {
+        let (mut g, x) = home(SUMMER);
+        let y = g.world.surface_at(x) - 1;
+        for tx in x - 5..=x + 5 {
+            (0..18).for_each(|d| g.world.put(tx, y - d, tile::AIR));
+        }
+        g.world.put(x, y + 1, tile::GRASS);
+        let mut looks = vec![];
+        for _ in 0..12 {
+            (0..18).for_each(|d| (x - 4..=x + 4).for_each(|tx| g.world.put(tx, y - d, tile::AIR)));
+            g.world.put(x, y, tile::SAPLING);
+            let (mut last, mut n) = (0, 0);
+            loop {
+                g.tile_tick(x, y);
+                n += 1;
+                let h = (0..30).take_while(|d| g.world.get(x, y - d) == tile::TRUNK).count() as i32;
+                let size = if h == 0 { i32::from(g.world.meta(x, y)) } else { h + 1 };
+                assert!(size == last || size == last + 1, "from {last} to {size}");
+                last = size;
+                if h > 0 && g.world.meta(x, y) == 0 {
+                    assert!((5..10).contains(&h), "{h} tall");
+                    break;
+                }
+                assert!(n < 2000, "stuck at {size}");
+            }
+            // The crown of the grown tree is the one a wild tree of that height has.
+            let leaves = |g: &Game| {
+                let all = (0..18).flat_map(|d| (x - 4..=x + 4).map(move |tx| (tx, y - d)));
+                all.filter(|p| g.world.get(p.0, p.1) == tile::LEAVES).collect::<Vec<_>>()
+            };
+            let own = leaves(&g);
+            (0..18).for_each(|d| (x - 4..=x + 4).for_each(|tx| g.world.put(tx, y - d, tile::AIR)));
+            grow_tree(&mut g.world, x, y, last - 1);
+            assert_eq!(own, leaves(&g));
+            looks.push(n);
+        }
+        let days = looks.iter().sum::<u32>() as f32 / 12.0 / LOOKS as f32;
+        assert!((1.5..4.5).contains(&days), "{days:.1} days");
     }
 
     #[test]

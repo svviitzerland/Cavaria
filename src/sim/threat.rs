@@ -88,8 +88,7 @@ impl Game {
             _ => None,
         };
         let own = k.gear.weapon.and_then(value);
-        let shared = || self.stores.iter().filter_map(|(it, _)| value(it)).max_by(|a, b| a.0.total_cmp(&b.0));
-        let (arm, bow) = own.or_else(shared).unwrap_or((4.0 + f32::from(self.best_tier) * 2.0, false));
+        let (arm, bow) = own.unwrap_or((4.0 + f32::from(self.best_tier) * 2.0, false));
         let strong = k.might() * self.brawn(i);
         ((arm + k.skills[4] * 1.2) * strong * (1.0 + self.boons.of(Boon::Might)), bow)
     }

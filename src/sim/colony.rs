@@ -71,6 +71,12 @@ pub struct Gear {
     /// Has just finished a piece of work, and looks up at once rather than when their turn comes.
     #[serde(skip)]
     pub fresh: bool,
+    /// Tick at which they last dug out a block a player had marked. They stay with that work.
+    #[serde(skip)]
+    pub stint: u64,
+    /// The tool the last job wanted and they do not have, how good at least, and when that was.
+    #[serde(skip)]
+    pub need: Option<(super::db::Tool, u8, u64)>,
     /// Tick of their last breather.
     #[serde(skip)]
     pub breath: u64,
@@ -157,6 +163,10 @@ pub struct Ext {
     pub gear: Vec<(u32, Gear)>,
     pub clans: super::clans::Clans,
     pub nature: super::nature::Nature,
+    /// The waters somebody has fished, and the big ones that live there.
+    pub waters: Vec<super::residents::Water>,
+    /// Machines, lit kegs, Portals and what is known of mixing.
+    pub works: super::works::Works,
     /// Who carries the Lantern: the person you steer, kept as a Kin while out of the colony.
     pub me: Option<Kin>,
     /// Prompts the player has learned, by id from hints.ron; never shown again in this world.
@@ -234,10 +244,10 @@ pub struct Pack {
     pub charms: [Option<ItemId>; 3],
 }
 
-fn is_tool(id: ItemId) -> bool {
+pub(super) fn is_tool(id: ItemId) -> bool {
     matches!(item_def(id).kind, ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. })
 }
-fn is_weapon(id: ItemId) -> bool {
+pub(super) fn is_weapon(id: ItemId) -> bool {
     matches!(item_def(id).kind, ItemKind::Blade { .. } | ItemKind::Bow { .. })
 }
 
@@ -300,6 +310,9 @@ pub(super) fn unpack(
         for id in [k.gear.tool.take(), k.gear.weapon.take(), k.gear.garb.take()].into_iter().flatten() {
             stores.add(id, p.bag.add(id, 1));
         }
+        for s in std::mem::take(&mut k.carry) {
+            stores.add(s.id, p.bag.add(s.id, s.n));
+        }
         return;
     }
     p.bag = pack.bag;
@@ -312,6 +325,10 @@ pub(super) fn unpack(
         if held.is_none() {
             held = p.bag.0.iter().position(|s| s.as_ref().is_some_and(|s| s.id == id));
         }
+    }
+    // What they dug and gathered since they were last at the Stores.
+    for s in std::mem::take(&mut k.carry) {
+        stores.add(s.id, p.bag.add(s.id, s.n));
     }
     if let Some(i) = held {
         p.sel = i;
@@ -1016,12 +1033,17 @@ impl Game {
         }
     }
     fn raider_blast(&mut self, at: Vec2) {
+        self.kindle(at, 2.0);
         for y in -2..=2i32 {
             for x in -2..=2i32 {
                 let (tx, ty) = (at.x.floor() as i32 + x, at.y.floor() as i32 + y);
                 let d = tile_def(self.world.get(tx, ty));
                 let t = self.world.get(tx, ty);
-                if x * x + y * y <= 4 && d.hard >= 0.0 && d.hard < 4.0 && t != tile::AIR {
+                if x * x + y * y <= 4
+                    && d.hard >= 0.0
+                    && d.hard < 4.0
+                    && !matches!(t, tile::AIR | tile::BLASTKEG)
+                {
                     self.note_repair(tx, ty, t);
                     self.break_tile(tx, ty, 0, false);
                 }

@@ -745,6 +745,20 @@ impl World {
         }
         v
     }
+    /// Everything from one id to another in the land that is loaded: a kind of thing that has its ids in a row.
+    pub fn find_among(&self, of: std::ops::RangeInclusive<TileId>) -> Vec<(i32, i32, TileId)> {
+        let mut v = vec![];
+        for (r, b) in self.hot_regions() {
+            let Some(g) = self.whole((r, b)) else { continue };
+            for (y, row) in g.fg.chunks_exact(R as usize).enumerate() {
+                if row.iter().fold(false, |any, t| any | of.contains(t)) {
+                    let hits = row.iter().enumerate().filter(|(_, t)| of.contains(t));
+                    v.extend(hits.map(|(x, t)| (r * R + x as i32, b * H + y as i32, *t)));
+                }
+            }
+        }
+        v
+    }
     pub fn see(&mut self, x: i32, y: i32) {
         if let Some((g, i)) = self.at_mut(x, y) {
             g.explored[i] = 1;

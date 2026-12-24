@@ -117,6 +117,7 @@ enum Chore {
     Repair,
     Prepare,
     Tools,
+    Arms,
     Site,
     Beds,
     Light,
@@ -227,6 +228,11 @@ impl Brain {
     }
 }
 
+/// Is this the foot of a tree worth felling? Young ones are left to grow.
+fn grown(w: &super::world::World, x: i32, y: i32) -> bool {
+    w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK && w.meta(x, y) != super::growth::YOUNG
+}
+
 impl Game {
     // ---- the survey ----------------------------------------------------------------------------
 
@@ -237,6 +243,7 @@ impl Game {
             return;
         }
         self.forget_placed();
+        let stations = self.world.find_among(tile::WORKBENCH..=tile::LOOM);
         let (hx, hy) = self.world.hearth;
         // Around the first campfire, the woods beside it, and each outpost down in the deep.
         let outposts = self.outposts();
@@ -257,7 +264,8 @@ impl Game {
         for v in [&mut b.dark, &mut b.soil, &mut b.beds, &mut b.farm_ends] {
             v.clear();
         }
-        b.stations.clear();
+        // They know every station there is, wherever a player put it.
+        b.stations = stations.into_iter().map(|(x, y, t)| (t, (x, y))).collect();
         b.plots = 0;
         b.skip.retain(|s| s.1 > self.tick);
         b.unreached.get_mut().retain(|s| s.2 > self.tick);
@@ -279,7 +287,7 @@ impl Game {
                     }
                     let t = w.get(x, y);
                     if n == 0 && (x - hx).abs() >= REACH.0 {
-                        if t == tile::TRUNK && w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK {
+                        if t == tile::TRUNK && grown(w, x, y) {
                             b.trees.push((x, y));
                         }
                         continue;
@@ -290,16 +298,13 @@ impl Game {
                     }
                     let open = |x: i32, y: i32| w.get(x, y) == tile::AIR || tile_def(w.get(x, y)).frail;
                     match t {
-                        tile::TRUNK if w.solid(x, y + 1) && w.get(x, y - 1) == tile::TRUNK => {
+                        tile::TRUNK if grown(w, x, y) => {
                             b.trees.push((x, y));
                         }
                         tile::TALLGRASS | tile::ROOTS => b.grass.push((x, y)),
                         tile::BARLEY if w.meta(x, y) >= 3 => b.ripe.push((x, y)),
                         tile::BERRYBUSH if w.meta(x, y) == 0 => b.ripe.push((x, y)),
                         tile::MUSHROOM | tile::GLOWCAP => b.ripe.push((x, y)),
-                        tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
-                            b.stations.push((t, (x, y)));
-                        }
                         tile::BED => b.beds.push((x, y)),
                         tile::FARMSOIL => {
                             b.plots += 1;
@@ -314,7 +319,7 @@ impl Game {
                                 }
                             }
                         }
-                        tile::GRASS | tile::DIRT
+                        tile::GRASS | tile::DIRT | tile::SNOW
                             if (1..7).all(|d| open(x, y - d))
                                 && (x - 3..=x + 3)
                                     .all(|c| !matches!(w.get(c, y - 1), tile::TRUNK | tile::SAPLING))
@@ -482,7 +487,7 @@ impl Game {
         w.1 = if self.tick < w.0 + WANT_FOR { w.1.max(tier) } else { tier };
         w.0 = self.tick;
     }
-    /// A tool of this class and tier that this Kin can use: their own, or one in the Stores.
+    /// A tool of this class and tier that this Kin can use: in their hand or their pack.
     pub(super) fn has_tool(&self, i: usize, t: Tool, tier: u8) -> bool {
         self.kin_tool(i, t).is_some_and(|k| k.0 == t && k.2 >= tier)
     }
@@ -540,6 +545,7 @@ impl Game {
             (90, Chore::Repair),
             (88, Chore::Prepare),
             (80, Chore::Tools),
+            (if self.trouble_due() { 140 } else { 63 }, Chore::Arms),
             (64 + good(1) + if k.role == Role::Builder { 20 } else { 0 }, Chore::Site),
             (72, Chore::Beds),
             (if s.dusk { 150 } else { 70 }, Chore::Light),
@@ -561,6 +567,7 @@ impl Game {
             Chore::Repair => self.repair(i, from),
             Chore::Prepare => self.prepare(i, from) || self.harvest(i, from),
             Chore::Tools => self.make_tools(i, from),
+            Chore::Arms => self.arm_self(i, from),
             Chore::Site => self.site_chore(i, from),
             Chore::Beds => self.make_beds(i, from),
             Chore::Light => self.light_up(i, from),
@@ -673,9 +680,9 @@ impl Game {
             if when == 0 || self.tick > when + WANT_FOR || self.has_tool(i, t, tier) {
                 continue;
             }
-            // With none of the kind left at all (stolen, lost with someone), any will do to start
-            // again: a wooden pick digs the stone for a flint one.
-            let tier = if self.best_owned(t).is_none() { 0 } else { tier };
+            // Whoever has none of the kind starts with any: a wooden pick digs the stone for a flint
+            // one. What others have is no help, it is in their hands.
+            let tier = if self.has_tool(i, t, 0) { tier } else { 0 };
             // One maker per tool; the rest help gather.
             let making = self.kin.iter().any(|k| {
                 matches!(k.task, Task::Cook(j) if item_def(db().recipes[j as usize].out).kind.tool().is_some_and(|k| k.0 == t))
@@ -698,7 +705,12 @@ impl Game {
                     return true;
                 }
             }
-            let why = format!("we need {} and I cannot make one yet", t.label());
+            let why = if self.station_near_home(Station::Workbench) {
+                format!("we need {} and I cannot make one yet", t.label())
+            } else {
+                self.kin[i].think("A Workbench would help. Then I make my own tools.");
+                format!("we need {} and there is no Workbench to make it at", t.label())
+            };
             self.kin[i].gear.stuck = why;
         }
         false
@@ -708,7 +720,7 @@ impl Game {
     pub(super) fn best_owned(&self, t: Tool) -> Option<u8> {
         let of = |it: ItemId| item_def(it).kind.tool().filter(|k| k.0 == t).map(|k| k.2);
         let stored = self.stores.iter().filter_map(|(it, _)| of(it));
-        let held = self.kin.iter().filter_map(|k| k.gear.tool.and_then(of));
+        let held = (0..self.kin.len()).flat_map(|i| self.tools_of(i)).filter_map(of);
         stored.chain(held).max()
     }
 
@@ -716,8 +728,9 @@ impl Game {
     /// its station, smelting the bars first if need be.
     pub(super) fn upgrade_tools(&mut self, i: usize, from: P) -> bool {
         for t in [Tool::Pick, Tool::Axe] {
-            let Some(have) = self.best_owned(t) else { continue };
-            let next = db()
+            // Each looks after their own, as they are the one who will use it.
+            let Some(have) = self.kin_tool(i, t).filter(|k| k.0 == t).map(|k| k.2) else { continue };
+            let mut next: Vec<(u8, usize)> = db()
                 .recipes
                 .iter()
                 .enumerate()
@@ -725,12 +738,15 @@ impl Game {
                     let k = item_def(r.out).kind.tool()?;
                     (k.0 == t && k.2 > have && self.station_near_home(r.at)).then_some((k.2, j))
                 })
-                .min();
-            if let Some((_, r)) = next
-                && !self.kin.iter().any(|k| k.task == Task::Cook(r as u16))
-                && self.craft_chain(i, from, r, 1)
-            {
-                return true;
+                .collect();
+            next.sort_unstable();
+            // Any way to make the next one will do.
+            let tier = next.first().map_or(0, |n| n.0);
+            for (_, r) in next.into_iter().filter(|n| n.0 == tier) {
+                if !self.kin.iter().any(|k| k.task == Task::Cook(r as u16)) && self.craft_chain(i, from, r, 1)
+                {
+                    return true;
+                }
             }
         }
         false
@@ -833,7 +849,7 @@ impl Game {
             && ore.is_empty()
             && buried.is_empty()
         {
-            self.want_tool(t, tier);
+            self.lacks(i, t, tier);
         }
         false
     }

@@ -431,7 +431,10 @@ pub fn object(t: TileId, v: i32) -> Option<Canvas> {
             c.lit(120).oval(12.0, 14.0, 2.6, 1.6, [255, 226, 180]);
             c.finish(2.5, true)
         }
-        _ => return furniture(t, v).or_else(|| super::far_art::object(t, v)),
+        _ => {
+            let far = || super::far_art::object(t, v);
+            return super::works_art::object(t, v).or_else(|| furniture(t, v)).or_else(far);
+        }
     };
     Some(c)
 }
@@ -803,7 +806,7 @@ fn flat_sides(mut c: Canvas) -> Canvas {
 
 /// 16 px inventory icon; tools point up and to the right so they can be swung.
 pub fn icon(id: ItemId) -> Canvas {
-    if let Some(c) = super::far_art::icon(id) {
+    if let Some(c) = super::far_art::icon(id).or_else(|| super::works_art::icon(id)) {
         return c;
     }
     let d = item_def(id);

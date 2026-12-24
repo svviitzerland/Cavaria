@@ -54,6 +54,15 @@ pub fn holds(w: &World, x: i32, y: i32) -> bool {
         || tile_def(w.get(x, y + 1)).platform
         || tile_def(w.get(x, y)).platform
 }
+/// Nothing to hold on to but the wall behind: that can be climbed, but in the middle of a cave or a
+/// hall it looks like floating.
+pub fn bare(w: &World, x: i32, y: i32) -> bool {
+    w.wall(x, y) != 0
+        && !rests(w, x, y, false)
+        && !w.solid(x - 1, y)
+        && !w.solid(x + 1, y)
+        && !tile_def(w.get(x, y)).climb
+}
 /// Water deep enough to float in. Lava holds nobody up: it only burns.
 pub fn deep_water(w: &World, x: i32, y: i32) -> bool {
     let (l, lava) = w.liquid(x, y);
@@ -114,6 +123,7 @@ const OPEN: u8 = 2;
 const HOLDS: u8 = 4;
 const FOOTING: u8 = 8;
 const FLOOR: u8 = 16;
+const BARE: u8 = 32;
 fn facts(w: &World, (x, y): P) -> u8 {
     let bit = |on: bool, b: u8| if on { b } else { 0 };
     let holds = holds(w, x, y);
@@ -122,6 +132,7 @@ fn facts(w: &World, (x, y): P) -> u8 {
         | bit(holds, HOLDS)
         | bit(holds || w.solid(x - 1, y + 1) || w.solid(x + 1, y + 1), FOOTING)
         | bit(floor(w, x, y), FLOOR)
+        | bit(bare(w, x, y), BARE)
 }
 /// The land as one search sees it. Every tile is asked about a dozen times by its neighbours, and
 /// in the open air each time again all the way down, so what was seen is kept: one square of land
@@ -505,6 +516,10 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             let mut cost = if diagonal { 14 } else { 10 } + extra;
             if dy < 0 || !floor && dy == 0 {
                 cost += 12; // climbing is slower than walking
+            }
+            // Along the floor or up beside the rock where there is a choice.
+            if sight.look(q) & BARE != 0 {
+                cost += 20;
             }
             // Stepping off an edge into a long fall.
             if dy >= 0 && held && !sight.footing(q.0, q.1) {

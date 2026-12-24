@@ -350,6 +350,10 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
     if let Some(t) = g.clan_hint(aim) {
         return Some(t);
     }
+    let (ax, ay) = (aim.x.floor() as i32, aim.y.floor() as i32);
+    if crate::sim::works::turns(g.world.get(ax, ay)) && aim.distance(me) < 8.0 {
+        return g.machine_hint(ax, ay);
+    }
     let (px, py) = g.player.body.tile();
     let mut near: Vec<(i32, i32)> =
         (-3..=3).flat_map(|dx| (-2..=1).map(move |dy| (px + dx, py + dy))).collect();
@@ -362,6 +366,12 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
                 return Some(format!("Craft at the {}", tile_def(t).label));
             }
             tile::DOOR | tile::DOOR_OPEN => "Door",
+            tile::BED => {
+                let mine = g.ext.me.as_ref().is_some_and(|m| m.bed == Some((x, y)));
+                if mine { "Give up your bed" } else { "Make this your bed" }
+            }
+            t if crate::sim::works::turns(t) => return None,
+            t if crate::sim::works::holds(t) => return g.machine_hint(x, y),
             tile::CHEST => "Open",
             tile::CAGE => "Cut them free",
             tile::WAYSTONE => "Return home",

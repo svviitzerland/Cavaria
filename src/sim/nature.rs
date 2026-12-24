@@ -1149,6 +1149,7 @@ impl Game {
     // ---- fire ----------------------------------------------------------------------------------
 
     pub(super) fn fire_at(&mut self, at: Vec2) {
+        self.kindle(at, 2.5);
         let (cx, cy) = (at.x.floor() as i32, at.y.floor() as i32);
         for dx in -2..=2 {
             let x = cx + dx;

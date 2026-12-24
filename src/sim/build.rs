@@ -38,8 +38,13 @@ const STRETCH: usize = 6;
 const AHEAD: usize = 5;
 /// What a mine is opened for.
 const MINED: [ItemId; 3] = [item::STONE, item::COAL, item::COPPER_ORE];
-/// How many columns on both sides of home are looked at for a way in.
+/// How many columns on both sides of home are looked at for a way in, half on each. The nearest come
+/// first, and only when they are used up does anybody dig further out.
 const MINE_LOOKS: usize = 260;
+/// No mine goes on further from the campfire than this, to the side.
+const FAR_OUT: i32 = 170;
+/// How far behind the end of a mine a mark may be left before it is taken away again.
+const TRAIL: i32 = 14;
 /// Columns of whole rock a mine needs in front of it to be worth starting.
 const MINE_FIT: i32 = 11;
 
@@ -223,8 +228,7 @@ impl Game {
         let spare = rich(item::WOOD, 60) || rich(item::PLANKS, 60);
         [
             (Kind::Storeroom, spare),
-            (Kind::Kitchen, spare && rich(item::STONE, 15) && rich(item::CLAY, 8)),
-            (Kind::Workshop, spare),
+            // Kitchens and workshops are for the player to make: the Kin work at what stands there.
             (Kind::Hall, spare && self.kin.len() >= 5),
         ]
         .into_iter()
@@ -234,6 +238,9 @@ impl Game {
 
     /// Chooses a site, marks out its next phase, and sees it finished. A little each tick.
     pub(super) fn build_tick(&mut self) {
+        if self.tick.is_multiple_of(60) {
+            self.sweep_marks();
+        }
         if self.ext.brain.hunt.is_some() {
             self.hunt_site();
             return;
@@ -253,6 +260,27 @@ impl Game {
         }
         self.mine_tick();
         self.ways_tick();
+    }
+
+    /// No mark without a reason: none on a block that is gone, and none of the Kin's own that belongs
+    /// to neither the room they raise nor the end of the mine they dig.
+    fn sweep_marks(&mut self) {
+        let w = &self.world;
+        let gone = |(p, m): (&P, &super::kin::MarkEntry)| {
+            (m.mark == Mark::Dig && w.get(p.0, p.1) == tile::AIR).then_some(*p)
+        };
+        let gone: Vec<P> = self.marks.iter().filter_map(gone).collect();
+        for p in gone {
+            self.unmark(p);
+        }
+        let end = self.ext.mind.mine.map(|m| m.at);
+        let stray = |p: &&P| {
+            self.side_plan(**p)
+                && self.marks.get(p).is_some_and(|m| m.mark == Mark::Dig)
+                && end.is_none_or(|e| (p.0 - e.0).abs() > TRAIL)
+        };
+        let stray: Vec<P> = self.ext.mind.plans.iter().filter(stray).copied().collect();
+        self.unplan(|p| stray.contains(&p));
     }
 
     fn hunt_site(&mut self) {
@@ -634,7 +662,7 @@ impl Game {
         }
         // Fists are no way to build a house.
         if !need.is_empty() && !self.has_tool(i, Tool::Axe, 0) {
-            self.want_tool(Tool::Axe, 0);
+            self.lacks(i, Tool::Axe, 0);
         }
         // What can be made right now goes before what must be gathered for.
         let ready = |it: ItemId| {
@@ -682,11 +710,17 @@ impl Game {
         let left = self.ext.mind.plans.iter().filter(of_mine).count();
         let Some(m) = self.ext.mind.mine else {
             let short = MINED.iter().any(|it| self.short_of(*it));
-            if short && self.tick.is_multiple_of(300) && self.ext.brain.reach.ready {
+            if short && self.tick.is_multiple_of(300) && self.ext.brain.reach.ready && !self.digs_wait() {
                 self.open_mine();
             }
             return;
         };
+        // One begun long ago and far away is given up, marks and all.
+        let hx = self.world.hearth.0;
+        if (m.at.0 - hx).abs() > FAR_OUT {
+            self.close_mine();
+            return;
+        }
         if left > AHEAD {
             if self.day > m.day + 1 {
                 self.close_mine();
@@ -696,10 +730,17 @@ impl Game {
         if MINED.iter().all(|it| self.stores.get(*it) >= self.want(*it).full) {
             return;
         }
+        // What a player marked comes first: no new marks of their own until that is done.
+        if self.digs_wait() {
+            return;
+        }
         let mut at = m.at;
         let mut dug = 0;
         for _ in 0..STRETCH {
             let Some((next, tiles)) = self.mine_step(at, m.dir, m.top) else { break };
+            if (next.0 - hx).abs() > FAR_OUT {
+                break;
+            }
             for t in tiles {
                 self.plan(t, Mark::Dig);
             }
@@ -786,6 +827,7 @@ impl Game {
                 }
                 if steps >= MINE_FIT {
                     self.ext.mind.mine = Some(Mine { at, dir, top: at.1, len: 0, day: self.day });
+                    self.ext.brain.mine_look = 0;
                     return;
                 }
             }

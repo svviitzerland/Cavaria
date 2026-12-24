@@ -177,7 +177,7 @@ impl Game {
     fn help_mine(&mut self, i: usize, from: P, at: P, t: TileId) -> bool {
         let d = tile_def(t);
         if !d.power(self.kin_tool(i, d.tool)).1 {
-            self.want_tool(d.tool, d.tier);
+            self.lacks(i, d.tool, d.tier);
             self.kin[i].think(format!("Need {}.", d.tool.label()));
             return false;
         }
@@ -220,7 +220,7 @@ impl Game {
 
     fn help_chop(&mut self, i: usize, from: P, at: P) -> bool {
         if !self.has_tool(i, Tool::Axe, 0) {
-            self.want_tool(Tool::Axe, 0);
+            self.lacks(i, Tool::Axe, 0);
             self.kin[i].think("Need an axe.");
             return false;
         }

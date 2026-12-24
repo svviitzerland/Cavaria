@@ -255,7 +255,12 @@ impl Game {
         if super::feel::CLOTHES[..2].contains(&out) {
             return self.ordered(it);
         }
-        let sew = it == item::FIBER && super::db::item_def(out).kind.tool().is_none();
+        // The first tool of its kind comes before any coat. Another as good as one they have does not.
+        let first = || {
+            let tool = super::db::item_def(out).kind.tool();
+            tool.is_some_and(|t| self.best_owned(t.0).is_none_or(|have| have < t.2))
+        };
+        let sew = it == item::FIBER && !first();
         let sew = if sew { self.to_sew().min(ONE_COAT) } else { 0 };
         kin_data().keep(it) + self.ordered(it) + sew
     }

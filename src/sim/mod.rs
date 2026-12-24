@@ -19,6 +19,8 @@ pub mod deep;
 pub mod denizens;
 #[cfg(test)]
 mod depth_tests;
+#[cfg(test)]
+mod digging_tests;
 pub mod director;
 #[cfg(test)]
 mod endless_tests;
@@ -35,6 +37,7 @@ pub mod ice;
 pub mod icefish;
 pub mod inv;
 pub mod kin;
+mod kit;
 pub mod landforms;
 pub mod landing;
 pub mod life;
@@ -50,6 +53,7 @@ pub mod player;
 pub mod reach;
 pub mod ready;
 pub mod renown;
+pub mod residents;
 pub mod rng;
 pub mod rooms;
 pub mod save;
@@ -74,5 +78,6 @@ pub mod ways;
 #[cfg(test)]
 mod wits;
 pub mod words;
+pub mod works;
 pub mod world;
 pub mod worldgen;

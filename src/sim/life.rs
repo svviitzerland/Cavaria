@@ -21,7 +21,7 @@ const LOOK: u64 = 60;
 pub(super) const DRILL: f32 = 14.0;
 const FAIR: f32 = 3.0;
 /// Ticks of work between two breathers, and how many seconds one lasts.
-const STINT: u64 = 140 * 60;
+pub(super) const STINT: u64 = 140 * 60;
 pub(super) const BREATHER: f32 = 7.0;
 /// The most that use can add to strength, stamina or constitution.
 const TRAINED: f32 = 0.20;
@@ -412,6 +412,10 @@ impl Game {
             *last = (tick + u64::from(id) * 997 % STINT).saturating_sub(STINT / 2).max(1);
         }
         if tick < *last + STINT || s.dusk || s.evening || s.night {
+            return false;
+        }
+        // Not while a player waits for something, unless it is long overdue.
+        if tick < self.kin[i].gear.breath + STINT * 3 / 2 && self.asked(i) {
             return false;
         }
         if self.kin[i].follow || self.food_days() < 1.0 || self.tense() || self.trouble_near() {

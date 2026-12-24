@@ -270,11 +270,19 @@ impl Game {
     /// Would somebody else who is free be the better one for this job: nearer, or more skilled?
     /// Then it is left to them. The best one never leaves it, so no job waits on two people being
     /// polite.
-    pub(super) fn better_free(&self, i: usize, p: P, skill: usize, job: usize) -> bool {
+    /// Says who that would be. Those in `spared` have been left something already.
+    pub(super) fn better_than(
+        &self,
+        i: usize,
+        p: P,
+        (skill, job): (usize, usize),
+        spared: &[usize],
+    ) -> Option<usize> {
         let cost = |k: &super::kin::Kin| far(k.tile(), p) as f32 - k.skills[skill] * 4.0;
         let mine = cost(&self.kin[i]);
-        self.kin.iter().enumerate().any(|(j, k)| {
-            j != i
+        self.kin.iter().enumerate().find_map(|(j, k)| {
+            let better = j != i
+                && !spared.contains(&j)
                 && k.task == Task::Idle
                 && k.wait <= 0.0
                 && k.downed <= 0.0
@@ -284,7 +292,8 @@ impl Game {
                 && k.food >= 35.0
                 && k.rest >= 25.0
                 && !self.on_trek(k.id)
-                && cost(k) + 6.0 < mine
+                && cost(k) + 6.0 < mine;
+            better.then_some(j)
         })
     }
 
@@ -348,7 +357,7 @@ impl Game {
         for (it, n) in all {
             let (slot, skill, spare) = match item_def(it).kind {
                 ItemKind::Garb(_) => (2, 4, 1),
-                ItemKind::Blade { .. } | ItemKind::Bow { .. } => (1, 4, 2),
+                ItemKind::Blade { .. } | ItemKind::Bow { .. } => (1, 4, 1),
                 ItemKind::Pick { .. } => (0, 0, 2),
                 ItemKind::Axe { .. } => (0, 1, 2),
                 _ => continue,
@@ -367,7 +376,11 @@ impl Game {
                 guard + digger + (k.skills[skill] * 10.0) as i32
             };
             let who = (0..self.kin.len())
-                .filter(|j| self.kin[*j].downed <= 0.0 && bare(&self.kin[*j]))
+                .filter(|j| {
+                    self.kin[*j].downed <= 0.0
+                        && bare(&self.kin[*j])
+                        && self.stores_reach(self.kin[*j].tile())
+                })
                 .max_by_key(|j| (fit(&self.kin[*j]), std::cmp::Reverse(self.kin[*j].id)));
             let Some(j) = who else { continue };
             self.stores.take(it, 1);

@@ -500,7 +500,23 @@ impl Panels {
                 INK,
             );
         }
-        y += 60.0;
+        y += 50.0;
+        // The rest of what they have on them.
+        let pack = g.ext.packs.iter().find(|q| q.0 == k.id);
+        let pack = pack.into_iter().flat_map(|q| q.1.bag.0.iter().flatten());
+        let things: Vec<String> = pack
+            .chain(&k.carry)
+            .map(|s| {
+                let l = &crate::sim::db::item_def(s.id).label;
+                if s.n > 1 { format!("{} {l}", s.n) } else { l.clone() }
+            })
+            .collect();
+        if !things.is_empty() {
+            let t = p.clip(&format!("Pack: {}", things.join(", ")), dw);
+            p.text(x, y, 20.0, &t, DIM);
+            y += 24.0;
+        }
+        y += 10.0;
         // Skills: the best one lit.
         let best = best_skill(k);
         for (i, s) in SKILLS.iter().enumerate() {

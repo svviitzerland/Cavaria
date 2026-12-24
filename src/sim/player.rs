@@ -1090,6 +1090,12 @@ impl Game {
                 if self.tick % 40 < 12 {
                     self.say(c - vec2(0.0, 1.0), "The world ends here".to_string(), [206, 190, 250]);
                 }
+            } else if let Some((x, y)) = end.filter(|c| self.world.get(c.0, c.1) == tile::STILLSTONE) {
+                let c = tile_center(x, y);
+                self.fx.push(Fx::Strike { at: c, tile: tile::STILLSTONE, flow: 0, mine: true });
+                if self.tick % 60 < 12 {
+                    self.say(c - vec2(0.0, 1.0), self.sealed(x, y), [206, 190, 250]);
+                }
             } else {
                 self.fx_at(Sfx::Swing, at);
             }
@@ -1271,6 +1277,7 @@ impl Game {
                     || self.world.wall(x + a, y + b) != 0
                     || t == tile::PLATFORM
                     || t == tile::TRUNK
+                    || super::works::holds(t)
                     || t == tile::LADDER && *a == 0
             })
     }
@@ -1290,6 +1297,8 @@ impl Game {
         }
         self.put_item(s.id, x, y, as_wall);
         if !as_wall {
+            let look = tile_center(x, y) - self.player.body.center();
+            self.machine_placed(x, y, Some(look));
             self.note_placed(s.id, x, y);
         }
     }
@@ -1303,6 +1312,9 @@ impl Game {
         } else {
             self.world.set(x, y, t);
             self.stones_see(x, y, t);
+            if (tile::WORKBENCH..=tile::LOOM).contains(&t) {
+                self.ext.brain.stations.push((t, (x, y)));
+            }
             if t == tile::TURRET {
                 self.ext.turrets.push(((x, y), 0.0));
             }
@@ -1344,6 +1356,8 @@ impl Game {
             let (px, py) = self.player.body.tile();
             let mut near: Vec<(i32, i32)> =
                 (-3..=3).flat_map(|dx| (-2..=1).map(move |dy| (px + dx, py + dy))).collect();
+            // Things that turn round only do so when they are pointed at.
+            near.retain(|p| !super::works::turns(self.world.get(p.0, p.1)));
             near.sort_by_key(|(x, y)| (x - px).abs() + (y - py).abs());
             spots.extend(near);
         }
@@ -1364,6 +1378,8 @@ impl Game {
                 }
             }
             tile::HEARTH => self.fx.push(Fx::Open(Panel::Colony)),
+            tile::BED => return self.use_bed((x, y)),
+            _ if super::works::holds(t) => return self.use_machine(x, y),
             tile::WAYSTONE => {
                 let (x, y) = self.wake_spot();
                 self.command(super::game::Cmd::Travel(x, y));
@@ -1448,8 +1464,30 @@ impl Game {
         self.fx_at(Sfx::Door, tile_center(x, y));
     }
 
+    /// E on a bed: it is yours from now on, or free again. Whoever had it finds another.
+    fn use_bed(&mut self, p: (i32, i32)) -> bool {
+        let at = tile_center(p.0, p.1);
+        let Some(me) = self.ext.me.as_mut() else { return false };
+        let mine = me.bed == Some(p);
+        me.bed = (!mine).then_some(p);
+        if !mine {
+            for k in self.kin.iter_mut().filter(|k| k.bed == Some(p)) {
+                k.bed = None;
+            }
+        }
+        let line = match (mine, self.is_home(p)) {
+            (true, _) => "Anyone may sleep here now",
+            (false, true) => "Your bed. You wake up here",
+            (false, false) => "Your bed. In a room you would wake up here",
+        };
+        self.say(at - vec2(0.0, 1.0), line, [220, 214, 240]);
+        self.fx_at(Sfx::Pickup, at);
+        true
+    }
+
     /// Detonates a thunderpot.
     pub fn explode(&mut self, at: Vec2, r: f32) {
+        self.kindle(at, r);
         let (cx, cy) = (at.x.floor() as i32, at.y.floor() as i32);
         let n = r.ceil() as i32;
         let tier = self.best_tier;
@@ -1458,7 +1496,12 @@ impl Game {
                 let c = tile_center(x, y);
                 let t = self.world.get(x, y);
                 let d = tile_def(t);
-                if c.distance(at) <= r && t != tile::AIR && d.hard >= 0.0 && d.tier <= tier {
+                if c.distance(at) <= r
+                    && t != tile::AIR
+                    && t != tile::BLASTKEG
+                    && d.hard >= 0.0
+                    && d.tier <= tier
+                {
                     self.break_tile(x, y, 0, false);
                 }
             }
@@ -1471,11 +1514,11 @@ impl Game {
         }
         for i in 0..self.kin.len() {
             if self.kin[i].body.center().distance(at) < r {
-                self.hurt_kin(i, 28.0, "Stood too close to a Thunderpot.");
+                self.hurt_kin(i, 28.0, "Stood too close to a Bomb.");
             }
         }
         let near = |p: &Player| p.body.center().distance(at) < r;
-        self.hurt_people(near, 30.0, at, "Stood too close to a Thunderpot.");
+        self.hurt_people(near, 30.0, at, "Stood too close to a Bomb.");
         self.fx.push(Fx::Burst { at, color: [255, 190, 90], n: 60, up: 8.0 });
         self.fx.push(Fx::Ring { at, r: r * 5.0, color: [1.0, 0.6, 0.3], ping: true });
         self.fx.push(Fx::Shake(1.0));

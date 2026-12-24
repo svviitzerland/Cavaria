@@ -487,6 +487,7 @@ impl Game {
         let at = tile_center(x, y);
         let meta = self.world.meta(x, y);
         self.world.set(x, y, tile::AIR);
+        self.unmark((x, y));
         self.fx.push(Fx::Break { at, tile: t, flow, mine });
         if super::ice::is_ice(t) {
             self.ice_opened(x, y);
@@ -694,7 +695,10 @@ impl Game {
         let at = self.player.body.center();
         match c {
             Cmd::Craft(r, n) => self.craft(r, n),
-            Cmd::Order(r, n) => self.order(r, n),
+            Cmd::Order(r, n) => {
+                self.order(r, n);
+                self.rouse();
+            }
             Cmd::Swap(a, b) => {
                 let bag = &mut self.player.bag.0;
                 match (bag[a], bag[b]) {
@@ -884,6 +888,7 @@ impl Game {
         self.raid_tick();
         self.hearth_guard();
         self.turrets_tick();
+        self.works_tick();
         self.clans_tick();
         self.season_tick();
         self.nature_tick();
@@ -1000,6 +1005,7 @@ impl Game {
 
     fn drops_tick(&mut self) {
         // Everyone playing draws in what lies near them, each with their own pack and charms.
+        let under_way: Vec<bool> = self.drops.iter().map(|d| self.under_way(&d.body)).collect();
         let people: Vec<(Option<usize>, Vec2, f32, Bag)> = self
             .persons()
             .into_iter()
@@ -1018,7 +1024,12 @@ impl Game {
             let c = d.body.center();
             let to = people
                 .iter()
-                .filter(|p| d.age > 0.35 && p.1.distance(c) < p.2 && p.3.has_room(d.id))
+                // What rides on a machine goes where it is sent, unless somebody stands right there.
+                .filter(|p| {
+                    d.age > 0.35
+                        && p.1.distance(c) < if under_way[i] { 0.9 } else { p.2 }
+                        && p.3.has_room(d.id)
+                })
                 .min_by(|a, b| a.1.distance(c).total_cmp(&b.1.distance(c)));
             let pull = to.is_some();
             if let Some((who, p, ..)) = to {
@@ -1079,13 +1090,7 @@ impl Game {
                     self.world.set_meta(x, y, 0);
                 }
             }
-            tile::SAPLING => {
-                if self.rng.chance(0.15 * self.crop_pace(x, y)) && (1..7).all(|d| !self.world.solid(x, y - d))
-                {
-                    let h = self.rng.int(5, 10);
-                    worldgen::grow_tree(&mut self.world, x, y, h);
-                }
-            }
+            tile::SAPLING => self.sapling_grows(x, y),
             tile::DIRT => {
                 let open = !self.world.solid(x, y - 1);
                 let grassy =
@@ -1102,6 +1107,7 @@ impl Game {
                 }
             }
             tile::MUSHROOM | tile::FLOWER => self.wild_frost(x, y),
+            tile::TRUNK if self.world.meta(x, y) == super::growth::YOUNG => self.tree_grows(x, y),
             tile::TRUNK => self.dead_wood(x, y),
             _ => {}
         }

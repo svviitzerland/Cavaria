@@ -630,15 +630,16 @@ fn work_goes_to_the_one_who_is_nearer_or_better_at_it() {
         k.wait = 0.0;
     }
     let p = (x + 30, y);
+    let free = |g: &Game, i: usize| g.better_than(i, p, (0, 0), &[]).is_some();
     stand(&mut g, 0, (x + 4, y));
     stand(&mut g, 1, (x + 20, y));
-    assert!(g.better_free(0, p, 0, 0) && !g.better_free(1, p, 0, 0), "the nearer one");
+    assert!(free(&g, 0) && !free(&g, 1), "the nearer one");
     // A good digger is worth some steps.
     stand(&mut g, 1, (x + 8, y));
     g.kin[0].skills[0] = 8.0;
-    assert!(!g.better_free(0, p, 0, 0) && g.better_free(1, p, 0, 0), "the better one");
+    assert!(!free(&g, 0) && free(&g, 1), "the better one");
     g.kin[0].task = Task::Sleep;
-    assert!(!g.better_free(1, p, 0, 0), "but not one who is asleep");
+    assert!(!free(&g, 1), "but not one who is asleep");
 }
 
 #[test]
@@ -733,7 +734,13 @@ fn practice_beside_someone_skilled_teaches_twice_as_much() {
 #[test]
 fn spare_gear_goes_to_whoever_will_use_it_best() {
     let mut g = Game::new(3);
-    hall(&mut g, 3);
+    let (x, y) = hall(&mut g, 3);
+    // Somebody down in the deep does not find it in their hand: they have to be at the Stores.
+    stand(&mut g, 2, (x + 8, y));
+    let (hx, hy) = g.world.hearth;
+    for i in 0..2 {
+        stand(&mut g, i, (hx + i as i32, hy));
+    }
     for k in &mut g.kin {
         k.gear.weapon = None;
         k.skills[4] = 1.0;
@@ -745,7 +752,14 @@ fn spare_gear_goes_to_whoever_will_use_it_best() {
     g.hand_out();
     assert_eq!(g.kin[1].gear.weapon, Some(item::BLADE_COPPER), "the guard");
     g.hand_out();
-    assert_eq!(g.stores.get(item::BLADE_COPPER), 1, "the last one stays where all can use it");
+    assert_eq!(g.kin[0].gear.weapon, Some(item::BLADE_COPPER), "then whoever is there");
+    g.stores.add(item::BLADE_COPPER, 1);
+    g.hand_out();
+    assert_eq!(
+        (g.kin[2].gear.weapon, g.stores.get(item::BLADE_COPPER)),
+        (None, 1),
+        "not across the mountain"
+    );
 }
 
 // ---- danger --------------------------------------------------------------------------------------
@@ -1348,7 +1362,7 @@ fn nothing_minds_where_the_edge_of_the_world_is() {
     for p in [(hx, -40), (hx - 30_000, hy), (hx + 30_000, hy + 5000), (hx, 100_000)] {
         g.scar(p, super::mind::Woe::Fall);
         assert!(g.scarred(p).is_some());
-        let _ = (g.may_dig(p, None, false), g.better_free(0, p, 0, 0), g.ext.brain.reach.near(p, 2));
+        let _ = (g.may_dig(p, None, false), g.better_than(0, p, (0, 0), &[]), g.ext.brain.reach.near(p, 2));
         let _ = g.route_beside(g.kin[0].tile(), p, 200);
     }
     g.ext.mind.far = 1_000_000;
@@ -1387,4 +1401,30 @@ fn a_world_from_the_first_release_opens_and_plays_on() {
     let again = super::save::decode(&super::save::encode(&g)).expect("saves again");
     assert_eq!(again.ext.mind.built, g.ext.mind.built);
     assert!(again.ext.rooms.list.iter().filter(|r| r.kind == Kind::Bedroom).count() <= 20);
+}
+
+/// The Kin's own marks stay near home and are not left lying about.
+#[test]
+fn no_mark_of_their_own_is_left_far_out() {
+    let mut g = village(8);
+    let (hx, hy) = g.world.hearth;
+    let x = hx - 60;
+    let y = g.world.surface_at(x) + 6;
+    assert!(g.world.solid(x, y));
+    // One that belongs to nothing goes. A player's stays, wherever it is.
+    g.plan((x, y), super::kin::Mark::Dig);
+    let mine = (x + 1, y);
+    g.marks.insert(mine, super::kin::MarkEntry { mark: super::kin::Mark::Dig, by: 0, retry: u64::MAX });
+    run(&mut g, 2.5);
+    assert!(!g.marks.contains_key(&(x, y)) && !g.own_plan((x, y)), "a stray one stayed");
+    assert!(g.marks.contains_key(&mine), "the player's own was taken away");
+    let mut seen = 0;
+    while g.day < 4 {
+        run(&mut g, 5.0);
+        for p in &g.ext.mind.plans {
+            seen += 1;
+            assert!((p.0 - hx).abs() <= 172 && (p.1 - hy).abs() < 90, "{p:?} is far from {:?}", (hx, hy));
+        }
+    }
+    assert!(seen > 0, "they planned nothing at all");
 }

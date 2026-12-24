@@ -106,7 +106,7 @@ pub struct FishDef {
 pub struct Bait {
     item: String,
     wait: f32,
-    size: f32,
+    pub(super) size: f32,
     likes: String,
     #[serde(skip)]
     pub id: ItemId,
@@ -357,8 +357,8 @@ impl Fight {
             Mood::Thrash => 0.3,
             Mood::Rest => 0.4,
             Mood::Run | Mood::Turn => 0.7,
-            Mood::Dive => 3.4,
-            Mood::Sulk => 4.4,
+            Mood::Dive => 2.8,
+            Mood::Sulk => 3.4,
         };
         self.deep += (want - self.deep).clamp(-3.4 * DT, 2.6 * DT);
     }
@@ -571,6 +571,9 @@ pub struct Record {
     pub n: u32,
 }
 
+/// How much of the water under it a hooked fish takes the line down through.
+const DOWN: f32 = 0.55;
+
 /// How fast a cast float falls, in tiles a second squared.
 const GRAVITY: f32 = 30.0;
 
@@ -593,7 +596,7 @@ fn swims(w: &World, f: &mut Fight, hand: Vec2) -> Vec2 {
     // The surface where it was hooked, or the underside of the lid.
     let top =
         if f.lid { f.hook.y + f32::from(f.under) + 0.6 } else { surface(w, f.hook).unwrap_or(f.hook.y) };
-    let p = f.place(hand, top);
+    let mut p = f.place(hand, top);
     let row = top + 0.3;
     let mut x = f.hook.x;
     let on = (p.x - x).signum() * 0.25;
@@ -606,12 +609,16 @@ fn swims(w: &World, f: &mut Fight, hand: Vec2) -> Vec2 {
     if p.y <= row {
         return vec2(x, p.y);
     }
+    // Down it goes, but not to the bed: in a shallow pond every line used to end up lying there.
+    let water = (0..8).take_while(|d| wet(x, row + *d as f32)).count() as f32;
+    let low = p.y;
+    p.y = p.y.min(row + water * DOWN);
     let mut y = row;
     while y < p.y && wet(x, y + 0.25) {
         y += 0.25;
     }
-    // On the bed it lies, and does not sink any further into it.
-    f.deep -= (p.y - y).max(0.0);
+    // It does not sink any further than that.
+    f.deep -= (low - y.min(p.y)).max(0.0);
     vec2(x, y.min(p.y))
 }
 
@@ -759,11 +766,19 @@ impl Game {
             }
         }
         self.fx.push(Fx::Burst { at: line.bobber, color: [170, 210, 240], n: 14, up: 4.0 });
-        let Some((n, d)) = fish_def(what) else {
-            self.comes_up(what, 0.0, line);
-            return;
+        // The big ones live here. Everybody else who bites is small, except under the ice.
+        let ice = self.ice_hole(line.bobber).is_some();
+        let big = if ice { None } else { self.big_one(line, bait) };
+        let (n, d, kg) = if let Some(b) = big {
+            b
+        } else {
+            let Some((n, d)) = fish_def(what) else {
+                self.comes_up(what, 0.0, line);
+                return;
+            };
+            let kg = self.weigh(d, line, bait.map_or(0.0, |b| b.size));
+            (n, d, if ice { kg } else { kg.min(d.big * 0.95) })
         };
-        let kg = self.weigh(d, line, bait.map_or(0.0, |b| b.size));
         if kg < d.big * 0.45 {
             self.comes_up(what, kg, line);
             return;
@@ -772,8 +787,9 @@ impl Game {
         let reach = line.bobber.distance(at).clamp(3.5, 11.0);
         let start = reach * if kg < d.big { 0.8 } else { 1.0 };
         let mut f = Fight::new(n, kg, start, line.bobber, dice.u32());
+        let thief = ice || kg < d.big && self.holds_big(line);
         f.twist = match dice.f() {
-            r if r < 0.12 && kg < d.giant => Twist::Snatch,
+            r if r < 0.12 && kg < d.giant && thief => Twist::Snatch,
             r if r < 0.30 && kg >= d.big => Twist::Pull,
             _ => Twist::None,
         };
@@ -823,7 +839,7 @@ impl Game {
 
     /// How big it is: mostly small, now and then not. Bait, the rod, the hour, rain and deep water
     /// all bring bigger ones, and a puddle holds no giants.
-    fn weigh(&mut self, d: &FishDef, line: Line, bait: f32) -> f32 {
+    pub(super) fn weigh(&mut self, d: &FishDef, line: Line, bait: f32) -> f32 {
         let (x, y) = (line.bobber.x.floor() as i32, line.bobber.y.floor() as i32);
         let pool = self.pool_size(x, y, line.lava, 160);
         let deep = (1..=6).take_while(|d| self.world.liquid(x, y + d).0 >= FULL / 2).count() as f32;
@@ -972,8 +988,15 @@ impl Game {
         if r < 0.095 + luck * 0.05 + power * 0.003 {
             return item::OLD_MAP;
         }
-        if self.rng.chance(0.10 / power) {
+        if self.rng.chance(0.05 / power) {
             return item::OLD_BOOT;
+        }
+        self.swims_in(line)
+    }
+    /// A fish of a kind that lives in this water.
+    pub(super) fn swims_in(&mut self, line: Line) -> ItemId {
+        if line.lava {
+            return item::EMBERLING;
         }
         let (x, y) = (line.bobber.x as i32, line.bobber.y as i32);
         let biome = self.world.biome_at(x, y);
@@ -1055,11 +1078,11 @@ impl Game {
         seen.len()
     }
 
-    /// Seconds until a bite: the rod, bait, rain, the hour, the water and the Angler charm.
+    /// Seconds until a bite. There is always a small one about, even in a stream, so it is never long: the rod, bait, rain, the hour, the water and the Angler charm.
     pub(super) fn bite_wait(&mut self, at: Vec2, lava: bool) -> f32 {
         let power = self.rod_power().map_or(1.0, |r| r.1);
         let size = self.pool_size(at.x.floor() as i32, at.y.floor() as i32, lava, 300);
-        let mut p = power * (size as f32 / 100.0).clamp(0.45, 1.0);
+        let mut p = power * (size as f32 / 100.0).clamp(0.75, 1.0);
         if self.twilight() {
             p *= 1.3;
         }
@@ -1070,11 +1093,12 @@ impl Game {
             p *= 1.5;
         }
         let bait = self.bait().map_or(1.0, |b| b.wait);
-        (self.rng.range(5.0, 25.0) / p * bait).max(1.2)
+        (self.rng.range(3.0, 9.0) / p * bait).max(1.2)
     }
 
     pub(super) fn line_tick(&mut self) {
         self.coming_tick();
+        self.waters_tick();
         let Some(mut line) = self.ext.nature.line else { return };
         let me = self.player.body.center();
         let rod = self.rod_power();
@@ -1138,6 +1162,10 @@ impl Game {
         while self.world.liquid(bx, y - 1).0 > 0 && y > by - 4 {
             y -= 1;
         }
+        // Running water comes and goes: the float follows it down.
+        if let Some(d) = (0..3).find(|d| self.world.liquid(bx, y + d).0 > 0) {
+            y += d;
+        }
         let (a, _) = self.world.liquid(bx, y);
         if a == 0 {
             self.ext.nature.line = None;
@@ -1151,6 +1179,8 @@ impl Game {
         if line.wait < -line.bite().window() {
             self.say(line.bobber - vec2(0.0, 1.0), "It got away", [200, 210, 230]);
             self.next_bite(&mut line);
+            // It has seen the bait, and so have the others.
+            line.wait = line.wait.min(self.rng.range(1.5, 4.0));
         }
         let level = y as f32 + 1.0 - f32::from(a) / f32::from(FULL);
         line.bobber.y = level + 0.05 + line.ride(self.tick);
@@ -1204,6 +1234,9 @@ impl Game {
             }
             Turned::Landed => {
                 self.ext.nature.line = None;
+                if f.kg >= f.def().big {
+                    self.landed_big(line, f.kg);
+                }
                 self.comes_up(f.def().id, f.kg, line);
             }
             Turned::Snapped | Turned::Slipped | Turned::Left => {
@@ -1557,7 +1590,7 @@ pub(super) mod tests {
         }
         println!("{true_ones} of {runs} runs went the way they were shown, down to {deep:.1} tiles");
         assert!(runs > 20 && true_ones * 10 >= runs * 9, "{true_ones} of {runs}");
-        assert!(deep > 3.0, "they go down to the bed: {deep}");
+        assert!((1.5..3.3).contains(&deep), "down, but clear of the bed four or five rows below: {deep}");
     }
 
     /// Those who follow swim when their leader swims, and come out of the water after them.

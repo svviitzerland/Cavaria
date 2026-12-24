@@ -39,4 +39,5 @@ pub mod signs;
 pub mod stones;
 pub mod terrain;
 pub mod vista;
+mod works_art;
 pub mod year;

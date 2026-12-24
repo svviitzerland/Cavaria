@@ -297,6 +297,9 @@ pub fn stage(name: &str, g: &mut Game, s: &mut Studio) -> bool {
         "home" => home(g, s),
         "fell_snow" => fell(g, s, 1, extra),
         "fell_red" => fell(g, s, 2, extra),
+        "works" => works(g, s),
+        "nursery" => nursery(g, s, 0),
+        "nursery_snow" => nursery(g, s, 1),
         "fishing" => fishing(g, s, extra, false),
         "angler" => fishing(g, s, extra, true),
         "fireside" => fireside(g, s, extra),
@@ -908,6 +911,73 @@ fn home(g: &mut Game, s: &mut Studio) {
     act(g, 3, Do::Yawn);
     act(g, 4, Do::Read);
     roll(g, s, 2.0, &actors, &idle);
+}
+
+/// Every size of a growing tree side by side, from a sprout to a grown one.
+fn nursery(g: &mut Game, s: &mut Studio, climate: u8) {
+    let x0 = open_country(g, climate);
+    g.player.teleport(vec2(x0 as f32 + 0.5, 0.0));
+    g.keep_world();
+    let top = g.world.surface_at(x0);
+    ground(g, x0 - 30, x0 + 30, top, 10, 26);
+    for step in 0..crate::sim::growth::SAPLING_STEPS {
+        let x = x0 - 16 + i32::from(step) * 3;
+        g.world.put(x, top - 1, tile::SAPLING);
+        g.world.set_meta(x, top - 1, step);
+    }
+    for (dx, h) in [(-3, 3), (3, 4), (9, 5), (15, 7)] {
+        crate::sim::worldgen::grow_tree(&mut g.world, x0 + dx, top - 1, h);
+    }
+    s.run(g, 0.2, &Input { aim: vec2(x0 as f32, top as f32 - 2.0), ..Default::default() });
+    s.cam.zoom = 2.6;
+    s.cam.pos = vec2(x0 as f32, top as f32 - 6.0);
+}
+
+/// Machines at work under a hill: a lever, wires, a drill, belts, a lamp, a funnel, gates and a mixing stone.
+fn works(g: &mut Game, s: &mut Studio) {
+    let x0 = open_country(g, 0);
+    g.player.teleport(vec2(x0 as f32 - 9.5, 0.0));
+    g.keep_world();
+    let top = g.world.surface_at(x0);
+    ground(g, x0 - 30, x0 + 30, top, 10, 26);
+    let y = top - 1;
+    g.player.teleport(vec2(x0 as f32 - 9.5, top as f32));
+    let mut put = |dx: i32, up: i32, t, m: u8| {
+        g.world.put(x0 + dx, y - up, t);
+        g.world.set_meta(x0 + dx, y - up, m);
+    };
+    put(-11, 0, tile::LEVER, 128);
+    for dx in -10..=-4 {
+        put(dx, 0, tile::CHIMEWIRE, 0);
+    }
+    put(-4, 1, tile::CHIMEWIRE, 0);
+    put(-4, 2, tile::PULSELAMP, 0);
+    put(-7, 1, tile::MUTER, 3);
+    put(-7, 2, tile::PULSELAMP, 0);
+    put(-3, 0, tile::DRILL, 0);
+    for dx in 2..6 {
+        put(dx, 0, tile::STONE, 0);
+        put(dx, 1, tile::STONE, 0);
+    }
+    for (k, dx) in (8..12).enumerate() {
+        put(dx, 2, tile::BELT, 0);
+        put(dx, 0, [tile::BLASTKEG, tile::FUSE, tile::FUSE, tile::FUSE][k], 0);
+    }
+    put(8, 1, tile::BLASTKEG, 1);
+    put(12, 1, tile::FUNNEL, 0);
+    put(12, 0, tile::STONE, 0);
+    put(-14, 0, tile::ECHOGATE, 1);
+    put(16, 0, tile::ECHOGATE, 1);
+    put(-17, 0, tile::MIXSTONE, 0);
+    put(14, 0, tile::SPRING, 0);
+    put(-19, 0, tile::EARSTONE, 0);
+    put(-20, 0, tile::SUNSTONE, 0);
+    put(-21, 0, tile::PLATE, 0);
+    g.ext.works.bowls.push(((x0 - 17, y), item::CLUB));
+    g.drop_item(vec2(x0 as f32 + 8.5, y as f32 - 2.4), item::COAL, 3);
+    s.run(g, 0.7, &Input { aim: vec2(x0 as f32, y as f32), ..Default::default() });
+    s.cam.zoom = 2.6;
+    s.cam.pos = vec2(x0 as f32 - 2.0, top as f32 - 4.0);
 }
 
 /// Felling in a country of the given climate: the tree mid-fall, the cutter by the stump, others

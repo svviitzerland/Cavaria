@@ -124,4 +124,21 @@
  // the year: ice on open water. What breaks it, and how fast, is in src/sim/ice.rs
  (name:"thin_ice", label:"Thin Ice", hard:0.35, opaque:false, timbre:Glass, note:6, color:(206,230,240)),
  (name:"lake_ice", label:"Lake Ice", tool:Pick, hard:1.0, drop:"ice", opaque:false, timbre:Glass, note:4, color:(168,208,232)),
+ // machines and blasting (src/sim/works.rs). Their ids stand in a row
+ (name:"blastkeg", label:"TNT", tool:Axe, hard:0.4, solid:false, drop:"blastkeg", timbre:Wood, color:(206,58,48)),
+ (name:"fuse", label:"Fuse", hard:0.05, solid:false, drop:"fuse", timbre:Soft, color:(196,170,120)),
+ (name:"chimewire", label:"Wire", hard:0.05, solid:false, drop:"chimewire", timbre:Metal, note:6, color:(224,150,96)),
+ (name:"lever", label:"Lever", hard:0.2, solid:false, drop:"lever", timbre:Wood, needs:Any, color:(150,110,76)),
+ (name:"plate", label:"Pressure Plate", hard:0.3, solid:false, drop:"plate", timbre:Stone, needs:Below, color:(150,150,166)),
+ (name:"earstone", label:"Sound Sensor", tool:Pick, hard:0.5, solid:false, drop:"earstone", timbre:Crystal, note:5, color:(130,160,220)),
+ (name:"sunstone", label:"Day Sensor", tool:Pick, hard:0.5, solid:false, drop:"sunstone", timbre:Crystal, note:7, color:(255,214,120)),
+ (name:"muter", label:"Inverter", tool:Pick, hard:0.4, solid:false, drop:"muter", timbre:Mute, color:(112,96,140)),
+ (name:"pulselamp", label:"Signal Lamp", hard:0.3, solid:false, drop:"pulselamp", timbre:Glass, color:(150,140,130)),
+ (name:"pulselamp_on", label:"Signal Lamp", hard:0.3, solid:false, drop:"pulselamp", timbre:Glass, color:(255,226,160), light:(1.35,1.12,0.76)),
+ (name:"drill", label:"Drill", tool:Pick, hard:0.8, solid:false, drop:"drill", timbre:Metal, color:(170,150,120)),
+ (name:"belt", label:"Conveyor Belt", tool:Axe, hard:0.2, solid:false, drop:"belt", timbre:Wood, platform:true, color:(120,96,80)),
+ (name:"funnel", label:"Hopper", tool:Pick, hard:0.5, solid:false, drop:"funnel", timbre:Metal, color:(210,140,90)),
+ (name:"spring", label:"Spring", tool:Pick, hard:0.3, solid:false, drop:"spring", timbre:Metal, needs:Below, color:(200,176,120)),
+ (name:"echogate", label:"Portal", tool:Pick, hard:1.2, solid:false, drop:"echogate", timbre:Crystal, note:5, needs:Below, color:(170,150,255), light:(0.5,0.4,0.9)),
+ (name:"mixstone", label:"Mixing Table", tool:Pick, hard:0.8, solid:false, drop:"mixstone", timbre:Stone, needs:Below, color:(140,136,160), light:(0.08,0.10,0.14)),
 ]

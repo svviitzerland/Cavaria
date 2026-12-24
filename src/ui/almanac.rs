@@ -25,7 +25,7 @@ pub const PAGES: [&str; 8] = [
     "Controls",
 ];
 
-const START: [(&str, &str); 21] = [
+const START: [(&str, &str); 25] = [
     (
         "How do I make a workbench?",
         "Hold the left mouse button on a tree: bare hands are enough for the first Wood. Open the Pack (C). 1 Wood makes 2 Planks, by hand. 12 Planks and 4 Wood make a Workbench. Choose it on the hotbar and click the ground near the campfire, then stand close to it to make a Wooden Pick. The Next step card in the Pack always shows what to do now.",
@@ -47,8 +47,24 @@ const START: [(&str, &str); 21] = [
         "Every recipe in the Pack lists what is missing and where each part comes from. The Items page here knows every item: how to get it and what it is for. Press Q underground: ore answers your Call and glows.",
     ),
     (
+        "How do I blow things up?",
+        "Make TNT at the Forge and put it where you want a hole. Lay Fuse away from it, stand at the far end and press E with a Lighter or a Torch in your pack. Lit TNT goes off after 3 seconds. It breaks everything within 5 blocks, also homes, beds and chests, and it lights other TNT. Stone and ore you could dig yourself drop. Only seals, shrines and the first campfire stay. The Kin run when TNT is lit. Dig it out in time and nothing happens. A Bomb is the small one you throw.",
+    ),
+    (
+        "How do machines work?",
+        "A signal starts at a Lever, a Pressure Plate, a Sound Sensor that hears a noise or a Day Sensor by day. Wire carries it. It opens doors, lights Signal Lamps, runs Drills, stops Belts and sets off TNT. An Inverter turns a signal round, so quiet becomes a signal. Point at a Belt, Drill or Inverter and press E to turn it. A Drill sends what it digs out behind it. Put a Belt there and a Hopper at the end, and the stone goes to the Stores by itself.",
+    ),
+    (
+        "How do I mix things?",
+        "Make a Mixing Table at the Forge. Hold something and press E to put it on, then do the same with a second thing. If they fit they become something new. If not, both come off again and nothing is lost. Try fire, salt, gears and thorns on what you fight and dig with. Things that fall on the table from a Belt are mixed too.",
+    ),
+    (
+        "How do I travel fast?",
+        "Portals come in pairs. Put one at home and one far away, and press E to go through. Your company comes along. Portals of the same colour are joined. Hold Quartz and press E to change the colour. What a Belt drops into one comes out at the other.",
+    ),
+    (
         "Homes and rooms",
-        "Build a home anywhere, on the hill or deep in the mountain. A room needs walls, a floor and a roof, a door, ladder or platform as the way in, and a light. Its furniture names it: a bed makes a Bedroom, a Kitchen a Kitchen, a Workbench, Forge or Loom a Workshop, a Store Chest a Storeroom, a table a Hall. Each kind helps, and size, light and nice things make it better. Press B to see your rooms. Each Kin takes a bed in a room as their home, and Kin who live deep work deep.",
+        "Build a home anywhere, on the hill or deep in the mountain. A room needs walls, a floor and a roof, a door, ladder or platform as the way in, and a light. Its furniture names it: a bed makes a Bedroom, a Kitchen a Kitchen, a Workbench, Forge or Loom a Workshop, a Store Chest a Storeroom, a table a Hall. Each kind helps, and size, light and nice things make it better. Press B to see your rooms. Each Kin takes a bed in a room as their home, and Kin who live deep work deep. Press E on a bed to make it yours. Any other bed you put down is free for whoever needs one, and somebody far from home sleeps in the nearest free one.",
     ),
     (
         "Renown and perks",
@@ -56,7 +72,7 @@ const START: [(&str, &str); 21] = [
     ),
     (
         "What do the Kin do on their own?",
-        "They dig or raise simple rooms when beds are missing, then a storeroom, a kitchen and a workshop. Their plans look like your marks and you can clear them. They dig small mines for stone, lay paths of platforms where a cliff shuts them in, light the way near home, carry for a digger with full pockets and tend the hurt. When you left one underground, they look around there. The Kin panel (K) says why each one does what they do. In the Colony panel (T), under Plans, you can switch building and expeditions off.",
+        "They dig or raise simple rooms when beds are missing, then a storeroom and a hall. The Workbench, Forge, Kitchen and Loom are yours to build. The Kin find them wherever they stand and make what they need there. They work into the night and sleep when they are tired or have nothing to do. What they plan to dig has a small grey dot, not a frame like your marks, and you can clear it. They dig small mines for stone close to home, lay paths of platforms where a cliff shuts them in, light the way near home, carry for a digger with full pockets and tend the hurt. When you left one underground, they look around there. The Kin panel (K) says why each one does what they do. In the Colony panel (T), under Plans, you can switch building and expeditions off.",
     ),
     (
         "Expeditions",

@@ -656,7 +656,7 @@ impl Frame {
         let s = match t {
             tile::LEAVES => at.leaves[land % 3][h % 4],
             // Every country has its own.
-            tile::SAPLING => at.saplings[land],
+            tile::SAPLING => at.saplings[land][m.min(at.saplings[land].len() - 1)],
             _ => set[v.min(set.len() - 1)],
         };
         let (cx, floor) = (x as f32 * PX + 8.0, (y + 1) as f32 * PX);
@@ -699,6 +699,10 @@ impl Frame {
         if matches!(t, tile::TRUNK | tile::LEAVES | tile::STUMP) || paints(t) {
             return;
         }
+        if crate::sim::works::holds(t) {
+            self.machine(w, at, (x, y), t, time);
+            return;
+        }
         let Some((s, c, look)) = self.stands(w, at, (x, y), t, time) else { return };
         self.world.at(s, c, look);
         if matches!(t, tile::CALLSTONE | tile::LIGHTSTONE) && w.meta(x, y) > 0 {
@@ -712,6 +716,83 @@ impl Frame {
             let wide = if t == tile::HEARTH { 90.0 } else { 44.0 } + flicker;
             let p = c - vec2(0.0, if t == tile::HEARTH { 0.0 } else { 3.0 });
             self.halo(at.soft, p, wide, [r, g, b, 26]);
+        }
+    }
+    /// Machines point somewhere, move while they run and light up with a signal.
+    fn machine(&mut self, w: &World, at: &Atlas, (x, y): (i32, i32), t: TileId, time: f32) {
+        use crate::sim::works;
+        use std::f32::consts::FRAC_PI_2;
+        let set = &at.objects[t as usize];
+        let m = w.meta(x, y);
+        let on = m & 128 != 0;
+        let mid = vec2(x as f32 * PX + 8.0, y as f32 * PX + 8.0);
+        let beat = (time * 14.0) as usize;
+        let warm = |k: f32| Look { glow: k, ..OPEN_AIR };
+        match t {
+            tile::FUSE | tile::CHIMEWIRE => {
+                let glow = if on { 0.9 } else { 0.0 };
+                let color = if on { [255, 236, 170, 255] } else { [255; 4] };
+                let look = Look { color, glow, ..OPEN_AIR };
+                let mut arms = 0;
+                for (k, (dx, dy)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
+                    let o = w.get(x + dx, y + dy);
+                    let joins = if t == tile::FUSE {
+                        matches!(o, tile::FUSE | tile::BLASTKEG)
+                    } else {
+                        works::holds(o)
+                            && !matches!(o, tile::FUSE | tile::MIXSTONE | tile::FUNNEL | tile::SPRING)
+                            || matches!(o, tile::DOOR | tile::DOOR_OPEN)
+                    };
+                    if joins {
+                        arms += 1;
+                        self.world.at(set[k + 1], mid, look);
+                    }
+                }
+                if arms != 2 {
+                    self.world.at(set[0], mid, look);
+                }
+                if on {
+                    self.halo(at.soft, mid, 20.0, [255, 214, 130, 40]);
+                }
+            }
+            tile::BELT | tile::DRILL | tile::MUTER => {
+                let v = match t {
+                    tile::BELT => beat % set.len(),
+                    tile::DRILL if on => beat % set.len(),
+                    tile::DRILL => 0,
+                    _ => usize::from(on),
+                };
+                let (rot, flip) = match m & 3 {
+                    0 => (0.0, false),
+                    1 => (0.0, true),
+                    2 => (FRAC_PI_2, false),
+                    _ => (-FRAC_PI_2, false),
+                };
+                self.world.at(set[v], mid, Look { rot, flip, ..OPEN_AIR });
+            }
+            _ => {
+                let lit = if t == tile::BLASTKEG { m != 0 && beat % 4 < 2 } else { on };
+                let s = set[usize::from(lit).min(set.len() - 1)];
+                let c = vec2(mid.x, (y + 1) as f32 * PX - f32::from(s.h) * 0.5);
+                self.world.at(s, c, warm(if lit { 0.3 } else { 0.0 }));
+                if t == tile::ECHOGATE {
+                    let [r, g, b] = works::tone(m).map(|v| (v * 255.0) as u8);
+                    let c = c + vec2(0.0, 2.0);
+                    for k in 0..3 {
+                        let wave = (time * 1.7 + k as f32 * 2.1).sin();
+                        self.halo(
+                            at.soft,
+                            c + vec2(wave * 1.5, k as f32 * 7.0 - 8.0),
+                            22.0 + wave * 3.0,
+                            [r, g, b, 110],
+                        );
+                    }
+                    self.halo(at.soft, c, 70.0, [r, g, b, 34]);
+                } else if t == tile::PULSELAMP_ON || lit && t != tile::PLATE && t != tile::LEVER {
+                    let [r, g, b] = tile_def(t).color;
+                    self.halo(at.soft, mid, 46.0, [r, g, b, 50]);
+                }
+            }
         }
     }
     /// What goes with an arrival besides the person: the ember's streak and glow, the scorch it
@@ -889,6 +970,13 @@ impl Frame {
                 continue;
             }
             match m.mark {
+                // What the Kin plan themselves is only hinted at, so that it is not taken for the
+                // player's own.
+                Mark::Dig if g.own_plan((*x, *y)) => {
+                    let l = Look { color: [150, 170, 190, pulse / 2], ..Default::default() };
+                    let (px, py) = (*x as f32 * PX, *y as f32 * PX);
+                    self.glow.rect(at.white, px + PX / 2.0 - 1.0, py + PX / 2.0 - 1.0, 2.0, 2.0, l);
+                }
                 Mark::Dig => self.frame(at.white, *x, *y, 1, 1, [255, 190, 90, pulse]),
                 Mark::Build(i) => {
                     self.ghost(at, *x, *y, item_def(i).tile.unwrap_or(0), [120, 200, 255, pulse]);
@@ -962,6 +1050,13 @@ impl Frame {
                 self.halo(at.soft, c, 30.0 + (time * 4.0).sin() * 4.0, [255, 220, 120, 70]);
             }
         }
+        // What lies on a Mixing Table floats over it.
+        for (p, id) in &g.ext.works.bowls {
+            let c = vec2(p.0 as f32 * PX + 8.0, p.1 as f32 * PX - 4.0 + (time * 2.0).sin() * 1.5);
+            let look = Look { glow: 0.2, ..Default::default() };
+            self.world.rect(at.items[*id as usize], c.x - 5.0, c.y - 5.0, 10.0, 10.0, look);
+            self.halo(at.soft, c, 26.0, [150, 220, 255, 60]);
+        }
         fx.wakes(&mut self.world, &mut self.glow, at);
         self.below = self.world.0.len();
         self.ropes(g, at, fx, ov.between);
@@ -1002,6 +1097,7 @@ impl Frame {
             }
             self.passes_by(g, at);
         }
+        self.big_ones(g, at);
         for m in &g.mobs {
             if m.hidden() {
                 continue;
@@ -1276,9 +1372,7 @@ impl Frame {
         steer: Option<Steer>,
     ) -> f32 {
         use crate::sim::db::item::{
-            AXE_COPPER, AXE_EMBER, AXE_FLINT, AXE_HEART, AXE_SILVER, AXE_STEEL, BREAD, CLUB, HAMMER_COPPER,
-            HAMMER_SILVER, PICK_COPPER, PICK_EMBER, PICK_FLINT, PICK_HEART, PICK_SILVER, PICK_STEEL,
-            SPEAR_COPPER, SPEAR_FLINT, SPEAR_STEEL,
+            BREAD, HAMMER_COPPER, HAMMER_SILVER, SPEAR_COPPER, SPEAR_FLINT, SPEAR_STEEL,
         };
         if arriving.is_some_and(|p| p.hidden) {
             return 0.0;
@@ -1377,16 +1471,11 @@ impl Frame {
         } else if tap.is_some() {
             Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER })
         } else if fighting {
-            weapon.or(Some(CLUB))
+            weapon
         } else if work || target.is_some() {
             match k.task {
-                Task::Dig(_) => is(k.gear.tool, &[Hold::Pick, Hold::Shovel]).or(Some(
-                    [PICK_FLINT, PICK_FLINT, PICK_COPPER, PICK_SILVER, PICK_STEEL, PICK_EMBER, PICK_HEART]
-                        [tier],
-                )),
-                Task::Chop(_) => is(k.gear.tool, &[Hold::Axe]).or(Some(
-                    [AXE_FLINT, AXE_FLINT, AXE_COPPER, AXE_SILVER, AXE_STEEL, AXE_EMBER, AXE_HEART][tier],
-                )),
+                Task::Dig(_) => is(k.gear.tool, &[Hold::Pick, Hold::Shovel]),
+                Task::Chop(_) => is(k.gear.tool, &[Hold::Axe]),
                 Task::Build(_) => Some(if tier >= 3 { HAMMER_SILVER } else { HAMMER_COPPER }),
                 Task::Gather(_) | Task::Plant(_) => is(k.gear.tool, &[Hold::Shovel]),
                 _ => None,
@@ -1407,7 +1496,8 @@ impl Frame {
             Some(s) if (s.aim - c).length() > 0.3 => toward(s.aim),
             _ => target.map_or(0.35, |p| toward(vec2(p.0 as f32 + 0.5, p.1 as f32 + 0.5))),
         };
-        let fist = steer.is_some() && in_hand.is_none();
+        let fist = in_hand.is_none()
+            && (steer.is_some() || fighting || matches!(k.task, Task::Dig(_) | Task::Chop(_)));
         let strike = match tap {
             Some((hh, b)) => anim::strike(hh, false, b, 0.5),
             None => blow.and_then(|b| anim::strike(hold, fist, b, aim)),

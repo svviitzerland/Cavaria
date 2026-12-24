@@ -269,7 +269,8 @@ impl Game {
             return;
         }
         let lost = if self.can_seek() { self.aim_rope() } else { None };
-        if lost.is_none() && !self.trek_morning() {
+        // Nor is it a day for an outing while a player has work waiting.
+        if lost.is_none() && (!self.trek_morning() || self.digs_wait()) {
             return;
         }
         let who = self.trek_party(lost.is_some());
@@ -360,6 +361,11 @@ impl Game {
 
     /// Food and torches from the Stores, never the last of either.
     fn trek_pack(&mut self, i: usize) {
+        // Nobody goes looking for ore without a pick if there is one to take.
+        if !self.has_tool(i, Tool::Pick, 0) {
+            self.lacks(i, Tool::Pick, 0);
+        }
+        self.pick_tool(i);
         let n = TORCHES.min(self.stores.get(item::TORCH).saturating_sub(2));
         let n = self.stores.take(item::TORCH, n);
         if n > 0 {

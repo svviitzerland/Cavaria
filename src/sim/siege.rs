@@ -76,6 +76,13 @@ impl Game {
     pub fn seal_price(&self, index: usize) -> Vec<(ItemId, u32)> {
         KEYS.get(index).map_or_else(|| self.world.gate_price(index), |k| vec![(*k, 1)])
     }
+    /// Why the stone of a seal does not give.
+    pub fn sealed(&self, x: i32, y: i32) -> String {
+        match KEYS.get(self.seal_index(x, y)) {
+            Some(k) => format!("Sealed. The Seal Shrine wants a {}", super::db::item_def(*k).label),
+            None => "Sealed. Look for the shrine".into(),
+        }
+    }
     pub fn is_open(&self, index: usize) -> bool {
         self.opened.get(index) == Some(&true)
     }

@@ -202,6 +202,28 @@ impl Frame {
             shadow((&mut self.world, at, &g.world), kind, (mouth, way), r.low, t + own, near);
         }
     }
+    /// The big ones of open water, as shapes on their way below (residents.rs). The one on somebody's hook is drawn there.
+    pub(super) fn big_ones(&mut self, g: &Game, at: &Atlas) {
+        let hooked = |kg: f32| {
+            let l = g.ext.nature.line.iter().chain(g.ext.casts.iter().filter_map(|c| c.line.as_ref()));
+            l.filter_map(|l| l.fight.as_ref()).any(|f| f.kg == kg)
+        };
+        for w in &g.ext.waters {
+            // Not on any screen from here.
+            let far = (vec2(w.at.0 as f32, w.at.1 as f32) - g.player.body.pos).abs();
+            if far.x > 110.0 || far.y > 70.0 {
+                continue;
+            }
+            for b in w.big.iter().filter(|b| !hooked(b.kg)) {
+                let Some((p, way)) = w.place(&g.world, b, g.tick) else { continue };
+                let Some(d) = data().fish.iter().find(|d| d.id == b.it) else { continue };
+                let low = crate::sim::fishing::surface(&g.world, p).map_or(p.y, |y| y) * PX;
+                let t = g.tick as f32 / 60.0 * 0.6 + (b.seed % 100) as f32;
+                let long = crate::sim::fishing::long(d, b.kg);
+                shadow((&mut self.world, at, &g.world), (b.it, long), (p * PX, vec2(way, 0.0)), low, t, 0.35);
+            }
+        }
+    }
     /// Whoever stands at an open hole without a line sees who is about there: now and then one passes below.
     pub(super) fn passes_by(&mut self, g: &Game, at: &Atlas) {
         if g.ext.nature.line.is_some() {

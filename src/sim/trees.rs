@@ -37,14 +37,23 @@ impl Game {
         if h == 0 {
             return;
         }
+        let foot = self.marks.get(&(x, y)).copied().filter(|m| m.mark == super::kin::Mark::Dig);
         for d in 0..h {
             self.world.set(x, y - d, tile::AIR);
+            self.unmark((x, y - d));
         }
         if stump && self.world.solid(x, y + 1) {
+            // Whoever marked the foot of the tree wants the ground clear: the stump goes as well.
+            if let Some(m) = foot {
+                self.marks.insert((x, y), m);
+            }
             let ground = matches!(self.world.get(x, y + 1), tile::GRASS | tile::DIRT);
             let seed = self.boons.of(super::renown::Boon::Regrow);
             let again = ground && seed > 0.0 && self.rng.chance(seed);
             self.world.set(x, y, if again { tile::SAPLING } else { tile::STUMP });
+            if again {
+                self.unmark((x, y));
+            }
             if !again {
                 // The stump remembers its tree.
                 self.world.set_meta(x, y, h as u8);
@@ -59,6 +68,7 @@ impl Game {
                     .any(|c| nearer(c) && (-3..=4).any(|dy| self.world.get(c, ty + dy) == tile::TRUNK));
                 if self.world.get(tx, ty) == tile::LEAVES && (!self.world.leaf_held(tx, ty) || !other) {
                     self.world.put(tx, ty, tile::AIR);
+                    self.unmark((tx, ty));
                     leaves.push((tx - x, y - ty));
                 }
             }
