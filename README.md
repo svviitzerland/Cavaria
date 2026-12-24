@@ -44,7 +44,7 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 ## Features
 
 - **Dig anywhere.** Use a pickaxe for stone, an axe for wood and a shovel for dirt. Better tools dig faster and break harder blocks.
-- **Craft.** Start with your hands, then build a Workbench, a Forge, a Kitchen and a Loom. 150 recipes.
+- **Craft.** Start with your hands, then build a Workbench, a Forge, a Kitchen and a Loom. 169 recipes.
 - **Build homes anywhere.** Close in a room with walls, a door and a light. A bed makes a bedroom, a chest a storeroom. Miners live where their beds are, so an outpost deep down works deep.
 - **Run a colony.** Give each miner a job, mark what to dig and build, and hand out tools. Switch to any miner and play as them. Left alone, they build their own rooms, dig for stone, lay paths over cliffs, and set out for ore, for new land or for one of their own who is lost.
 - **Know your crew.** Every miner has their own body and moods. They tire, fall ill, quarrel, make up, play jokes and come to you with requests.

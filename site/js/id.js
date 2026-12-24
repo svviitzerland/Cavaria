@@ -506,7 +506,7 @@ window.ID_TEXT = {
 "o4.h": "Alasan menganggur",
 "o4.p": "Panel Kin selalu menunjukkan apa yang sedang dikerjakan tiap Kin, dan kenapa ada yang diam.",
 "o5.h": "Ruangan buatan sendiri",
-"o5.p": "Saat tempat tidur kurang, Kin membangun atau menggali ruangan sederhana di dekat rumah, lalu gudang, dapur dan bengkel. Rencana mereka tampak seperti tandamu. Hapus satu dan mereka berhenti.",
+"o5.p": "Saat tempat tidur kurang, Kin membangun atau menggali ruangan sederhana di dekat rumah, lalu gudang. Workbench, Forge, Kitchen dan Loom kamu yang membangun. Rencana mereka tampil sebagai titik abu-abu kecil. Hapus satu dan mereka berhenti.",
 "o6.h": "Ekspedisi",
 "o6.p": "Dengan lima Kin serta makanan dan obor yang cukup, dua atau tiga orang berangkat di pagi yang tenang dan pulang membawa bijih dan kabar. Mereka tidak pernah melewati segel yang tertutup. Rally memanggil mereka pulang.",
 "o7.h": "Kamu yang menentukan",
