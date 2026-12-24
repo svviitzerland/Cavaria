@@ -49,7 +49,7 @@ The Kin get ready for winter by themselves. From the end of summer they want mor
 Creatures follow the year too. Hares are everywhere in spring, scuttlers in summer, and in autumn there are twice as many rootboars in the woods, with meat to win and tusks to mind. In winter reedbacks sleep and frost wolves come out of the snowfields into the woods, the heath and the peaks at night. Each season has one thing to look forward to and one to look out for: the Almanac has them on its page of the year, and the season with the warmth of the air stands under the day.
 
 ### Fishing (`assets/data/fish.ron`)
-Cast a rod into open water and click when the float dips. Small fish come straight in. A big one fights: hold to reel, ease off before the line breaks, and watch the fish. Deeper water brings bigger fish.
+Cast a rod into open water and click when the float dips. Small fish come straight in. A big one fights: hold to reel, ease off before the line breaks, and watch the fish. Small fish always turn up, in any open water, still or running. The big ones live in the water they are in: one or a few to a pond, with a size of their own. You can see their shadows, and they are what one fishes for. Deeper water brings bigger fish.
 
 - **On the bank** (`sim/fishing.rs`): big fish fight with moods drawn from temper and seed. Tension, arms and the fish's strength are the whole game. The right answer to what it does tires it, a wrong lean can cost the line, and a tired fish left in peace gets its breath back. The fish, the water, the line, the rod and the sound show each mood a moment before it comes (`gfx/signs.rs`). Words say it only in a player's first three fights, or always with a setting. What then becomes of the fish and its catcher is chosen by the fight (`sim/landing.rs`): into the arms, a slap with the tail, out of wet hands, on the head, over them, or both of them on the ground. A heavy one knocks anybody over.
 - **Fishing through the ice** (`sim/icefish.rs`): the line goes through a hole and nowhere else. A cast on closed ice slides and lies there. Three fish live below: the Tinsel Smelt near the bank by day and in schools, the Night Burbot over deep water in the dark, and the Rime Pike far out at dawn and dusk. Bites are slower and quieter: the float trembles, lies too still, or goes down. The rim of the hole wears a tight line. A big fish needs a hole two tiles wide and a giant three, so somebody has to widen it while the fish pulls: the angler with the right mouse button, or a friend. The hole freezes over while one waits, and a click breaks it open.
@@ -74,7 +74,7 @@ A flood fill from each piece of furniture finds the open space around it. It is 
 - Press **B** to see every room outlined with its kind, or hover a room.
 
 ### Homes and camps
-The first fire is a **campfire**, a temporary camp. Before any home exists the Kin sleep around it. More campfires can be made anywhere. Each Kin claims a bed in a room as their **home**: they go there to rest, mend and sleep, and look for work around it. Respawn is at your own bed, else the nearest campfire, else the first one. Raids go for a storeroom or a home near the surface.
+The first fire is a **campfire**, a temporary camp. Before any home exists the Kin sleep around it. More campfires can be made anywhere. Each Kin claims a bed in a room as their **home**. Far from it they sleep in any free bed that stands about. E on a bed makes it yours. They go home to rest, mend and sleep, and look for work around it. Respawn is at your own bed, else the nearest campfire, else the first one. Raids go for a storeroom or a home near the surface.
 
 ### Renown and perks (`assets/data/renown.ron`)
 Goals, three shown at a time, each worth some renown. After the written ones come made ones, scaled to the colony: goods to deliver, depth reached, land seen, rooms, beasts, rescues, clans, homes deep down or far away. They never run out, and neither do levels. The first fourteen are written, and each one after asks one more than the one before. Each level:
@@ -92,7 +92,7 @@ They have a name, look, two traits, skills that grow, hunger, rest, spirits, fri
 
 ### What the Kin do for themselves (`src/sim/{stock,build,ways,aims,trek,watch,mind,reach}.rs`)
 - **Stocks.** One list in `kin.ron` says how much of each thing the colony wants, and everybody asks it. Twice the people want half as much again. An ore counts once there is a pick for it, arrows once somebody shoots, and twice as many on the day of a raid. Food is counted in days.
-- **Homes.** Short of beds, they pick a spot near home and raise a small house with a door at each end, or dig a room into the rock. Later a storeroom, a kitchen and a workshop. The plans are ordinary marks: clear one and the whole plan ends, and they leave that spot alone for some days.
+- **Homes.** Short of beds, they pick a spot near home and raise a small house with a door at each end, or dig a room into the rock. Later a storeroom and a hall. The Workbench, Forge, Kitchen and Loom are for the player to make: the Kin find them wherever they stand and work there. The plans are ordinary marks: clear one and the whole plan ends, and they leave that spot alone for some days.
 - **Mines.** A sloping tunnel close to home when no stone is within reach.
 - **Ways.** Where a cliff ends their land within 120 tiles of home they lay a path of platforms over it, at most one begun a day.
 - **Expeditions.** Two or three go out on a quiet morning with food and torches, and never without an aim: ore the Stores are short of, a place somebody found, or ground nobody has seen, down below or over the hills. Without six torches they only go over the hills. They come home with something or with news.
@@ -113,6 +113,13 @@ Everything here is decided by the sim and seen by every player.
 - **The stage** (`sim/stage.rs`, `scenes.ron`): antics, kindness, squabbles and mourning as short scripts of beats. One scheduler decides when, by quiet, danger and what was shown lately. A scene about a thing (a fire, a stump, a flower, a creature, a puddle) is played beside it or not at all. Kin at work take a breather after a good stint, and that is when most of the day's scenes begin.
 - **Requests** (`sim/asks.rs`, `asks.ron`): one at a time. E agrees, X says not now, walking off is an answer too.
 - **Passing** (`sim/passing.rs`, `passing.ron`): they lie on their back, their lantern beside them. A white soul with their face and hat rises, goes to a friend and comes apart into what that land is made of. What grows there belongs to that land. The lantern goes out last, and a stone by the Hearth can be read.
+
+### Machines and blasting (`src/sim/works.rs`)
+- **Signals.** A Lever, a Pressure Plate, a Sound Sensor that hears a noise or a Day Sensor by day gives a signal. Wire carries it, an Inverter turns it round. It opens doors, lights Signal Lamps, runs Drills, stops Belts and lights TNT.
+- **Things move by themselves.** A Drill bores up to ten blocks ahead and puts what it digs out behind it. Belts carry it along or up, Springs throw it, Portals send it far away, and a Hopper drops it in the Stores.
+- **TNT** is lit by Fuse, by hand or by a signal. It breaks everything within five blocks and lights the next one. The Kin run.
+- **Portals** come in pairs of one tone. Step through one and come out of the other, company and all.
+- **The Mixing Table** makes one thing of two (`assets/data/combos.ron`). What does not fit comes off again. A Belt can feed it.
 
 ### Player
 Runs, jumps, clings to and climbs walls, ropes down, calls, digs, builds, fights. No hunger; meals are buffs. Holding **H** takes you home (your bed, or the campfire) after a short wait, so there is no long walk back. From home you can travel to Waystones, open seals and outposts. On death you wake at home and your loose materials wait where you fell.
