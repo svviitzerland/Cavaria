@@ -567,7 +567,19 @@ fn a_joined_client_sends_controls_and_shows_the_servers_world() {
         assert!(matches!(hello, Up::Hello { ref name, .. } if name == "Ada"));
         let mut g = Game::new(7);
         let save = crate::sim::save::encode(&g);
-        net::write_msg(&mut w, &Down::Welcome { peer: 1, save, token: 5, resumed: false }).unwrap();
+        net::write_msg(
+            &mut w,
+            &Down::Welcome {
+                peer: 1,
+                save,
+                token: 5,
+                resumed: false,
+                protocol: net::PROTOCOL,
+                version: net::VERSION.into(),
+                more: vec![],
+            },
+        )
+        .unwrap();
         w.flush().unwrap();
         // The world moves on without the player's help: they are carried, and a tile breaks.
         g.player.body.pos.x += 3.0;

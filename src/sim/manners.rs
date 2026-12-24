@@ -97,7 +97,8 @@ pub struct KinData {
 impl KinData {
     /// What Kin never spend of an item on their own work.
     pub fn keep(&self, it: ItemId) -> u32 {
-        self.keep[it as usize]
+        // What only a server of a later version has is nothing to keep back.
+        self.keep.get(it as usize).copied().unwrap_or(0)
     }
 }
 pub fn kin_data() -> &'static KinData {

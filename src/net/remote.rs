@@ -15,13 +15,16 @@
 //!   server gave on joining, so it gets the same Kin and pack back.
 use super::wire::{self, Pad, Tick};
 use super::{
-    Down, HEARTBEAT, MAX_DOWN, PADS_MAX, PROTOCOL, Refusal, ServerStatus, TIMEOUT, Up, decode, read_frame,
+    Answer, Down, HEARTBEAT, MAX_DOWN, MORE_MARK, MORE_TABLES, OLDEST, PADS_MAX, PROTOCOL, Refusal,
+    ServerStatus, TIMEOUT, Up, decode, find_more, of_later, read_frame,
 };
 use crate::sim::arrive::Arriving;
 use crate::sim::body::DT;
 use crate::sim::game::{Cmd, Fx, Game, Sfx};
 use crate::sim::inv::Stores;
+use crate::sim::kin::Kin;
 use crate::sim::nature::Line;
+use crate::sim::pack;
 use crate::sim::player::{Input, Motion};
 use crate::sim::save;
 use glam::Vec2;
@@ -259,7 +262,12 @@ fn reach(addr: &str) -> Result<TcpStream, JoinError> {
 /// Asks a server how it is doing without joining: for server lists. Blocks for up to a few
 /// seconds, so call it off the interface thread.
 pub fn status(addr: &str) -> Result<ServerStatus, JoinError> {
+    ask(addr).map(|a| a.status)
+}
+/// The same, with what tells whether this game can join it.
+pub fn ask(addr: &str) -> Result<Answer, JoinError> {
     let stream = reach(addr)?;
+    let asked = Instant::now();
     let other = |e: std::io::Error| JoinError::Other(e.to_string());
     let mut out = BufWriter::new(stream.try_clone().map_err(other)?);
     super::write_msg(&mut out, &Up::Status { protocol: PROTOCOL })
@@ -267,17 +275,49 @@ pub fn status(addr: &str) -> Result<ServerStatus, JoinError> {
         .map_err(other)?;
     stream.set_read_timeout(Some(REACH_WAIT)).ok();
     let f = read_frame(&mut BufReader::new(&stream), 64 * 1024, false).map_err(other)?;
-    match decode::<Down>(&f).map_err(other)? {
-        Down::Status(s) => Ok(s),
-        Down::Refused(r) => Err(r.into()),
-        _ => Err(JoinError::Other("the server said something unexpected".into())),
-    }
+    let a = Answer::read(&f).map_err(other)?;
+    Ok(Answer { ping: asked.elapsed().as_millis() as u32, ..a })
 }
 
 /// Connects to `addr` ("host:port"; the port defaults to 7777) and joins as `name`. Blocks until
 /// the world has arrived; see `join` for a version that does not.
 pub fn connect(addr: &str, name: &str) -> Result<Session, JoinError> {
-    connect_with(&reach(addr)?, addr, name, Arc::default())
+    connect_with(&reach(addr)?, addr, name, Arc::default())?.enter()
+}
+
+/// A server let us in. What is left is to make the world of what it sent.
+struct Arrived {
+    remote: Remote,
+    world: World,
+}
+enum World {
+    Read(Box<Game>),
+    /// The server plays by other tables. They count for the whole program, so they are taken up
+    /// only by whoever asked to join, when the world on screen is about to go.
+    Other {
+        tables: Vec<u8>,
+        save: Vec<u8>,
+    },
+}
+impl Arrived {
+    fn enter(mut self) -> Result<Session, JoinError> {
+        let was = crate::sim::db::tables();
+        let game = match self.world {
+            World::Read(g) => Ok(*g),
+            World::Other { tables, save } => pack::adopt(&tables).and_then(|()| save::decode(&save)),
+        };
+        match game {
+            Ok(game) => Ok(Session { remote: self.remote, game }),
+            Err(e) => {
+                eprintln!("net: {e}");
+                pack::back_to(was);
+                self.remote.leave();
+                Err(JoinError::Other(
+                    "This server has things your game cannot show. Update your game.".into(),
+                ))
+            }
+        }
+    }
 }
 
 fn connect_with(
@@ -285,7 +325,7 @@ fn connect_with(
     addr: &str,
     name: &str,
     bytes_in: Arc<AtomicU64>,
-) -> Result<Session, JoinError> {
+) -> Result<Arrived, JoinError> {
     let name = super::check_name(name).ok_or(JoinError::BadName)?;
     let other = |e: std::io::Error| JoinError::Other(e.to_string());
     let hello = Up::Hello {
@@ -293,6 +333,7 @@ fn connect_with(
         version: super::VERSION.into(),
         name: name.clone(),
         token: token_for(addr, &name),
+        more: vec![(MORE_MARK, pack::mark().to_le_bytes().to_vec())],
     };
     let mut w = BufWriter::new(stream.try_clone().map_err(other)?);
     super::write_msg(&mut w, &hello).and_then(|()| w.flush()).map_err(other)?;
@@ -302,9 +343,16 @@ fn connect_with(
     let first = read_frame(&mut input, MAX_DOWN, true)
         .map_err(|e| JoinError::Other(format!("the server did not answer: {e}")))?;
     bytes_in.fetch_add(first.len() as u64 + 5, Ordering::Relaxed);
-    let (peer, game, token) = match decode::<Down>(&first).map_err(other)? {
-        Down::Welcome { peer, save, token, .. } => {
-            (peer, save::decode(&save).map_err(JoinError::Other)?, token)
+    let (peer, world, token) = match decode::<Down>(&first).map_err(other)? {
+        Down::Welcome { protocol, version, .. } if protocol < OLDEST => {
+            return Err(JoinError::VersionMismatch { server: version, protocol });
+        }
+        Down::Welcome { peer, save, token, more, .. } => {
+            let world = match find_more(&more, MORE_TABLES) {
+                Some(t) => World::Other { tables: t.to_vec(), save },
+                None => World::Read(Box::new(save::decode(&save).map_err(JoinError::Other)?)),
+            };
+            (peer, world, token)
         }
         Down::Refused(why) => return Err(why.into()),
         _ => return Err(JoinError::Other("the server said something unexpected".into())),
@@ -341,7 +389,7 @@ fn connect_with(
         dug: VecDeque::new(),
         outbox: None,
     };
-    Ok(Session { remote, game })
+    Ok(Arrived { remote, world })
 }
 
 /// Starts the reader and writer threads of a joined connection.
@@ -359,8 +407,14 @@ fn open(
         loop {
             let got = read_frame(&mut input, MAX_DOWN, true).and_then(|b| {
                 counter.fetch_add(b.len() as u64 + 5, Ordering::Relaxed);
-                decode::<Down>(&b)
+                // News of a kind only later versions have is not for us.
+                if of_later(&b) { Ok(None) } else { decode::<Down>(&b).map(Some) }
             });
+            let got = match got {
+                Ok(None) => continue,
+                Ok(Some(m)) => Ok(m),
+                Err(e) => Err(e),
+            };
             // Pongs are timed here, as they arrive, not when the game next looks.
             if let Ok(Down::Pong(t)) = &got {
                 let ms = now_ms().wrapping_sub(*t) as f32;
@@ -409,7 +463,7 @@ fn open(
 
 /// Joining in the background, so an interface can show "Connecting..." and offer Cancel.
 pub struct Joining {
-    rx: Receiver<Result<Session, JoinError>>,
+    rx: Receiver<Result<Arrived, JoinError>>,
     socket: Arc<Mutex<Option<TcpStream>>>,
     cancelled: Arc<AtomicBool>,
 }
@@ -433,7 +487,7 @@ fn join_counting(addr: &str, name: &str, bytes_in: Arc<AtomicU64>) -> Joining {
             connect_with(&s, &addr, &name, bytes_in)
         });
         match got {
-            Ok(mut s) if stop.load(Ordering::SeqCst) => s.remote.leave(),
+            Ok(mut a) if stop.load(Ordering::SeqCst) => a.remote.leave(),
             got => {
                 let _ = tx.send(got);
             }
@@ -442,10 +496,11 @@ fn join_counting(addr: &str, name: &str, bytes_in: Arc<AtomicU64>) -> Joining {
     Joining { rx, socket, cancelled }
 }
 impl Joining {
-    /// The outcome, once there is one.
+    /// The outcome, once there is one. Call it where the world on screen is stepped: joining a
+    /// server of another version changes the tables all of the program plays by.
     pub fn poll(&mut self) -> Option<Result<Session, JoinError>> {
         match self.rx.try_recv() {
-            Ok(r) => Some(r),
+            Ok(r) => Some(r.and_then(Arrived::enter)),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(Err(JoinError::Cancelled)),
         }
@@ -922,7 +977,15 @@ impl Remote {
     /// itself: the ground, our own person and the moving things.
     fn apply_full(&mut self, g: &mut Game, p: &wire::Slow) -> Result<(), String> {
         p.apply(&mut self.full).ok_or("the slow update did not fit")?;
-        let mut fresh = wire::from_parts(&self.full)?;
+        let (mut fresh, lost) = wire::from_parts(&self.full)?;
+        if lost > 0 {
+            // Somebody busy with something this game has never heard of stays as they were.
+            let old = std::mem::take(&mut g.kin);
+            let gone = |k: &Kin| !fresh.kin.iter().any(|f| f.id == k.id);
+            let kept: Vec<Kin> = old.iter().filter(|k| gone(k)).take(lost).cloned().collect();
+            g.kin = old;
+            fresh.kin.extend(kept);
+        }
         let places = std::mem::take(&mut fresh.world.places);
         std::mem::swap(&mut fresh.world, &mut g.world);
         fresh.world.places = places;

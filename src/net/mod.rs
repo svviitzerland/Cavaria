@@ -18,12 +18,23 @@ use crate::sim::guests::{Seat, Who};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::time::Duration;
-pub use wire::{Pad, Patch, Tick};
+pub use wire::{More, Pad, Patch, Tick};
 
-/// This game's version, as servers and players tell each other.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Bumped whenever a message changes shape or the lists of tiles and items grow. Both sides must agree exactly.
-pub const PROTOCOL: u16 = 3;
+/// This game's version, as servers and players tell each other: the release being built, or the
+/// one in Cargo.toml (build.rs).
+pub const VERSION: &str = env!("CAVARIA_IS");
+/// Goes up when a message changes in a way older versions cannot read. See docs/NETWORK.md first:
+/// new tiles, items, creatures, recipes, effects, commands and extras need no new number.
+pub const PROTOCOL: u16 = 4;
+/// The oldest protocol this version still speaks. Any two versions whose protocols are both at
+/// least the other's oldest play together.
+pub const OLDEST: u16 = 4;
+/// In the `more` of `Hello`: the mark of the player's tables (`sim::pack::mark`).
+pub const MORE_MARK: u16 = 1;
+/// In the `more` of `Welcome`: the server's tables, when the player's are others.
+pub const MORE_TABLES: u16 = 2;
+/// Messages in a row that cannot be read before the other side is taken for broken.
+pub const PUZZLES: u32 = 50;
 /// The customary port for a Cavaria server.
 pub const PORT: u16 = 7777;
 /// Largest frame a player may send.
@@ -58,6 +69,7 @@ pub enum Up {
         version: String,
         name: String,
         token: u64,
+        more: More,
     },
     /// Controls for ticks `seq`, `seq + 1`, ..., and which hotbar slot is held.
     Input {
@@ -104,13 +116,53 @@ impl std::fmt::Display for Refusal {
         }
     }
 }
-/// "Server is v0.1.0, you have v0.2.0." Builds of the same version that still differ (a dev
-/// build against a release) also name the protocols, so the message is never "v0.1.0 and v0.1.0".
+/// Why two versions cannot play together, and who has to do what about it.
 pub fn mismatch(server: &str, protocol: u16) -> String {
-    if server == VERSION {
-        format!("Server is v{server} (protocol {protocol}), you have v{VERSION} (protocol {PROTOCOL}).")
-    } else {
-        format!("Server is v{server}, you have v{VERSION}.")
+    let who =
+        if protocol > PROTOCOL { "Update your game to join." } else { "The server has to be updated first." };
+    format!("Server is v{server}, you have v{VERSION}. {who}")
+}
+/// What follows a `ServerStatus` since protocol 4. Older players do not read this far.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Reach {
+    oldest: u16,
+}
+/// The answer to `Up::Status` as a frame.
+pub fn status_frame(s: &ServerStatus) -> Vec<u8> {
+    let mut b = postcard::to_stdvec(&Down::Status(s.clone())).expect("messages always serialise");
+    b = postcard::to_extend(&Reach { oldest: OLDEST }, b).expect("messages always serialise");
+    let mut out = ((b.len() + 1) as u32).to_le_bytes().to_vec();
+    out.push(0);
+    out.extend(b);
+    out
+}
+/// What a server answered when asked how it is doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub status: ServerStatus,
+    /// The oldest protocol it speaks.
+    pub oldest: u16,
+    /// How long the answer took, in milliseconds.
+    pub ping: u32,
+}
+impl Answer {
+    /// Reads the frame of `status_frame`, or that of an older server, which speaks one protocol only.
+    fn read(b: &[u8]) -> io::Result<Answer> {
+        let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
+        let (m, rest) = postcard::take_from_bytes::<Down>(b).map_err(|e| bad(&e.to_string()))?;
+        match m {
+            Down::Status(status) => {
+                let oldest = postcard::from_bytes::<Reach>(rest).map_or(status.protocol, |r| r.oldest);
+                Ok(Answer { status, oldest, ping: 0 })
+            }
+            Down::Refused(r) => Err(io::Error::other(r.to_string())),
+            _ => Err(bad("the server said something unexpected")),
+        }
+    }
+    /// Why this game cannot join it, if it cannot.
+    pub fn trouble(&self) -> Option<String> {
+        let fits = PROTOCOL >= self.oldest && self.status.protocol >= OLDEST;
+        (!fits).then(|| mismatch(&self.status.version, self.status.protocol))
     }
 }
 
@@ -139,6 +191,10 @@ pub enum Down {
         save: Vec<u8>,
         token: u64,
         resumed: bool,
+        /// What the server speaks and which version it is.
+        protocol: u16,
+        version: String,
+        more: More,
     },
     Refused(Refusal),
     /// A region of ground, folded, before you get near it.
@@ -169,6 +225,25 @@ pub fn hello_protocol(b: &[u8]) -> Option<u16> {
         return None;
     }
     postcard::take_from_bytes::<u16>(rest).ok().map(|p| p.0)
+}
+
+/// How many kinds of message there are from a server.
+const DOWN_KINDS: u32 = 9;
+/// Whether these bytes are a kind of message only later servers send. It is passed over.
+fn of_later(b: &[u8]) -> bool {
+    postcard::take_from_bytes::<u32>(b).is_ok_and(|(kind, _)| kind >= DOWN_KINDS)
+}
+/// One thing from the `more` of a message.
+pub fn find_more(more: &More, what: u16) -> Option<&[u8]> {
+    more.iter().find(|m| m.0 == what).map(|m| m.1.as_slice())
+}
+/// The server's tables for a player whose own have this mark, if they need them.
+pub fn tables_for(more: &More) -> More {
+    let theirs = find_more(more, MORE_MARK).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes);
+    if theirs == Some(crate::sim::pack::mark()) {
+        return vec![];
+    }
+    vec![(MORE_TABLES, crate::sim::pack::pack().to_vec())]
 }
 
 /// Encodes one message as a frame, packed with lz4 when that makes it smaller.
@@ -333,13 +408,22 @@ mod tests {
         other.push(3);
         other.extend(b"Ada");
         assert_eq!(hello_protocol(&other), Some(9));
-        let new = Up::Hello { protocol: PROTOCOL, version: VERSION.into(), name: "Ada".into(), token: 9 };
+        let new = Up::Hello {
+            protocol: PROTOCOL,
+            version: VERSION.into(),
+            name: "Ada".into(),
+            token: 9,
+            more: vec![],
+        };
         assert_eq!(hello_protocol(&postcard::to_stdvec(&new).unwrap()), Some(PROTOCOL));
         assert_eq!(hello_protocol(&postcard::to_stdvec(&Up::Bye).unwrap()), None);
         let r = Refusal::Version { server: "9.0.0".into(), protocol: 9 };
-        assert_eq!(r.to_string(), format!("Server is v9.0.0, you have v{VERSION}."));
-        let same = Refusal::Version { server: VERSION.into(), protocol: 9 }.to_string();
-        assert!(same.contains("protocol 9") && same.contains(&format!("protocol {PROTOCOL}")), "{same}");
+        assert_eq!(
+            r.to_string(),
+            format!("Server is v9.0.0, you have v{VERSION}. Update your game to join.")
+        );
+        let old = Refusal::Version { server: "0.2.1".into(), protocol: 3 }.to_string();
+        assert!(old.ends_with("The server has to be updated first."), "{old}");
     }
 
     #[test]
@@ -349,5 +433,24 @@ mod tests {
         for bad in ["", "   ", "Ada\u{7}", "<b>", &"x".repeat(NAME_MAX + 1)] {
             assert_eq!(check_name(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_status_tells_who_can_join_and_older_sides_read_it_too() {
+        let s = ServerStatus { version: "9.0.0".into(), protocol: PROTOCOL + 3, ..Default::default() };
+        let f = status_frame(&s);
+        let b = read_frame(&mut &f[..], MAX_UP, false).unwrap();
+        // A game from before the second part reads the first.
+        assert!(matches!(decode::<Down>(&b).unwrap(), Down::Status(t) if t == s));
+        let a = Answer::read(&b).unwrap();
+        assert_eq!((a.oldest, a.trouble()), (OLDEST, None), "a later server that still speaks ours");
+        let far = Answer { oldest: PROTOCOL + 1, ..a };
+        assert!(far.trouble().unwrap().contains("Update your game"));
+        // A server from before says only what it speaks.
+        let old = Down::Status(ServerStatus { version: "0.2.1".into(), protocol: 3, ..Default::default() });
+        let a = Answer::read(&postcard::to_stdvec(&old).unwrap()).unwrap();
+        assert_eq!(a.oldest, 3);
+        assert!(a.trouble().unwrap().contains("server has to be updated"));
+        assert!(of_later(&[40, 1, 2]) && !of_later(&postcard::to_stdvec(&old).unwrap()));
     }
 }

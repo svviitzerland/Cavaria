@@ -1,5 +1,5 @@
 //! Tile grid, liquids, loose ground and everything else that is "the mountain".
-use super::db::{BiomeDef, BiomeId, Loose, Needs, TileId, biome_def, tile, tile_def};
+use super::db::{BiomeDef, BiomeId, Loose, Needs, TileId, biome_def, db, tile, tile_def};
 use super::rng::hash2;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -175,7 +175,8 @@ impl Region {
         let r: Region = postcard::from_bytes(&raw).ok()?;
         let n = (R * H) as usize;
         let whole = [&r.fg, &r.bg, &r.meta, &r.liq, &r.explored].iter().all(|v| v.len() == n);
-        let known = r.fg.iter().chain(&r.bg).all(|t| (*t as usize) < tile::NAMES.len());
+        let tiles = db().tiles.len();
+        let known = r.fg.iter().chain(&r.bg).all(|t| (*t as usize) < tiles);
         (whole && known && r.surface.len() == R as usize).then_some(r)
     }
 }
@@ -1253,7 +1254,8 @@ impl World {
     pub fn put_chunk(&mut self, c: &Chunk) -> bool {
         let n = (CHUNK * CHUNK) as usize;
         let sizes = [&c.fg, &c.bg, &c.meta, &c.liq].iter().all(|v| v.len() == n);
-        let known = c.fg.iter().chain(&c.bg).all(|t| (*t as usize) < tile::NAMES.len());
+        let tiles = db().tiles.len();
+        let known = c.fg.iter().chain(&c.bg).all(|t| (*t as usize) < tiles);
         if !sizes || !known || self.at(c.cx * CHUNK, c.cy * CHUNK).is_none() {
             return false;
         }

@@ -1,8 +1,12 @@
 //! Multiplayer: the saved servers, the join/edit form and the connecting screen.
 //! The network itself lives elsewhere; this module only ever returns `Act::Join`.
 use super::menu::{Act, Field, Menu, MenuState, hover, step};
-use super::pen::{DIM, INK, Pen, rect};
+use super::pen::{BAD, DIM, GOOD, INK, Pen, WARN, rect};
+use crate::net::{Answer, PROTOCOL, remote};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+use std::time::{Duration, Instant};
 
 pub const PORT: u16 = 7777;
 
@@ -46,6 +50,79 @@ impl Servers {
         };
         self.list.insert(0, Server { last: now, ..s });
     }
+}
+
+/// Asks the servers in the list how they are doing, each on a thread of its own.
+#[derive(Default)]
+pub struct Watch {
+    seen: HashMap<String, Seen>,
+}
+struct Seen {
+    asked: Instant,
+    waiting: Option<Receiver<Option<Answer>>>,
+    /// Whether it was heard out once, and its last answer, if it gave one.
+    heard: bool,
+    said: Option<Answer>,
+}
+/// How often the servers are asked while the list is open.
+const EVERY: Duration = Duration::from_secs(10);
+
+impl Watch {
+    /// Takes the answers that came, and asks whoever was not asked for a while.
+    pub fn tend(&mut self, servers: &Servers) {
+        for s in &servers.list {
+            if let Some(e) = self.seen.get_mut(&s.addr) {
+                match e.waiting.as_ref().map(Receiver::try_recv) {
+                    Some(Ok(a)) => (e.heard, e.said, e.waiting) = (true, a, None),
+                    Some(Err(TryRecvError::Disconnected)) => e.waiting = None,
+                    Some(Err(TryRecvError::Empty)) | None => {}
+                }
+                if e.waiting.is_some() || e.asked.elapsed() < EVERY {
+                    continue;
+                }
+            }
+            let (tx, rx) = sync_channel(1);
+            let addr = s.addr.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(remote::ask(&addr).ok());
+            });
+            let (heard, said) = self.seen.remove(&s.addr).map_or((false, None), |e| (e.heard, e.said));
+            let e = Seen { asked: Instant::now(), waiting: Some(rx), heard, said };
+            self.seen.insert(s.addr.clone(), e);
+        }
+    }
+    /// Puts an answer in without asking (pictures and tests).
+    pub fn set(&mut self, addr: &str, said: Option<Answer>) {
+        let e = Seen { asked: Instant::now(), waiting: None, heard: true, said };
+        self.seen.insert(addr.to_string(), e);
+    }
+    fn of(&self, addr: &str) -> State {
+        let Some(e) = self.seen.get(addr).filter(|e| e.heard) else { return State::Unknown };
+        match &e.said {
+            None => State::Silent,
+            Some(a) if a.trouble().is_some() => {
+                let v = &a.status.version;
+                State::Other(if a.status.protocol > PROTOCOL {
+                    format!("Runs v{v}. Update your game to join.")
+                } else {
+                    format!("Still runs v{v}. It has to be updated.")
+                })
+            }
+            Some(a) => State::Open { players: a.status.players, max: a.status.max, ping: a.ping },
+        }
+    }
+}
+/// What is known of a server.
+enum State {
+    Unknown,
+    Silent,
+    /// Its version and this one do not play together, and what to do about it.
+    Other(String),
+    Open {
+        players: u32,
+        max: u32,
+        ping: u32,
+    },
 }
 
 /// What the form is for: joining a server by its address, or changing a saved one.
@@ -194,21 +271,32 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
         if hot {
             p.border(r, 2.0, [255, 208, 120, 255]);
         }
-        // Status is not known until the network can ask: a neutral dot, never a made-up count.
+        // Neutral until the server has answered: never a made-up count.
+        let state = st.watch.of(&s.addr);
+        let (lamp, word) = match &state {
+            State::Unknown => ([120, 110, 120], "Asking".to_string()),
+            State::Silent => (BAD, "No answer".into()),
+            State::Other(why) => (WARN, why.clone()),
+            State::Open { ping, .. } => (GOOD, format!("Online, {ping} ms")),
+        };
+        let fits = !matches!(state, State::Other(_));
         let dot = rect(r.x + 18.0, r.y + 18.0, 12.0, 12.0);
         p.solid(dot, [16, 10, 18]);
-        p.solid(dot.inset(2.0), [120, 110, 120]);
+        p.solid(dot.inset(2.0), lamp);
         if p.hover(rect(dot.x - 6.0, dot.y - 6.0, 24.0, 24.0)) {
-            p.tip("Status unknown", DIM);
+            p.tip(word, DIM);
         }
         p.text(r.x + 44.0, r.y + 6.0, 30.0, &p.clip(&s.name, r.w - 330.0), INK);
-        p.text(r.x + 44.0, r.y + 40.0, 20.0, &s.addr, DIM);
+        match &state {
+            State::Other(why) => p.text(r.x + 44.0, r.y + 40.0, 20.0, &p.clip(why, r.w - 386.0), WARN),
+            _ => p.text(r.x + 44.0, r.y + 40.0, 20.0, &s.addr, DIM),
+        };
         if hot || h {
             let b = |k: f32, w: f32| rect(r.x + r.w - k, r.y + 13.0, w, 44.0);
-            let (_, join) = p.plate(b(126.0, 114.0), "Join", 30.0, true, true);
+            let (_, join) = p.plate(b(126.0, 114.0), "Join", 30.0, fits, fits);
             let (_, edit) = p.plate(b(222.0, 88.0), "Edit", 20.0, false, true);
             let (_, del) = p.plate(b(330.0, 100.0), "Remove", 20.0, false, true);
-            if join {
+            if join && fits {
                 go = Some(join_act(st, &s));
             } else if edit {
                 go = Some(open_form(st, Mode::Edit(i)));
@@ -219,13 +307,19 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
                 return None;
             } else if c {
                 // A second click on the same row soon after joins.
-                if st.last_click.1 == i && p.time - st.last_click.0 < 0.4 {
+                if fits && st.last_click.1 == i && p.time - st.last_click.0 < 0.4 {
                     go = Some(join_act(st, &s));
                 }
                 st.last_click = (p.time, i);
             }
         } else {
-            p.right(r.x + r.w - 18.0, r.y + 26.0, 20.0, &ago(s.last, t), [150, 132, 146]);
+            let quiet = [150, 132, 146];
+            if let State::Open { players, max, .. } = state {
+                p.right(r.x + r.w - 18.0, r.y + 12.0, 20.0, &format!("{players} of {max} playing"), INK);
+                p.right(r.x + r.w - 18.0, r.y + 40.0, 20.0, &ago(s.last, t), quiet);
+            } else {
+                p.right(r.x + r.w - 18.0, r.y + 26.0, 20.0, &ago(s.last, t), quiet);
+            }
         }
     }
     let by = f.y + f.h - 80.0;
@@ -248,6 +342,7 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     if go.is_none()
         && st.nav.enter
         && let Some(s) = st.servers.list.get(st.sel).cloned()
+        && !matches!(st.watch.of(&s.addr), State::Other(_))
     {
         p.clicked = Some(true);
         go = Some(join_act(st, &s));

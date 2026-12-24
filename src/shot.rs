@@ -1035,6 +1035,21 @@ fn client_shot(spec: &str, out: &str, seed: u64, size: (u32, u32), date: Option<
         "options" => menu(&mut c, Menu::Settings),
         "multiplayer" | "noservers" => {
             c.state.sel = usize::from(screen == "multiplayer");
+            let said = |version: &str, protocol: u16, players: u32| crate::net::Answer {
+                status: crate::net::ServerStatus {
+                    version: version.into(),
+                    protocol,
+                    players,
+                    max: 8,
+                    ..Default::default()
+                },
+                oldest: protocol,
+                ping: 34,
+            };
+            let ours = crate::net::PROTOCOL;
+            c.state.watch.set("copper.example.net:7777", Some(said("0.2.1", 3, 2)));
+            c.state.watch.set("192.168.1.20:7777", Some(said("9.0.0", ours + 1, 1)));
+            c.state.watch.set("lantern.example.org:7800", Some(said(crate::net::VERSION, ours, 3)));
             menu(&mut c, Menu::Multiplayer);
         }
         "joinserver" | "editserver" => {

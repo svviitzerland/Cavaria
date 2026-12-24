@@ -97,7 +97,7 @@ To join:
 2. Click **Join a Server** and enter the address your host gave you, like `203.0.113.5:7777`.
 3. Click **Join**. The server stays in your list for next time.
 
-Your game and the server need the same version. You can see yours in the bottom right of the title screen.
+Your game and the server need not have the same version. The list of servers shows who you can join. If one side is too old, it says which one has to update.
 
 ## Build from source
 

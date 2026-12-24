@@ -47,6 +47,7 @@ pub mod mobs;
 pub mod names;
 pub mod nature;
 pub mod orders;
+pub mod pack;
 pub mod passing;
 pub mod path;
 pub mod player;

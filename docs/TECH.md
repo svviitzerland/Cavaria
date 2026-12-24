@@ -107,7 +107,7 @@ It is written to a temporary file and renamed. Autosave every morning and when t
 ## What must stay the same
 - **Old saves open and play on.** Never change the postcard layout of `Game`, `Player`, `Kin` or `World`, nor the order of an enum that is saved. New saved state goes in `Ext` with `#[serde(default)]`. New tiles, items, creatures, effects, sounds and commands go at the end of their list. `tests/first_release.rs` and `tests/old_save.rs` open real old saves.
 - **The same seed makes the same ground,** on every machine, whatever is loaded. A save holds the generator's number, and `land_of_this_generator_never_changes` compares the ground with `tests/fixtures/`.
-- **The network is `PROTOCOL` 3** (`net/mod.rs`). Game and server must match exactly. A change to a message, a new tile or a new item is a new protocol.
+- **The network** (`net/mod.rs`): versions may differ within limits. Read `docs/NETWORK.md` before changing a message or adding a tile, item, effect or command.
 - **The simulation decides, every player sees the same.** What only one screen does (pictures, sound, camera) never feeds back into it.
 - **Bandwidth stays at a few KB/s for each player.** The server's `two_players` test prints it.
 

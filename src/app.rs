@@ -19,6 +19,7 @@ struct Live {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: Gpu,
+    adapter: wgpu::Adapter,
 }
 struct App {
     client: Client,
@@ -71,7 +72,7 @@ impl App {
         let gpu = Gpu::new(&adapter, config.format, &self.client.atlas);
         self.client.atlas.release_pixels();
         surface.configure(&gpu.device, &config);
-        self.live = Some(Live { window, surface, config, gpu });
+        self.live = Some(Live { window, surface, config, gpu, adapter });
         Ok(())
     }
 
@@ -90,6 +91,12 @@ impl App {
         if self.client.quit {
             el.exit();
             return;
+        }
+        if std::mem::take(&mut self.client.repaint) {
+            // A world with other blocks and items: every picture goes to the GPU again.
+            l.gpu = Gpu::new(&l.adapter, l.config.format, &self.client.atlas);
+            self.client.atlas.release_pixels();
+            l.surface.configure(&l.gpu.device, &l.config);
         }
         match l.surface.get_current_texture() {
             Cst::Success(t) | Cst::Suboptimal(t) => {

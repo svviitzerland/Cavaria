@@ -3,7 +3,6 @@
 use crate::sim::db::{BiomeId, ItemId, ItemKind, Station, Tool, biome_def, db, item, item_def, tile_def};
 use crate::sim::world::PlaceKind;
 use std::fmt::Write as _;
-use std::sync::OnceLock;
 
 /// Recipe and pack filters, in the order shown.
 pub const CATS: [&str; 12] = [
@@ -174,8 +173,8 @@ fn build_sources(id: ItemId) -> Vec<String> {
 
 /// Every way to get an item, as short sentences.
 pub fn sources(id: ItemId) -> &'static [String] {
-    static ALL: OnceLock<Vec<Vec<String>>> = OnceLock::new();
-    let all = ALL.get_or_init(|| (0..db().items.len()).map(|i| build_sources(i as ItemId)).collect());
+    let all =
+        db().sources.get_or_init(|| (0..db().items.len()).map(|i| build_sources(i as ItemId)).collect());
     &all[id as usize]
 }
 

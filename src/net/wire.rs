@@ -4,6 +4,7 @@
 //!
 //! TCP delivers every frame, in order, so "the last state sent" is also the last state the other
 //! side has. Deltas are taken against it without acknowledgements.
+use crate::sim::colony::Ext;
 use crate::sim::db::Buff;
 use crate::sim::game::{Drop, Fx, Game};
 use crate::sim::guests::{Cast, goes_on};
@@ -38,6 +39,59 @@ fn unfix(v: i32, s: f32) -> f32 {
 /// A short timer, rounded up so "still running" survives the trip.
 fn timer(v: f32) -> u8 {
     if v > 0.0 { (v * TIMER).ceil().min(255.0) as u8 } else { 0 }
+}
+
+// ---- room to grow --------------------------------------------------------------------------------
+
+/// Things added to a message after its shape was settled, by number. Whoever does not know a
+/// number passes over it, so a message can carry more without a new protocol.
+pub type More = Vec<(u16, Vec<u8>)>;
+
+/// Writes each of a list as bytes of its own, and on reading leaves out those this game cannot
+/// read. One effect, creature or errand of a later version then costs itself and not the update.
+#[allow(clippy::ref_option)] // serde hands `with` functions a `&Option`
+pub(super) mod loose {
+    use serde::de::DeserializeOwned;
+    use serde::ser::Error;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    fn bytes<T: Serialize, E: Error>(v: &T) -> Result<Vec<u8>, E> {
+        postcard::to_stdvec(v).map_err(E::custom)
+    }
+    pub fn serialize<T: Serialize, S: Serializer>(v: &[T], s: S) -> Result<S::Ok, S::Error> {
+        v.iter().map(bytes).collect::<Result<Vec<_>, _>>()?.serialize(s)
+    }
+    pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+        let all = Vec::<Vec<u8>>::deserialize(d)?;
+        Ok(all.iter().filter_map(|b| postcard::from_bytes(b).ok()).collect())
+    }
+    /// The same for a list that may be left out.
+    pub mod list {
+        use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, bytes};
+        pub fn serialize<T: Serialize, S: Serializer>(v: &Option<Vec<T>>, s: S) -> Result<S::Ok, S::Error> {
+            let all = v.as_ref().map(|v| v.iter().map(bytes).collect::<Result<Vec<_>, _>>());
+            all.transpose()?.serialize(s)
+        }
+        pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
+            d: D,
+        ) -> Result<Option<Vec<T>>, D::Error> {
+            let all = Option::<Vec<Vec<u8>>>::deserialize(d)?;
+            Ok(all.map(|v| v.iter().filter_map(|b| postcard::from_bytes(b).ok()).collect()))
+        }
+    }
+    /// And for one thing. What cannot be read counts as not sent.
+    pub mod one {
+        use super::{Deserialize, DeserializeOwned, Deserializer, Serialize, Serializer, bytes};
+        pub fn serialize<T: Serialize, S: Serializer>(v: &Option<T>, s: S) -> Result<S::Ok, S::Error> {
+            v.as_ref().map(bytes).transpose()?.serialize(s)
+        }
+        pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
+            d: D,
+        ) -> Result<Option<T>, D::Error> {
+            let b = Option::<Vec<u8>>::deserialize(d)?;
+            Ok(b.and_then(|b| postcard::from_bytes(&b).ok()))
+        }
+    }
 }
 
 // ---- controls ------------------------------------------------------------------------------------
@@ -444,27 +498,37 @@ pub struct Tick {
     /// Their own motion after `ack`, when it changed.
     pub me: Option<MotionQ>,
     /// The rest of their own person, when their pack, gear or life changed.
+    #[serde(with = "loose::one")]
     pub player: Option<Box<Player>>,
     /// Their health and timers, when only those changed.
     pub vitals: Option<Vitals>,
+    #[serde(with = "loose")]
     pub kin: Vec<KinQ>,
+    #[serde(with = "loose")]
     pub mobs: Vec<MobQ>,
     /// Creatures gone or out of sight.
     pub gone: Vec<u32>,
     pub drops: Option<Vec<DropQ>>,
+    #[serde(with = "loose::list")]
     pub shots: Option<Vec<ShotQ>>,
     pub stores: Option<Vec<u8>>,
     pub ground: Vec<Ground>,
+    #[serde(with = "loose")]
     pub fx: Vec<Fx>,
     /// Partly dug blocks in sight, as (x, y, damage in 64ths), when any changed.
     pub cracks: Option<Vec<(i32, i32, u16)>>,
     /// Trees coming down, when one starts or lands. Between those, each side swings them
     /// alike (`Game::trees_sway`).
+    #[serde(with = "loose::list")]
     pub trees: Option<Vec<Falling>>,
     /// Their own fishing line and whether it floats, when it changed.
+    #[serde(with = "loose::one")]
     pub line: Option<(Option<Line>, bool)>,
     /// The rods and lines of the other players in sight, when one of them changed.
+    #[serde(with = "loose::list")]
     pub casts: Option<Vec<Cast>>,
+    /// Room for what later versions tell. Its number and its bytes.
+    pub more: More,
 }
 impl Tick {
     /// Nothing but the clock: worth sending only as a sign of life.
@@ -484,6 +548,7 @@ impl Tick {
             && self.trees.is_none()
             && self.line.is_none()
             && self.casts.is_none()
+            && self.more.is_empty()
     }
 }
 
@@ -685,36 +750,61 @@ impl Slow {
 }
 
 /// The game without its ground, its moving things or its own person, in pieces that change on
-/// their own: the game, each Kin, and the extras. Each is patched separately, so a Kin's new
-/// thought does not shift the bytes of everyone after them. The moving things travel in `Tick`s.
+/// their own: the game, how many pieces the extras take, each of the extras, and each Kin. Each is
+/// patched separately, so a Kin's new thought does not shift the bytes of everyone after them.
+/// The moving things travel in `Tick`s.
+///
+/// The extras go by name, as in a save: a later version may have more of them (`Ext`).
 pub fn slow_parts(g: &mut Game) -> Vec<Vec<u8>> {
     let moving = (std::mem::take(&mut g.mobs), std::mem::take(&mut g.drops), std::mem::take(&mut g.shots));
     let kin = std::mem::take(&mut g.kin);
     let me = std::mem::replace(&mut g.player, Player::new(Vec2::ZERO));
     let mut out = vec![postcard::to_stdvec(&*g).expect("game state always serialises")];
+    let gear = kin.iter().map(|k| (k.id, k.gear.clone())).collect();
+    let was = std::mem::replace(&mut g.ext.gear, gear);
+    let ext = named(&g.ext);
+    g.ext.gear = was;
+    out.push(postcard::to_stdvec(&(ext.len() as u32)).expect("a number always serialises"));
+    out.extend(ext);
     out.extend(kin.iter().map(|k| postcard::to_stdvec(k).expect("kin always serialise")));
-    let mut ext = g.ext.clone();
-    ext.gear = kin.iter().map(|k| (k.id, k.gear.clone())).collect();
-    out.push(postcard::to_stdvec(&ext).expect("extras always serialise"));
     g.player = me;
     g.kin = kin;
     (g.mobs, g.drops, g.shots) = moving;
     out
 }
-/// The game from `slow_parts`, gear and all.
-pub fn from_parts(parts: &[Vec<u8>]) -> Result<Game, String> {
-    let (first, rest) = parts.split_first().ok_or("nothing to read")?;
-    let (last, kin) = rest.split_last().ok_or("nothing to read")?;
+/// Each extra as `name:value`.
+fn named(ext: &Ext) -> Vec<Vec<u8>> {
+    // One line for each, since a line break inside a text is written as two letters.
+    let lines = ron::ser::PrettyConfig::new().depth_limit(1).indentor("").new_line("\n");
+    let all = ron::ser::to_string_pretty(ext, lines).expect("extras always serialise");
+    let inner = all.trim().trim_start_matches('(').trim_end_matches(')');
+    inner.lines().filter(|l| !l.is_empty()).map(|l| l.as_bytes().to_vec()).collect()
+}
+/// The extras from their pieces. One this game cannot read stays as it is in a new world.
+fn unnamed(parts: &[Vec<u8>]) -> Ext {
+    let text: Vec<&str> = parts.iter().filter_map(|p| std::str::from_utf8(p).ok()).collect();
+    ron::from_str(&format!("({})", text.join("\n"))).unwrap_or_else(|_| {
+        let fair = text.iter().filter(|t| ron::from_str::<Ext>(&format!("({t})")).is_ok());
+        let fair: Vec<&str> = fair.copied().collect();
+        ron::from_str(&format!("({})", fair.join("\n"))).unwrap_or_default()
+    })
+}
+/// The game from `slow_parts`, gear and all, and how many Kin could not be read.
+pub fn from_parts(parts: &[Vec<u8>]) -> Result<(Game, usize), String> {
+    let [first, n, rest @ ..] = parts else { return Err("nothing to read".into()) };
     let e = |e: postcard::Error| e.to_string();
     let mut g: Game = postcard::from_bytes(first).map_err(e)?;
-    g.kin = kin.iter().map(|k| postcard::from_bytes(k)).collect::<Result<_, _>>().map_err(e)?;
-    g.ext = postcard::from_bytes(last).map_err(e)?;
+    let n: u32 = postcard::from_bytes(n).map_err(e)?;
+    let (ext, kin) = rest.split_at_checked(n as usize).ok_or("extras missing")?;
+    g.ext = unnamed(ext);
+    g.kin = kin.iter().filter_map(|k| postcard::from_bytes(k).ok()).collect();
+    let lost = kin.len() - g.kin.len();
     for (id, gear) in std::mem::take(&mut g.ext.gear) {
         if let Some(k) = g.kin.iter_mut().find(|k| k.id == id) {
             k.gear = gear;
         }
     }
-    Ok(g)
+    Ok((g, lost))
 }
 
 #[cfg(test)]
@@ -799,7 +889,7 @@ mod tests {
         let mut got = vec![];
         let first = sent.full(&mut g).unwrap();
         first.apply(&mut got).unwrap();
-        let back = from_parts(&got).unwrap();
+        let back = from_parts(&got).unwrap().0;
         assert_eq!(back.kin.len(), g.kin.len());
         assert_eq!(back.world.name, g.world.name);
         assert!(sent.full(&mut g).is_none(), "nothing changed, nothing sent");
@@ -809,7 +899,7 @@ mod tests {
         let bytes = postcard::to_stdvec(&small).unwrap().len();
         assert!(bytes < 200, "{bytes} bytes for a thought and the time");
         small.apply(&mut got).unwrap();
-        let back = from_parts(&got).unwrap();
+        let back = from_parts(&got).unwrap().0;
         assert_eq!(back.kin[0].thought, g.kin[0].thought);
         assert!(Slow { n: 1 << 30, parts: vec![] }.apply(&mut got).is_none());
     }
@@ -831,5 +921,45 @@ mod tests {
         assert_eq!(w.chunk(cx, cy).unwrap(), new);
         let bad = Ground::Tiles { cx: 1 << 20, cy: 0, cells: vec![(0, [1, 1, 1, 1])] };
         assert!(!put_ground(&mut w, &bad), "ground for a region not in memory is ignored");
+    }
+
+    #[test]
+    fn what_a_later_version_adds_costs_only_itself() {
+        #[derive(Serialize, Deserialize)]
+        struct List(#[serde(with = "loose")] Vec<Fx>);
+        // An effect nobody here knows lies between two that are known.
+        let known = |v: i32| postcard::to_stdvec(&Fx::Number { at: Vec2::ZERO, v, color: [1; 3] }).unwrap();
+        let fx: Vec<Vec<u8>> = vec![known(1), vec![250, 1, 9, 9], known(2)];
+        let got: List = postcard::from_bytes(&postcard::to_stdvec(&fx).unwrap()).unwrap();
+        let v: Vec<i32> = got.0.iter().map(|f| if let Fx::Number { v, .. } = f { *v } else { 0 }).collect();
+        assert_eq!(v, [1, 2]);
+        // An update that carries more than it does today is read as it is today.
+        let t = Tick { tick: 7, fx: got.0, more: vec![(900, vec![1, 2, 3])], ..Tick::default() };
+        let back: Tick = postcard::from_bytes(&postcard::to_stdvec(&t).unwrap()).unwrap();
+        assert_eq!((back.tick, back.fx.len()), (7, 2));
+    }
+
+    #[test]
+    fn extras_and_kin_of_a_later_version_leave_the_others_whole() {
+        let mut g = Game::new(4);
+        g.ext.felled = 7;
+        g.ext.wipes = 3;
+        let mut parts = slow_parts(&mut g);
+        let n: u32 = postcard::from_bytes(&parts[1]).unwrap();
+        assert!(n > 20, "{n} extras, each a piece of its own");
+        let at = |parts: &[Vec<u8>], name: &str| {
+            parts.iter().position(|p| p.starts_with(name.as_bytes())).unwrap()
+        };
+        // One that is new, and one that holds something new.
+        let (new, odd) = (at(&parts, "felled:"), at(&parts, "wipes:"));
+        parts[odd] = b"wipes:Never(1),".to_vec();
+        parts.insert(new, b"tides_of_glass:[Ebb(3),Flow],".to_vec());
+        parts[1] = postcard::to_stdvec(&(n + 1)).unwrap();
+        let last = parts.len() - 1;
+        parts[last] = vec![255; 3];
+        let (back, lost) = from_parts(&parts).unwrap();
+        assert_eq!((back.ext.felled, back.ext.wipes, lost), (7, 0, 1));
+        assert_eq!(back.kin.len() + 1, g.kin.len());
+        assert_eq!(back.kin[0].gear.jobs, g.kin[0].gear.jobs, "gear still finds its owner");
     }
 }

@@ -80,6 +80,10 @@ pub struct Client {
     latch: Input,
     pub game: Game,
     pub atlas: Atlas,
+    /// The tables the pictures were made from: those of a server may hold more (sim/pack.rs).
+    drawn: usize,
+    /// The pictures were made again and have to go to the GPU.
+    pub repaint: bool,
     pub fx: Effects,
     pub cam: Camera,
     pub frame: Frame,
@@ -246,6 +250,8 @@ impl Client {
             prev: game.player.body.pos,
             game,
             atlas: Atlas::build(),
+            drawn: crate::sim::db::tables(),
+            repaint: false,
             fx: Effects::default(),
             cam,
             frame: Frame::default(),
@@ -478,6 +484,8 @@ impl Client {
                 self.prev = self.game.player.body.pos;
             }
         }
+        // Back on a server that was updated meanwhile, there may be things to draw anew.
+        self.fit_pictures();
         // The hotbar is chosen here; the server hears of it with the next controls.
         self.game.player.sel = sel;
         self.drain_fx();
@@ -491,6 +499,25 @@ impl Client {
             self.net = None;
             self.act(Act::ToTitle);
             self.feed.toast("Back from the shared world".into(), why, [240, 180, 120]);
+        }
+    }
+    /// Pictures and lists for the tables in use, when they changed with the world.
+    fn fit_pictures(&mut self) {
+        let now = crate::sim::db::tables();
+        if now == self.drawn {
+            return;
+        }
+        self.drawn = now;
+        self.atlas = Atlas::build();
+        self.frame = Frame::default();
+        self.repaint = true;
+        self.panels = Panels::default();
+        self.panels.discover(&self.game);
+    }
+    /// While the list of servers is open, asks them how they are doing.
+    fn ask_servers(&mut self) {
+        if self.save_enabled && self.menus.last() == Some(&Menu::Multiplayer) {
+            self.state.watch.tend(&self.state.servers);
         }
     }
     /// How the link to the server is doing, when playing together.
@@ -519,6 +546,8 @@ impl Client {
         let dt = dt.min(0.1);
         self.time += dt;
         self.poll_join();
+        self.fit_pictures();
+        self.ask_servers();
         self.fps += (1.0 / dt.max(0.001) - self.fps) * 0.05;
         self.work += (self.work_ms - self.work) * 0.05;
         self.cam.zoom = self.zoom(win);
@@ -1337,6 +1366,7 @@ impl Client {
                 self.leave_server();
                 self.save();
                 self.slot = None;
+                crate::sim::pack::own();
                 self.enter(title_world(clock_seed()), None);
                 self.feed = Feed::default();
                 self.menus = vec![Menu::Title];

@@ -19,6 +19,7 @@ A 2D mining and colony game in Rust (wgpu, winit). The multiplayer server lives 
 
 ## Rules
 - Do not break saves. Never change the postcard layout of `Game`, `Player`, `Kin` or `World`. Put new saved state in `Ext` (`src/sim/colony.rs`) with `#[serde(default)]`.
+- Do not shut out players of other versions. New tiles, items, recipes, creatures, effects and commands go at the end of their lists. Read `docs/NETWORK.md` before touching `src/net`.
 - Game data lives in `assets/data/*.ron`. Prefer data over code.
 - Check visuals with the headless shot tool: `cavaria shot <scenario> out.png <seed> 1280x720`, with `CAVARIA_DATA` pointing at a scratch folder. Never write to the real save folder.
 - Player-facing text (README, site, in-game) is short and plain. No em dashes, no semicolons, no flowery lines.

@@ -804,12 +804,26 @@ fn flat_sides(mut c: Canvas) -> Canvas {
     c
 }
 
+/// Something this game has no picture for, since only a server of a later version knows it: a
+/// small chest of its colour.
+pub fn unknown(col: Rgb) -> Canvas {
+    let mut c = Canvas::new(16, 16);
+    c.rect(2, 4, 12, 12, col).rect(2, 4, 12, 2, mix(col, [255, 246, 220], 0.4));
+    c.rect(4, 8, 8, 6, mix(col, [30, 20, 50], 0.35)).rect(7, 9, 2, 2, GOLD).rect(7, 12, 2, 1, GOLD);
+    c.finish(2.0, true)
+}
+
 /// 16 px inventory icon; tools point up and to the right so they can be swung.
 pub fn icon(id: ItemId) -> Canvas {
     if let Some(c) = super::far_art::icon(id).or_else(|| super::works_art::icon(id)) {
         return c;
     }
     let d = item_def(id);
+    if id as usize >= item::NAMES.len() && d.tile.is_none() {
+        // Of a later version: its colour comes from its name, so that two are told apart.
+        let h = d.name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+        return unknown([90 + (h % 130) as u8, 90 + (h / 131 % 130) as u8, 90 + (h / 17_161 % 130) as u8]);
+    }
     let t = tier_color(&d.name);
     let mut c = Canvas::new(16, 16);
     match &d.kind {
@@ -833,6 +847,9 @@ pub fn icon(id: ItemId) -> Canvas {
                 }
                 if let Some(o) = object(tl, 0) {
                     return shrink(&o, 16);
+                }
+                if tl as usize >= tile::NAMES.len() {
+                    return unknown(tile_def(tl).color);
                 }
             }
             c

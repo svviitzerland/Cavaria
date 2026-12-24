@@ -175,6 +175,8 @@ pub struct MenuState {
     pub glimpses: Glimpses,
     pub servers: Servers,
     pub servers_changed: bool,
+    /// How the servers in the list are doing.
+    pub watch: servers::Watch,
     pub form: Form,
     pub conn: ConnView,
     /// The player name being typed; kept in the settings.

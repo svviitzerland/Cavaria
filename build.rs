@@ -6,14 +6,17 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=docs/img/logo");
     println!("cargo:rerun-if-env-changed=CAVARIA_VERSION");
+    let version = std::env::var("CAVARIA_VERSION").ok().filter(|v| !v.is_empty());
+    let version = version.unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").unwrap_or_default());
+    let version = version.trim_start_matches('v');
+    // What servers and players tell each other (src/net).
+    println!("cargo:rustc-env=CAVARIA_IS={version}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let ico = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("cavaria.ico");
     std::fs::write(&ico, icon()).expect("write icon");
-    let version = std::env::var("CAVARIA_VERSION")
-        .unwrap_or_else(|_| std::env::var("CARGO_PKG_VERSION").unwrap_or_default());
-    resources(&ico, &version);
+    resources(&ico, version);
 }
 
 /// The logo icon drawn for the site, packed as a PNG-in-ICO file (Windows Vista and later).

@@ -1,5 +1,5 @@
 //! Item stacks, the backpack and the colony's shared Stores.
-use super::db::{ItemId, item, item_def};
+use super::db::{ItemId, db, item_def};
 use serde::{Deserialize, Serialize};
 
 pub const HOTBAR: usize = 10;
@@ -78,7 +78,7 @@ pub struct Stores(Vec<u32>);
 
 impl Default for Stores {
     fn default() -> Self {
-        Stores(vec![0; item::NAMES.len()])
+        Stores(vec![0; db().items.len()])
     }
 }
 impl Stores {
@@ -97,13 +97,14 @@ impl Stores {
         self.0.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| (i as ItemId, *n))
     }
     pub fn fit(&mut self) {
-        self.0.resize(item::NAMES.len(), 0);
+        self.0.resize(db().items.len(), 0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::db::item;
     #[test]
     fn bag_stacks_and_takes() {
         let mut b = Bag::default();

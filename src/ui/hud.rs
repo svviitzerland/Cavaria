@@ -5,7 +5,7 @@ use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, WARN, re
 use crate::gfx::camera::{Camera, PX};
 use crate::gfx::renderer::Look;
 use crate::sim::db::{
-    Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item, item_def, tile, tile_def,
+    Ai, Buff, Charm, ItemId, ItemKind, Trick, db, find_item, find_tile, item_def, tile, tile_def,
 };
 use crate::sim::feel::Felt;
 use crate::sim::game::{Game, MarkKind};
@@ -859,7 +859,7 @@ pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
         }
         Test::Placed(name) => {
             let t = find_tile(name);
-            let id = (0..item::NAMES.len() as ItemId).find(|i| item_def(*i).tile == Some(t))?;
+            let id = (0..db().items.len() as ItemId).find(|i| item_def(*i).tile == Some(t))?;
             g.player
                 .bag
                 .count(id)

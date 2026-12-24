@@ -1,7 +1,9 @@
 //! Content database: typed views of `assets/data/*.ron`, resolved to indices once at startup.
 use super::season::Now;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub type TileId = u8;
 pub type ItemId = u16;
@@ -69,7 +71,7 @@ pub mod item {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Timbre {
     Soft,
     Wood,
@@ -80,7 +82,7 @@ pub enum Timbre {
     Glass,
     Mute,
 }
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Needs {
     #[default]
     Nothing,
@@ -88,7 +90,7 @@ pub enum Needs {
     Above,
     Any,
 }
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Loose {
     #[default]
     No,
@@ -97,7 +99,7 @@ pub enum Loose {
 }
 
 /// What breaks a material properly. Anything else is slow, or useless on stone.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Tool {
     #[default]
     Hand,
@@ -145,7 +147,7 @@ fn one() -> u32 {
     1
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct TileDef {
     pub name: String,
     pub label: String,
@@ -164,7 +166,7 @@ pub struct TileDef {
     #[serde(default)]
     pub light: [f32; 3],
     #[serde(default)]
-    drop: Option<String>,
+    pub(super) drop: Option<String>,
     #[serde(default = "one")]
     pub n: u32,
     #[serde(default)]
@@ -205,7 +207,7 @@ pub enum Buff {
     /// Ore shows through stone.
     Sight,
 }
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Charm {
     Leap,
     DoubleJump,
@@ -233,7 +235,7 @@ pub enum Pot {
     Decoy,
     Fire,
 }
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub enum ItemKind {
     Block(String),
     Place(String),
@@ -289,7 +291,7 @@ pub enum ItemKind {
     },
 }
 /// Things used up by a click.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub enum Trick {
     Crate,
     Map,
@@ -307,7 +309,7 @@ impl ItemKind {
         }
     }
 }
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ItemDef {
     pub name: String,
     pub label: String,
@@ -353,12 +355,12 @@ impl Station {
         }
     }
 }
-#[derive(Clone, Debug, Deserialize)]
-struct RawRecipe {
-    out: String,
-    n: u32,
-    at: Station,
-    needs: Vec<(String, u32)>,
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct RawRecipe {
+    pub out: String,
+    pub n: u32,
+    pub at: Station,
+    pub needs: Vec<(String, u32)>,
 }
 #[derive(Clone, Debug)]
 pub struct Recipe {
@@ -443,7 +445,7 @@ pub struct BiomeDef {
     pub ceil_ids: Vec<TileId>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Ai {
     Graze,
     Walk,
@@ -477,13 +479,13 @@ pub enum Ai {
     /// Asleep until it hears you.
     Giant,
 }
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum When {
     Any,
     Day,
     Night,
 }
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct CreatureDef {
     pub name: String,
     pub label: String,
@@ -497,7 +499,7 @@ pub struct CreatureDef {
     pub hear: f32,
     pub biomes: Vec<BiomeId>,
     pub weight: u32,
-    drops: Vec<(String, u32, f32)>,
+    pub(super) drops: Vec<(String, u32, f32)>,
     pub when: When,
     #[serde(default)]
     pub armor: f32,
@@ -550,6 +552,12 @@ pub struct Db {
     pub creatures: Vec<CreatureDef>,
     pub biomes: Vec<BiomeDef>,
     pub strata: super::strata::Tables,
+    /// What follows from the tables and is worked out once: what items are worth (clans.rs).
+    pub(super) values: OnceLock<Vec<u32>>,
+    /// How to come by each item, in words (ui/lore.rs).
+    pub sources: OnceLock<Vec<Vec<String>>>,
+    /// These tables as one side sends them to the other (pack.rs), and their mark.
+    pub(super) packed: OnceLock<(Vec<u8>, u64)>,
 }
 
 fn load<T: for<'a> Deserialize<'a>>(what: &str, src: &str) -> Vec<T> {
@@ -578,43 +586,70 @@ pub fn find_tile(name: &str) -> TileId {
     i.unwrap_or_else(|| panic!("unknown tile `{name}`")) as TileId
 }
 
+/// The tables as they are written, before names become numbers.
+pub(super) struct Raw {
+    pub tiles: Vec<TileDef>,
+    pub items: Vec<ItemDef>,
+    pub recipes: Vec<RawRecipe>,
+    pub creatures: Vec<CreatureDef>,
+}
+impl Raw {
+    /// The tables this game was built with, in id order.
+    pub(super) fn own() -> Raw {
+        Raw {
+            tiles: order(
+                "tiles",
+                tile::NAMES,
+                load::<TileDef>("tiles.ron", include_str!("../../assets/data/tiles.ron")),
+                |t| &t.name,
+            ),
+            items: order(
+                "items",
+                item::NAMES,
+                load::<ItemDef>("items.ron", include_str!("../../assets/data/items.ron")),
+                |t| &t.name,
+            ),
+            recipes: load("recipes.ron", include_str!("../../assets/data/recipes.ron")),
+            creatures: load("creatures.ron", include_str!("../../assets/data/creatures.ron")),
+        }
+    }
+}
+
 impl Db {
     fn build() -> Self {
-        let mut tiles = order(
-            "tiles",
-            tile::NAMES,
-            load::<TileDef>("tiles.ron", include_str!("../../assets/data/tiles.ron")),
-            |t| &t.name,
-        );
+        Db::of(Raw::own()).unwrap_or_else(|e| panic!("assets/data: {e}"))
+    }
+    /// Puts numbers in place of names. An unknown name is an error, never a panic: the tables may
+    /// come from a server.
+    pub(super) fn of(raw: Raw) -> Result<Self, String> {
+        let Raw { mut tiles, mut items, recipes, mut creatures } = raw;
+        let places: HashMap<String, TileId> =
+            tiles.iter().enumerate().map(|(i, t)| (t.name.clone(), i as TileId)).collect();
+        let things: HashMap<String, ItemId> =
+            items.iter().enumerate().map(|(i, t)| (t.name.clone(), i as ItemId)).collect();
+        let the_item = |n: &str| things.get(n).copied().ok_or_else(|| format!("unknown item `{n}`"));
+        let the_tile = |n: &str| places.get(n).copied().ok_or_else(|| format!("unknown tile `{n}`"));
         for t in &mut tiles {
-            t.item = t.drop.as_deref().map(find_item);
+            t.item = t.drop.as_deref().map(the_item).transpose()?;
             t.opaque &= t.solid;
         }
-        let mut items = order(
-            "items",
-            item::NAMES,
-            load::<ItemDef>("items.ron", include_str!("../../assets/data/items.ron")),
-            |t| &t.name,
-        );
         for i in &mut items {
             i.tile = match &i.kind {
-                ItemKind::Block(t) | ItemKind::Place(t) => Some(find_tile(t)),
+                ItemKind::Block(t) | ItemKind::Place(t) => Some(the_tile(t)?),
                 _ => None,
             };
         }
-        let recipes = load::<RawRecipe>("recipes.ron", include_str!("../../assets/data/recipes.ron"))
+        let recipes = recipes
             .into_iter()
-            .map(|r| Recipe {
-                out: find_item(&r.out),
-                n: r.n,
-                at: r.at,
-                needs: r.needs.iter().map(|(i, n)| (find_item(i), *n)).collect(),
+            .map(|r| {
+                let needs =
+                    r.needs.iter().map(|(i, n)| Ok((the_item(i)?, *n))).collect::<Result<_, String>>()?;
+                Ok(Recipe { out: the_item(&r.out)?, n: r.n, at: r.at, needs })
             })
-            .collect();
-        let mut creatures =
-            load::<CreatureDef>("creatures.ron", include_str!("../../assets/data/creatures.ron"));
+            .collect::<Result<_, String>>()?;
         for c in &mut creatures {
-            c.drop_ids = c.drops.iter().map(|(i, n, p)| (find_item(i), *n, *p)).collect();
+            let drops = c.drops.iter().map(|(i, n, p)| Ok((the_item(i)?, *n, *p)));
+            c.drop_ids = drops.collect::<Result<_, String>>()?;
         }
         let mut biomes = load::<BiomeDef>("biomes.ron", include_str!("../../assets/data/biomes.ron"));
         for (i, b) in biomes.iter_mut().enumerate() {
@@ -624,13 +659,32 @@ impl Db {
             b.floor_ids = b.floor.iter().map(|t| find_tile(t)).collect();
             b.ceil_ids = b.ceil.iter().map(|t| find_tile(t)).collect();
         }
-        Db { tiles, items, recipes, creatures, biomes, strata: super::strata::load() }
+        Ok(Db {
+            tiles,
+            items,
+            recipes,
+            creatures,
+            biomes,
+            strata: super::strata::load(),
+            values: OnceLock::new(),
+            sources: OnceLock::new(),
+            packed: OnceLock::new(),
+        })
     }
 }
 
+/// The tables in use. The first place is this game's own, the others hold those of servers of
+/// other versions that were joined (pack.rs). A table once made is never changed or dropped.
+pub(super) const TABLES: usize = 24;
+pub(super) static DBS: [OnceLock<Db>; TABLES] = [const { OnceLock::new() }; TABLES];
+pub(super) static IN_USE: AtomicUsize = AtomicUsize::new(0);
+
 pub fn db() -> &'static Db {
-    static DB: OnceLock<Db> = OnceLock::new();
-    DB.get_or_init(Db::build)
+    DBS[IN_USE.load(Ordering::Acquire)].get_or_init(Db::build)
+}
+/// Which tables are in use, so that pictures made from others are made again.
+pub fn tables() -> usize {
+    IN_USE.load(Ordering::Acquire)
 }
 pub fn tile_def(t: TileId) -> &'static TileDef {
     &db().tiles[t as usize]

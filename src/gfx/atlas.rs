@@ -1,7 +1,7 @@
 //! Packs every generated sprite and glyph into one texture pair.
 use super::canvas::Canvas;
 use super::{art, terrain};
-use crate::sim::db::{ItemId, TileId, db, item, tile};
+use crate::sim::db::{ItemId, TileId, db, tile};
 use std::collections::HashMap;
 
 pub const SIZE: usize = 2048;
@@ -150,6 +150,10 @@ impl Atlas {
                     v.push(a.add(&living(t, c)));
                 }
             }
+            if !terrain && !d.ore && v.is_empty() && i >= tile::NAMES.len() {
+                // Something only the server knows.
+                v.push(a.add(&art::unknown(d.color)));
+            }
             a.objects.push(v);
         }
         a.leaves = std::array::from_fn(|c| std::array::from_fn(|v| a.add(&art::leaves(v as i32, c as u8))));
@@ -171,7 +175,7 @@ impl Atlas {
             }
             a.cracks[s] = a.add(&c);
         }
-        for i in 0..item::NAMES.len() {
+        for i in 0..db().items.len() {
             let s = a.add(&art::icon(i as ItemId));
             a.items.push(s);
         }
@@ -204,7 +208,7 @@ impl Atlas {
             let s = super::season::part(p).map(|c| a.add(&c)).unwrap_or_default();
             a.parts.insert(p, s);
         }
-        for i in 0..item::NAMES.len() {
+        for i in 0..db().items.len() {
             let s = art::held(i as ItemId).map(|c| a.add(&c));
             a.held.push(s);
         }

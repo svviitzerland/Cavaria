@@ -13,7 +13,6 @@ use super::tales::{Tale, Tone};
 use super::world::{PlaceKind, R};
 use glam::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
 
 // ---- the clans ---------------------------------------------------------------------------------
 
@@ -235,8 +234,7 @@ const MAX_TAKEN: usize = 3;
 
 /// What something is worth to anyone with sense, in marks.
 pub fn value(id: ItemId) -> u32 {
-    static V: OnceLock<Vec<u32>> = OnceLock::new();
-    V.get_or_init(values).get(id as usize).copied().unwrap_or(1)
+    db().values.get_or_init(values).get(id as usize).copied().unwrap_or(1)
 }
 fn raw(id: ItemId) -> Option<u32> {
     use item::{
