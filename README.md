@@ -61,6 +61,7 @@ Every world comes from a seed and never ends, in any direction. There is no bott
 - **Go down without end.** Five sealed layers, then the Below: one stratum after another, each with its own look, creatures and rules. Temper your gear at the Forge to keep up.
 - **Fight.** 50 creatures, including four giant beasts.
 - **Play together.** Join a friend's server and build the same world.
+- **Play in your language.** English, Bahasa Indonesia, Русский, Español, Português (Brasil), Deutsch and Français. Pick one in Settings.
 
 ## Chat and commands
 
@@ -120,6 +121,7 @@ cargo run --release
 ## Contributing
 
 - Found a bug or have an idea? Open an issue.
+- Does a translation sound wrong? Each language is one file in [assets/lang](assets/lang), with English on the left and the translation on the right. Fix the right side and open a pull request.
 - Work happens on the `dev` branch. Open pull requests against `dev`. `main` only holds released code.
 - Keep pull requests small and use [Conventional Commits](https://www.conventionalcommits.org).
 - Releases are made by the Release workflow in GitHub Actions. It picks the version (Alpha, Beta or stable) and builds every system.

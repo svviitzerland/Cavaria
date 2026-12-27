@@ -109,6 +109,7 @@ It is written to a temporary file and renamed. Autosave every morning and when t
 - **The same seed makes the same ground,** on every machine, whatever is loaded. A save holds the generator's number, and `land_of_this_generator_never_changes` compares the ground with `tests/fixtures/`.
 - **The network** (`net/mod.rs`): versions may differ within limits. Read `docs/NETWORK.md` before changing a message or adding a tile, item, effect or command.
 - **The simulation decides, every player sees the same.** What only one screen does (pictures, sound, camera) never feeds back into it.
+- **The game thinks in English.** Text is translated only as it is drawn (`ui/lang.rs`, `assets/lang/*.ron`). Lines with variables go through `Lang::fill`, what the simulation says through `Lang::said`.
 - **Bandwidth stays at a few KB/s for each player.** The server's `two_players` test prints it.
 
 ## Measuring speed

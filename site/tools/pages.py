@@ -378,6 +378,7 @@ def home():
       <li>[[home.f1::Open source::Sumber terbuka]]</li>
       <li>[[home.f2::Solo or with friends::Sendiri atau bersama teman]]</li>
       <li>[[home.f3::Endless worlds from a seed::Dunia tanpa ujung dari seed]]</li>
+      <li>[[home.f4::In 7 languages::Dalam 7 bahasa]]</li>
     </ul>
   </div>
   <a class="cue" href="#film" aria-label="{{{{home.down::Scroll down::Gulir ke bawah}}}}">{CHEVRON_SVG}</a>
@@ -522,6 +523,12 @@ CONTROLS = page_head("i_torch", "ctl", "Kontrol", "Controls", "Tombol dan mouse"
     <div class="card"><p>[[ctl.plan1::<kbd class="k">1</kbd> Dig. Drag over ground or trees to mark them for digging.::<kbd class="k">1</kbd> Gali. Seret di atas tanah atau pohon untuk menandai galian.]]</p></div>
     <div class="card"><p>[[ctl.plan2::<kbd class="k">2</kbd> Build. Drag to plan the block you hold.::<kbd class="k">2</kbd> Bangun. Seret untuk merencanakan blok yang kamu pegang.]]</p></div>
     <div class="card"><p>[[ctl.plan3::<kbd class="k">3</kbd> or right-drag to clear marks.::<kbd class="k">3</kbd> atau klik kanan lalu seret untuk menghapus tanda.]]</p></div>
+  </div>
+  <h2 id="language">[[ctl.lang.h::Language::Bahasa]]</h2>
+  <div class="grid">
+    <div class="card"><p>[[ctl.lang1::Open Settings on the title screen or in the pause menu and click the language to change it.::Buka Pengaturan di layar judul atau menu jeda, lalu klik bahasanya untuk mengganti.]]</p></div>
+    <div class="card"><p>English, Bahasa Indonesia, Русский, Español, Português (Brasil), Deutsch, Français.</p></div>
+    <div class="card"><p>[[ctl.lang2::Friends can play together in different languages. Chat stays as it was written, and commands are typed in English.::Teman bisa bermain bersama dengan bahasa berbeda. Obrolan tetap seperti yang ditulis, dan perintah diketik dalam bahasa Inggris.]]</p></div>
   </div>
   <h2>[[ctl.lantern.h::The Lantern::Lantern]]</h2>
   <div class="grid">
