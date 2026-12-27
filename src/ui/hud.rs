@@ -137,6 +137,20 @@ impl Alert {
     pub fn life(&self) -> f32 {
         self.kind.life()
     }
+    /// Title and line underneath, in the language of the player.
+    fn words(&self, lang: Lang) -> (String, String) {
+        let body = lang.said(&self.body);
+        // Somebody and what they did, see `new`.
+        let does = self.body.trim_end_matches('.');
+        if self.body.starts_with(char::is_lowercase)
+            && let Some(who) = self.title.strip_suffix(does)
+        {
+            let who = lang.said(who.trim_end());
+            return (format!("{who} {}", body.trim_end_matches('.')), String::new());
+        }
+        let sub = if self.sub.is_empty() { "" } else { first_sentence(&body) };
+        (lang.said(&self.title), sub.to_string())
+    }
     fn height(&self) -> f32 {
         if self.sub.is_empty() { 30.0 } else { 46.0 }
     }
@@ -232,35 +246,64 @@ pub fn item_tip(p: &mut Pen, g: &Game, id: ItemId) {
     let keen = g.keen(id);
     if let Some((t, power, tier)) = g.keen_tool(id) {
         let name = ["Hands", "Pick", "Axe", "Shovel"][t as usize];
-        p.tip(format!("{name} · power {power:.1} · tier {tier}"), TEAL);
-        let [good, slow] = lore::tool_lines(t, tier);
+        p.tip(
+            p.lang.fill(
+                "{tool} · power {power} · tier {tier}",
+                &[("tool", &name), ("power", &format!("{power:.1}")), ("tier", &tier)],
+            ),
+            TEAL,
+        );
+        let [good, slow] = lore::tool_lines(p.lang, t, tier);
         p.tip(good, INK);
         p.tip(slow, DIM);
-        if let Some(w) = lore::too_weak_for(t, tier) {
+        if let Some(w) = lore::too_weak_for(p.lang, t, tier) {
             p.tip(w, DIM);
         }
     }
     match &d.kind {
         ItemKind::Pick { .. } | ItemKind::Axe { .. } | ItemKind::Shovel { .. } => {}
         ItemKind::Blade { dmg, rate, .. } => {
-            p.tip(format!("{:.0} damage · {rate:.1} swings a second", dmg * keen), TEAL);
+            p.tip(
+                p.lang.fill(
+                    "{dmg} damage · {rate} swings a second",
+                    &[("dmg", &format!("{:.0}", dmg * keen)), ("rate", &format!("{rate:.1}"))],
+                ),
+                TEAL,
+            );
         }
-        ItemKind::Bow { dmg, .. } => p.tip(format!("{:.0} damage · needs arrows", dmg * keen), TEAL),
+        ItemKind::Bow { dmg, .. } => {
+            p.tip(
+                p.lang.fill("{dmg} damage · needs arrows", &[("dmg", &format!("{:.0}", dmg * keen))]),
+                TEAL,
+            );
+        }
         ItemKind::Horn { dmg, .. } => {
-            p.tip(format!("{:.0} damage through walls · very loud", dmg * keen), TEAL);
+            p.tip(
+                p.lang.fill(
+                    "{dmg} damage through walls · very loud",
+                    &[("dmg", &format!("{:.0}", dmg * keen))],
+                ),
+                TEAL,
+            );
         }
-        ItemKind::Garb(a) => p.tip(format!("Garb · {:.0} armour · right-click to wear", a * keen), TEAL),
+        ItemKind::Garb(a) => p.tip(
+            p.lang.fill("Garb · {n} armour · right-click to wear", &[("n", &format!("{:.0}", a * keen))]),
+            TEAL,
+        ),
         ItemKind::Charm(c) => {
             p.tip("Charm · right-click to wear", TEAL);
             p.tip(charm_text(*c), GOOD);
         }
         ItemKind::Rod(power) => {
-            p.tip(format!("Fishing rod · lure {power:.1}"), TEAL);
+            p.tip(p.lang.fill("Fishing rod · lure {power}", &[("power", &format!("{power:.1}"))]), TEAL);
             p.tip("Hold it and click on water to cast. Click again when the float dips.", INK);
         }
         ItemKind::Clothes { cold, .. } => {
             let when = if *cold < 1.0 { "cold" } else { "hot" };
-            p.tip(format!("Keep it in your pack. You put it on when it is {when}"), TEAL);
+            p.tip(
+                p.lang.fill("Keep it in your pack. You put it on when it is {when}", &[("when", &when)]),
+                TEAL,
+            );
         }
         ItemKind::Auger => p.tip("Stand on ice and hold the button. It drills right before your feet", TEAL),
         ItemKind::Use(t) => {
@@ -272,9 +315,9 @@ pub fn item_tip(p: &mut Pen, g: &Game, id: ItemId) {
                     let w = if *c == 9 {
                         "under the open night sky".to_string()
                     } else {
-                        format!("in the {}", lore::climate_name(*c))
+                        p.lang.fill("in the {land}", &[("land", &(lore::climate_name(*c)))])
                     };
-                    p.tip(format!("Calls a great beast, {w}. Be ready."), BAD);
+                    p.tip(p.lang.fill("Calls a great beast, {w}. Be ready.", &[("w", &w)]), BAD);
                 }
             }
         }
@@ -283,9 +326,15 @@ pub fn item_tip(p: &mut Pen, g: &Game, id: ItemId) {
         ItemKind::Block(_) => p.tip("Block · click to place. Right-click for a background wall", TEAL),
         ItemKind::Place(_) => p.tip("Click to place", TEAL),
         ItemKind::Food { heal, buff, secs, .. } => {
-            p.tip(format!("Food · heals {heal:.0}"), TEAL);
+            p.tip(p.lang.fill("Food · heals {heal}", &[("heal", &format!("{heal:.0}"))]), TEAL);
             if *buff != Buff::None {
-                p.tip(format!("{} for {} s", buff_text(*buff), *secs as i32), GOOD);
+                p.tip(
+                    p.lang.fill(
+                        "{buff} for {secs} s",
+                        &[("buff", &(buff_text(*buff))), ("secs", &(*secs as i32))],
+                    ),
+                    GOOD,
+                );
             }
         }
         ItemKind::Material => {}
@@ -340,7 +389,7 @@ fn hint(lang: Lang, g: &Game, aim: Vec2) -> Option<String> {
         return Some(lang.fill("Help {name} up", &[("name", &k.name)]));
     }
     // life: medicine, asks and rows come before a chat.
-    if let Some(t) = super::life::hint(g) {
+    if let Some(t) = super::life::hint(lang, g) {
         return Some(t).filter(|t| !t.is_empty());
     }
     if let Some(k) = g.kin.iter().find(|k| k.body.center().distance(aim) < 0.9)
@@ -353,7 +402,7 @@ fn hint(lang: Lang, g: &Game, aim: Vec2) -> Option<String> {
     }
     let (ax, ay) = (aim.x.floor() as i32, aim.y.floor() as i32);
     if crate::sim::works::turns(g.world.get(ax, ay)) && aim.distance(me) < 8.0 {
-        return g.machine_hint(ax, ay);
+        return g.machine_hint(ax, ay).map(|t| lang.said(&t));
     }
     let (px, py) = g.player.body.tile();
     let mut near: Vec<(i32, i32)> =
@@ -364,7 +413,7 @@ fn hint(lang: Lang, g: &Game, aim: Vec2) -> Option<String> {
         let verb = match t {
             tile::HEARTH => "The colony",
             tile::WORKBENCH | tile::FORGE | tile::KITCHEN | tile::LOOM => {
-                return Some(format!("Craft at the {}", tile_def(t).label));
+                return Some(lang.fill("Craft at the {thing}", &[("thing", &lang.tr(&tile_def(t).label))]));
             }
             tile::DOOR | tile::DOOR_OPEN => "Door",
             tile::BED => {
@@ -372,7 +421,7 @@ fn hint(lang: Lang, g: &Game, aim: Vec2) -> Option<String> {
                 if mine { "Give up your bed" } else { "Make this your bed" }
             }
             t if crate::sim::works::turns(t) => return None,
-            t if crate::sim::works::holds(t) => return g.machine_hint(x, y),
+            t if crate::sim::works::holds(t) => return g.machine_hint(x, y).map(|t| lang.said(&t)),
             tile::CHEST => "Open",
             tile::CAGE => "Cut them free",
             tile::WAYSTONE => "Return home",
@@ -415,8 +464,11 @@ fn room_tags(p: &mut Pen, v: &HudView) {
         }
         let c = r.kind.color();
         let stars = "*".repeat(r.stars as usize);
-        let text =
-            if stars.is_empty() { r.kind.label().to_string() } else { format!("{} {stars}", r.kind.label()) };
+        let text = if stars.is_empty() {
+            r.kind.label().to_string()
+        } else {
+            format!("{} {stars}", p.lang.tr(r.kind.label()))
+        };
         p.centered(at.x, at.y - 22.0, 18.0, &text, [c[0], c[1], c[2], 240]);
     }
 }
@@ -472,14 +524,14 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
         let k = (pl.flow_t / 1.7).clamp(0.2, 1.0);
         let c = if pl.flow >= 30 { GOLD } else { TEAL };
         p.icon(Icon::Star, 16.0, y + 1.0, 18.0, with_a(c, k));
-        p.text_a(42.0, y, 20.0, &format!("Flow ×{}", pl.flow), with_a(c, k));
+        p.text_a(42.0, y, 20.0, &p.lang.fill("Flow ×{flow}", &[("flow", &pl.flow)]), with_a(c, k));
         y += 24.0;
     }
     for (b, t) in &pl.buffs {
         let full = buff_text(*b);
         let name = full.split(':').next().unwrap_or(full);
         p.icon(Icon::Check, 16.0, y + 2.0, 18.0, with_a(GOOD, 1.0));
-        let w = p.text(42.0, y, 20.0, &format!("{name}  {}s", t.ceil()), GOOD);
+        let w = p.text(42.0, y, 20.0, &format!("{}  {}s", p.lang.tr(name), t.ceil()), GOOD);
         if p.hover(rect(12.0, y, w + 34.0, 22.0)) {
             p.tip(full, GOOD);
         }
@@ -529,7 +581,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     for (i, (id, n, t)) in v.feed.got.iter().rev().enumerate() {
         let a = fade(*t + 0.2, 3.7);
         let y = p.h - 90.0 - i as f32 * 26.0;
-        let s = format!("+{n} {}", item_def(*id).label);
+        let s = format!("+{n} {}", p.lang.tr(&item_def(*id).label));
         let w = p.width(&s, 20.0);
         p.text_a(p.w - 20.0 - w, y, 20.0, &s, [244, 234, 214, a]);
         let l = Look { color: [255, 255, 255, a], ..Default::default() };
@@ -538,8 +590,8 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     alerts(p, v.feed, alerts_top);
     if let Some((a, b, c, t)) = &v.feed.banner {
         let al = fade(*t * 0.5, 2.25);
-        p.centered(p.w * 0.5, p.h * 0.24, 40.0, a, [c[0], c[1], c[2], al]);
-        p.centered(p.w * 0.5, p.h * 0.24 + 46.0, 20.0, b, [244, 234, 214, al]);
+        p.centered(p.w * 0.5, p.h * 0.24, 40.0, &p.lang.said(a), [c[0], c[1], c[2], al]);
+        p.centered(p.w * 0.5, p.h * 0.24 + 46.0, 20.0, &p.lang.said(b), [244, 234, 214, al]);
     }
     // life: nothing is written over the farewell of the last of them.
     let farewell = v.g.ext.me.is_none() && pl.dead > crate::sim::anew::LULL - 8.0;
@@ -557,7 +609,13 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     }
     let mut y = p.h - 30.0;
     if let Some((f, ms)) = v.fps {
-        p.text(16.0, y, 20.0, &format!("{f:.0} fps   {ms:.1} ms"), DIM);
+        p.text(
+            16.0,
+            y,
+            20.0,
+            &p.lang.fill("{f} fps   {ms} ms", &[("f", &format!("{f:.0}")), ("ms", &format!("{ms:.1}"))]),
+            DIM,
+        );
         y -= 22.0;
     }
     if let Some((ping, again)) = v.net {
@@ -572,7 +630,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
                 100..=219 => [230, 190, 110],
                 _ => [226, 106, 88],
             };
-            p.text(16.0, y, 20.0, &format!("Ping {ms} ms"), c);
+            p.text(16.0, y, 20.0, &p.lang.fill("Ping {ms} ms", &[("ms", &ms)]), c);
         }
     }
     picked
@@ -634,11 +692,11 @@ pub fn season_icon(s: Season) -> Icon {
     }
 }
 /// What comes after this season, and how soon.
-pub fn next_season(now: &Now) -> String {
+pub fn next_season(lang: Lang, now: &Now) -> String {
     let next = Season::ALL[(now.season as usize + 1) % 4];
     match now.until(next) {
-        1 => format!("{} begins tomorrow.", next.def().name),
-        n => format!("{} begins in {n} days.", next.def().name),
+        1 => lang.fill("{next} begins tomorrow.", &[("next", &lang.season(&next.def().name))]),
+        n => lang.fill("{next} begins in {n} days.", &[("next", &lang.season(&next.def().name)), ("n", &n)]),
     }
 }
 /// Under the day: the season, and how warm the air is where you stand. Down below there is no weather.
@@ -649,14 +707,24 @@ fn season_row(p: &mut Pen, g: &Game, y: f32) -> f32 {
     let (now, (x, ty)) = (&g.world.now, g.player.body.tile());
     let (def, open) = (now.season.def(), ty < g.world.surface_at(x) + 12);
     let air = table().air_name(g.world.air_at(x, ty));
-    let text = if open { format!("{}, {air}", now.title()) } else { now.title() };
+    let text = if open {
+        format!("{}, {}", p.lang.season(&now.title()), p.lang.tr(air))
+    } else {
+        p.lang.season(&now.title())
+    };
     let row = rail(p, y, season_icon(now.season), &text, with_a(def.color, 1.0), INK);
     if p.hover(row) {
-        p.tip(format!("{}, day {} of {}", now.title(), now.day, table().days), def.color);
+        p.tip(
+            p.lang.fill(
+                "{season}, day {day} of {days}",
+                &[("season", &p.lang.season(&now.title())), ("day", &now.day), ("days", &table().days)],
+            ),
+            def.color,
+        );
         if open {
-            p.tip(format!("The air here is {air}."), INK);
+            p.tip(p.lang.fill("The air here is {air}.", &[("air", &air)]), INK);
         }
-        p.tip(next_season(now), INK);
+        p.tip(next_season(p.lang, now), INK);
         p.tip(def.good.clone(), GOOD);
         p.tip(def.risk.clone(), WARN);
     }
@@ -697,10 +765,17 @@ fn right_column(p: &mut Pen, g: &Game) {
     let (px, py) = g.player.body.tile();
     let under = py >= g.world.surface_at(px) + 4;
     if under {
-        let row = rail(p, y, Icon::Down, &format!("{depth} fm"), [176, 190, 214, 255], INK);
+        let row = rail(
+            p,
+            y,
+            Icon::Down,
+            &p.lang.fill("{depth} fm", &[("depth", &depth)]),
+            [176, 190, 214, 255],
+            INK,
+        );
         if p.hover(row) {
             p.tip(g.world.region_name(px, py).0, GOLD);
-            p.tip(format!("{depth} fathoms below the grass"), INK);
+            p.tip(p.lang.fill("{depth} fathoms below the grass", &[("depth", &depth)]), INK);
         }
         y += 26.0;
     }
@@ -729,14 +804,21 @@ fn right_column(p: &mut Pen, g: &Game) {
             p,
             y,
             Icon::Moon,
-            &format!("Hush Tide  {:.0}s", t.left.max(0.0)),
+            &p.lang.fill("Hush Tide  {left}s", &[("left", &format!("{:.0}", t.left.max(0.0)))]),
             with_a([214, 170, 255], pulse),
             [226, 200, 255],
         );
         y += 26.0;
     } else if td <= 1 {
         let when = if td == 0 { "tonight" } else { "tomorrow" };
-        let row = rail(p, y, Icon::Moon, &format!("Tide {when}"), [200, 170, 255, 255], [214, 196, 240]);
+        let row = rail(
+            p,
+            y,
+            Icon::Moon,
+            &p.lang.fill("Tide {when}", &[("when", &when)]),
+            [200, 170, 255, 255],
+            [214, 196, 240],
+        );
         if p.hover(row) {
             p.tip("A Hush Tide", [214, 170, 255]);
             p.tip("The Hush comes for the first campfire and anyone in the dark. Stay home with light, walls and company, and hold until dawnlight.", INK);
@@ -746,11 +828,18 @@ fn right_column(p: &mut Pen, g: &Game) {
     if g.ext.raid.is_none() && rd <= 1 {
         let when = match rd {
             0 if rs < 40.0 => "now".to_string(),
-            0 => format!("in {} min", (rs / 60.0).ceil()),
+            0 => p.lang.fill("in {n} min", &[("n", &((rs / 60.0).ceil()))]),
             _ => "tomorrow".to_string(),
         };
         let c = if rd == 0 { [255, 120, 100] } else { [236, 170, 150] };
-        let row = rail(p, y, Icon::Warn, &format!("Raid {when}"), with_a(c, 1.0), [250, 200, 186]);
+        let row = rail(
+            p,
+            y,
+            Icon::Warn,
+            &p.lang.fill("Raid {when}", &[("when", &when)]),
+            with_a(c, 1.0),
+            [250, 200, 186],
+        );
         if p.hover(row) {
             p.tip("Dimmers", c);
             p.tip("Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The first campfire burns them.", INK);
@@ -799,11 +888,11 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
     }
     for (i, q) in g.current_goals().into_iter().enumerate() {
         let (ic, tc) = if i == 0 { (with_a(GOLD, 1.0), INK) } else { (with_a(DIM, 1.0), DIM) };
-        let text = format!("{}  +{}", q.text, q.points);
+        let text = format!("{}  +{}", p.lang.said(&q.text), q.points);
         let row = rail(p, y, Icon::Flag, &text, ic, tc);
         let mut bottom = y + 22.0;
         if i == 0
-            && let Some((label, k)) = goal_progress(g, &q.test)
+            && let Some((label, k)) = goal_progress(p.lang, g, &q.test)
         {
             let col = if k >= 1.0 { GOOD } else { DIM };
             let w = p.width(&label, 20.0);
@@ -816,8 +905,8 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
         }
         let left = row.x.min(r - 200.0);
         if p.hover(rect(left, y - 2.0, r - left + 8.0, bottom - y + 2.0)) {
-            p.tip(q.text.clone(), GOLD);
-            p.tip(q.hint.clone(), INK);
+            p.tip(p.lang.said(&q.text), GOLD);
+            p.tip(p.lang.said(&q.hint), INK);
         }
         y = bottom + 2.0;
     }
@@ -829,7 +918,7 @@ pub fn renown_span(g: &Game) -> (u32, u32) {
 }
 
 /// How far along a goal is, as a short label and a fraction, when that can be counted.
-pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
+pub fn goal_progress(lang: Lang, g: &Game, t: &Test) -> Option<(String, f32)> {
     let s = &g.stats;
     let count =
         |have: u32, need: u32| Some((format!("{}/{need}", have.min(need)), have as f32 / need.max(1) as f32));
@@ -862,7 +951,7 @@ pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
         Test::Holds(n) => count(g.ext.clans.met.len() as u32, *n as u32),
         Test::Depth(m) => {
             let d = s.max_depth.max(0);
-            Some((format!("{}/{m} fm", d.min(*m)), d as f32 / (*m).max(1) as f32))
+            Some((lang.fill("{n}/{m} fm", &[("n", &d.min(*m)), ("m", &m)]), d as f32 / (*m).max(1) as f32))
         }
         Test::Placed(name) => {
             let t = find_tile(name);
@@ -872,15 +961,15 @@ pub fn goal_progress(g: &Game, t: &Test) -> Option<(String, f32)> {
                 .count(id)
                 .gt(&0)
                 .then(|| ("In your pack".to_string(), 1.0))
-                .or_else(|| recipe_progress(g, id))
+                .or_else(|| recipe_progress(lang, g, id))
         }
-        Test::Crafted(name) => recipe_progress(g, find_item(name)),
+        Test::Crafted(name) => recipe_progress(lang, g, find_item(name)),
         _ => None,
     }
 }
 
 /// The first thing still missing for an item's recipe, or where to make it once all is there.
-fn recipe_progress(g: &Game, id: ItemId) -> Option<(String, f32)> {
+fn recipe_progress(lang: Lang, g: &Game, id: ItemId) -> Option<(String, f32)> {
     let r = &db().recipes[g.recipe_for(id)?];
     let (mut got, mut need) = (0, 0);
     let mut short = None;
@@ -889,31 +978,33 @@ fn recipe_progress(g: &Game, id: ItemId) -> Option<(String, f32)> {
         got += have.min(*n);
         need += n;
         if have < *n && short.is_none() {
-            short = Some(format!("{} {}/{n}", item_def(*i).label, have));
+            short = Some(format!("{} {}/{n}", lang.tr(&item_def(*i).label), have));
         }
     }
     let k = got as f32 / need.max(1) as f32;
     match (short, r.at.tile()) {
         (Some(s), _) => Some((s, k)),
-        (None, Some(t)) if !g.station_ok(r.at) => Some((format!("At a {}", tile_def(t).label), 0.99)),
+        (None, Some(t)) if !g.station_ok(r.at) => {
+            Some((lang.fill("At a {thing}", &[("thing", &lang.tr(&tile_def(t).label))]), 0.99))
+        }
         (None, _) => Some(("Ready to craft".to_string(), 1.0)),
     }
 }
 
 /// When the next raid and the next Hush Tide come, in words, with a line of advice each.
-pub fn forecast(g: &Game) -> Vec<(String, Rgb, &'static str)> {
+pub fn forecast(lang: Lang, g: &Game) -> Vec<(String, Rgb, &'static str)> {
     let [(rd, rs), (td, ts)] = g.forecast();
     let mut v = vec![];
     if g.ext.raid.is_none() && rd < 30 {
         let when = match rd {
             0 if rs < 40.0 => "any moment now".to_string(),
-            0 => format!("this afternoon, in {} min", (rs / 60.0).ceil()),
+            0 => lang.fill("this afternoon, in {n} min", &[("n", &((rs / 60.0).ceil()))]),
             1 => "tomorrow afternoon".to_string(),
-            n => format!("in {n} days"),
+            n => lang.fill("in {n} days", &[("n", &n)]),
         };
         let c = if rd == 0 { [255, 150, 120] } else { [226, 180, 160] };
         v.push((
-            format!("Dimmers: {when}"),
+            lang.fill("Dimmers: {when}", &[("when", &when)]),
             c,
             "Thieves who hate light. They rob the Stores and run. Kill one to get its loot back. The first campfire burns them.",
         ));
@@ -923,11 +1014,11 @@ pub fn forecast(g: &Game) -> Vec<(String, Rgb, &'static str)> {
             0 if ts < 40.0 => "rising now".to_string(),
             0 => "tonight".to_string(),
             1 => "tomorrow night".to_string(),
-            n => format!("in {n} nights"),
+            n => lang.fill("in {n} nights", &[("n", &n)]),
         };
         let c = if td == 0 { [214, 170, 255] } else { [190, 170, 220] };
         v.push((
-            format!("Hush Tide: {when}"),
+            lang.fill("Hush Tide: {when}", &[("when", &when)]),
             c,
             "The Hush comes for the first campfire and anyone in the dark. Stay home with light, walls and company, and hold until dawnlight.",
         ));
@@ -970,7 +1061,7 @@ fn raid(p: &mut Pen, g: &Game, y: f32) -> f32 {
     let sub = if r.captain {
         Some("Madam Snuff leads them".to_string())
     } else if loot > 0 {
-        Some(format!("{loot} of your things stolen"))
+        Some(p.lang.fill("{loot} of your things stolen", &[("loot", &loot)]))
     } else {
         None
     };
@@ -1022,9 +1113,9 @@ fn dig_ring(p: &mut Pen, v: &HudView) {
         // Only what the block is and how long it takes. Which tool suits it is for the
         // player to find out.
         let secs = if drill { DRILL } else { hard / (power * g.dig_speed()).max(0.01) };
-        (format!("{} · {secs:.1}s", d.label), [244, 234, 214])
+        (format!("{} · {secs:.1}s", p.lang.tr(&d.label)), [244, 234, 214])
     } else {
-        (format!("{} · too hard", d.label), BAD)
+        (p.lang.fill("{thing} · too hard", &[("thing", &p.lang.tr(&d.label))]), BAD)
     };
     let w = p.width(&txt, 20.0);
     let ty = c.y + rad + 4.0;
@@ -1079,9 +1170,10 @@ fn alerts(p: &mut Pen, f: &Feed, top: f32) {
         let al = (a.t / 0.18).min(1.0) * k_out;
         let x = 16.0 - (1.0 - ease_back(k_in)) * 44.0 - (1.0 - k_out) * 36.0;
         let (y, h) = (top + a.y, a.height());
-        let title = p.clip(&a.title, 340.0);
+        let (whole, sub) = a.words(p.lang);
+        let title = p.clip(&whole, 340.0);
         let count = if a.n > 1 { format!("×{}", a.n) } else { String::new() };
-        let tw = p.width(&title, 20.0).max(p.width(&a.sub, 20.0)) + p.width(&count, 20.0);
+        let tw = p.width(&title, 20.0).max(p.width(&sub, 20.0)) + p.width(&count, 20.0);
         p.band(rect(x + 30.0, y, tw + 44.0, h), (al * 200.0) as u8);
         // The badge: a dark tile in the kind's colour. Danger breathes while it is up.
         let b = rect(x, y + (h - 30.0) * 0.5, 30.0, 30.0);
@@ -1099,11 +1191,11 @@ fn alerts(p: &mut Pen, f: &Feed, top: f32) {
             p.text_a(x + 48.0 + w, ty, 20.0, &count, with_a(INK, al));
         }
         if !a.sub.is_empty() {
-            p.text_a(x + 42.0, y + 22.0, 20.0, &a.sub, with_a(INK, al * 0.9));
+            p.text_a(x + 42.0, y + 22.0, 20.0, &sub, with_a(INK, al * 0.9));
         }
-        if (!a.full || title != a.title) && p.hover(rect(x, y, tw + 74.0, h)) {
-            p.tip(a.title.clone(), c);
-            p.tip(a.body.clone(), INK);
+        if (!a.full || title != whole) && p.hover(rect(x, y, tw + 74.0, h)) {
+            p.tip(whole, c);
+            p.tip(p.lang.said(&a.body), INK);
         }
     }
 }
@@ -1119,7 +1211,16 @@ fn kin_tags(p: &mut Pen, v: &HudView) -> Vec<Rect> {
         if k.downed > 0.0 {
             let c = at.clamp(Vec2::new(70.0, 110.0), Vec2::new(p.w - 70.0, p.h - 110.0));
             let y = if on { c.y - 66.0 } else { c.y };
-            p.centered(c.x, y, 20.0, &format!("{} is down! {:.0}s", k.name, k.downed), [255, 120, 110, 255]);
+            p.centered(
+                c.x,
+                y,
+                20.0,
+                &p.lang.fill(
+                    "{name} is down! {downed}s",
+                    &[("name", &k.name), ("downed", &format!("{:.0}", k.downed))],
+                ),
+                [255, 120, 110, 255],
+            );
             continue;
         }
         if !on {
@@ -1142,10 +1243,11 @@ fn kin_tags(p: &mut Pen, v: &HudView) -> Vec<Rect> {
             continue;
         }
         let (what, tag) = v.g.doing(k);
+        let what = p.lang.said(&what);
         if near {
             p.centered(at.x, at.y - 106.0, 20.0, &k.name, [255, 208, 120, 255]);
             p.centered(at.x, at.y - 86.0, 20.0, &what, [166, 224, 140, 255]);
-            p.centered(at.x, at.y - 66.0, 20.0, &k.thought, [244, 234, 214, 255]);
+            p.centered(at.x, at.y - 66.0, 20.0, &p.lang.said(&k.thought), [244, 234, 214, 255]);
         } else {
             // A small tag says what everyone is up to, without crowding the view.
             let (t, _) = tag_style(tag);
@@ -1173,7 +1275,7 @@ fn kin_tags(p: &mut Pen, v: &HudView) -> Vec<Rect> {
 fn plan_bar(p: &mut Pen, g: &Game, k: MarkKind, y: f32) {
     let held = g.player.held().filter(|s| item_def(s.id).tile.is_some());
     let build = match held {
-        Some(s) => format!("2 Build {}", item_def(s.id).label),
+        Some(s) => p.lang.fill("2 Build {thing}", &[("thing", &p.lang.tr(&item_def(s.id).label))]),
         None => "2 Build (hold a block)".into(),
     };
     let names =

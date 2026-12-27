@@ -239,6 +239,8 @@ const DRESSED: f32 = 0.55;
 pub struct Said {
     pub who: u32,
     pub text: String,
+    /// A player typed it, so it stays in their own words. See `ui::lang`.
+    pub typed: bool,
     /// Where they stand, and how high above that their head ends.
     pub at: Vec2,
     pub up: f32,
@@ -1326,6 +1328,7 @@ impl Effects {
             Fx::Said { by, text, .. } => {
                 if let Some(at) = self.fig(*by).map(|f| f.pos) {
                     self.speak(*by, at, text.clone(), crate::sim::talk::reading(text));
+                    self.life.said.last_mut().expect("just said").typed = true;
                 }
             }
             Fx::Scene { n, scene, cast, seed, why, it, text, .. } => {
@@ -1465,7 +1468,16 @@ impl Effects {
         let old = self.life.said.iter().find(|l| l.who == who).map(|l| (l.up, l.off.get().0));
         let (up, off) = old.unwrap_or((TALL, Vec2::ZERO));
         self.life.said.retain(|l| l.who != who);
-        self.life.said.push(Said { who, text, at, up, t: 0.0, life, off: Cell::new((off, 0.0)) });
+        self.life.said.push(Said {
+            who,
+            text,
+            typed: false,
+            at,
+            up,
+            t: 0.0,
+            life,
+            off: Cell::new((off, 0.0)),
+        });
     }
     /// Everybody's words go along with them.
     fn said_tick(&mut self) {

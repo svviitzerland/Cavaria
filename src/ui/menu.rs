@@ -670,7 +670,7 @@ pub fn draw(
             p.centered(cx, strip.y + 12.0, 40.0, &name, [255, 240, 210, 255]);
             if let Some(v) = &pv {
                 let (o, t) = v.omen.text();
-                let line = format!("{}  ·  {o}", lore_climate(v.climate));
+                let line = format!("{}  ·  {}", p.lang.tr(&lore_climate(v.climate)), p.lang.tr(o));
                 let w = p.width(&line, 20.0);
                 let at = rect(cx - w * 0.5, strip.y + strip.h + 8.0, w, 22.0);
                 p.text(at.x, at.y, 20.0, &line, [214, 196, 180]);
@@ -755,7 +755,13 @@ pub fn draw(
             p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
             p.as_is(|p| p.centered(cx, p.h * 0.16, 40.0, &g.world.name, [255, 214, 130, 255]));
             let (o, t) = g.world.omen.text();
-            p.centered(cx, p.h * 0.16 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
+            p.centered(
+                cx,
+                p.h * 0.16 + 46.0,
+                20.0,
+                &format!("{}: {}", p.lang.tr(o), p.lang.tr(t)),
+                [244, 234, 214, 255],
+            );
             let items =
                 [("Resume", true), ("How to play", true), ("Settings", true), ("Save and leave", true)];
             let y = (p.h * 0.32).round();

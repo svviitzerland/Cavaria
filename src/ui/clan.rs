@@ -34,24 +34,48 @@ impl ClanView {
         let name = &g.world.places[place as usize].name;
         p.text(f.x + 24.0, f.y + 12.0, 30.0, name, GOLD);
         let (temper, _) = d.temper.text();
-        p.text(f.x + 24.0, f.y + 50.0, 20.0, &format!("A Hold of the {} · {temper}", d.name), d.color);
+        p.text(
+            f.x + 24.0,
+            f.y + 50.0,
+            20.0,
+            &p.lang.fill("A Hold of the {clan} · {temper}", &[("clan", &d.name), ("temper", &temper)]),
+            d.color,
+        );
         // How things stand.
         let trust = g.ext.clans.trust[c];
         let t = tier(trust) as usize;
-        p.right(f.x + f.w - 24.0, f.y + 14.0, 20.0, &format!("{} · trust {trust}", TIERS[t]), d.color);
+        p.right(
+            f.x + f.w - 24.0,
+            f.y + 14.0,
+            20.0,
+            &p.lang.fill("{tier} · trust {trust}", &[("tier", &TIERS[t]), ("trust", &trust)]),
+            d.color,
+        );
         let (lo, hi) = (STEPS[t], STEPS.get(t + 1).copied().unwrap_or(100));
         let k = (trust - lo) as f32 / (hi - lo).max(1) as f32;
         let bar = rect(f.x + f.w - 224.0, f.y + 38.0, 200.0, 12.0);
         p.bar(bar, if t == 3 { 1.0 } else { k }, d.color);
         if p.hover(bar) {
             match TIERS.get(t + 1) {
-                Some(n) => p.tip(format!("{} more trust to be called {n}", hi - trust), INK),
+                Some(n) => p.tip(
+                    p.lang.fill(
+                        "{more} more trust to be called {tier}",
+                        &[("more", &(hi - trust)), ("tier", &n)],
+                    ),
+                    INK,
+                ),
                 None => p.tip("They would fight for you.", INK),
             }
             p.tip("Trade, favours and saving their Holds earn trust.", DIM);
         }
         let tally = g.ext.clans.tally[c];
-        p.right(f.x + f.w - 24.0, f.y + 56.0, 20.0, &format!("On the tally: {tally}"), INK);
+        p.right(
+            f.x + f.w - 24.0,
+            f.y + 56.0,
+            20.0,
+            &p.lang.fill("On the tally: {tally}", &[("tally", &tally)]),
+            INK,
+        );
 
         let mut x = f.x + 24.0;
         for (i, n) in TABS.iter().enumerate() {
@@ -137,7 +161,13 @@ impl ClanView {
             if hv {
                 item_tip(p, g, w.id);
                 if !open {
-                    p.tip(format!("They sell this only to those they call {}.", TIERS[w.tier as usize]), BAD);
+                    p.tip(
+                        p.lang.fill(
+                            "They sell this only to those they call {tier}.",
+                            &[("tier", &TIERS[w.tier as usize])],
+                        ),
+                        BAD,
+                    );
                 } else if price > tally {
                     p.tip("Sell them something first: your tally is too low.", BAD);
                 }
@@ -195,7 +225,7 @@ impl ClanView {
             if hv {
                 item_tip(p, g, id);
                 if d.dislikes.contains(&id) {
-                    p.tip(format!("The {} will not have it in the Hold.", d.name), BAD);
+                    p.tip(p.lang.fill("The {clan} will not have it in the Hold.", &[("clan", &d.name)]), BAD);
                 } else if liked {
                     p.tip("They love this: it pays well and earns trust twice as fast.", GOOD);
                 } else if bid == 0 {
@@ -206,10 +236,7 @@ impl ClanView {
                 out.push(Cmd::Clan(place, ClanCmd::Sell(id, if p.p.shift { n } else { 1 })));
             }
         }
-        let foot = format!(
-            "They can spend {} more today. Selling fills your tally. Buying spends it. Green prices are things they love.",
-            h.budget
-        );
+        let foot = p.lang.fill("They can spend {budget} more today. Selling fills your tally. Buying spends it. Green prices are things they love.", &[("budget", &h.budget)]);
         p.para(v.x, v.y + v.h - 24.0, v.w, &foot, DIM);
     }
 
@@ -217,7 +244,13 @@ impl ClanView {
         let reqs: Vec<_> = g.ext.clans.requests.iter().filter(|r| r.place == place).collect();
         let taken = g.ext.clans.requests.iter().filter(|r| r.taken).count();
         p.text(v.x, v.y, 20.0, "They would be grateful if you could...", GOLD);
-        p.right(v.x + v.w, v.y, 20.0, &format!("{taken} of 3 favours under way"), DIM);
+        p.right(
+            v.x + v.w,
+            v.y,
+            20.0,
+            &p.lang.fill("{taken} of 3 favours under way", &[("taken", &taken)]),
+            DIM,
+        );
         if reqs.is_empty() {
             p.para(
                 v.x,
@@ -238,10 +271,13 @@ impl ClanView {
             if r.taken {
                 p.solid(rect(row.x, row.y, 5.0, row.h), GOLD);
             }
-            p.para(row.x + 16.0, row.y + 8.0, row.w - 240.0, &r.text(g), INK);
+            p.para(row.x + 16.0, row.y + 8.0, row.w - 240.0, &p.lang.said(&r.text(g)), INK);
             let reward: Vec<String> =
-                r.reward.iter().map(|(i, n)| format!("{n} {}", item_def(*i).label)).collect();
-            let line = format!("Reward: {} · +{} trust", reward.join(", "), r.trust);
+                r.reward.iter().map(|(i, n)| p.lang.amount(&item_def(*i).label, *n)).collect();
+            let line = p.lang.fill(
+                "Reward: {reward} · +{trust} trust",
+                &[("reward", &reward.join(", ")), ("trust", &r.trust)],
+            );
             p.text(row.x + 16.0, row.y + 54.0, 20.0, &line, GOOD);
             let b = rect(row.x + row.w - 200.0, row.y + 24.0, 184.0, 36.0);
             match r.ask {
@@ -251,7 +287,7 @@ impl ClanView {
                         b.x - 12.0,
                         b.y + 7.0,
                         20.0,
-                        &format!("have {have}/{n}"),
+                        &p.lang.fill("have {have}/{n}", &[("have", &have), ("n", &n)]),
                         if have >= n { GOOD } else { BAD },
                     );
                     if p.button(b, "Hand over", reach && have >= n) {
@@ -270,8 +306,9 @@ impl ClanView {
         }
         let others = g.ext.clans.requests.iter().filter(|r| r.taken && r.place != place).count();
         if others > 0 {
-            let t = format!(
-                "{others} more under way for other Holds. Finished favours pay out wherever you are."
+            let t = p.lang.fill(
+                "{others} more under way for other Holds. Finished favours pay out wherever you are.",
+                &[("others", &others)],
             );
             p.para(v.x, v.y + v.h - 24.0, v.w, &t, DIM);
         }
@@ -294,13 +331,16 @@ impl ClanView {
         let tally = g.ext.clans.tally[c];
         let (head, col) = match terms {
             Ok((cost, Some(days))) => (
-                format!("Friends of the {} can hire one for {days} days, for {cost} on the tally.", d.name),
+                p.lang.fill(
+                    "Friends of the {clan} can hire one for {days} days, for {cost} on the tally.",
+                    &[("clan", &d.name), ("days", &days), ("cost", &cost)],
+                ),
                 INK,
             ),
             Ok((_, None)) => (
-                format!(
-                    "Allies: any of them might come to live with the Kin, for good, as a {}.",
-                    d.role.label()
+                p.lang.fill(
+                    "Allies: any of them might come to live with the Kin, for good, as a {role}.",
+                    &[("role", &p.lang.tr(d.role.label()))],
                 ),
                 GOOD,
             ),
@@ -319,26 +359,28 @@ impl ClanView {
             let (hv, _) = p.hit(rect(row.x, row.y, row.w - 220.0, row.h));
             row_fill(p, row, hv);
             p.text(row.x + 14.0, row.y + 4.0, 20.0, &k.name, INK);
-            let traits = format!("{} · {}", k.traits[0].text().0, k.traits[1].text().0);
+            let traits = format!("{} · {}", p.lang.tr(k.traits[0].text().0), p.lang.tr(k.traits[1].text().0));
             p.text(row.x + 14.0, row.y + 26.0, 20.0, &traits, DIM);
             let best = (0..SKILLS.len()).max_by(|a, b| k.skills[*a].total_cmp(&k.skills[*b])).unwrap_or(0);
             p.text(
                 row.x + 340.0,
                 row.y + 4.0,
                 20.0,
-                &format!("Best at {}", SKILLS[best].to_lowercase()),
+                &p.lang.fill("Best at {best}", &[("best", &SKILLS[best])]),
                 TEAL,
             );
-            let th = p.clip(&k.thought, row.w - 580.0);
+            let th = p.clip(&p.lang.said(&k.thought), row.w - 580.0);
             p.text(row.x + 340.0, row.y + 26.0, 20.0, &format!("\"{th}\""), DIM);
             if hv {
                 for t in k.traits {
-                    p.tip(format!("{}: {}", t.text().0, t.text().1), INK);
+                    p.tip(format!("{}: {}", p.lang.tr(t.text().0), p.lang.tr(t.text().1)), INK);
                 }
             }
             let b = rect(row.x + row.w - 200.0, row.y + 8.0, 184.0, 36.0);
             let (label, ok) = match terms {
-                Ok((cost, Some(_))) => (format!("Hire · {cost}"), tally >= cost as i32),
+                Ok((cost, Some(_))) => {
+                    (p.lang.fill("Hire · {cost}", &[("cost", &cost)]), tally >= cost as i32)
+                }
                 Ok((_, None)) => ("Ask them to join".to_string(), true),
                 Err(_) => ("Hire".to_string(), false),
             };
@@ -383,17 +425,24 @@ impl ClanView {
                 row.x + 180.0,
                 row.y + 6.0,
                 20.0,
-                &format!("{t} · {met} Hold{}", if met == 1 { "" } else { "s" }),
+                &p.lang.fill("{tier} · Holds: {met}", &[("tier", &t), ("met", &met)]),
                 INK,
             );
             p.bar(rect(row.x + 20.0, row.y + 34.0, 140.0, 10.0), trust as f32 / 100.0, d.color);
             let (tn, tt) = d.temper.text();
-            p.text(row.x + 180.0, row.y + 28.0, 20.0, &p.clip(&format!("{tn}: {tt}"), 420.0), DIM);
+            p.text(
+                row.x + 180.0,
+                row.y + 28.0,
+                20.0,
+                &p.clip(&format!("{}: {}", p.lang.tr(tn), p.lang.tr(tt)), 420.0),
+                DIM,
+            );
             let names = |l: &[ItemId]| {
                 l.iter().take(3).map(|i| item_def(*i).label.clone()).collect::<Vec<_>>().join(", ")
             };
-            let likes = p.clip(&format!("Love: {}", names(d.likes)), row.w - 640.0);
-            let dis = p.clip(&format!("Hate: {}", names(d.dislikes)), row.w - 640.0);
+            let likes = p.clip(&p.lang.fill("Love: {things}", &[("things", &names(d.likes))]), row.w - 640.0);
+            let dis =
+                p.clip(&p.lang.fill("Hate: {things}", &[("things", &names(d.dislikes))]), row.w - 640.0);
             p.text(row.x + 620.0, row.y + 6.0, 20.0, &likes, GOOD);
             p.text(row.x + 620.0, row.y + 28.0, 20.0, &dis, BAD);
             if p.hover(row) {
@@ -405,14 +454,17 @@ impl ClanView {
             let Some(k) = g.kin.iter().find(|k| k.id == hd.kin) else { continue };
             let d = &CLANS[hd.clan as usize];
             let when = match hd.until {
-                Some(u) => format!("until the end of day {u}"),
+                Some(u) => p.lang.fill("until the end of day {u}", &[("u", &u)]),
                 None => "for good".into(),
             };
             p.text(
                 v.x,
                 y,
                 20.0,
-                &format!("{} of the {} works with the Kin {when}.", k.name, d.name),
+                &p.lang.fill(
+                    "{name} of the {clan} works with the Kin {when}.",
+                    &[("name", &k.name), ("clan", &d.name), ("when", &when)],
+                ),
                 d.color,
             );
             y += 22.0;

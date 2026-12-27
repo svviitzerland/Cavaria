@@ -146,19 +146,24 @@ pub fn words(p: &mut Pen, cam: &Camera, win: Vec2, list: &[Word], said: &[Said],
             continue;
         }
         if w.big {
-            let rows = rows(p, &w.text, WIDE);
+            let rows = rows(p, &p.lang.said(&w.text), WIDE);
             all.push(One { rows, to, color: w.color, a: fade(w.t, w.life), by: None });
         } else {
             let a = ((w.t * 5.0).min((w.life - w.t) * 2.5).clamp(0.0, 1.0) * 255.0) as u8;
-            let half = p.width(&w.text, 20.0) * 0.5 + 6.0;
+            let text = p.lang.said(&w.text);
+            let half = p.width(&text, 20.0) * 0.5 + 6.0;
             let x = to.x.clamp(half, (p.w - half).max(half));
-            p.centered(x, to.y - 20.0, 20.0, &w.text, [w.color[0], w.color[1], w.color[2], a]);
+            p.centered(x, to.y - 20.0, 20.0, &text, [w.color[0], w.color[1], w.color[2], a]);
         }
     }
     for s in said {
         let to = cam.to_screen(s.at - vec2(0.0, s.up), win) / p.s;
         if near(to) {
-            let rows = rows(p, &s.text, WIDE);
+            let rows = if s.typed {
+                p.as_is(|p| rows(p, &s.text, WIDE))
+            } else {
+                rows(p, &p.lang.said(&s.text), WIDE)
+            };
             all.push(One { rows, to, color: [250, 240, 214], a: fade(s.t, s.life), by: Some(s) });
         }
     }
@@ -191,7 +196,8 @@ pub fn words(p: &mut Pen, cam: &Camera, win: Vec2, list: &[Word], said: &[Said],
         plate(p, r, o.by.map(|_| o.to), o.a);
         let c = [o.color[0], o.color[1], o.color[2], (o.a * 255.0) as u8];
         for (n, l) in o.rows.iter().enumerate() {
-            p.centered(r.x + r.w * 0.5, r.y + 2.0 + n as f32 * ROW, 20.0, l, c);
+            // Already in the right language, or a player's own words.
+            p.as_is(|p| p.centered(r.x + r.w * 0.5, r.y + 2.0 + n as f32 * ROW, 20.0, l, c));
         }
     }
 }

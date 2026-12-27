@@ -17,7 +17,7 @@ pub fn strip(p: &mut Pen, g: &Game, r: Rect, near: bool, out: &mut Vec<Cmd>) {
     let have = g.have(item::HARKSTONE);
     let stone = p.at.items[item::HARKSTONE as usize];
     p.sprite(stone, rect(r.x + 84.0, r.y + 6.0, 22.0, 22.0), Look::default());
-    p.text(r.x + 110.0, r.y + 6.0, 20.0, &format!("{have} Harkstone"), TEAL);
+    p.text(r.x + 110.0, r.y + 6.0, 20.0, &p.lang.fill("{have} Harkstone", &[("have", &have)]), TEAL);
     let list = g.temper_list();
     if list.is_empty() {
         p.text(r.x + 12.0, r.y + 48.0, 20.0, "Carry or wear the gear you want to temper.", DIM);
@@ -42,8 +42,17 @@ pub fn strip(p: &mut Pen, g: &Game, r: Rect, near: bool, out: &mut Vec<Cmd>) {
         if h {
             item_tip(p, g, id);
             let pc = |n: u32| (n as f32 * TEMPER * 100.0).round() as i32;
-            p.tip(format!("Temper to +{}: {}% better than new", now + 1, pc(now + 1)), GOLD);
-            p.tip(format!("Costs {cost} Harkstone. Every one the colony owns gets it."), INK);
+            p.tip(
+                p.lang.fill(
+                    "Temper to +{step}: {better}% better than new",
+                    &[("step", &(now + 1)), ("better", &(pc(now + 1)))],
+                ),
+                GOLD,
+            );
+            p.tip(
+                p.lang.fill("Costs {cost} Harkstone. Every one the colony owns gets it.", &[("cost", &cost)]),
+                INK,
+            );
             if have < cost {
                 p.tip("Harkstone is found only in the Below.", BAD);
             } else if !near {

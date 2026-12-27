@@ -1,6 +1,7 @@
 //! The Almanac (L): the game's own wiki. Every answer is here, worked out from the same data the
 //! rules use, so nobody has to leave the game to find out how something works.
 use super::hud::{forecast, item_tip, next_season, season_icon};
+use super::lang::Lang;
 use super::lore::{self, CATS, PLACE_KINDS, category, place_color, place_text, sources};
 use super::menu::CONTROLS;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, WARN, rect};
@@ -209,24 +210,24 @@ pub fn place_icon(p: &mut Pen, c: Vec2, k: PlaceKind, s: f32) {
 }
 
 /// Where a creature lives or comes from, in words.
-fn habitat(c: &CreatureDef) -> String {
+fn habitat(lang: Lang, c: &CreatureDef) -> String {
     let when = match c.when {
         When::Day => ", by day",
         When::Night => ", at night",
         When::Any => "",
     };
     if !c.biomes.is_empty() {
-        let mut s = lore::biome_names(&c.biomes);
+        let mut s = lang.list(c.biomes.iter().map(|b| crate::sim::db::biome_def(*b).label.as_str()));
         if c.biomes.contains(&BiomeId::Surface) && !c.climates.is_empty() {
-            let cl: Vec<&str> = c.climates.iter().map(|c| lore::climate_name(*c)).collect();
-            let _ = write!(s, " (the {})", cl.join(" and the "));
+            let lands = lang.list(c.climates.iter().map(|c| lore::climate_name(*c)));
+            let _ = write!(s, " ({lands})");
         }
-        return s + when;
+        return s + lang.tr(when);
     }
     let lure =
         db().items.iter().find(|i| matches!(&i.kind, ItemKind::Use(Trick::Lure(n, _)) if *n == c.name));
     match (c.ai, lure) {
-        (_, Some(l)) => format!("Called with a {}", l.label),
+        (_, Some(l)) => lang.fill("Called with a {thing}", &[("thing", &lang.tr(&l.label))]),
         (Ai::Raider, _) => "Comes with Dimmer raids".into(),
         (Ai::Hush, _) => "Comes with Hush Tides".into(),
         (Ai::Listener, _) => "Comes when the Stir runs high".into(),
@@ -236,20 +237,25 @@ fn habitat(c: &CreatureDef) -> String {
     }
 }
 /// What the year does to a creature, in words. None: it is the same all year.
-fn through_the_year(c: &CreatureDef) -> Option<String> {
-    let name = |s: usize| Season::ALL[s].def().name.to_lowercase();
+fn through_the_year(lang: Lang, c: &CreatureDef) -> Option<String> {
+    let name = |s: usize| lang.season(&Season::ALL[s].def().name);
     let by = |a: &usize, b: &usize| c.year[*a].total_cmp(&c.year[*b]);
     let (most, least) = ((0..4).max_by(by)?, (0..4).min_by(by)?);
     let mut s = String::new();
     if c.year[most] > c.year[least] * 1.4 {
-        let _ = write!(s, "Most of them in {}, few in {}. ", name(most), name(least));
+        s += &lang.fill(
+            "Most of them in {most}, few in {least}.",
+            &[("most", &name(most)), ("least", &name(least))],
+        );
+        s.push(' ');
     }
     if !c.roams.is_empty() {
-        let to: Vec<&str> = c.roams.iter().map(|l| lore::climate_name(*l)).collect();
-        let _ = write!(s, "In winter it also hunts in the {}. ", to.join(", the "));
+        let lands = lang.list(c.roams.iter().map(|l| lore::climate_name(*l)));
+        s += &lang.fill("In winter it also hunts here: {lands}.", &[("lands", &lands)]);
+        s.push(' ');
     }
     if c.coat.is_some() {
-        s += "Wears a pale coat in winter.";
+        s += lang.tr("Wears a pale coat in winter.");
     }
     (!s.is_empty()).then(|| s.trim_end().to_string())
 }
@@ -275,13 +281,16 @@ fn year(p: &mut Pen, g: &Game, v: Rect) {
         }
     }
     let air = table().air_name(g.world.now.air[usize::from(g.world.climate)]);
-    let today = format!(
-        "{}, day {} of {}, year {}. At home the air is {air}. {}",
-        now.title(),
-        now.day,
-        table().days,
-        now.year,
-        next_season(now)
+    let today = p.lang.fill(
+        "{season}, day {day} of {days}, year {year}. At home the air is {air}. {next}",
+        &[
+            ("season", &p.lang.season(&now.title())),
+            ("day", &now.day),
+            ("days", &table().days),
+            ("year", &now.year),
+            ("air", &air),
+            ("next", &next_season(p.lang, now)),
+        ],
     );
     let top = p.para(v.x, y + 26.0, v.w, &today, INK) + 12.0;
     let (w, h) = ((v.w - 14.0) * 0.5, (v.y + v.h - top - 14.0) * 0.5);
@@ -294,7 +303,7 @@ fn year(p: &mut Pen, g: &Game, v: Rect) {
         }
         let (x, w) = (r.x + 16.0, r.w - 32.0);
         p.icon(season_icon(s), x, r.y + 14.0, 22.0, [def.color[0], def.color[1], def.color[2], 255]);
-        p.text(x + 32.0, r.y + 10.0, 30.0, &def.name, def.color);
+        p.text(x + 32.0, r.y + 10.0, 30.0, &p.lang.season(&def.name), def.color);
         let mut y = r.y + 48.0;
         for (t, c) in [(&def.news, INK), (&def.good, GOOD), (&def.risk, WARN)] {
             y = p.para(x, y, w, t, c) + 6.0;
@@ -344,7 +353,8 @@ impl Panels {
             2 => self.creatures(p, g, v),
             3 => self.places(p, g, v),
             4 => {
-                let live: Vec<(String, Rgb)> = forecast(g).into_iter().map(|(t, c, _)| (t, c)).collect();
+                let live: Vec<(String, Rgb)> =
+                    forecast(p.lang, g).into_iter().map(|(t, c, _)| (t, c)).collect();
                 self.doc(p, v, &DANGERS, &live);
             }
             5 => year(p, g, v),
@@ -468,7 +478,7 @@ impl Panels {
                     || p.lang.tr(&item_def(*i).label).to_lowercase().contains(&q)
             })
             .collect();
-        ids.sort_by_key(|i| (category(*i), item_def(*i).label.clone()));
+        ids.sort_by_key(|i| (category(*i), p.lang.tr(&item_def(*i).label).to_lowercase()));
         let rows: Vec<_> = ids.iter().map(|i| (Some(*i), item_def(*i).label.clone(), INK)).collect();
         self.list_rows(p, lv, &rows);
         let Some(&id) = ids.get(self.entry) else {
@@ -481,21 +491,28 @@ impl Panels {
         p.sprite(p.at.items[id as usize], rect(x, dv.y + 14.0, 48.0, 48.0), Look::default());
         p.text(x + 62.0, dv.y + 12.0, 30.0, &d.label, GOLD);
         let have = g.player.bag.count(id) + g.stores.get(id);
-        p.text(x + 62.0, dv.y + 44.0, 20.0, &format!("{} · you have {have}", CATS[category(id)]), DIM);
+        p.text(
+            x + 62.0,
+            dv.y + 44.0,
+            20.0,
+            &p.lang
+                .fill("{category} · you have {have}", &[("category", &CATS[category(id)]), ("have", &have)]),
+            DIM,
+        );
         let ic = rect(x, dv.y + 14.0, 48.0, 48.0);
         if p.hover(ic) {
             item_tip(p, g, id);
         }
         let mut y = p.para(x, dv.y + 76.0, w, &d.desc, INK) + 10.0;
         if let Some((t, _, tier)) = d.kind.tool() {
-            for l in lore::tool_lines(t, tier) {
+            for l in lore::tool_lines(p.lang, t, tier) {
                 y = p.para(x, y, w, &l, TEAL);
             }
             y += 10.0;
         }
         p.text(x, y, 20.0, "How to get it", GOLD);
         y += 22.0;
-        for s in sources(id) {
+        for s in sources(p.lang, id) {
             y = p.para(x + 12.0, y, w - 12.0, &format!("• {s}"), INK);
         }
         let uses = lore::uses(id);
@@ -527,8 +544,15 @@ impl Panels {
     fn creatures(&mut self, p: &mut Pen, g: &Game, v: Rect) {
         let (lv, dv) = self.split(p, v, "Search creatures…");
         let q = self.search.trim().to_lowercase();
-        let all: Vec<&CreatureDef> =
-            db().creatures.iter().filter(|c| q.is_empty() || c.label.to_lowercase().contains(&q)).collect();
+        let all: Vec<&CreatureDef> = db()
+            .creatures
+            .iter()
+            .filter(|c| {
+                q.is_empty()
+                    || c.label.to_lowercase().contains(&q)
+                    || p.lang.tr(&c.label).to_lowercase().contains(&q)
+            })
+            .collect();
         let rows: Vec<_> = all
             .iter()
             .map(|c| {
@@ -548,18 +572,25 @@ impl Panels {
         p.text(x, dv.y + 12.0, 30.0, &c.label, GOLD);
         let mut y = dv.y + 52.0;
         for (h, t, col) in [
-            ("Where", habitat(c), INK),
+            ("Where", habitat(p.lang, c), INK),
             ("Nature", temper(c).to_string(), INK),
             (
                 "Strength",
-                format!("{:.0} health · {:.0} damage · hears from {:.0} tiles", c.hp, c.dmg, c.hear),
+                p.lang.fill(
+                    "{hp} health · {dmg} damage · hears from {hear} tiles",
+                    &[
+                        ("hp", &format!("{:.0}", c.hp)),
+                        ("dmg", &format!("{:.0}", c.dmg)),
+                        ("hear", &format!("{:.0}", c.hear)),
+                    ],
+                ),
                 INK,
             ),
         ] {
             p.text(x, y, 20.0, h, DIM);
             y = p.para(x + 100.0, y, w - 100.0, &t, col) + 6.0;
         }
-        if let Some(t) = through_the_year(c) {
+        if let Some(t) = through_the_year(p.lang, c) {
             p.text(x, y, 20.0, "Year", DIM);
             y = p.para(x + 100.0, y, w - 100.0, &t, INK) + 6.0;
         }
@@ -568,7 +599,7 @@ impl Panels {
         y += 24.0;
         for (id, n, chance) in &c.drop_ids {
             p.sprite(p.at.items[*id as usize], rect(x, y, 22.0, 22.0), Look::default());
-            let t = format!("{n} {} · {:.0}%", item_def(*id).label, chance * 100.0);
+            let t = format!("{n} {} · {:.0}%", p.lang.tr(&item_def(*id).label), chance * 100.0);
             p.text(x + 30.0, y, 20.0, &t, INK);
             if p.hover(rect(x, y, w, 24.0)) {
                 item_tip(p, g, *id);
@@ -594,7 +625,13 @@ impl Panels {
             p.text(r.x + 56.0, r.y + 4.0, 20.0, n, GOLD);
             let found = g.world.places.iter().filter(|q| q.kind == *k && q.found).count();
             if *k != PlaceKind::Hearth {
-                p.right(r.x + r.w - 12.0, r.y + 4.0, 20.0, &format!("{found} found"), DIM);
+                p.right(
+                    r.x + r.w - 12.0,
+                    r.y + 4.0,
+                    20.0,
+                    &p.lang.fill("{found} found", &[("found", &found)]),
+                    DIM,
+                );
             }
             let lines = p.wrap(t, r.w - 70.0, 20.0);
             for (j, l) in lines.iter().take(2).enumerate() {

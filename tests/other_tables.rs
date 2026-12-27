@@ -36,7 +36,10 @@ fn a_world_with_things_of_a_later_version_can_be_shown_and_left_again() {
         g.fx.clear();
     }
     for i in 0..db().items.len() as u16 {
-        assert!(!cavaria::ui::lore::sources(i).is_empty() || !item_def(i).label.is_empty());
+        assert!(
+            !cavaria::ui::lore::sources(cavaria::ui::lang::Lang::ENGLISH, i).is_empty()
+                || !item_def(i).label.is_empty()
+        );
     }
     // Back and forth without making anything twice.
     pack::own();

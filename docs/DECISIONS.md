@@ -440,6 +440,10 @@ README and site pictures are staged scenes, `cavaria shot show:<name>` in `src/s
 ## Languages
 - **Translated on the way to the screen.** The game thinks, saves and sends in English, and `Pen` looks every text up in `assets/lang/*.ron` as it draws. So a language touches no save and no message, players with different languages play together, and a missing line stays English.
 - **English is the key.** The code reads as before and a new text needs no name. A test fails when a line in a language file is no longer said by the game.
-- **Variables have names.** A line with a number or a name in it is filled by `Lang::fill`, so a language may put them in its own order. Guessing the pattern from the finished line was tried and dropped: it could take a name for a word of the game.
+- **Variables have names.** A line of the interface with a number or a name in it is filled by `Lang::fill`, so a language may put them in its own order. A variable called `name`, `who` or `*_name` is left as it is.
+- **The world still speaks English.** What the simulation says arrives as a finished sentence, maybe from a server of another version, so its messages could not change. `Lang::said` knows those sentences by a closed list with named variables, `said` in the language files. What is not on the list stays English, so nothing is ever guessed.
+- **One English word, two meanings.** "Spring" is a season and a thing to jump from. The rarer meaning has a key of its own, "Spring (season)", looked up with `Lang::tr_in`.
+- **Labels shrink to fit.** Buttons and columns were cut for English words. `Pen::fit` draws a longer word smaller, so no layout depends on the language.
+- **Names of people and places stay.** They are made up when a world begins and are part of its save.
 - **A second font for Cyrillic.** Jersey 10 has only Latin letters. Handjet is as narrow and also made of dots, so it lends the Cyrillic ones, at weight 600 to look as heavy.
 - **What people write is left alone.** Chat, typed text and names of players and worlds are drawn as they are (`Pen::as_is`).

@@ -1,6 +1,7 @@
 //! The Kin panel: the colony's command centre. Who is doing what and why, their jobs, roles and
 //! gear, a rally call, and the people on the road who would like to join.
 use super::hud::item_tip;
+use super::lang::Lang;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, rect};
 use super::screens::Panels;
 use super::theme as th;
@@ -37,7 +38,7 @@ pub fn tag_style(tag: &str) -> (&'static str, Rgb) {
 }
 
 /// What a Kin someone else steers is up to: "Tesbro, digging".
-fn steered(k: &Kin, who: &str) -> String {
+fn steered(lang: Lang, k: &Kin, who: &str) -> String {
     let what = match k.task {
         Task::Dig(_) => "digging",
         Task::Chop(_) => "chopping",
@@ -45,7 +46,7 @@ fn steered(k: &Kin, who: &str) -> String {
         Task::Walk => "on the move",
         _ => "playing",
     };
-    format!("{who}, {what}")
+    format!("{who}, {}", lang.tr(what))
 }
 
 /// A small pill with the tag's word.
@@ -264,9 +265,12 @@ impl Panels {
         // Colony facts in the header, left of the rally button.
         let food = g.food_days();
         let facts = [
-            (format!("Marked {}", g.marks.len()), DIM),
-            (format!("Homes {}", g.homes()), DIM),
-            (format!("Food {food:.1} days"), if food < 1.5 { BAD } else { DIM }),
+            (p.lang.fill("Marked {marks}", &[("marks", &g.marks.len())]), DIM),
+            (p.lang.fill("Homes {homes}", &[("homes", &g.homes())]), DIM),
+            (
+                p.lang.fill("Food {food} days", &[("food", &format!("{food:.1}"))]),
+                if food < 1.5 { BAD } else { DIM },
+            ),
         ];
         let total: f32 = facts.iter().map(|(t, _)| p.width(t, 20.0) + 22.0).sum();
         let mut x = l.rally.x - 20.0;
@@ -283,9 +287,9 @@ impl Panels {
             let cx = v.x + l.jobs_x + j as f32 * (CELL + 4.0) + CELL * 0.5;
             let hr = rect(cx - CELL * 0.5, hy, CELL, 22.0);
             let on = p.hover(hr);
-            p.centered(cx, hy, 20.0, name, th::a(if on { INK } else { DIM }, 255));
+            p.centered_in(cx, hy, CELL, p.lang.tr_in(name, "job"), th::a(if on { INK } else { DIM }, 255));
             if on {
-                p.tip(*name, GOLD);
+                p.tip(p.lang.tr_in(name, "job"), GOLD);
                 p.tip(*desc, INK);
                 p.tip("Click a job to raise it: off, low, normal, high. Right-click lowers it.", DIM);
             }
@@ -315,29 +319,33 @@ impl Panels {
             if let Some(s) = seat {
                 // Someone else steers this Kin: no jobs or orders, just who and what.
                 let tw = tag_pill(p, row.x + 62.0, row.y + 29.0, "player", 255);
-                let what = p.clip(&steered(k, &s.name), room - tw - 6.0);
+                let what = p.clip(&steered(p.lang, k, &s.name), room - tw - 6.0);
                 p.text(row.x + 68.0 + tw, row.y + 28.0, 20.0, &what, DIM);
                 if h {
                     p.tip(k.name.clone(), s.color);
-                    p.tip(format!("Steered by {}.", s.name), INK);
+                    p.tip(p.lang.fill("Steered by {name}.", &[("name", &s.name)]), INK);
                 }
                 continue;
             }
             let (what, tag) = g.doing(k);
+            let what = p.lang.said(&what);
             let tw = tag_pill(p, row.x + 62.0, row.y + 29.0, tag, 255);
-            let what = p.clip(&what, room - tw - 6.0);
-            p.text(row.x + 68.0 + tw, row.y + 28.0, 20.0, &what, DIM);
+            let short = p.clip(&what, room - tw - 6.0);
+            p.text(row.x + 68.0 + tw, row.y + 28.0, 20.0, &short, DIM);
             if h {
                 p.tip(k.name.clone(), GOLD);
-                p.tip(g.doing(k).0, INK);
-                p.tip(format!("\"{}\"", k.thought), DIM);
+                p.tip(what, INK);
+                p.tip(format!("\"{}\"", p.lang.said(&k.thought)), DIM);
             }
             for (j, v) in k.gear.jobs.iter().enumerate() {
                 let cell = rect(row.x + l.jobs_x + j as f32 * (CELL + 4.0), row.y + 6.0, CELL, CELL);
                 let (hot, c) = p.hit(cell);
                 job_cell(p, cell, j, *v, hot);
                 if hot {
-                    p.tip(format!("{}: {}", JOBS[j].0, PRIORITY[*v as usize]), GOLD);
+                    p.tip(
+                        format!("{}: {}", p.lang.tr_in(JOBS[j].0, "job"), p.lang.tr(PRIORITY[*v as usize])),
+                        GOLD,
+                    );
                     p.tip(JOBS[j].1, INK);
                 }
                 if c {
@@ -384,23 +392,34 @@ impl Panels {
         let name = p.clip(&k.name, dw - 80.0);
         let seat = g.seat(k.id);
         p.text(x + 78.0, r.y + 14.0, 20.0, &name, seat.map_or(INK, |s| s.color));
-        p.text(x + 78.0, r.y + 36.0, 20.0, &format!("{}  ·  day {}", k.role.label(), k.joined), DIM);
+        p.text(
+            x + 78.0,
+            r.y + 36.0,
+            20.0,
+            &p.lang.fill(
+                "{role}  ·  day {joined}",
+                &[("role", &p.lang.tr(k.role.label())), ("joined", &k.joined)],
+            ),
+            DIM,
+        );
         // What they are doing, and what held them up.
-        let (what, tag) = match seat {
-            Some(s) => (steered(k, &s.name), "player"),
-            None => g.doing(k),
+        let (what, tag) = if let Some(s) = seat {
+            (steered(p.lang, k, &s.name), "player")
+        } else {
+            let (what, tag) = g.doing(k);
+            (p.lang.said(&what), tag)
         };
         let tw = tag_pill(p, x + 78.0, r.y + 60.0, tag, 255);
         let what = p.clip(&what, dw - 78.0 - tw - 6.0);
         p.text(x + 84.0 + tw, r.y + 59.0, 20.0, &what, INK);
         let mut y = r.y + 94.0;
         if !k.gear.stuck.is_empty() && tag != "idle" && seat.is_none() {
-            let s = p.clip(&format!("Held up: {}", k.gear.stuck), dw);
+            let s = p.clip(&p.lang.fill("Held up: {stuck}", &[("stuck", &p.lang.said(&k.gear.stuck))]), dw);
             p.text(x, y, 20.0, &s, BAD);
             y += 22.0;
         } else if !k.gear.why.is_empty() && seat.is_none() {
             // Nobody asked for this: they say why.
-            let s = format!("Because {}", k.gear.why);
+            let s = p.lang.fill("Because {why}", &[("why", &p.lang.said(&k.gear.why))]);
             p.text(x, y, 20.0, &p.clip(&s, dw), TEAL);
             if p.hover(rect(x, y, dw, 20.0)) {
                 p.tip(s, INK);
@@ -408,7 +427,7 @@ impl Panels {
             y += 22.0;
         }
         if seat.is_none() {
-            let th_ = p.clip(&format!("\"{}\"", k.thought), dw);
+            let th_ = p.clip(&format!("\"{}\"", p.lang.said(&k.thought)), dw);
             p.text(x, y, 20.0, &th_, DIM);
         }
         y += 32.0;
@@ -416,10 +435,10 @@ impl Panels {
         for (i, (n, v, c)) in needs(k).into_iter().enumerate() {
             let cx = x + (i % 2) as f32 * (dw * 0.5 + 8.0);
             let cy = y + (i / 2) as f32 * 24.0;
-            p.text(cx, cy, 20.0, n, DIM);
+            p.text_in(cx, cy, 60.0, n, DIM);
             p.bar(rect(cx + 64.0, cy + 5.0, dw * 0.5 - 72.0, 12.0), v, c);
             if p.hover(rect(cx, cy, dw * 0.5, 22.0)) {
-                p.tip(format!("{n} {:.0}%", v * 100.0), INK);
+                p.tip(format!("{} {:.0}%", p.lang.tr(n), v * 100.0), INK);
             }
         }
         y += 54.0;
@@ -447,9 +466,13 @@ impl Panels {
         // Role presets.
         p.text(x, y, 20.0, "Role", DIM);
         y += 24.0;
-        let bw = (dw - 4.0 * 6.0) / 5.0;
+        // Each as wide as its word needs.
+        let wide = Role::ALL.map(|r| p.width(r.label(), 20.0) + 16.0);
+        let k_w = (dw - 4.0 * 6.0) / wide.iter().sum::<f32>();
+        let mut bx = x;
         for (i, role) in Role::ALL.iter().enumerate() {
-            let b = rect(x + i as f32 * (bw + 6.0), y, bw, 30.0);
+            let b = rect(bx, y, wide[i] * k_w, 30.0);
+            bx += b.w + 6.0;
             if p.chip(b, role.label(), k.role == *role) && k.role != *role {
                 out.push(Cmd::SetRole(k.id, *role));
             }
@@ -461,7 +484,7 @@ impl Panels {
         }
         y += 44.0;
         // Gear.
-        p.text(x, y, 20.0, "Gear", DIM);
+        p.text(x, y, 20.0, p.lang.tr_in("Gear", "worn"), DIM);
         y += 24.0;
         let gear = [("Tool", k.gear.tool), ("Weapon", k.gear.weapon), ("Garb", k.gear.garb)];
         for (i, (n, it)) in gear.iter().enumerate() {
@@ -475,7 +498,7 @@ impl Panels {
                         p.clicked = Some(true);
                     }
                 } else {
-                    p.tip(format!("No {}", n.to_lowercase()), GOLD);
+                    p.tip(p.lang.fill("No {gear}", &[("gear", &n.to_lowercase())]), GOLD);
                     p.tip(
                         "Hold one and click Give. Kin work and fight much better with the right things.",
                         INK,
@@ -531,7 +554,7 @@ impl Panels {
                 break;
             }
             let c = if i == best && k.skills[i] >= 1.0 { GOLD } else { DIM };
-            p.text(cx, cy, 20.0, s, c);
+            p.text_in(cx, cy, dw / 3.0 - 42.0, s, c);
             p.right(cx + dw / 3.0 - 14.0, cy, 20.0, &format!("{:.0}", k.skills[i].floor()), INK);
         }
     }
@@ -555,7 +578,16 @@ impl Panels {
             let name = p.clip(&k.name, w - 64.0);
             p.text(x + 64.0, c.y + 12.0, 20.0, &name, INK);
             let b = best_skill(k);
-            p.text(x + 64.0, c.y + 34.0, 20.0, &format!("Best at {} ({:.0})", SKILLS[b], k.skills[b]), GOOD);
+            p.text(
+                x + 64.0,
+                c.y + 34.0,
+                20.0,
+                &p.lang.fill(
+                    "Best at {skill} ({n})",
+                    &[("skill", &SKILLS[b]), ("n", &format!("{:.0}", k.skills[b]))],
+                ),
+                GOOD,
+            );
             let mut y = c.y + 76.0;
             for t in k.traits {
                 let (n, d) = t.text();
@@ -563,7 +595,13 @@ impl Panels {
                 y = p.para(x, y + 20.0, w, d, INK) + 4.0;
             }
             y += 4.0;
-            p.text(x, y, 20.0, &format!("Would make a good {}", k.role.label()), TEAL);
+            p.text(
+                x,
+                y,
+                20.0,
+                &p.lang.fill("Would make a good {role}", &[("role", &p.lang.tr(k.role.label()))]),
+                TEAL,
+            );
             p.para(x, y + 20.0, w, k.role.text(), DIM);
             if i == 0 {
                 p.text(x, c.y + c.h - 34.0, 20.0, "Next to come", GOLD);
@@ -580,7 +618,13 @@ impl Panels {
         let need = [
             ("A new level of renown. Reach goals to earn it.".to_string(), g.ext.renown.coming > 0),
             ("A free bed in a room.".to_string(), g.free_bed().is_some()),
-            (format!("Room in the colony ({} of {cap} Kin).", g.kin.len()), g.kin.len() < cap),
+            (
+                p.lang.fill(
+                    "Room in the colony ({kin} of {cap} Kin).",
+                    &[("kin", &g.kin.len()), ("cap", &cap)],
+                ),
+                g.kin.len() < cap,
+            ),
         ];
         for (t, ok) in need {
             p.check(f.x + 24.0, y + 3.0, ok);
