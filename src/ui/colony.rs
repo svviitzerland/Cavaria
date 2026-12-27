@@ -1,5 +1,6 @@
 //! The Colony panel (T): renown, perks, goals and rooms. And the seal shrine's panel.
 use super::hud::{goal_progress, renown_span};
+use super::lang::Lang;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, TEAL, rect};
 use super::screens::Panels;
 use crate::gfx::renderer::Look;
@@ -11,7 +12,6 @@ use crate::sim::rooms::Kind;
 use crate::sim::season::Season;
 use crate::sim::siege::KEYS;
 use crate::sim::trek::Stage;
-use crate::sim::words::many;
 
 impl Panels {
     pub(super) fn colony(&mut self, p: &mut Pen, g: &Game, out: &mut Vec<Cmd>) {
@@ -35,9 +35,15 @@ impl Panels {
         let free = g.free_bed().is_some();
         let cap = g.kin_cap();
         let people = if cap < data().kin_most {
-            format!("Kin {} of {cap}. Each level makes room for one more.", g.kin.len())
+            p.lang.fill(
+                "Kin {kin} of {cap}. Each level makes room for one more.",
+                &[("kin", &g.kin.len()), ("cap", &cap)],
+            )
         } else {
-            format!("Kin {} of {cap}. No colony holds more. Levels bring gifts now.", g.kin.len())
+            p.lang.fill(
+                "Kin {kin} of {cap}. No colony holds more. Levels bring gifts now.",
+                &[("kin", &g.kin.len()), ("cap", &cap)],
+            )
         };
         let lines = [
             (people, g.kin.len() < cap || cap == data().kin_most),
@@ -54,7 +60,10 @@ impl Panels {
             y = p.para(lx, y, lw, &t, if ok { INK } else { BAD }) + 2.0;
         }
         if r.coming > 0 {
-            let t = format!("{} on the way, waiting for a bed.", count(r.coming, "newcomer"));
+            let t = p.lang.fill(
+                "{coming} on the way, waiting for a bed.",
+                &[("coming", &(count(p.lang, r.coming, "newcomer")))],
+            );
             y = p.para(lx, y, lw, &t, GOLD) + 2.0;
         }
         y += 8.0;
@@ -62,9 +71,10 @@ impl Panels {
         // A perk to choose, when one is owed.
         if !r.offer.is_empty() {
             let mine = g.may_choose_perk();
-            let more = if r.owed > 1 { format!(", {} to go", r.owed) } else { String::new() };
+            let more =
+                if r.owed > 1 { p.lang.fill(", {owed} to go", &[("owed", &r.owed)]) } else { String::new() };
             let ask = if mine { "Choose a perk" } else { "The host chooses a perk" };
-            p.text(lx, y, 20.0, &format!("{ask}{more}"), GOLD);
+            p.text(lx, y, 20.0, &format!("{}{more}", p.lang.tr(ask)), GOLD);
             y += 26.0;
             let cw = (lw - 16.0) / 3.0;
             for (i, id) in r.offer.iter().enumerate() {
@@ -74,14 +84,20 @@ impl Panels {
                 p.text(c.x + 10.0, c.y + 8.0, 20.0, &p.clip(&k.label, c.w - 20.0), GOLD);
                 let rank = r.rank(id);
                 if rank > 0 {
-                    p.text(c.x + 10.0, c.y + 28.0, 20.0, &format!("Rank {rank} to {}", rank + 1), GOOD);
+                    p.text(
+                        c.x + 10.0,
+                        c.y + 28.0,
+                        20.0,
+                        &p.lang.fill("Rank {rank} to {next}", &[("rank", &rank), ("next", &(rank + 1))]),
+                        GOOD,
+                    );
                 }
                 let ty = c.y + if rank > 0 { 48.0 } else { 34.0 };
                 p.para(c.x + 10.0, ty, c.w - 20.0, &k.text, INK);
                 if p.hover(c) {
                     p.tip(k.label.clone(), GOLD);
                     p.tip(k.text.clone(), INK);
-                    p.tip(gain(k, rank), GOOD);
+                    p.tip(gain(p.lang, k, rank), GOOD);
                 }
                 if mine && p.primary(rect(c.x + 10.0, c.y + c.h - 40.0, c.w - 20.0, 32.0), "Choose", true) {
                     out.push(Cmd::Perk(i));
@@ -97,20 +113,22 @@ impl Panels {
             if y > f.y + f.h - 72.0 {
                 break;
             }
-            p.text(lx, y, 20.0, &p.clip(&q.text, lw - 40.0), INK);
+            p.text(lx, y, 20.0, &p.clip(&p.lang.said(&q.text), lw - 40.0), INK);
             p.right(lx + lw, y, 20.0, &format!("+{}", q.points), GOLD);
             y += 20.0;
-            if let Some((label, _)) = goal_progress(g, &q.test) {
+            if let Some((label, _)) = goal_progress(p.lang, g, &q.test) {
                 p.text(lx + 14.0, y, 20.0, &label, DIM);
                 y += 20.0;
             }
-            y = p.para(lx + 14.0, y, lw - 14.0, &q.hint, DIM) + 6.0;
+            y = p.para(lx + 14.0, y, lw - 14.0, &p.lang.said(&q.hint), DIM) + 6.0;
         }
         let more: u32 = r.chains.iter().map(|c| c.1).sum();
-        let line = format!("{} goals reached. There are always more.", r.done.len() as u32 + more);
-        p.text(lx, f.y + f.h - 34.0, 20.0, &line, DIM);
+        let line =
+            p.lang.fill("{n} goals reached. There are always more.", &[("n", &(r.done.len() as u32 + more))]);
         let record = p.lang.fill("Deepest so far: {depth} fathoms", &[("depth", &g.stats.max_depth.max(0))]);
         p.right(lx + lw, f.y + f.h - 34.0, 20.0, &record, TEAL);
+        let room = lw - p.width(&record, 20.0) - 16.0;
+        p.text_in(lx, f.y + f.h - 34.0, room, &line, DIM);
 
         // The right half: rooms, perks taken, or what the Kin are planning.
         let rx = lx + lw + 20.0;
@@ -155,14 +173,26 @@ impl Panels {
             let row = rect(v.x, y, v.w - 12.0, ROW - 4.0);
             let (hov, _) = p.row(row, false);
             p.text(row.x + 14.0, row.y + 2.0, 20.0, &k.label, GOLD);
-            p.right(row.x + row.w - 10.0, row.y + 2.0, 20.0, &format!("Rank {rank}"), GOLD);
+            p.right(
+                row.x + row.w - 10.0,
+                row.y + 2.0,
+                20.0,
+                &p.lang.fill("Rank {rank}", &[("rank", &rank)]),
+                GOLD,
+            );
             p.text(row.x + 14.0, row.y + 21.0, 20.0, &p.clip(&k.text, row.w - 28.0), INK);
             let full = k.at(rank) / k.most * 100.0;
-            p.text(row.x + 14.0, row.y + 40.0, 20.0, &format!("{full:.0}% of the most it can be"), GOOD);
+            p.text(
+                row.x + 14.0,
+                row.y + 40.0,
+                20.0,
+                &p.lang.fill("{full}% of the most it can be", &[("full", &format!("{full:.0}"))]),
+                GOOD,
+            );
             if hov {
                 p.tip(k.label.clone(), GOLD);
                 p.tip(k.text.clone(), INK);
-                p.tip(gain(k, rank), GOOD);
+                p.tip(gain(p.lang, k, rank), GOOD);
             }
         }
     }
@@ -194,11 +224,21 @@ impl Panels {
             let c = room.kind.color();
             p.solid(rect(row.x, row.y, 5.0, row.h), c);
             let depth = g.world.depth_m(room.max.1 as f32);
-            let at = if depth > 10 { format!("{depth} fathoms down") } else { "On the surface".to_string() };
+            let at = if depth > 10 {
+                p.lang.fill("{depth} fathoms down", &[("depth", &depth)])
+            } else {
+                "On the surface".to_string()
+            };
             p.text(row.x + 14.0, row.y + 2.0, 20.0, room.kind.label(), c);
             let stars = "*".repeat(room.stars as usize);
-            p.right(row.x + row.w - 10.0, row.y + 2.0, 20.0, &format!("{} {stars}", room.grade()), GOLD);
-            let mut info = format!("{} tiles · {at}", room.area());
+            p.right(
+                row.x + row.w - 10.0,
+                row.y + 2.0,
+                20.0,
+                &format!("{} {stars}", p.lang.tr(room.grade())),
+                GOLD,
+            );
+            let mut info = p.lang.fill("{n} tiles · {at}", &[("n", &room.area()), ("at", &at)]);
             if room.kind == Kind::Bedroom {
                 let who: Vec<&str> = room
                     .beds
@@ -208,7 +248,10 @@ impl Panels {
                     .collect();
                 let free = room.beds.len() - who.len();
                 info = if who.is_empty() {
-                    format!("{info} · {} free", count(free as u32, "bed"))
+                    p.lang.fill(
+                        "{info} · {free} free",
+                        &[("info", &info), ("free", &(count(p.lang, free as u32, "bed")))],
+                    )
                 } else {
                     format!("{info} · {}", who.join(", "))
                 };
@@ -218,12 +261,12 @@ impl Panels {
                 row.x + 14.0,
                 row.y + 38.0,
                 20.0,
-                &p.clip(&room.kind.text(room.stars), row.w - 30.0),
+                &p.clip(&p.lang.said(&room.kind.text(room.stars)), row.w - 30.0),
                 GOOD,
             );
             if hov {
-                p.tip(format!("{} · {}", room.kind.label(), room.grade()), c);
-                p.tip(room.kind.text(room.stars), GOOD);
+                p.tip(format!("{} · {}", p.lang.tr(room.kind.label()), p.lang.tr(room.grade())), c);
+                p.tip(p.lang.said(&room.kind.text(room.stars)), GOOD);
                 if room.wet {
                     p.tip("Water on the floor spoils it.", BAD);
                 } else if room.stars < 3 {
@@ -241,7 +284,7 @@ impl Panels {
         let f = rect((p.w - 640.0) * 0.5, (p.h - 360.0) * 0.5, 640.0, 360.0);
         p.panel(f);
         let name = g.world.places.iter().find(|q| (q.x, q.y) == at).map_or("The shrine", |q| q.name.as_str());
-        let y = p.title(f, name);
+        let y = p.title(f, &p.lang.said(name));
         if g.is_open(idx) {
             p.para(f.x + 24.0, y, 590.0, "This seal is broken. What lies below is open.", GOOD);
             return;
@@ -249,12 +292,19 @@ impl Panels {
         let have = g.has_key(idx);
         let mut y = if let Some(key) = KEYS.get(idx) {
             let label = &item_def(*key).label;
-            let want = format!("A seal holds the layer below shut. It takes the {label}.");
+            let want =
+                p.lang.fill("A seal holds the layer below shut. It takes the {label}.", &[("label", &label)]);
             let y = p.para(f.x + 24.0, y, 590.0, &want, INK) + 6.0;
             let (t, c) = if have {
-                (format!("You have the {label}."), GOOD)
+                (p.lang.fill("You have the {label}.", &[("label", &label)]), GOOD)
             } else {
-                (format!("Make the {label} at a Forge. The Colony panel shows what it needs."), BAD)
+                (
+                    p.lang.fill(
+                        "Make the {label} at a Forge. The Colony panel shows what it needs.",
+                        &[("label", &label)],
+                    ),
+                    BAD,
+                )
             };
             p.para(f.x + 24.0, y, 590.0, &t, c) + 6.0
         } else {
@@ -264,12 +314,21 @@ impl Panels {
             for (id, n) in g.seal_price(idx) {
                 let has = g.have(id);
                 p.sprite(p.at.items[id as usize], rect(f.x + 24.0, y - 2.0, 24.0, 24.0), Look::default());
-                let line = format!("{} {}/{n}", item_def(id).label, has.min(n));
+                let line = format!("{} {}/{n}", p.lang.tr(&item_def(id).label), has.min(n));
                 p.text(f.x + 54.0, y, 20.0, &line, if has >= n { GOOD } else { BAD });
                 y += 24.0;
             }
             let w = g.world.gate_warden(idx);
-            p.para(f.x + 24.0, y + 4.0, 590.0, &format!("{} guards it. {}", w.label, w.line()), INK) + 6.0
+            p.para(
+                f.x + 24.0,
+                y + 4.0,
+                590.0,
+                &p.lang.fill(
+                    "{warden} guards it. {line}",
+                    &[("warden", &p.lang.tr(&w.label)), ("line", &w.line())],
+                ),
+                INK,
+            ) + 6.0
         };
         let warn = if idx + 1 == KEYS.len() {
             "This is the last of the five seals. The Hush will come for the shrine with everything it has. Bring everyone. Under it lies the Below, and that has no end."
@@ -291,29 +350,61 @@ impl Panels {
 
 /// Days before winter from which the panel says how the colony stands.
 const WINTER_NEWS: u32 = 6;
-fn winter_when(g: &Game) -> String {
+fn winter_when(lang: Lang, g: &Game) -> String {
     let now = &g.world.now;
     if now.season == Season::Winter {
-        return format!("Winter for {} more.", count(now.until(Season::Spring), "day"));
+        return lang.fill(
+            "Winter for {spring} more.",
+            &[("spring", &(count(lang, now.until(Season::Spring), "day")))],
+        );
     }
-    format!("Winter in {}.", count(now.until(Season::Winter), "day"))
+    lang.fill("Winter in {winter}.", &[("winter", &(count(lang, now.until(Season::Winter), "day")))])
 }
-fn count(n: u32, what: &str) -> String {
-    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+/// So many of something, in words. Each kind is a line of its own, as languages count differently.
+fn count(lang: Lang, n: u32, what: &str) -> String {
+    if n == 1 {
+        let one = match what {
+            "day" => "1 day",
+            "bed" => "1 bed",
+            "room" => "1 room",
+            "mine" => "1 mine",
+            "expedition" => "1 expedition",
+            "newcomer" => "1 newcomer",
+            _ => "1 Kin",
+        };
+        return lang.tr(one).to_string();
+    }
+    let many = match what {
+        "day" => "{n} days",
+        "bed" => "{n} beds",
+        "room" => "{n} rooms",
+        "mine" => "{n} mines",
+        "expedition" => "{n} expeditions",
+        "newcomer" => "{n} newcomers",
+        _ => "{n} Kin",
+    };
+    lang.fill(many, &[("n", &n)])
 }
 
 /// What one more rank of a perk is worth.
-fn gain(k: &Perk, rank: u32) -> String {
+fn gain(lang: Lang, k: &Perk, rank: u32) -> String {
     let part = |n: u32| (k.at(n) / k.most * 100.0).round();
     if rank == 0 {
-        format!("Can be taken again. The first rank gives {}% of the most it can be.", part(1))
+        lang.fill(
+            "Can be taken again. The first rank gives {part}% of the most it can be.",
+            &[("part", &part(1))],
+        )
     } else {
-        format!("{}% of the most it can be now, {}% with one more rank.", part(rank), part(rank + 1))
+        lang.fill(
+            "{now}% of the most it can be now, {next}% with one more rank.",
+            &[("now", &part(rank)), ("next", &(part(rank + 1)))],
+        )
     }
 }
 
 /// What the Kin are planning on their own, what they remember, and the switches for it.
 fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
+    let lang = p.lang;
     let m = &g.ext.mind;
     let mine = g.may_choose_perk();
     let mut y = v.y;
@@ -343,8 +434,12 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     let side = |x: i32| if x < hx { "west" } else { "east" };
     let place = |q: (i32, i32)| {
         let down = q.1 - hy;
-        let deep = if down > 14 { format!(", {down} fathoms down") } else { String::new() };
-        format!("{} paces {}{deep}", (q.0 - hx).abs(), side(q.0))
+        let deep =
+            if down > 14 { lang.fill(", {down} fathoms down", &[("down", &down)]) } else { String::new() };
+        lang.fill(
+            "{n} paces {side}{deep}",
+            &[("n", &((q.0 - hx).abs())), ("side", &side(q.0)), ("deep", &deep)],
+        )
     };
     let head = |p: &mut Pen, y: &mut f32, t: &str| {
         p.text(v.x, *y, 20.0, t, GOLD);
@@ -354,27 +449,36 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     let mut now: Vec<String> = vec![];
     if let Some(s) = &m.site {
         let what = s.kind.label();
-        now.push(format!("Building a {what}, {}. {} blocks to go.", place(s.at), m.site_left));
+        now.push(lang.fill(
+            "Building a {what}, {at}. {site_left} blocks to go.",
+            &[("what", &what), ("at", &place(s.at)), ("site_left", &m.site_left)],
+        ));
     }
     if let Some(d) = &m.mine {
-        now.push(format!("Digging for stone, coal and ore, {}.", place(d.at)));
+        now.push(lang.fill("Digging for stone, coal and ore, {at}.", &[("at", &place(d.at))]));
     }
     if let Some(t) = &m.trek {
-        let n = count(t.who.len() as u32, "Kin").replace("Kins", "Kin");
+        let n = count(lang, t.who.len() as u32, "Kin");
         now.push(match t.stage {
-            Stage::Pack => format!("{n} packing for an expedition {}.", t.aim.words(g)),
-            Stage::Out => format!("{n} away {}, heading {}.", t.aim.words(g), place(t.goal)),
-            Stage::Look => format!("{n} looking around, {}.", place(t.goal)),
-            Stage::Back => format!("{n} coming home. {}", t.why),
+            Stage::Pack => lang.fill(
+                "{n} packing for an expedition {aim}.",
+                &[("n", &n), ("aim", &lang.said(&t.aim.words(g)))],
+            ),
+            Stage::Out => lang.fill(
+                "{n} away {aim}, heading {goal}.",
+                &[("n", &n), ("aim", &lang.said(&t.aim.words(g))), ("goal", &place(t.goal))],
+            ),
+            Stage::Look => lang.fill("{n} looking around, {goal}.", &[("n", &n), ("goal", &place(t.goal))]),
+            Stage::Back => lang.fill("{n} coming home. {why}", &[("n", &n), ("why", &lang.said(&t.why))]),
         });
     }
     if g.world.now.until(Season::Winter) <= WINTER_NEWS && !g.ext.year.still {
-        now.push(format!("{} {}", winter_when(g), g.winter_words()));
+        now.push(format!("{} {}", winter_when(lang, g), lang.said(&g.winter_words())));
     }
-    let amount = |(it, n): &(ItemId, u32)| format!("{n} {}", many(&item_def(*it).label, *n));
+    let amount = |(it, n): &(ItemId, u32)| lang.amount(&item_def(*it).label, *n);
     let short: Vec<String> = g.lacking().iter().take(4).map(amount).collect();
     if !short.is_empty() {
-        now.push(format!("The Stores are short of {}.", crate::sim::trek::list(&short)));
+        now.push(lang.fill("The Stores are short of {short}.", &[("short", &(short.join(", ")))]));
     }
     if now.is_empty() {
         now.push("Nothing of their own right now.".into());
@@ -384,17 +488,25 @@ fn plans(p: &mut Pen, g: &Game, v: Rect, out: &mut Vec<Cmd>) {
     }
     y += 6.0;
     head(p, &mut y, "So far");
-    let t = format!(
-        "{} built, {} dug, {} back. Furthest from home: {} paces.",
-        count(m.built, "room"),
-        count(m.mines, "mine"),
-        count(m.treks, "expedition"),
-        m.far
+    let t = lang.fill(
+        "{built} built, {mines} dug, {treks} back. Furthest from home: {far} paces.",
+        &[
+            ("built", &(count(lang, m.built, "room"))),
+            ("mines", &(count(lang, m.mines, "mine"))),
+            ("treks", &(count(lang, m.treks, "expedition"))),
+            ("far", &m.far),
+        ],
     );
     y = p.para(v.x + 14.0, y, v.w - 14.0, &t, INK) + 8.0;
     head(p, &mut y, "What they remember");
-    let bad = m.scars.iter().rev().map(|s| (format!("Keep away: {}, {}.", s.woe.text(), place(s.at)), BAD));
-    let good = m.finds.iter().rev().map(|f| (format!("{} {}.", item_def(f.item).label, place(f.at)), GOOD));
+    let bad = m.scars.iter().rev().map(|s| {
+        (lang.fill("Keep away: {woe}, {at}.", &[("woe", &s.woe.text()), ("at", &place(s.at))]), BAD)
+    });
+    let good = m
+        .finds
+        .iter()
+        .rev()
+        .map(|f| (format!("{} {}.", lang.tr(&item_def(f.item).label), place(f.at)), GOOD));
     // The newest of both, as many as fit.
     let (bad, good): (Vec<_>, Vec<_>) = (bad.take(6).collect(), good.take(12).collect());
     if bad.is_empty() && good.is_empty() {

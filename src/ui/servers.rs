@@ -97,16 +97,16 @@ impl Watch {
         let e = Seen { asked: Instant::now(), waiting: None, heard: true, said };
         self.seen.insert(addr.to_string(), e);
     }
-    fn of(&self, addr: &str) -> State {
+    fn of(&self, lang: Lang, addr: &str) -> State {
         let Some(e) = self.seen.get(addr).filter(|e| e.heard) else { return State::Unknown };
         match &e.said {
             None => State::Silent,
             Some(a) if a.trouble().is_some() => {
                 let v = &a.status.version;
                 State::Other(if a.status.protocol > PROTOCOL {
-                    format!("Runs v{v}. Update your game to join.")
+                    lang.fill("Runs v{v}. Update your game to join.", &[("v", &v)])
                 } else {
-                    format!("Still runs v{v}. It has to be updated.")
+                    lang.fill("Still runs v{v}. It has to be updated.", &[("v", &v)])
                 })
             }
             Some(a) => State::Open { players: a.status.players, max: a.status.max, ping: a.ping },
@@ -273,12 +273,12 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
             p.border(r, 2.0, [255, 208, 120, 255]);
         }
         // Neutral until the server has answered: never a made-up count.
-        let state = st.watch.of(&s.addr);
+        let state = st.watch.of(p.lang, &s.addr);
         let (lamp, word) = match &state {
             State::Unknown => ([120, 110, 120], "Asking".to_string()),
             State::Silent => (BAD, "No answer".into()),
             State::Other(why) => (WARN, why.clone()),
-            State::Open { ping, .. } => (GOOD, format!("Online, {ping} ms")),
+            State::Open { ping, .. } => (GOOD, p.lang.fill("Online, {ping} ms", &[("ping", &ping)])),
         };
         let fits = !matches!(state, State::Other(_));
         let dot = rect(r.x + 18.0, r.y + 18.0, 12.0, 12.0);
@@ -349,7 +349,7 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     if go.is_none()
         && st.nav.enter
         && let Some(s) = st.servers.list.get(st.sel).cloned()
-        && !matches!(st.watch.of(&s.addr), State::Other(_))
+        && !matches!(st.watch.of(p.lang, &s.addr), State::Other(_))
     {
         p.clicked = Some(true);
         go = Some(join_act(st, &s));
@@ -474,7 +474,7 @@ pub fn connecting(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
             p.centered(cx, f.y + 22.0, 40.0, "Could not join", [240, 150, 130, 255]);
             p.as_is(|p| p.centered(cx, f.y + 80.0, 30.0, &p.clip(&c.name, f.w - 80.0), [244, 234, 214, 255]));
             let mut y = f.y + 124.0;
-            for l in p.wrap(e, f.w - 80.0, 20.0) {
+            for l in p.wrap(&p.lang.said(e), f.w - 80.0, 20.0) {
                 p.centered(cx, y, 20.0, &l, [214, 196, 184, 255]);
                 y += 22.0;
             }

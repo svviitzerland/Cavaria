@@ -2,6 +2,7 @@
 //! plays: words come in softly, stay as long as it takes to read them, and are gone. `Enter` or a
 //! slash opens the line. The client owns the keyboard, `sim/words.rs` knows what fits.
 use super::hud::with_a;
+use super::lang::Lang;
 use super::pen::{BAD, DIM, FAINT, GOLD, INK, Pen, Rect, Rgb, rect};
 use super::say::plate;
 use super::theme as th;
@@ -261,12 +262,13 @@ impl Line {
                 top -= FIT * (OFFERED + 1) as f32 + 14.0;
             }
         }
-        p.as_is(|p| self.words(p, top, dt));
+        let lang = p.lang;
+        p.as_is(|p| self.words(p, lang, top, dt));
         self.mouse = p.p.at;
     }
 
     /// What was said, the newest at the foot.
-    fn words(&mut self, p: &mut Pen, foot: f32, dt: f32) {
+    fn words(&mut self, p: &mut Pen, lang: Lang, foot: f32, dt: f32) {
         let ease = 1.0 - (-dt * 14.0).exp();
         let (mut up, mut rows) = (0.0, 0);
         let mut all = vec![];
@@ -277,7 +279,8 @@ impl Line {
                 continue;
             }
             let lead = lead(p, h);
-            let text = wrapped(p, &h.text, WRAP, lead);
+            let said = if h.name.is_empty() { lang.said(&h.text) } else { h.text.clone() };
+            let text = wrapped(p, &said, WRAP, lead);
             rows += text.len();
             if rows > SEEN_ROWS && self.log <= 0.0 {
                 h.life = h.life.min(h.t);

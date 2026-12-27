@@ -1,8 +1,9 @@
 //! What the game knows about itself, in words: where things come from, what they are for, and who
 //! lives where. Everything is worked out from the data files, so it never drifts from the rules.
+use super::lang::{COUNT, Lang};
 use crate::sim::db::{BiomeId, ItemId, ItemKind, Station, Tool, biome_def, db, item, item_def, tile_def};
 use crate::sim::world::PlaceKind;
-use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 /// Recipe and pack filters, in the order shown.
 pub const CATS: [&str; 12] = [
@@ -64,16 +65,16 @@ pub fn climate_name(c: u8) -> &'static str {
     crate::sim::clime::land_name(c)
 }
 
-fn station_name(s: Station) -> String {
+fn station_name(lang: Lang, s: Station) -> String {
     match s {
-        Station::Hand => "by hand".into(),
-        s => format!("at the {}", s.label()),
+        Station::Hand => lang.tr("by hand").into(),
+        s => lang.fill("at the {thing}", &[("thing", &lang.tr(s.label()))]),
     }
 }
 
 /// "4 Planks + 2 Wood".
-pub fn needs_text(needs: &[(ItemId, u32)]) -> String {
-    needs.iter().map(|(i, n)| format!("{n} {}", item_def(*i).label)).collect::<Vec<_>>().join(" + ")
+pub fn needs_text(lang: Lang, needs: &[(ItemId, u32)]) -> String {
+    needs.iter().map(|(i, n)| format!("{n} {}", lang.tr(&item_def(*i).label))).collect::<Vec<_>>().join(" + ")
 }
 
 /// How a tool class is described in a sentence.
@@ -91,7 +92,7 @@ fn ore_homes(t: u8) -> Vec<&'static str> {
     db().biomes.iter().filter(|b| b.ore_ids.iter().any(|o| o.0 == t)).map(|b| b.label.as_str()).collect()
 }
 
-fn build_sources(id: ItemId) -> Vec<String> {
+fn build_sources(lang: Lang, id: ItemId) -> Vec<String> {
     use crate::sim::db::item::{
         BARLEY, BOW_LARK, BURBOT, CHARM_LARK, CHARM_PLAIT, CHARM_REED, CRATE, EMBERLING, FALCHION_BRASS,
         GLOWFIN, MUDCAT, OLD_BOOT, OLD_MAP, PAPERLAMP, RIME_PIKE, SMELT, TROUT,
@@ -117,17 +118,18 @@ fn build_sources(id: ItemId) -> Vec<String> {
         } else if def.tool == Tool::Hand {
             "by hand, or with anything".to_string()
         } else if def.power(None).1 {
-            format!("{} is fastest. Bare hands work, slowly", tool_words(def.tool))
+            lang.fill("{tool} is fastest. Bare hands work, slowly", &[("tool", &tool_words(def.tool))])
         } else if def.tier > 0 {
-            format!("needs {} of tier {}+", tool_words(def.tool), def.tier)
+            lang.fill("needs {tool} of tier {tier}+", &[("tool", &tool_words(def.tool)), ("tier", &def.tier)])
         } else {
-            format!("needs {}", tool_words(def.tool))
+            lang.fill("needs {tool}", &[("tool", &tool_words(def.tool))])
         };
-        let mut s = format!("{}: {how}", def.label);
+        let mut s = format!("{}: {}", lang.tr(&def.label), lang.tr(&how));
         if def.ore {
             let homes = ore_homes(t as u8);
             if !homes.is_empty() {
-                let _ = write!(s, ". Found in {}", homes.join(", "));
+                s += ". ";
+                s += &lang.fill("Found in {lands}", &[("lands", &homes.join(", "))]);
             }
         }
         out.push(s);
@@ -141,11 +143,14 @@ fn build_sources(id: ItemId) -> Vec<String> {
         .take(4)
         .collect();
     if !mobs.is_empty() {
-        out.push(format!("Dropped by {}", mobs.join(", ")));
+        out.push(lang.fill("Dropped by {beasts}", &[("beasts", &mobs.join(", "))]));
     }
     // Made.
     if let Some(r) = d.recipes.iter().find(|r| r.out == id) {
-        out.push(format!("Made {}: {}", station_name(r.at), needs_text(&r.needs)));
+        out.push(lang.fill(
+            "Made {at}: {needs}",
+            &[("at", &station_name(lang, r.at)), ("needs", &(needs_text(lang, &r.needs)))],
+        ));
     }
     // Everything else comes from places the data does not describe.
     let extra = match id {
@@ -172,15 +177,16 @@ fn build_sources(id: ItemId) -> Vec<String> {
 }
 
 /// Every way to get an item, as short sentences.
-pub fn sources(id: ItemId) -> &'static [String] {
-    let all =
-        db().sources.get_or_init(|| (0..db().items.len()).map(|i| build_sources(i as ItemId)).collect());
+pub fn sources(lang: Lang, id: ItemId) -> &'static [String] {
+    static ALL: [OnceLock<Vec<Vec<String>>>; COUNT] = [const { OnceLock::new() }; COUNT];
+    let all = ALL[lang.index()]
+        .get_or_init(|| (0..db().items.len()).map(|i| build_sources(lang, i as ItemId)).collect());
     &all[id as usize]
 }
 
 /// The first, most useful way to get an item.
-pub fn first_source(id: ItemId) -> &'static str {
-    sources(id).first().map_or("", |s| s.as_str())
+pub fn first_source(lang: Lang, id: ItemId) -> &'static str {
+    sources(lang, id).first().map_or("", |s| s.as_str())
 }
 
 /// Recipes that use an item.
@@ -192,7 +198,7 @@ pub fn uses(id: ItemId) -> Vec<ItemId> {
 }
 
 /// What a tool is for, which materials it breaks well and which slowly.
-pub fn tool_lines(t: Tool, tier: u8) -> [String; 2] {
+pub fn tool_lines(lang: Lang, t: Tool, tier: u8) -> [String; 2] {
     let well = |want: Tool| -> String {
         let mut names: Vec<&str> = db()
             .tiles
@@ -208,15 +214,15 @@ pub fn tool_lines(t: Tool, tier: u8) -> [String; 2] {
     };
     match t {
         Tool::Pick => [
-            format!("For stone and ore: {}", well(Tool::Pick)),
+            lang.fill("For stone and ore: {things}", &[("things", &(well(Tool::Pick)))]),
             "Slow on earth. Poor on wood. Right-click digs background walls.".into(),
         ],
         Tool::Axe => [
-            format!("For trees and wooden things: {}", well(Tool::Axe)),
+            lang.fill("For trees and wooden things: {things}", &[("things", &(well(Tool::Axe)))]),
             "Slow on earth and sand. Useless on stone and ore.".into(),
         ],
         Tool::Shovel => [
-            format!("For earth, sand, snow and rubble: {}", well(Tool::Shovel)),
+            lang.fill("For earth, sand, snow and rubble: {things}", &[("things", &(well(Tool::Shovel)))]),
             "Slow on wood. Useless on stone and ore.".into(),
         ],
         Tool::Hand => [String::new(), String::new()],
@@ -224,7 +230,7 @@ pub fn tool_lines(t: Tool, tier: u8) -> [String; 2] {
 }
 
 /// The first material a tool is too weak for.
-pub fn too_weak_for(t: Tool, tier: u8) -> Option<String> {
+pub fn too_weak_for(lang: Lang, t: Tool, tier: u8) -> Option<String> {
     let next =
         db().tiles.iter().filter(|d| d.tool == t && d.tier > tier && d.hard >= 0.0).map(|d| d.tier).min()?;
     let names: Vec<&str> = db()
@@ -234,7 +240,7 @@ pub fn too_weak_for(t: Tool, tier: u8) -> Option<String> {
         .map(|d| d.label.as_str())
         .take(2)
         .collect();
-    Some(format!("Too weak for {} (tier {next})", names.join(" and ")))
+    Some(lang.fill("Too weak for {things} (tier {next})", &[("things", &names.join(", ")), ("next", &next)]))
 }
 
 pub fn biome_names(b: &[BiomeId]) -> String {
@@ -347,10 +353,14 @@ mod tests {
     #[test]
     fn every_item_says_where_it_comes_from() {
         for i in 0..db().items.len() {
-            assert!(!sources(i as ItemId).is_empty(), "{}", item_def(i as ItemId).name);
+            assert!(!sources(Lang::ENGLISH, i as ItemId).is_empty(), "{}", item_def(i as ItemId).name);
         }
-        assert!(sources(item::WOOD).iter().any(|s| s.contains("Tree")), "{:?}", sources(item::WOOD));
-        assert!(sources(item::PLANKS).iter().any(|s| s.contains("Wood")));
-        assert!(sources(item::COPPER_ORE).iter().any(|s| s.contains("pick")));
+        assert!(
+            sources(Lang::ENGLISH, item::WOOD).iter().any(|s| s.contains("Tree")),
+            "{:?}",
+            sources(Lang::ENGLISH, item::WOOD)
+        );
+        assert!(sources(Lang::ENGLISH, item::PLANKS).iter().any(|s| s.contains("Wood")));
+        assert!(sources(Lang::ENGLISH, item::COPPER_ORE).iter().any(|s| s.contains("pick")));
     }
 }

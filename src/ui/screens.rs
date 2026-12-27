@@ -371,10 +371,11 @@ impl Panels {
         });
         for l in m.chart.labels() {
             let a = to(vec2(l.x as f32, l.y as f32 - if l.country { 8.0 } else { 0.0 }));
-            let w = p.width(&l.text, 20.0);
+            let text = p.lang.said(&l.text);
+            let w = p.width(&text, 20.0);
             if i.inset(24.0).has(a) && a.x - w * 0.5 > i.x && a.x + w * 0.5 < i.x + i.w {
                 let c = if l.country { [255, 236, 190, 200] } else { [214, 204, 230, 150] };
-                p.centered(a.x, a.y - 10.0, 20.0, &l.text, c);
+                p.centered(a.x, a.y - 10.0, 20.0, &text, c);
             }
         }
         if more {
@@ -389,12 +390,13 @@ impl Panels {
             let big =
                 matches!(q.kind, PlaceKind::Seal | PlaceKind::LastSeal | PlaceKind::Hold | PlaceKind::Warren);
             place_icon(p, a, q.kind, if big { 2.0 } else { 1.5 });
-            let w = p.width(&q.name, 20.0) * 0.5;
+            let name = p.lang.said(&q.name);
+            let w = p.width(&name, 20.0) * 0.5;
             let room = a.y > i.y + 80.0 && a.y < i.y + i.h - 66.0 && a.x - w > i.x && a.x + w < i.x + i.w;
             if p.p.at.distance(a) < 12.0 {
                 hovered = Some(q);
             } else if room && (z > 2.4 || big && z > 1.4) {
-                p.centered(a.x, a.y + 10.0, 20.0, &q.name, [244, 234, 214, 220]);
+                p.centered(a.x, a.y + 10.0, 20.0, &name, [244, 234, 214, 220]);
             }
         }
         if let Some(q) = hovered {
@@ -421,10 +423,9 @@ impl Panels {
         p.fill(rect(i.x, i.y + i.h - 32.0, i.w, 32.0), th::a(th::PANEL, 215));
         let (omen, text) = g.world.omen.text();
         p.as_is(|p| p.text(f.x + 20.0, f.y + 12.0, 30.0, &g.world.name, GOLD));
-        p.text(f.x + 20.0, f.y + 44.0, 20.0, &format!("{omen}: {text}"), DIM);
+        p.text(f.x + 20.0, f.y + 44.0, 20.0, &format!("{}: {}", p.lang.tr(omen), p.lang.tr(text)), DIM);
         let record = p.lang.fill("Deepest so far: {depth} fathoms", &[("depth", &g.stats.max_depth)]);
         p.right(f.x + f.w - 20.0, f.y + 44.0, 20.0, &record, INK);
-        p.text(f.x + 16.0, f.y + f.h - 30.0, 20.0, "Drag to move. Scroll to zoom. Teal dots are Kin.", DIM);
         // Legend.
         let mut x = f.x + f.w - 16.0;
         for k in [
@@ -451,6 +452,8 @@ impl Panels {
             place_icon(p, vec2(x - 12.0, f.y + f.h - 19.0), k, 1.5);
             x -= 34.0;
         }
+        let how = p.clip("Drag to move. Scroll to zoom. Teal dots are Kin.", x - f.x - 26.0);
+        p.text(f.x + 16.0, f.y + f.h - 30.0, 20.0, &how, DIM);
     }
 }
 

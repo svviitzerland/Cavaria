@@ -1,5 +1,6 @@
 //! What life asks of the screen: a small prompt when a Kin wants something, a word about whom
 //! you could help or bring together, the fight with a big fish, and how someone's body is doing.
+use super::lang::Lang;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::say;
 use crate::gfx::acts::Life;
@@ -49,7 +50,7 @@ fn ask(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, taken: &mut Vec<Rect>) {
         _ => "Agree",
     };
     let keys = waiting || give && near;
-    let text = if waiting { say::rows(p, &format!("\"{}\"", a.line), 300.0) } else { vec![] };
+    let text = if waiting { say::rows(p, &format!("\"{}\"", p.lang.said(&a.line)), 300.0) } else { vec![] };
     let count = |t: &(ItemId, u32, u32)| format!("{}/{}", t.1, t.2);
     let icons = things.iter().map(|t| 28.0 + p.width(&count(t), 20.0) + 14.0).sum::<f32>() - 14.0;
     let foot = 34.0 + p.width(yes, 20.0) + if waiting { 60.0 + p.width("Not now", 20.0) } else { 0.0 };
@@ -102,7 +103,7 @@ fn ask(p: &mut Pen, g: &Game, cam: &Camera, win: Vec2, taken: &mut Vec<Rect>) {
 }
 
 /// What E would do for the people right here, besides talking.
-pub fn hint(g: &Game) -> Option<String> {
+pub fn hint(lang: Lang, g: &Game) -> Option<String> {
     let me = g.player.body.center();
     if g.asking_me().is_some() {
         // The prompt over their head says it.
@@ -114,11 +115,14 @@ pub fn hint(g: &Game) -> Option<String> {
             .iter()
             .find(|k| k.downed <= 0.0 && k.body.center().distance(me) < 2.8 && g.helps(k.id, s.id))
     {
-        return Some(format!("Give {} the {}", short(&k.name), item_def(s.id).label));
+        return Some(lang.fill(
+            "Give {name} the {thing}",
+            &[("name", &(short(&k.name))), ("thing", &lang.tr(&item_def(s.id).label))],
+        ));
     }
     let (a, b) = g.to_settle(me)?;
     let name = |id: u32| g.kin.iter().find(|k| k.id == id).map_or("", |k| short(&k.name));
-    Some(format!("Bring {} and {} together", name(a), name(b)))
+    Some(lang.fill("Bring {a_name} and {b_name} together", &[("a_name", &name(a)), ("b_name", &name(b))]))
 }
 
 /// A bar with a dark edge, thin enough to sit over the world.
@@ -184,7 +188,7 @@ fn catch(p: &mut Pen, c: &Catch, g: &Game, cam: &Camera, win: Vec2) {
     let Some(feet) = feet.filter(|_| a > 0) else { return };
     let at = cam.to_screen(feet - vec2(0.0, if c.size > 0 { 3.1 } else { 2.2 }), win) / p.s;
     let y = (at.y - 14.0 - c.plate() * 8.0).max(48.0);
-    let text = format!("{}, {}", item_def(c.it).label, kilos(c.kg));
+    let text = format!("{}, {}", p.lang.tr(&item_def(c.it).label), kilos(c.kg));
     p.centered(at.x, y, 20.0, &text, [250, 240, 214, a]);
     if c.best {
         p.centered(at.x, y - 22.0, 20.0, "The biggest yet", [GOLD[0], GOLD[1], GOLD[2], a]);
@@ -230,18 +234,21 @@ pub fn body(p: &mut Pen, g: &Game, k: &Kin, x: f32, mut y: f32, dw: f32) -> f32 
         };
         p.text(cx, y + 20.0, 20.0, grade(v), c);
         if p.hover(rect(cx, y, dw / 3.0 - 6.0, 42.0)) {
-            p.tip(format!("{n}: {} ({:.0})", grade(v), v * 100.0), GOLD);
+            p.tip(format!("{}: {} ({:.0})", p.lang.tr(n), p.lang.tr(grade(v)), v * 100.0), GOLD);
             p.tip(about, INK);
-            p.tip(format!("Training so far: {:.0}%", train[i] * 100.0), DIM);
+            p.tip(p.lang.fill("Training so far: {n}%", &[("n", &format!("{:.0}", train[i] * 100.0))]), DIM);
         }
     }
     y += 46.0;
     let ill = g.ill(k.id);
     let tired = g.tired(k);
     let line = match ill {
-        Some(q) => (format!("{}: {}", q.def().label, q.words()), if q.sev >= 45 { BAD } else { GOLD }),
+        Some(q) => (
+            format!("{}: {}", p.lang.tr(&q.def().label), p.lang.tr(q.words())),
+            if q.sev >= 45 { BAD } else { GOLD },
+        ),
         None if tired >= Tired::Weary => (tired.text().to_string(), GOLD),
-        None => (format!("{}, and well", tired.text()), GOOD),
+        None => (p.lang.fill("{tired}, and well", &[("tired", &tired.text())]), GOOD),
     };
     let t = p.clip(&line.0, dw);
     p.text(x, y, 20.0, &t, line.1);
@@ -251,7 +258,10 @@ pub fn body(p: &mut Pen, g: &Game, k: &Kin, x: f32, mut y: f32, dw: f32) -> f32 
         p.tip(q.def().label.clone(), GOLD);
         p.tip(q.def().text.clone(), INK);
         let c: Vec<&str> = q.def().cures.iter().map(|i| item_def(*i).label.as_str()).collect();
-        p.tip(format!("Helps: {}. Hold it and press E beside them.", c.join(", ")), TEAL);
+        p.tip(
+            p.lang.fill("Helps: {things}. Hold it and press E beside them.", &[("things", &c.join(", "))]),
+            TEAL,
+        );
     }
     y + 28.0
 }

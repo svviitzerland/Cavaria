@@ -555,7 +555,6 @@ pub struct Db {
     /// What follows from the tables and is worked out once: what items are worth (clans.rs).
     pub(super) values: OnceLock<Vec<u32>>,
     /// How to come by each item, in words (ui/lore.rs).
-    pub sources: OnceLock<Vec<Vec<String>>>,
     /// These tables as one side sends them to the other (pack.rs), and their mark.
     pub(super) packed: OnceLock<(Vec<u8>, u64)>,
 }
@@ -667,7 +666,6 @@ impl Db {
             biomes,
             strata: super::strata::load(),
             values: OnceLock::new(),
-            sources: OnceLock::new(),
             packed: OnceLock::new(),
         })
     }

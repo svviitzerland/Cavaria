@@ -471,13 +471,16 @@ impl Panels {
                 if let Some(r) = recipe_of(icon) {
                     let at = db().recipes[r].at;
                     p.tip(
-                        format!(
-                            "Make one {}",
-                            if at == Station::Hand {
-                                "by hand".into()
-                            } else {
-                                format!("at the {}", at.label())
-                            }
+                        p.lang.fill(
+                            "Make one {at}",
+                            &[(
+                                "at",
+                                &(if at == Station::Hand {
+                                    "by hand".into()
+                                } else {
+                                    p.lang.fill("at the {thing}", &[("thing", &at.label())])
+                                }),
+                            )],
                         ),
                         INK,
                     );
@@ -664,7 +667,13 @@ impl Panels {
                 );
             }
             if h {
-                p.tip(format!("Build a {} to open {} more", s.label(), ahead.len()), GOLD);
+                p.tip(
+                    p.lang.fill(
+                        "Build a {thing} to open {ahead} more",
+                        &[("thing", &p.lang.tr(s.label())), ("ahead", &ahead.len())],
+                    ),
+                    GOLD,
+                );
                 p.tip("Click to see what it takes.", DIM);
             }
             if click {
@@ -813,7 +822,7 @@ impl Panels {
             item_tip(p, g, rec.out);
         }
         let name = if known { item_def(rec.out).label.clone() } else { "???".into() };
-        let name = if rec.n > 1 && known { format!("{name} ×{}", rec.n) } else { name };
+        let name = if rec.n > 1 && known { format!("{} ×{}", p.lang.tr(&name), rec.n) } else { name };
         p.centered(cx, spot.y + spot.h + 4.0, 30.0, &name, rgba(if known { GOLD } else { DIM }, 255));
 
         // Ingredient slots, filled from the pack and the Stores.
@@ -855,7 +864,7 @@ impl Panels {
             );
             if p.hover(c) {
                 p.tip(if seen { item_def(*id).label.clone() } else { "Not found yet".into() }, GOLD);
-                for src in sources(*id).iter().take(3) {
+                for src in sources(p.lang, *id).iter().take(3) {
                     p.tip(format!("• {src}"), INK);
                 }
             }
@@ -864,7 +873,11 @@ impl Panels {
         // How many.
         let y = y + sw + 34.0;
         let most = can_times(g, r);
-        let opts = [("×1".to_string(), 0u8), ("×5".to_string(), 1), (format!("Max {most}"), 2)];
+        let opts = [
+            ("×1".to_string(), 0u8),
+            ("×5".to_string(), 1),
+            (p.lang.fill("Max {most}", &[("most", &most)]), 2),
+        ];
         let bw = 96.0;
         let bx = cx - f32::midpoint(3.0 * bw, 2.0 * 8.0);
         for (i, (l, q)) in opts.iter().enumerate() {
@@ -885,17 +898,17 @@ impl Panels {
         p.fill(rect(b.x, b.y + b.h - 5.0, b.w, 5.0), [0, 0, 0, 70]);
         p.border(b, 2.0, if ok { [255, 240, 200, 255] } else { [96, 78, 60, 255] });
         let label = if busy {
-            format!("{}…", st.verb)
+            format!("{}…", p.lang.tr_in(st.verb, "make"))
         } else if !known {
             "Not found yet".into()
         } else if !near {
-            format!("Go to a {}", s.label())
+            p.lang.fill("Go to a {thing}", &[("thing", &p.lang.tr(s.label()))])
         } else if !g.can_craft(r) {
             "Missing parts".into()
         } else if times > 1 {
-            format!("{} ×{times}", st.verb)
+            format!("{} ×{times}", p.lang.tr_in(st.verb, "make"))
         } else {
-            st.verb.to_string()
+            p.lang.tr_in(st.verb, "make").to_string()
         };
         let lc = if busy {
             rgba(INK, 255)

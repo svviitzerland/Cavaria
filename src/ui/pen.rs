@@ -430,6 +430,21 @@ impl<'a> Pen<'a> {
         let w = self.width(t, pt);
         self.text_a(x - w * 0.5, y, pt, t, c);
     }
+    /// The size at which a label fits a width. Other languages have longer words.
+    pub fn fit(&self, t: &str, pt: f32, w: f32) -> f32 {
+        let wide = self.width(t, pt);
+        if wide <= w { pt } else { (pt * w / wide).floor().max(12.0) }
+    }
+    /// In the middle and no wider than `w`, on the line that a text of size 20 stands on.
+    pub fn centered_in(&mut self, x: f32, y: f32, w: f32, t: &str, c: [u8; 4]) {
+        let pt = self.fit(t, 20.0, w);
+        self.centered(x, y + (20.0 - pt) * 0.5, pt, t, c);
+    }
+    /// From the left and no wider than `w`.
+    pub fn text_in(&mut self, x: f32, y: f32, w: f32, t: &str, c: Rgb) {
+        let pt = self.fit(t, 20.0, w);
+        self.text(x, y + (20.0 - pt) * 0.5, pt, t, c);
+    }
     pub fn right(&mut self, x: f32, y: f32, pt: f32, t: &str, c: Rgb) {
         let w = self.width(t, pt);
         self.text(x - w, y, pt, t, c);
@@ -497,7 +512,7 @@ impl<'a> Pen<'a> {
         };
         self.raised(r, face, if on && h { Some(GOLD) } else { None });
         let col = if on { INK } else { FAINT };
-        self.centered(r.x + r.w * 0.5, r.y + r.h * 0.5 - 11.0, 20.0, label, a(col, 255));
+        self.centered_in(r.x + r.w * 0.5, r.y + r.h * 0.5 - 11.0, r.w - 10.0, label, a(col, 255));
         c && on
     }
     /// The main action of a panel: a gold button with dark letters.
@@ -508,7 +523,7 @@ impl<'a> Pen<'a> {
         let (h, c) = self.hit(r);
         let face = if h { [236, 180, 92] } else { th::FACE_GOLD };
         self.raised(r, face, None);
-        let pt = if r.h >= 44.0 { 30.0 } else { 20.0 };
+        let pt = self.fit(label, if r.h >= 44.0 { 30.0 } else { 20.0 }, r.w - 12.0);
         let w = self.width(label, pt);
         self.text_plain(r.x + (r.w - w) * 0.5, r.y + (r.h - pt * 1.1) * 0.5, pt, label, a(th::ON_GOLD, 255));
         c
@@ -761,7 +776,7 @@ impl<'a> Pen<'a> {
         self.solid(r, bg);
         self.border(r, 2.0, a(if on { GOLD } else { th::LINE }, 255));
         let col = if on || h { INK } else { DIM };
-        self.centered(r.x + r.w * 0.5, r.y + (r.h - 22.0) * 0.5, 20.0, label, a(col, 255));
+        self.centered_in(r.x + r.w * 0.5, r.y + (r.h - 22.0) * 0.5, r.w - 8.0, label, a(col, 255));
         c
     }
     /// A tab along the top of the panels: its name, and its key in a faint letter.
