@@ -222,7 +222,10 @@ impl Panels {
         p.text(f.x + 30.0 + tw, f.y + 22.0, 20.0, &g.kin.len().to_string(), DIM);
         p.divider(f.x + 16.0, f.y + 58.0, f.w - 32.0);
         let n = g.ext.wanderers.len();
-        let tabs = ["Colony".to_string(), if n > 0 { format!("Newcomers  {n}") } else { "Newcomers".into() }];
+        let tabs = [
+            "Colony".to_string(),
+            if n > 0 { p.lang.fill("Newcomers  {n}", &[("n", &n)]) } else { "Newcomers".into() },
+        ];
         for (i, t) in tabs.iter().enumerate() {
             if p.chip(
                 rect(f.x + 120.0 + i as f32 * 158.0, f.y + 14.0, 150.0, 34.0),
@@ -482,7 +485,9 @@ impl Panels {
         }
         let held = g.player.held();
         let label = match held {
-            Some(s) => format!("Give {}", crate::sim::db::item_def(s.id).label),
+            Some(s) => {
+                p.lang.fill("Give {thing}", &[("thing", &p.lang.tr(&crate::sim::db::item_def(s.id).label))])
+            }
             None => "Give".to_string(),
         };
         let gb = rect(x + 164.0, y + 4.0, dw - 164.0, 36.0);
@@ -507,12 +512,12 @@ impl Panels {
         let things: Vec<String> = pack
             .chain(&k.carry)
             .map(|s| {
-                let l = &crate::sim::db::item_def(s.id).label;
-                if s.n > 1 { format!("{} {l}", s.n) } else { l.clone() }
+                let l = p.lang.tr(&crate::sim::db::item_def(s.id).label);
+                if s.n > 1 { format!("{} {l}", s.n) } else { l.to_string() }
             })
             .collect();
         if !things.is_empty() {
-            let t = p.clip(&format!("Pack: {}", things.join(", ")), dw);
+            let t = p.clip(&p.lang.fill("Pack: {things}", &[("things", &things.join(", "))]), dw);
             p.text(x, y, 20.0, &t, DIM);
             y += 24.0;
         }

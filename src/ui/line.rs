@@ -261,7 +261,7 @@ impl Line {
                 top -= FIT * (OFFERED + 1) as f32 + 14.0;
             }
         }
-        self.words(p, top, dt);
+        p.as_is(|p| self.words(p, top, dt));
         self.mouse = p.p.at;
     }
 
@@ -335,6 +335,8 @@ impl Line {
         if all.is_empty() {
             p.text(x + 6.0, y, 20.0, "Say something, or type / for commands", FAINT);
         }
+        // What is typed is never translated, nor measured as if it were.
+        let lang = std::mem::take(&mut p.lang);
         // A long line slides, so that one always sees where one types.
         let wide = |p: &Pen, a: usize, b: usize| p.width(&all[a..b].iter().collect::<String>(), 20.0);
         self.from = self.from.min(self.caret);
@@ -372,6 +374,7 @@ impl Line {
             let near = |i: &usize| (wide(p, self.from, *i) - off).abs();
             self.caret = (self.from..=to).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(to);
         }
+        p.lang = lang;
     }
 
     /// What fits, one short line each, and what is wrong.

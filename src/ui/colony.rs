@@ -21,7 +21,8 @@ impl Panels {
         let r = &g.ext.renown;
         let lw = w * 0.5 - 30.0;
         let lx = f.x + 20.0;
-        let tw = p.text(lx + 2.0, f.y + 14.0, 30.0, &format!("Renown {}", r.level), GOLD);
+        let tw =
+            p.text(lx + 2.0, f.y + 14.0, 30.0, &p.lang.fill("Renown {level}", &[("level", &r.level)]), GOLD);
         let (from, to) = renown_span(g);
         let bar = rect(lx + tw + 18.0, f.y + 26.0, lw - tw - 120.0, 14.0);
         let k = if to > from { r.points.saturating_sub(from) as f32 / (to - from) as f32 } else { 1.0 };
@@ -108,7 +109,7 @@ impl Panels {
         let more: u32 = r.chains.iter().map(|c| c.1).sum();
         let line = format!("{} goals reached. There are always more.", r.done.len() as u32 + more);
         p.text(lx, f.y + f.h - 34.0, 20.0, &line, DIM);
-        let record = format!("Deepest so far: {} fathoms", g.stats.max_depth.max(0));
+        let record = p.lang.fill("Deepest so far: {depth} fathoms", &[("depth", &g.stats.max_depth.max(0))]);
         p.right(lx + lw, f.y + f.h - 34.0, 20.0, &record, TEAL);
 
         // The right half: rooms, perks taken, or what the Kin are planning.
@@ -125,7 +126,8 @@ impl Panels {
             1 => self.perks(p, g, v),
             2 => plans(p, g, v, out),
             _ => {
-                let homes = format!("{} homes · {} beds", g.homes(), g.beds());
+                let homes =
+                    p.lang.fill("{homes} homes · {beds} beds", &[("homes", &g.homes()), ("beds", &g.beds())]);
                 p.right(f.x + f.w - 22.0, f.y + 22.0, 20.0, &homes, DIM);
                 self.rooms(p, g, v);
             }

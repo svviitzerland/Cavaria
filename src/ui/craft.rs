@@ -278,7 +278,13 @@ impl Panels {
         let s = next_step(g);
         p.card(r);
         p.solid(rect(r.x, r.y, 4.0, r.h), GOLD);
-        p.text(r.x + 16.0, r.y + 8.0, 20.0, &format!("Next step · {} of {STEPS}", s.n), DIM);
+        p.text(
+            r.x + 16.0,
+            r.y + 8.0,
+            20.0,
+            &p.lang.fill("Next step · {n} of {all}", &[("n", &s.n), ("all", &STEPS)]),
+            DIM,
+        );
         p.sprite(p.at.items[s.icon as usize], rect(r.x + 16.0, r.y + 34.0, 32.0, 32.0), Look::default());
         p.text(r.x + 58.0, r.y + 30.0, 30.0, s.title, GOLD);
         let y = p.para(r.x + 58.0, r.y + 64.0, r.w - 74.0, s.body, INK);
@@ -437,7 +443,7 @@ impl Panels {
         let (line, col) = if near {
             ("Open".to_string(), GOOD)
         } else if have {
-            (format!("{n} recipes"), DIM)
+            (p.lang.fill("{n} recipes", &[("n", &n)]), DIM)
         } else {
             (String::new(), DIM)
         };
@@ -712,7 +718,7 @@ impl Panels {
             } else {
                 p.tip("Not found yet", GOLD);
                 let find: Vec<&str> = rec.needs.iter().map(|(i, _)| item_def(*i).label.as_str()).collect();
-                p.tip(format!("Find: {}", find.join(", ")), INK);
+                p.tip(p.lang.fill("Find: {things}", &[("things", &p.lang.list(find))]), INK);
             }
         }
         if click {

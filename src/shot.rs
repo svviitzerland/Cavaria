@@ -101,7 +101,8 @@ impl Studio {
 
 /// A client for pictures and measurements: it saves nothing, makes no sound and waits for the painter.
 fn quiet_client() -> Client {
-    let mut c = Client::new(Audio::recorder(), Settings::default());
+    let lang = std::env::var("CAVARIA_LANG").unwrap_or_default();
+    let mut c = Client::new(Audio::recorder(), Settings { lang, ..Settings::default() });
     c.save_enabled = false;
     c.frame.far.patient = true;
     c.state.glimpses.patient = true;
@@ -1251,7 +1252,7 @@ fn sample_slots(full: bool) -> Vec<Option<SlotInfo>> {
         let land = crate::sim::worldgen::preview(seed);
         Some(SlotInfo {
             name: land.name.clone(),
-            detail: SlotInfo::line(day, kin, seals, day == 3),
+            detail: SlotInfo::line(crate::ui::lang::Lang::ENGLISH, day, kin, seals, day == 3),
             broken: false,
             land: Some(land),
             date: day - 1,

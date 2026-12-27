@@ -4,6 +4,7 @@ use crate::gfx::renderer::{Batch, Look};
 use crate::sim::db::ItemId;
 use glam::{Vec2, vec2};
 
+use super::lang::Lang;
 use super::theme as th;
 use super::theme::a;
 pub use super::theme::{BAD, DIM, FAINT, GOLD, GOOD, INK, Rgb, TEAL, WARN};
@@ -266,6 +267,8 @@ pub struct Pen<'a> {
     pub typed: f32,
     /// What the colony has tempered, and how far, for the marks on slots.
     pub keen: Vec<(ItemId, u32)>,
+    /// What every text is drawn in.
+    pub lang: Lang,
 }
 
 impl<'a> Pen<'a> {
@@ -284,6 +287,7 @@ impl<'a> Pen<'a> {
             clicked: None,
             typed: -9.0,
             keen: vec![],
+            lang: Lang::ENGLISH,
         }
     }
     pub fn scale_for(win: Vec2) -> f32 {
@@ -379,7 +383,15 @@ impl<'a> Pen<'a> {
         }
         best
     }
+    /// Draws what people wrote or are called: that is never translated.
+    pub fn as_is<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let lang = std::mem::take(&mut self.lang);
+        let out = f(self);
+        self.lang = lang;
+        out
+    }
     pub fn width(&self, t: &str, pt: f32) -> f32 {
+        let t = self.lang.tr(t);
         let (i, k) = self.font(pt);
         let f = &self.at.fonts[i];
         t.chars().filter_map(|c| f.glyphs.get(&c).or(f.glyphs.get(&'?'))).map(|g| g.adv).sum::<f32>() * k
@@ -390,6 +402,7 @@ impl<'a> Pen<'a> {
         self.text_a(x, y, pt, t, [c[0], c[1], c[2], 255])
     }
     pub fn text_a(&mut self, x: f32, y: f32, pt: f32, t: &str, c: [u8; 4]) -> f32 {
+        let t = self.lang.tr(t);
         let at = self.at;
         let (i, k) = self.font(pt);
         let f = &at.fonts[i];
@@ -422,6 +435,7 @@ impl<'a> Pen<'a> {
         self.text(x - w, y, pt, t, c);
     }
     pub fn wrap(&self, t: &str, w: f32, pt: f32) -> Vec<String> {
+        let t = self.lang.tr(t);
         let mut out = vec![];
         for para in t.split('\n') {
             let mut line = String::new();
@@ -440,13 +454,14 @@ impl<'a> Pen<'a> {
     /// Wrapped text; returns the y below it.
     pub fn para(&mut self, x: f32, mut y: f32, w: f32, t: &str, c: Rgb) -> f32 {
         for l in self.wrap(t, w, 20.0) {
-            self.text(x, y, 20.0, &l, c);
+            self.as_is(|p| p.text(x, y, 20.0, &l, c));
             y += 20.0;
         }
         y
     }
     /// Shortens text to fit a width.
     pub fn clip(&self, t: &str, w: f32) -> String {
+        let t = self.lang.tr(t);
         if self.width(t, 20.0) <= w {
             return t.to_string();
         }
@@ -610,14 +625,16 @@ impl<'a> Pen<'a> {
         let room = r.w - pad * 2.0 - 4.0;
         // Long text scrolls so the end, where the caret is, stays in view.
         let mut shown = text.to_string();
-        while self.width(&shown, pt) > room && !shown.is_empty() {
-            shown.remove(0);
-        }
+        self.as_is(|p| {
+            while p.width(&shown, pt) > room && !shown.is_empty() {
+                shown.remove(0);
+            }
+        });
         let w = if text.is_empty() {
             self.text(r.x + pad + 4.0, ty, pt, hint, FAINT);
             0.0
         } else {
-            self.text(r.x + pad, ty, pt, &shown, INK)
+            self.as_is(|p| p.text(r.x + pad, ty, pt, &shown, INK))
         };
         if *focus && (self.time - self.typed).rem_euclid(1.0) < 0.6 {
             self.solid(rect(r.x + pad + 1.0 + w, ty + line * 0.08, 2.0, line * 0.9), GOLD);
@@ -695,6 +712,7 @@ impl<'a> Pen<'a> {
     }
     /// Text without the drop shadow.
     pub fn text_plain(&mut self, x: f32, y: f32, pt: f32, t: &str, c: [u8; 4]) {
+        let t = self.lang.tr(t);
         let at = self.at;
         let (i, k) = self.font(pt);
         let f = &at.fonts[i];
@@ -888,7 +906,7 @@ impl<'a> Pen<'a> {
         self.solid(r.inset(1.0), th::RIM);
         self.fill(r.inset(2.0), a([30, 23, 18], 250));
         for (i, (l, c)) in lines.iter().enumerate() {
-            self.text(x + 10.0, y + 7.0 + i as f32 * 20.0, 20.0, l, *c);
+            self.as_is(|p| p.text(x + 10.0, y + 7.0 + i as f32 * 20.0, 20.0, l, *c));
         }
     }
 }
