@@ -1286,7 +1286,10 @@ impl Game {
         let id = self.kin[i].id;
         let soil = self.ext.brain.soil.clone();
         for p in soil.into_iter().map(|p| (p.0, p.1 - 1)) {
-            if self.taken(i, p) || self.skipped(p) || !self.can_place(item::SAPLING, p.0, p.1, false) {
+            // Not where a room goes up: a tree in the doorway kept its door out for good.
+            let built = self.ext.mind.site.as_ref().is_some_and(|s| s.covers(p));
+            if built || self.taken(i, p) || self.skipped(p) || !self.can_place(item::SAPLING, p.0, p.1, false)
+            {
                 continue;
             }
             match self.route_beside(from, p, 4000) {

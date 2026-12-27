@@ -715,6 +715,10 @@ impl Game {
             }
             return;
         };
+        // Nobody goes to the mine before there is a pick, so nobody would find out there that one is missing.
+        if self.best_owned(Tool::Pick).is_none() {
+            self.ext.brain.wanted[Tool::Pick as usize] = (self.tick, 0);
+        }
         // One begun long ago and far away is given up, marks and all.
         let hx = self.world.hearth.0;
         if (m.at.0 - hx).abs() > FAR_OUT {

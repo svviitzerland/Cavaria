@@ -115,7 +115,7 @@ fn shift(seed: u64, n: usize) -> Shift {
             let (x, y) = k.tile();
             if k.arrived() && matches!(k.task, Task::Dig(_)) {
                 s.work += 1;
-                s.air += u32::from(path::bare(&g.world, x, y));
+                s.air += u32::from(!path::rests(&g.world, x, y, true));
             }
             let away = marked.iter().all(|p| (p.0 - x).abs().max((p.1 - y).abs()) > 8);
             if away && left > n {

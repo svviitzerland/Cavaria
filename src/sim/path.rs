@@ -1,4 +1,4 @@
-//! A* for the Kin. They are small (one tile) and climb anything with a wall behind or beside it.
+//! A* for the Kin. They are small (one tile) and climb anything with rock beside it.
 use super::db::{tile, tile_def};
 use super::world::World;
 use std::cell::Cell;
@@ -42,26 +42,22 @@ pub fn open(w: &World, x: i32, y: i32) -> bool {
 pub fn footing(w: &World, x: i32, y: i32) -> bool {
     holds(w, x, y) || w.solid(x - 1, y + 1) || w.solid(x + 1, y + 1)
 }
-/// Held without leaning on a corner: ground, a platform, rock beside, a back wall, a ladder or
-/// deep water.
+/// Can a climber pass here? As `footing`, and in a cave a corner overhead counts too, with the wall
+/// behind to brace against: the way up goes round every lump that sticks out of its side. Nobody
+/// stops there.
+pub fn grips(w: &World, x: i32, y: i32) -> bool {
+    footing(w, x, y) || w.wall(x, y) != 0 && (w.solid(x - 1, y - 1) || w.solid(x + 1, y - 1))
+}
+/// Held without leaning on a corner: ground, a platform, rock beside, a ladder or deep water. The
+/// wall behind a cave or a hall holds nobody: climbing that looks like walking on air.
 pub fn holds(w: &World, x: i32, y: i32) -> bool {
     w.solid(x, y + 1)
         || w.solid(x - 1, y)
         || w.solid(x + 1, y)
-        || w.wall(x, y) != 0
         || deep_water(w, x, y)
         || tile_def(w.get(x, y)).climb
         || tile_def(w.get(x, y + 1)).platform
         || tile_def(w.get(x, y)).platform
-}
-/// Nothing to hold on to but the wall behind: that can be climbed, but in the middle of a cave or a
-/// hall it looks like floating.
-pub fn bare(w: &World, x: i32, y: i32) -> bool {
-    w.wall(x, y) != 0
-        && !rests(w, x, y, false)
-        && !w.solid(x - 1, y)
-        && !w.solid(x + 1, y)
-        && !tile_def(w.get(x, y)).climb
 }
 /// Water deep enough to float in. Lava holds nobody up: it only burns.
 pub fn deep_water(w: &World, x: i32, y: i32) -> bool {
@@ -95,7 +91,11 @@ pub fn step_ok(w: &World, a: P, b: P) -> bool {
     if dy != 0 && a.0 != b.0 && !(open(w, b.0, a.1) && open(w, a.0, b.1)) {
         return false;
     }
-    !(dy == 0 && !holds(w, a.0, a.1) && !holds(w, b.0, b.1) || dy < 0 && !footing(w, b.0, b.1))
+    // Whoever falls goes straight down.
+    if (b.0 - a.0, dy) != (0, 1) && !grips(w, a.0, a.1) {
+        return false;
+    }
+    !(dy == 0 && !holds(w, a.0, a.1) && !holds(w, b.0, b.1) || dy < 0 && !grips(w, b.0, b.1))
 }
 /// The same way walked the other way round. What was a hop up onto a ledge is a step out and then
 /// down. Whether every step holds is still to be checked with `step_ok`.
@@ -121,18 +121,16 @@ pub fn returns(w: &World, a: P, b: P) -> bool {
 const KNOWN: u8 = 1;
 const OPEN: u8 = 2;
 const HOLDS: u8 = 4;
-const FOOTING: u8 = 8;
+const GRIPS: u8 = 8;
 const FLOOR: u8 = 16;
-const BARE: u8 = 32;
 fn facts(w: &World, (x, y): P) -> u8 {
     let bit = |on: bool, b: u8| if on { b } else { 0 };
     let holds = holds(w, x, y);
     KNOWN
         | bit(open(w, x, y), OPEN)
         | bit(holds, HOLDS)
-        | bit(holds || w.solid(x - 1, y + 1) || w.solid(x + 1, y + 1), FOOTING)
+        | bit(holds || grips(w, x, y), GRIPS)
         | bit(floor(w, x, y), FLOOR)
-        | bit(bare(w, x, y), BARE)
 }
 /// The land as one search sees it. Every tile is asked about a dozen times by its neighbours, and
 /// in the open air each time again all the way down, so what was seen is kept: one square of land
@@ -162,8 +160,8 @@ impl Sight<'_> {
     fn holds(&self, x: i32, y: i32) -> bool {
         self.look((x, y)) & HOLDS != 0
     }
-    fn footing(&self, x: i32, y: i32) -> bool {
-        self.look((x, y)) & FOOTING != 0
+    fn grips(&self, x: i32, y: i32) -> bool {
+        self.look((x, y)) & GRIPS != 0
     }
     /// Room given to creatures: the closer, the dearer.
     fn dread(&self, q: P) -> i32 {
@@ -173,7 +171,7 @@ impl Sight<'_> {
     /// Free-fall tiles below `q` before something can be held. Short drops are fine; long ones are
     /// how people break legs, so routes avoid them when there is a wall to climb down instead.
     fn drop_below(&self, q: P) -> i32 {
-        (0..12).take_while(|d| self.look((q.0, q.1 + d)) & (OPEN | FOOTING) == OPEN).count() as i32
+        (0..12).take_while(|d| self.look((q.0, q.1 + d)) & (OPEN | GRIPS) == OPEN).count() as i32
     }
 }
 /// Jumps from a floor over a gap of one to three tiles, landing up to one higher or two lower.
@@ -214,8 +212,7 @@ pub fn rests(w: &World, x: i32, y: i32, awake: bool) -> bool {
         || tile_def(w.get(x, y + 1)).platform
         || tile_def(w.get(x, y)).platform
         || deep_water(w, x, y)
-        || awake
-            && (tile_def(w.get(x, y)).climb || w.solid(x - 1, y) || w.solid(x + 1, y) || w.wall(x, y) != 0)
+        || awake && (tile_def(w.get(x, y)).climb || w.solid(x - 1, y) || w.solid(x + 1, y))
 }
 
 /// Whether someone can stand here idle: ground, a platform or a ladder, never a bare wall.
@@ -333,7 +330,7 @@ pub fn reach(w: &World, from: P, max: usize) -> usize {
 /// out where the Kin can get to (reach.rs).
 pub fn steps(w: &World, p: P, out: &mut Vec<P>) {
     out.clear();
-    let held = footing(w, p.0, p.1);
+    let held = grips(w, p.0, p.1);
     let firm = holds(w, p.0, p.1);
     let mut leaps = vec![];
     jumps(w, &|q| facts(w, q), p, &mut leaps);
@@ -352,7 +349,7 @@ pub fn steps(w: &World, p: P, out: &mut Vec<P>) {
         if dx != 0 && dy != 0 && !(open(w, p.0 + dx, p.1) && open(w, p.0, p.1 + dy)) {
             continue;
         }
-        if !held && dy != 1 || dy < 0 && !footing(w, q.0, q.1) {
+        if !held && (dx, dy) != (0, 1) || dy < 0 && !grips(w, q.0, q.1) {
             continue;
         }
         if !firm && dy == 0 && !holds(w, q.0, q.1) {
@@ -415,7 +412,7 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             break;
         }
         let g = best[&p].0;
-        let held = laid.is_some() || sight.footing(p.0, p.1);
+        let held = laid.is_some() || sight.grips(p.0, p.1);
         let firm = laid.is_some() || sight.holds(p.0, p.1);
         // Hops first: over a gap, or up onto a one-tile ledge without climbing its face.
         leaps.clear();
@@ -455,8 +452,7 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             for (dx, dy) in [(1, 0), (-1, 0), (0, -1)] {
                 let q = (p.0 + dx, p.1 + dy);
                 let b = (q.0, q.1 + 1);
-                if !sight.open(q.0, q.1) || w.get(q.0, q.1) == tile::DOOR || sight.footing(q.0, q.1) && dy < 0
-                {
+                if !sight.open(q.0, q.1) || w.get(q.0, q.1) == tile::DOOR || sight.grips(q.0, q.1) && dy < 0 {
                     continue;
                 }
                 if dy == 0 && sight.holds(q.0, q.1) {
@@ -494,14 +490,11 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             }
             // A block is dug out only where there is something to hold once it is gone: never
             // the floor over a drop, so digging down goes a step at a time.
-            if extra > 0
-                && !w.solid(q.0, q.1 + 1)
-                && (dy > 0 || !w.solid(q.0 + dx, q.1) && w.wall(q.0, q.1) == 0)
-            {
+            if extra > 0 && !w.solid(q.0, q.1 + 1) && (dy > 0 || !w.solid(q.0 + dx, q.1)) {
                 continue;
             }
-            // Without footing you only go down.
-            if !held && dy != 1 || dy < 0 && !sight.footing(q.0, q.1) {
+            // Without footing you only go down, and straight: nobody glides.
+            if !held && (dx, dy) != (0, 1) || dy < 0 && !sight.grips(q.0, q.1) {
                 continue;
             }
             // From a platform still to be laid it is a step back up as well, if there is a hold.
@@ -517,12 +510,8 @@ pub fn route(w: &World, from: P, toward: P, rules: &Rules, goal: impl Fn(P, bool
             if dy < 0 || !floor && dy == 0 {
                 cost += 12; // climbing is slower than walking
             }
-            // Along the floor or up beside the rock where there is a choice.
-            if sight.look(q) & BARE != 0 {
-                cost += 20;
-            }
             // Stepping off an edge into a long fall.
-            if dy >= 0 && held && !sight.footing(q.0, q.1) {
+            if dy >= 0 && held && !sight.grips(q.0, q.1) {
                 let fall = sight.drop_below(q);
                 if fall > 5 {
                     cost += (fall - 5) * 80;
@@ -570,7 +559,7 @@ mod tests {
             for (x, y) in (hy - 40..hy + 60).flat_map(|y| (hx - 100..hx + 100).map(move |x| (x, y))) {
                 assert_eq!(sight.open(x, y), open(w, x, y));
                 assert_eq!(sight.holds(x, y), holds(w, x, y));
-                assert_eq!(sight.footing(x, y), footing(w, x, y));
+                assert_eq!(sight.grips(x, y), grips(w, x, y));
                 assert_eq!(sight.look((x, y)) & FLOOR != 0, floor(w, x, y));
                 assert_eq!(sight.at((x, y)).1 > 0, (x - hx).abs().max((y - hy).abs()) < AVOID_R);
             }

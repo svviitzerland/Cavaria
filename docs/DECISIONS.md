@@ -10,7 +10,7 @@ What the game does and why. Numbers come from the tests and benches named beside
 | 4 | Art is painted by code | Coherent style and no licence risk |
 | 5 | Physical sounds are real CC0/CC-BY recordings, synth only for magic | Earth must sound like earth |
 | 6 | Player has no hunger, tools have no durability | Both are commonly called chores |
-| 7 | Kin can climb any wall | Removes the main cause of stuck colonists |
+| 7 | Kin climb any rock beside them, not the wall behind (see 0.2.4) | Removes the main cause of stuck colonists, and nobody walks on air |
 | 8 | Stations are single-tile objects with larger sprites | Much simpler placement, saving and pathing |
 | 9 | Panels pause the world, planning does not | Reading recipes should not be punished; marking work is part of play |
 | 10 | Interface scales in half steps, world in whole steps | Keeps the pixel font and art crisp |
@@ -447,3 +447,12 @@ README and site pictures are staged scenes, `cavaria shot show:<name>` in `src/s
 - **Names of people and places stay.** They are made up when a world begins and are part of its save.
 - **A second font for Cyrillic.** Jersey 10 has only Latin letters. Handjet is as narrow and also made of dots, so it lends the Cyrillic ones, at weight 600 to look as heavy.
 - **What people write is left alone.** Chat, typed text and names of players and worlds are drawn as they are (`Pen::as_is`).
+
+## Kin on their feet (0.2.4)
+
+- **The wall behind a cave holds nobody.** It counted as a hold, so in a wide cave the Kin walked through the middle of the air. A price on it did not stop them where the way round was long. Now they climb rock beside them, ladders and platforms, as the player does, and lay platforms where that is not enough. Whoever falls goes straight down. Over sixteen test histories of twelve days the colonies grow and build as before (idle 12% of the day, 11% before).
+- **In a cave they climb round a lump overhead**, with the wall behind to brace against. Without that every bump in the side of a cave shut them out, and they saw a third of the land. Nobody stops there, and under the open sky it does not count.
+- **What nobody can get at holds up nothing.** A player's mark open only to a sealed pocket stopped the mines and outings of the Kin for good.
+- **A mine asks for a pick.** Nobody walks there without one, so nobody noticed that it was missing.
+- **A marked spot two up is in reach from the floor.** They used to hang on the wall behind to set the upper rows of a house.
+- **No tree where a room goes up.** A sapling in a doorway kept the door out, and the house was given up.

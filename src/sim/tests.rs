@@ -988,6 +988,43 @@ fn kin_jump_gaps_instead_of_climbing_through_them() {
     }
 }
 
+/// The wall behind a cave holds nobody: they go down one side of a wide pit and up the other.
+#[test]
+fn kin_do_not_walk_on_air_in_front_of_a_back_wall() {
+    use super::path;
+    let mut g = Game::new(7);
+    alone(&mut g, &[0]);
+    let (x, y) = room(&mut g, 30, -30, 20);
+    for c in 6..14 {
+        for d in 1..=5 {
+            g.world.set(x + c, y + d, tile::AIR);
+        }
+        g.world.set(x + c, y + 6, tile::STONE);
+    }
+    for d in 1..=6 {
+        g.world.set(x + 5, y + d, tile::STONE);
+        g.world.set(x + 14, y + d, tile::STONE);
+    }
+    for tx in x..x + 20 {
+        for ty in y - 3..=y + 6 {
+            g.world.put_wall(tx, ty, tile::STONE);
+        }
+    }
+    let r = path::find(&g.world, (x + 3, y), (x + 16, y), 4000, |p| p == (x + 16, y)).unwrap();
+    assert!(r.iter().any(|p| p.1 == y + 5), "straight across the pit: {r:?}");
+    // Held at every step, or dropping straight down.
+    let held = |p: path::P| path::grips(&g.world, p.0, p.1);
+    let sound = r.windows(2).all(|s| held(s[0]) || s[1] == (s[0].0, s[0].1 + 1));
+    assert!(sound, "over nothing: {r:?}");
+    stand(&mut g, 0, x + 3, y);
+    walk_to(&mut g, 0, (x + 16, y), 12.0);
+    assert_eq!(g.kin[0].tile(), (x + 16, y), "did not get across: {}", g.kin[0].thought);
+    // Put in the middle of it, they drop to the floor.
+    stand(&mut g, 0, x + 10, y);
+    run(&mut g, 1.0, &Input::default());
+    assert!(g.kin[0].body.pos.y > (y + 5) as f32, "hangs at {:?}", g.kin[0].tile());
+}
+
 #[test]
 fn kin_step_up_a_ledge_and_climb_out_of_a_pit() {
     let mut g = Game::new(7);
@@ -1367,6 +1404,10 @@ fn kin_dig_through_to_coal_they_can_see_behind_the_rock() {
         g.world.set(tx, y, tile::AIR);
         g.world.set(tx, y - 1, tile::AIR);
     }
+    // A ladder up to the hill, so that they are not shut in and dig for the coal, not for a way out.
+    for ty in g.world.surface_at(x)..=y {
+        g.world.set(x, ty, tile::LADDER);
+    }
     g.world.set(x + 9, y, tile::TORCH);
     g.world.set(x + 13, y, tile::COAL);
     stand(&mut g, 0, x + 4, y);
@@ -1376,15 +1417,16 @@ fn kin_dig_through_to_coal_they_can_see_behind_the_rock() {
     k.food = 100.0;
     k.rest = 100.0;
     // Every stock line full but coal.
-    for (it, n) in
-        [(item::TORCH, 30), (item::FIBER, 70), (item::WOOD, 310), (item::PLANKS, 70), (item::BREAD, 400)]
-    {
-        g.stores.add(it, n);
+    for line in &super::manners::kin_data().stock {
+        let n = g.want(line.item).full;
+        g.stores.add(line.item, n);
     }
+    g.stores.add(item::BREAD, 400);
     g.stores.add(item::BED, 20);
     g.stores.take(item::COAL, 999);
     let mut said = String::new();
-    for _ in 0..(40.0 / DT) as usize {
+    // A bed and a torch may come first.
+    for _ in 0..(90.0 / DT) as usize {
         g.step(&Input::default());
         g.fx.clear();
         if said.is_empty() && g.kin[0].thought.contains("behind") {

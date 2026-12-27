@@ -509,7 +509,12 @@ impl Game {
     /// Has a player marked something that can be dug right now?
     pub(super) fn digs_wait(&self) -> bool {
         self.marks.iter().any(|(p, m)| {
-            m.mark == Mark::Dig && m.retry <= self.tick && !self.own_plan(*p) && self.exposed(p.0, p.1)
+            m.mark == Mark::Dig
+                && m.retry <= self.tick
+                && !self.own_plan(*p)
+                && self.exposed(p.0, p.1)
+                // Open to a sealed pocket only, nobody gets at it: that is nothing to wait for.
+                && self.ext.brain.reach.near(*p, 1)
         })
     }
 
@@ -1272,7 +1277,7 @@ impl Game {
         let w = &self.world;
         // With both feet on something if that can be, and then a block two up is in reach as well.
         // Hanging on to the rock is for what cannot be reached from any floor.
-        let high = |p: P| d.solid && p.1 - t.1 == 2 && (p.0 - t.0).abs() <= 1;
+        let high = |p: P| (d.solid || marked) && p.1 - t.1 == 2 && (p.0 - t.0).abs() <= 1;
         let clear = |p: P| path::open(w, p.0, p.1 - 1) && path::open(w, t.0, t.1 + 1);
         let firm = |p: P| {
             let reach = (p.0 - t.0).abs() <= 1 && (p.1 - t.1).abs() <= 1 && p != t || high(p) && clear(p);
@@ -1286,7 +1291,10 @@ impl Game {
                 .flat_map(|y| (t.0 - 1..=t.0 + 1).map(move |x| (x, y)))
                 .any(|p| path::open(w, p.0, p.1) && firm(p));
         let r = self.way(from, t, max, |p| {
-            (p.0 - t.0).abs() <= 1
+            // From the floor under it as well, all in one search: a second one for what cannot be
+            // reached at all used up the thinking of the whole colony.
+            floor && high(p) && firm(p)
+                || (p.0 - t.0).abs() <= 1
                 && (p.1 - t.1).abs() <= 1
                 && p != t
                 && !spots.contains(&p)
@@ -2024,7 +2032,7 @@ impl Game {
         let d = target - k.body.pos;
         let on_floor = w.solid(next.0, next.1 + 1);
         k.climbing = !on_floor && d.y <= 0.05 || d.y < -0.3;
-        let falling = d.y > 0.3 && !path::footing(w, x, y);
+        let falling = d.y > 0.3 && !path::grips(w, x, y);
         let v = if falling {
             14.0
         } else if k.climbing {
@@ -2052,7 +2060,7 @@ impl Game {
             // A long drop along the way still hurts at the bottom.
             if falling {
                 k.gear.fall = k.gear.fall.saturating_add(1);
-            } else if path::footing(w, next.0, next.1) {
+            } else if path::grips(w, next.0, next.1) {
                 landed = std::mem::take(&mut k.gear.fall);
             }
             // Close doors behind us.
