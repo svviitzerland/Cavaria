@@ -255,17 +255,16 @@ impl Atlas {
     }
 
     fn load_fonts(&mut self) {
-        let bytes = include_bytes!("../../assets/fonts/Jersey10-Regular.ttf");
-        let font = fontdue::Font::from_bytes(&bytes[..], fontdue::FontSettings::default())
-            .expect("bundled font is valid");
+        let faces = faces();
         let more = crate::sim::talk::MORE_LETTERS.chars();
-        let chars: Vec<char> = (32u8..127).map(|c| c as char).chain(more).collect();
+        let more = more.chain(crate::ui::lang::letters());
+        let chars: std::collections::BTreeSet<char> = (32u8..127).map(|c| c as char).chain(more).collect();
         for size in FONT_SIZES {
             let mut glyphs = HashMap::new();
             for &ch in &chars {
-                if font.lookup_glyph_index(ch) == 0 && ch != ' ' {
-                    continue;
-                }
+                let has = |f: &&fontdue::Font| f.lookup_glyph_index(ch) != 0;
+                let face = if ch == ' ' { faces.first() } else { faces.iter().find(has) };
+                let Some(font) = face else { continue };
                 let (m, bits) = font.rasterize(ch, size);
                 let mut c = Canvas::new(m.width.max(1) as i32, m.height.max(1) as i32);
                 for (i, b) in bits.iter().enumerate() {
@@ -276,7 +275,7 @@ impl Atlas {
                 let oy = -(m.height as f32 + m.ymin as f32);
                 glyphs.insert(ch, Glyph { spr, ox: m.xmin as f32, oy, adv: m.advance_width.round() });
             }
-            let ascent = font.horizontal_line_metrics(size).map_or(size * 0.8, |l| l.ascent);
+            let ascent = faces[0].horizontal_line_metrics(size).map_or(size * 0.8, |l| l.ascent);
             self.fonts.push(Font { size, glyphs, ascent });
         }
     }
@@ -289,6 +288,17 @@ impl Atlas {
         self.color = Vec::new();
         self.normal = Vec::new();
     }
+}
+
+/// The game's font, and the one that lends it the Cyrillic letters it lacks.
+pub fn faces() -> [fontdue::Font; 2] {
+    let read = |b: &[u8]| {
+        fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).expect("bundled font is valid")
+    };
+    [
+        read(include_bytes!("../../assets/fonts/Jersey10-Regular.ttf")),
+        read(include_bytes!("../../assets/fonts/Handjet-Cyrillic.ttf")),
+    ]
 }
 
 #[cfg(test)]

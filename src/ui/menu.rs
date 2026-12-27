@@ -1,4 +1,5 @@
 //! Title screen, worlds, new world, loading, pause menu, settings and help.
+use super::lang::Lang;
 use super::pen::{BAD, DIM, GOLD, INK, Pen, Rect, Rgb, TEAL, rect};
 use super::servers::{self, ConnView, Form, Servers};
 use crate::gfx::glimpse::{Glimpses, H, HORIZON, Home, W};
@@ -27,6 +28,8 @@ pub struct Settings {
     /// Say what to do about a big fish, whatever the number of fights so far. The first few always do.
     pub fishing_tips: bool,
     pub fights: u32,
+    /// The code of the language, see `ui::lang`.
+    pub lang: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -44,6 +47,7 @@ impl Default for Settings {
             hints: true,
             fishing_tips: false,
             fights: 0,
+            lang: Lang::ENGLISH.code().to_string(),
         }
     }
 }
@@ -93,9 +97,10 @@ pub struct SlotInfo {
 }
 impl SlotInfo {
     /// The small line under its name. `used`: a keeper's commands helped along (sim/talk.rs).
-    pub fn line(day: u32, kin: usize, seals: usize, used: bool) -> String {
+    pub fn line(lang: Lang, day: u32, kin: usize, seals: usize, used: bool) -> String {
         let used = if used { "  ·  Commands used" } else { "" };
-        format!("Day {day}  ·  {kin} Kin  ·  {seals} of 5 seals{used}")
+        let line = "Day {day}  ·  {kin} Kin  ·  {seals} of 5 seals";
+        lang.fill(line, &[("day", &day), ("kin", &kin), ("seals", &seals)]) + lang.tr(used)
     }
 }
 
@@ -150,6 +155,8 @@ pub enum Act {
     },
     Delete(usize),
     Settings,
+    /// The language was changed.
+    Language,
     ToTitle,
     Quit,
 }
@@ -573,7 +580,8 @@ pub fn draw(
                         Some(v) => land(p, thumb, v, 0.4, s.date, &mut st.glimpses),
                         None => p.solid(thumb, [24, 17, 30]),
                     }
-                    p.text(r.x + 148.0, r.y + 10.0, 30.0, &s.name, if s.broken { BAD } else { INK });
+                    let ink = if s.broken { BAD } else { INK };
+                    p.as_is(|p| p.text(r.x + 148.0, r.y + 10.0, 30.0, &s.name, ink));
                     p.text(r.x + 148.0, r.y + 46.0, 20.0, &p.clip(&s.detail, r.w - 220.0), DIM);
                     if sure {
                         let b = rect(r.x + r.w - 150.0, r.y + 18.0, 138.0, 44.0);
@@ -733,7 +741,7 @@ pub fn draw(
             p.glow(c + vec2(0.0, 30.0), 120.0, [255, 160, 70, 60]);
             lantern(p, c, 6.0, (l.t * 2.4).sin());
             let pt = if p.width(&l.name, 70.0) < p.w - 80.0 { 70.0 } else { 40.0 };
-            p.centered(cx, c.y + 92.0, pt, &l.name, [255, 226, 160, 255]);
+            p.as_is(|p| p.centered(cx, c.y + 92.0, pt, &l.name, [255, 226, 160, 255]));
             let bar = rect((cx - 220.0).round(), c.y + 190.0, 440.0, 20.0);
             p.solid(bar, [16, 10, 18]);
             p.solid(bar.inset(2.0), [40, 30, 46]);
@@ -745,7 +753,7 @@ pub fn draw(
         }
         Menu::Pause => {
             p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
-            p.centered(cx, p.h * 0.16, 40.0, &g.world.name, [255, 214, 130, 255]);
+            p.as_is(|p| p.centered(cx, p.h * 0.16, 40.0, &g.world.name, [255, 214, 130, 255]));
             let (o, t) = g.world.omen.text();
             p.centered(cx, p.h * 0.16 + 46.0, 20.0, &format!("{o}: {t}"), [244, 234, 214, 255]);
             let items =
@@ -767,7 +775,7 @@ pub fn draw(
             if !title {
                 p.fill(rect(0.0, 0.0, p.w, p.h), [12, 8, 6, 150]);
             }
-            let f = rect((cx - 320.0).round(), (p.h * 0.5 - 296.0).round(), 640.0, 592.0);
+            let f = rect((cx - 320.0).round(), (p.h * 0.5 - 312.0).round(), 640.0, 624.0);
             p.frame(f);
             p.centered(cx, f.y + 18.0, 40.0, "Settings", [255, 214, 130, 255]);
             let mut ch = false;
@@ -807,6 +815,14 @@ pub fn draw(
             ] {
                 ch |= p.toggle(rect(x, y, w, 26.0), l, v);
                 y += 32.0;
+            }
+            let lang = Lang::of(&set.lang);
+            let (h, c) = p.hit(rect(x, y - 4.0, w, 28.0));
+            p.text(x, y, 20.0, "Language", if h { GOLD } else { INK });
+            p.right(x + w, y, 20.0, &format!("< {} >", lang.name()), if h { GOLD } else { DIM });
+            if c {
+                set.lang = lang.next().code().to_string();
+                return Some(Act::Language);
             }
             let (_, done) = p.plate(rect(cx - 90.0, f.y + f.h - 74.0, 180.0, 52.0), "Done", 30.0, true, true);
             if done || st.nav.enter {

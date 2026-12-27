@@ -7,6 +7,7 @@ pub mod craft;
 pub mod hints;
 pub mod hud;
 pub mod kin;
+pub mod lang;
 pub mod life;
 pub mod line;
 pub mod lore;

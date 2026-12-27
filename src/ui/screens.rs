@@ -177,8 +177,20 @@ impl Panels {
                 }
             }
         }
-        p.text(left + 210.0, y + 26.0, 20.0, &format!("Armour {:.0}", g.defence()), INK);
-        p.text(left + 210.0, y + 46.0, 20.0, &format!("Health {:.0}", g.max_hp()), INK);
+        p.text(
+            left + 210.0,
+            y + 26.0,
+            20.0,
+            &p.lang.fill("Armour {n}", &[("n", &format!("{:.0}", g.defence()))]),
+            INK,
+        );
+        p.text(
+            left + 210.0,
+            y + 46.0,
+            20.0,
+            &p.lang.fill("Health {n}", &[("n", &format!("{:.0}", g.max_hp()))]),
+            INK,
+        );
 
         let near = g.at_stores();
         let b = rect(left, y + 80.0, 232.0, 32.0);
@@ -243,7 +255,13 @@ impl Panels {
     fn stores(&mut self, p: &mut Pen, g: &Game, v: Rect, near: bool, out: &mut Vec<Cmd>) {
         let food = g.food_days();
         let c = if food < 1.5 { BAD } else { GOOD };
-        p.text(v.x, v.y, 20.0, &format!("Food for about {food:.1} days"), c);
+        p.text(
+            v.x,
+            v.y,
+            20.0,
+            &p.lang.fill("Food for about {days} days", &[("days", &format!("{food:.1}"))]),
+            c,
+        );
         let v = rect(v.x, v.y + 28.0, v.w, v.h - 28.0);
         let cols = ((v.w - 10.0) / 52.0).floor() as usize;
         let list: Vec<_> = g.stores.iter().collect();
@@ -402,9 +420,9 @@ impl Panels {
         p.fill(rect(i.x, i.y, i.w, 72.0), th::a(th::PANEL, 215));
         p.fill(rect(i.x, i.y + i.h - 32.0, i.w, 32.0), th::a(th::PANEL, 215));
         let (omen, text) = g.world.omen.text();
-        p.text(f.x + 20.0, f.y + 12.0, 30.0, &g.world.name, GOLD);
+        p.as_is(|p| p.text(f.x + 20.0, f.y + 12.0, 30.0, &g.world.name, GOLD));
         p.text(f.x + 20.0, f.y + 44.0, 20.0, &format!("{omen}: {text}"), DIM);
-        let record = format!("Deepest so far: {} fathoms", g.stats.max_depth);
+        let record = p.lang.fill("Deepest so far: {depth} fathoms", &[("depth", &g.stats.max_depth)]);
         p.right(f.x + f.w - 20.0, f.y + 44.0, 20.0, &record, INK);
         p.text(f.x + 16.0, f.y + f.h - 30.0, 20.0, "Drag to move. Scroll to zoom. Teal dots are Kin.", DIM);
         // Legend.

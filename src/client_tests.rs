@@ -958,7 +958,7 @@ fn the_list_of_worlds_says_that_commands_were_used() {
     let mut c = client();
     let line = |c: &mut Client, typed: &str| {
         c.game.command(Cmd::Say(typed.into()));
-        SlotInfo::line(c.game.day, c.game.kin.len(), 0, c.game.ext.talk.used)
+        SlotInfo::line(crate::ui::lang::Lang::ENGLISH, c.game.day, c.game.kin.len(), 0, c.game.ext.talk.used)
     };
     for harmless in ["Hello!", "/where", "/help give", "/give nothing at all"] {
         assert!(!line(&mut c, harmless).contains("ommand"), "{harmless}");

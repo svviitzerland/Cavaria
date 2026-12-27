@@ -462,7 +462,11 @@ impl Panels {
         let (lv, dv) = self.split(p, v, "Search items…");
         let q = self.search.trim().to_lowercase();
         let mut ids: Vec<ItemId> = (0..db().items.len() as ItemId)
-            .filter(|i| q.is_empty() || item_def(*i).label.to_lowercase().contains(&q))
+            .filter(|i| {
+                q.is_empty()
+                    || item_def(*i).label.to_lowercase().contains(&q)
+                    || p.lang.tr(&item_def(*i).label).to_lowercase().contains(&q)
+            })
             .collect();
         ids.sort_by_key(|i| (category(*i), item_def(*i).label.clone()));
         let rows: Vec<_> = ids.iter().map(|i| (Some(*i), item_def(*i).label.clone(), INK)).collect();

@@ -20,6 +20,7 @@ use crate::sim::talk::SAY_MAX;
 use crate::sim::threat::hostile;
 use crate::ui::hints::Hints;
 use crate::ui::hud::{Feed, HudView, hud};
+use crate::ui::lang::Lang;
 use crate::ui::line::Line;
 use crate::ui::menu::{self, Act, Field, Menu, MenuState, Nav, SLOTS, Settings, SlotInfo, random_u64};
 use crate::ui::pen::{Pen, Pointer};
@@ -310,6 +311,7 @@ impl Client {
         }
     }
     fn refresh_slots(&mut self) {
+        let lang = Lang::of(&self.settings.lang);
         self.state.slots = (0..SLOTS)
             .map(|i| {
                 let p = save::slot(i);
@@ -325,6 +327,7 @@ impl Client {
                     Ok(g) => SlotInfo {
                         name: g.world.name.clone(),
                         detail: SlotInfo::line(
+                            lang,
                             g.day,
                             g.kin.len(),
                             g.opened.iter().take(5).filter(|r| **r).count(),
@@ -909,10 +912,14 @@ impl Client {
         if names.is_empty() {
             return;
         }
-        let title =
-            if names.len() == 1 { "New recipe".to_string() } else { format!("{} new recipes", names.len()) };
+        let lang = Lang::of(&self.settings.lang);
+        let title = if names.len() == 1 {
+            "New recipe".to_string()
+        } else {
+            lang.fill("{n} new recipes", &[("n", &names.len())])
+        };
         let more = if names.len() > 3 { "…" } else { "" };
-        let body = format!("{}{more}", names[..names.len().min(3)].join(", "));
+        let body = format!("{}{more}", lang.list(names.iter().take(3).map(String::as_str)));
         self.feed.toast(title, body, crate::ui::pen::GOLD);
     }
 
@@ -1144,6 +1151,7 @@ impl Client {
         self.hud.0.clear();
         let mut pen = Pen::new(&self.atlas, &mut self.hud, win, s, pointer, self.time);
         pen.typed = self.typed;
+        pen.lang = Lang::of(&self.settings.lang);
         pen.keen = self.game.tempered();
         let mut cmds = vec![];
         let mut act = None;
@@ -1362,6 +1370,10 @@ impl Client {
                 self.refresh_slots();
             }
             Act::Settings => self.apply_settings(),
+            Act::Language => {
+                self.apply_settings();
+                self.refresh_slots();
+            }
             Act::ToTitle => {
                 self.leave_server();
                 self.save();

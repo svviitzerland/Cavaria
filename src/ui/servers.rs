@@ -1,5 +1,6 @@
 //! Multiplayer: the saved servers, the join/edit form and the connecting screen.
 //! The network itself lives elsewhere; this module only ever returns `Act::Join`.
+use super::lang::Lang;
 use super::menu::{Act, Field, Menu, MenuState, hover, step};
 use super::pen::{BAD, DIM, GOOD, INK, Pen, WARN, rect};
 use crate::net::{Answer, PROTOCOL, remote};
@@ -199,17 +200,17 @@ pub fn check_player(s: &str) -> Result<(), &'static str> {
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 days ago".
-pub fn ago(then: u64, now: u64) -> String {
+pub fn ago(lang: Lang, then: u64, now: u64) -> String {
     if then == 0 {
         return "never played".into();
     }
     let s = now.saturating_sub(then);
     match s {
         0..60 => "just now".into(),
-        60..3600 => format!("{} min ago", s / 60),
-        3600..86_400 => format!("{} h ago", s / 3600),
+        60..3600 => lang.fill("{n} min ago", &[("n", &(s / 60))]),
+        3600..86_400 => lang.fill("{n} h ago", &[("n", &(s / 3600))]),
         86_400..172_800 => "yesterday".into(),
-        _ => format!("{} days ago", s / 86_400),
+        _ => lang.fill("{n} days ago", &[("n", &(s / 86_400))]),
     }
 }
 
@@ -286,7 +287,7 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
         if p.hover(rect(dot.x - 6.0, dot.y - 6.0, 24.0, 24.0)) {
             p.tip(word, DIM);
         }
-        p.text(r.x + 44.0, r.y + 6.0, 30.0, &p.clip(&s.name, r.w - 330.0), INK);
+        p.as_is(|p| p.text(r.x + 44.0, r.y + 6.0, 30.0, &p.clip(&s.name, r.w - 330.0), INK));
         match &state {
             State::Other(why) => p.text(r.x + 44.0, r.y + 40.0, 20.0, &p.clip(why, r.w - 386.0), WARN),
             _ => p.text(r.x + 44.0, r.y + 40.0, 20.0, &s.addr, DIM),
@@ -315,10 +316,16 @@ pub fn list(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
         } else {
             let quiet = [150, 132, 146];
             if let State::Open { players, max, .. } = state {
-                p.right(r.x + r.w - 18.0, r.y + 12.0, 20.0, &format!("{players} of {max} playing"), INK);
-                p.right(r.x + r.w - 18.0, r.y + 40.0, 20.0, &ago(s.last, t), quiet);
+                p.right(
+                    r.x + r.w - 18.0,
+                    r.y + 12.0,
+                    20.0,
+                    &p.lang.fill("{players} of {most} playing", &[("players", &players), ("most", &max)]),
+                    INK,
+                );
+                p.right(r.x + r.w - 18.0, r.y + 40.0, 20.0, &ago(p.lang, s.last, t), quiet);
             } else {
-                p.right(r.x + r.w - 18.0, r.y + 26.0, 20.0, &ago(s.last, t), quiet);
+                p.right(r.x + r.w - 18.0, r.y + 26.0, 20.0, &ago(p.lang, s.last, t), quiet);
             }
         }
     }
@@ -449,7 +456,7 @@ pub fn connecting(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
     match &c.error {
         None => {
             p.centered(cx, f.y + 22.0, 40.0, "Connecting", [255, 214, 130, 255]);
-            p.centered(cx, f.y + 80.0, 30.0, &p.clip(&c.name, f.w - 80.0), [244, 234, 214, 255]);
+            p.as_is(|p| p.centered(cx, f.y + 80.0, 30.0, &p.clip(&c.name, f.w - 80.0), [244, 234, 214, 255]));
             if c.name != c.addr {
                 p.centered(cx, f.y + 116.0, 20.0, &c.addr, [164, 154, 168, 255]);
             }
@@ -465,7 +472,7 @@ pub fn connecting(p: &mut Pen, st: &mut MenuState) -> Option<Act> {
         }
         Some(e) => {
             p.centered(cx, f.y + 22.0, 40.0, "Could not join", [240, 150, 130, 255]);
-            p.centered(cx, f.y + 80.0, 30.0, &p.clip(&c.name, f.w - 80.0), [244, 234, 214, 255]);
+            p.as_is(|p| p.centered(cx, f.y + 80.0, 30.0, &p.clip(&c.name, f.w - 80.0), [244, 234, 214, 255]));
             let mut y = f.y + 124.0;
             for l in p.wrap(e, f.w - 80.0, 20.0) {
                 p.centered(cx, y, 20.0, &l, [214, 196, 184, 255]);
@@ -511,7 +518,7 @@ mod tests {
         assert!(check_player("Bo Wick").is_ok());
         assert!(check_player("").is_err());
         assert!(check_player("a/b").is_err());
-        assert_eq!(ago(0, 100), "never played");
-        assert_eq!(ago(100, 100 + 7200), "2 h ago");
+        assert_eq!(ago(Lang::ENGLISH, 0, 100), "never played");
+        assert_eq!(ago(Lang::ENGLISH, 100, 100 + 7200), "2 h ago");
     }
 }

@@ -1,5 +1,6 @@
 //! What is always on screen while playing.
 use super::kin::{tag_pill, tag_style};
+use super::lang::Lang;
 use super::lore;
 use super::pen::{BAD, DIM, GOLD, GOOD, INK, Icon, Pen, Rect, Rgb, TEAL, WARN, rect};
 use crate::gfx::camera::{Camera, PX};
@@ -333,10 +334,10 @@ pub fn clock(g: &Game) -> String {
 }
 
 /// What E would do here.
-fn hint(g: &Game, aim: Vec2) -> Option<String> {
+fn hint(lang: Lang, g: &Game, aim: Vec2) -> Option<String> {
     let me = g.player.body.center();
     if let Some(k) = g.kin.iter().find(|k| k.downed > 0.0 && k.body.center().distance(me) < 2.6) {
-        return Some(format!("Help {} up", k.name));
+        return Some(lang.fill("Help {name} up", &[("name", &k.name)]));
     }
     // life: medicine, asks and rows come before a chat.
     if let Some(t) = super::life::hint(g) {
@@ -345,7 +346,7 @@ fn hint(g: &Game, aim: Vec2) -> Option<String> {
     if let Some(k) = g.kin.iter().find(|k| k.body.center().distance(aim) < 0.9)
         && k.body.center().distance(me) < 8.0
     {
-        return Some(format!("Talk to {}", k.name));
+        return Some(lang.fill("Talk to {name}", &[("name", &k.name)]));
     }
     if let Some(t) = g.clan_hint(aim) {
         return Some(t);
@@ -513,7 +514,7 @@ pub fn hud(p: &mut Pen, v: &HudView) -> Option<usize> {
     } else if let Some(s) = pl.held() {
         p.centered(p.w * 0.5, y0 - 24.0, 20.0, &g.item_label(s.id), [244, 234, 214, 220]);
     }
-    if let Some(h) = hint(g, v.aim)
+    if let Some(h) = hint(p.lang, g, v.aim)
         && !v.hints.uses_use()
         && v.plan.is_none()
         && pl.dead <= 0.0
@@ -668,7 +669,7 @@ fn right_column(p: &mut Pen, g: &Game) {
     let mut y = 14.0;
     let night = g.is_night();
     let (icon, c) = if night { (Icon::Moon, [160, 178, 248]) } else { (Icon::Sun, GOLD) };
-    let t = format!("Day {}  {}", g.day, clock(g));
+    let t = p.lang.fill("Day {day}  {time}", &[("day", &g.day), ("time", &clock(g))]);
     shade(p, y + 22.0, p.width(&t, 20.0) + 28.0, 10.0);
     let row = rail(p, y, icon, &t, with_a(c, 1.0), INK);
     // Where the day is: a thin track with the night shaded and a mark for now.
@@ -678,7 +679,7 @@ fn right_column(p: &mut Pen, g: &Game) {
     p.fill(rect(x + w * dusk, y + 22.0, w * (1.0 - dusk), 3.0), [130, 150, 230, 90]);
     p.solid(rect(x + w * g.time.clamp(0.0, 1.0) - 1.0, y + 19.0, 3.0, 9.0), c);
     if p.hover(row) {
-        p.tip(format!("Day {} · {}", g.day, clock(g)), c);
+        p.tip(p.lang.fill("Day {day} · {time}", &[("day", &g.day), ("time", &clock(g))]), c);
         p.tip(
             if night {
                 "Night: beasts roam and the Kin sleep."
@@ -766,7 +767,7 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
     let r = p.w - 16.0;
     let rn = &g.ext.renown;
     let (from, to) = renown_span(g);
-    let head = format!("Renown {}", rn.level);
+    let head = p.lang.fill("Renown {level}", &[("level", &rn.level)]);
     let row = rail(p, y, Icon::Star, &head, with_a(GOLD, 1.0), GOLD);
     let bar = rect(row.x - 92.0, y + 8.0, 84.0, 7.0);
     shade(p, y, r - bar.x - 16.0, 24.0);
@@ -774,7 +775,13 @@ fn objective(p: &mut Pen, g: &Game, y: f32) {
     let k = if to > from { rn.points.saturating_sub(from) as f32 / (to - from) as f32 } else { 1.0 };
     p.solid(rect(bar.x, bar.y, bar.w * k.clamp(0.0, 1.0), bar.h), GOLD);
     if p.hover(rect(bar.x, y - 2.0, r - bar.x, 24.0)) {
-        p.tip(format!("Renown {} · {}/{to}", rn.level, rn.points), GOLD);
+        p.tip(
+            p.lang.fill(
+                "Renown {level} · {points}/{next}",
+                &[("level", &rn.level), ("points", &rn.points), ("next", &to)],
+            ),
+            GOLD,
+        );
         p.tip("Each level brings someone new, if a bed in a room is free, and a perk to choose. Levels never run out.", INK);
     }
     let mut y = y + 26.0;
@@ -1120,12 +1127,13 @@ fn kin_tags(p: &mut Pen, v: &HudView) -> Vec<Rect> {
         }
         // Another player: their name over their head, always, in their colour.
         if let Some(s) = v.g.seat(k.id) {
-            let w = p.width(&s.name, 20.0) + 14.0;
+            let w = p.as_is(|p| p.width(&s.name, 20.0)) + 14.0;
             let r = rect(at.x - w * 0.5, at.y - 68.0, w, 22.0);
             taken.push(r);
             p.fill(r, [20, 14, 10, 170]);
             p.fill(rect(r.x, r.y + r.h - 2.0, r.w, 2.0), [s.color[0], s.color[1], s.color[2], 220]);
-            p.centered(at.x, r.y, 20.0, &s.name, [s.color[0], s.color[1], s.color[2], 255]);
+            let c = [s.color[0], s.color[1], s.color[2], 255];
+            p.as_is(|p| p.centered(at.x, r.y, 20.0, &s.name, c));
             continue;
         }
         let near = v.aim.distance(k.body.center()) < 1.6;

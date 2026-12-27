@@ -436,3 +436,10 @@ README and site pictures are staged scenes, `cavaria shot show:<name>` in `src/s
 - **Cache-busting.** `pages.py` adds `?v=<hash>` to every css and js link.
 - **Not signed yet.** Signing needs paid certificates. The site says how to open the Mac app the first time.
 - **Release notes.** `scripts/release-notes.py` groups Conventional Commit subjects since the last tag (or all of them for the first release) into New, Fixes, Faster and lighter, and Under the hood. `docs/releases/<tag>.md` holds short player-facing highlights on top. The server repo does the same.
+
+## Languages
+- **Translated on the way to the screen.** The game thinks, saves and sends in English, and `Pen` looks every text up in `assets/lang/*.ron` as it draws. So a language touches no save and no message, players with different languages play together, and a missing line stays English.
+- **English is the key.** The code reads as before and a new text needs no name. A test fails when a line in a language file is no longer said by the game.
+- **Variables have names.** A line with a number or a name in it is filled by `Lang::fill`, so a language may put them in its own order. Guessing the pattern from the finished line was tried and dropped: it could take a name for a word of the game.
+- **A second font for Cyrillic.** Jersey 10 has only Latin letters. Handjet is as narrow and also made of dots, so it lends the Cyrillic ones, at weight 600 to look as heavy.
+- **What people write is left alone.** Chat, typed text and names of players and worlds are drawn as they are (`Pen::as_is`).
